@@ -5,7 +5,7 @@ import { CHECK_INTERRUPTED, checkOf, proofOf } from "./values.ts";
 
 const at = "2026-03-04T08:00:00.000Z";
 /** An archived check's correction loop, none run. */
-const LOOP = { corrected: false, retried: false, more: 0, askingId: null, decided: null, early: false };
+const LOOP = { corrected: false, retried: false, more: 0, askingId: null, decided: null, early: false, expected: null };
 
 test("an imported row check names no version but stays deleted, and a Job whose content was removed keeps no claim", () => {
   const proof = [

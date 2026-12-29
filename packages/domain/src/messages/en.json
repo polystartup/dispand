@@ -626,6 +626,7 @@
       "pollSource": "A poll names one server or one catalog entry, not both.",
       "agentOrTable": "Give an agent or a table, not both.",
       "doneWhenEmpty": "A check names a table, or conditions on the row, or both.",
+      "publishedGithub": "The branch the Job publishes is checked only on a GitHub repository, given as https://github.com/owner/name: name a branch for another one.",
       "doneWhenChat": "A chat has no check on its result.",
       "doneWhenRow": "Only a Table change trigger checks the row that started it, and not when a row is deleted.",
       "doneWhenTable": "The agent can't change this table, so the check would fail every Job.",

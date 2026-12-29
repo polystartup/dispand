@@ -11,6 +11,7 @@ import type { PassesCheck } from "../triggers/model.ts";
 import { CHECK_CAPPED, MAX_CHECK_RUNS, MORE_TRIES } from "../jobs/check-proof.ts";
 import { can } from "../workspace/permissions.ts";
 import { addresseeOf } from "./addressee.ts";
+import { CHECK_MOVED, CHECK_NOT_PUBLISHED, CHECK_STACK } from "./check-branch.ts";
 import { EngineError } from "./errors.ts";
 import { recordInteraction } from "./interactions.ts";
 import { type QuestionRow, runBound } from "./views.ts";
@@ -30,20 +31,29 @@ export const TRIES_OPTIONS = {
 /** A check that couldn't run: the Job ran on no runner (`runner-check.ts`). */
 export const CHECK_NO_RUNNER = "The check couldn't run: the Job ran on no runner.";
 /** A check that can't run again, whatever its person says: none ran its Job, or its runners ran as many as one Job may. */
-// Again, it would only be refused again: no runner, no check left, or a repository the Job no longer runs to open.
-const noRerun = (error: string | undefined) => error === CHECK_NO_RUNNER || error === CHECK_CAPPED || error === CHECK_REFUSALS.notOpened;
+// Again, it would only be refused again: no runner, no check left, a repository the Job no longer runs to open, or a branch an
+// ended Job won't publish again.
+const noRerun = (error: string | undefined) =>
+  error === CHECK_NO_RUNNER ||
+  error === CHECK_CAPPED ||
+  error === CHECK_REFUSALS.notOpened ||
+  error === CHECK_NOT_PUBLISHED ||
+  error === CHECK_MOVED ||
+  error === CHECK_STACK;
 
 const short = (sha: string | null) => (sha ?? "").slice(0, 7) || "unknown";
 
 /** The correction turn its agent is sent: what failed, the end of its output (content, from the repository), and which try comes. */
 export function correctionText(passes: PassesCheck, check: JobCheckProof, next: number, of: number): string {
   const what = check.timedOut ? `went past its time limit (${passes.minutes} min)` : `failed (exit code ${check.exitCode ?? 0})`;
-  const lines = [`Done when's check \`${passes.command}\` ${what} on commit ${short(check.sha)} of ${passes.branch}.`];
+  const lines = [`Done when's check \`${passes.command}\` ${what} on commit ${short(check.sha)} of ${check.branch}.`];
   if (check.output) {
     const tag = dataTag();
     lines.push(`The end of its output:\n${dataBlock(tag, check.output)}\n\n${dataRule(tag)}`);
   }
-  lines.push(`Fix it, push to ${passes.branch}, and finish again. Try ${next} of ${of}.`);
+  // The branch the Job publishes is checked on what it published: a fix only pushed is never checked.
+  const publish = passes.published ? ", publish it with publish_branch" : "";
+  lines.push(`Fix it, push to ${check.branch}${publish}, and finish again. Try ${next} of ${of}.`);
   return lines.join("\n\n");
 }
 
@@ -67,8 +77,8 @@ export async function askAtEnd(
   const ran = check.passed === false;
   const body = [
     ran
-      ? `${agent} delivered commit ${short(check.sha)} on ${passes.branch}. Its check ${result}. It stopped trying.`
-      : `${agent} finished its work on ${passes.branch}, but its check couldn't run, so it has no proof. ${check.error ?? ""} No try was used.`,
+      ? `${agent} delivered commit ${short(check.sha)} on ${check.branch}. Its check ${result}. It stopped trying.`
+      : `${agent} finished its work${check.branch ? ` on ${check.branch}` : ""}, but its check couldn't run, so it has no proof. ${check.error ?? ""} No try was used.`,
     ...(limitMicros !== null
       ? [`Correcting stopped: this Job reached its limit per Job ($${(limitMicros / 1_000_000).toFixed(2)}). Raise the limit or decide below.`]
       : []),

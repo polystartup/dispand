@@ -7,6 +7,7 @@ import type { SetupRecord } from "../archive/setup.ts";
 import { CLOUD_KINDS } from "../harnesses/model.ts";
 import { CHECK_REFUSALS } from "@dispand/runner-protocol";
 import { CHECK_LOST, CHECK_NO_RUNNER, CHECK_NOT_IN_TRIAL, CHECK_STOPPED } from "../engine/runner-check.ts";
+import { CHECK_MOVED, CHECK_NOT_PUBLISHED, CHECK_STACK } from "../engine/check-branch.ts";
 import { newId } from "../ids.ts";
 import { INTERACTION, JOB, type DoneWhen, type TriggerConfig } from "../triggers/model.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
@@ -180,7 +181,15 @@ export const wouldHaveOf = (w: HistoryRecord<"jobs">["wouldHave"]): db.WouldHave
 /** A check its workspace's export caught running, or that may have run on past its Job (`proofOf`). */
 export const CHECK_INTERRUPTED = "The check didn't finish before its workspace was moved.";
 /** The errors an imported check keeps as they were: an archive's other words are none of them. */
-const KEPT_ERRORS = new Set<string>([...Object.values(CHECK_REFUSALS), CHECK_NO_RUNNER, CHECK_NOT_IN_TRIAL, CHECK_INTERRUPTED]);
+const KEPT_ERRORS = new Set<string>([
+  ...Object.values(CHECK_REFUSALS),
+  CHECK_NO_RUNNER,
+  CHECK_NOT_IN_TRIAL,
+  CHECK_INTERRUPTED,
+  CHECK_NOT_PUBLISHED,
+  CHECK_MOVED,
+  CHECK_STACK,
+]);
 /**
  * An imported check's error: a check still running, lost or stopped there runs nothing here, so it ends as interrupted (and a
  * hold doesn't wait for it, `workspace/at-work.ts`); words that are none of the fixed ones are its failure to start.
@@ -199,16 +208,19 @@ export const proofOf = (p: HistoryRecord<"jobs">["proof"], contentRemoved: boole
     // What another install says was pushed and GitHub confirmed, this one never saw: kept as the file's word, unconfirmed.
     if (i.kind === "published") return contentRemoved ? [] : [{ ...i, confirmed: false, imported: true }];
     if (i.kind === "check") {
-      const { exitCode, timedOut, error, output, corrected, retried, more, askingId, decided, early, ...check } = i;
+      const { exitCode, timedOut, error, output, corrected, retried, more, askingId, decided, early, expected, ...check } = i;
       // A new request's id: the runner's answer to the old one never comes here. One still running when it was exported
       // never ends here: it ends as interrupted, with no result.
       const open = check.at === null;
       return [
         {
           ...check,
+          // A branch its agent chose (`expected`: the branch its Job publishes) went with the content there.
+          ...(contentRemoved && expected ? { branch: "" } : {}),
           requestId: newId("req"),
           ...(open ? { passed: null, sha: null, at: check.startedAt } : {}),
-          ...kept({ exitCode, error: importedError(open, error) }),
+          // Kept, so its branch, its agent's choice, goes with its content here too (`retention/runs.ts`).
+          ...kept({ exitCode, expected, error: importedError(open, error) }),
           ...flag("timedOut", timedOut),
           ...(output !== null && !contentRemoved ? { output: words(output) } : {}),
           ...flag("corrected", corrected),

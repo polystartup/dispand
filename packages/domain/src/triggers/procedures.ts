@@ -83,6 +83,7 @@ import {
   usesPrivate,
 } from "./private-use.ts";
 import { doneWhenProblem } from "../engine/done-when.ts";
+import { githubRepository } from "../git/check-token.ts";
 import { watches } from "../engine/watch.ts";
 import { filtersRelisted } from "../engine/source-waits.ts";
 import { markWaiting } from "../spending/waits.ts";
@@ -144,6 +145,8 @@ async function checkDoneWhen(db: Db | Tx, agent: Awaited<ReturnType<typeof requi
       .innerJoin(harnesses, eq(harnesses.id, agents.harnessId))
       .where(eq(agents.id, agent.id));
     if (!harness?.runnerId) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.doneWhenRunner"));
+    // A publication is recorded for a GitHub repository's owner/name only (`git/publish.ts`): any other would never have one to check.
+    if (check.passes.published && !githubRepository(check.passes.repository)) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.publishedGithub"));
   }
   if (check.rowMeets) {
     if (config.kind !== "primitive" || config.tableId === JOB || config.operations.includes("deleted"))

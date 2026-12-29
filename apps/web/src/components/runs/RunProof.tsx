@@ -28,7 +28,8 @@ export function RunProof({ proof, correcting }: { proof: Proof[] | undefined; co
   // What its publish_branch pushed: the commit, and whether GitHub, read back, had it. Never a check.
   const published = proof.filter((p) => p.kind === "published");
   const checkLine = (p: Extract<Proof, { kind: "check" }>) => {
-    const of = { sha: p.sha?.slice(0, 7), branch: p.branch };
+    // A branch its agent chose goes with the Job's content: the line then names the commit alone.
+    const of = { sha: p.sha?.slice(0, 7), branch: p.branch, ...(p.branch ? {} : { context: "noBranch" }) };
     if (p.at === null) return t("proof.checking", of);
     // Its reason is the runner's own sentence ("The check couldn't run: …").
     if (p.error) return p.error;

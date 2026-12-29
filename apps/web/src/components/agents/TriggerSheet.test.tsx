@@ -345,6 +345,28 @@ test("TriggerSheet sets a command that must pass on the branch; half of one is r
   });
 });
 
+test("TriggerSheet checks the branch the Job publishes in place of a named one", async () => {
+  fake.triggers.create.mockResolvedValue(triggerRow());
+  fake.tables.list.mockResolvedValue([]);
+  const { user } = mount();
+  await user.type(screen.getByLabelText("Name"), "Fix");
+  await user.type(screen.getByLabelText("Instructions"), "Fix the bug.");
+  await user.click(screen.getByRole("radio", { name: "Button" }));
+  const passes = within(screen.getByRole("group", { name: "Done when" })).getByRole("group", { name: "A command passes on the branch" });
+  await user.type(within(passes).getByLabelText("Command"), "npm test");
+  await user.type(within(passes).getByLabelText("Repository"), "https://github.com/owner/repository");
+  await user.type(within(passes).getByLabelText("Branch"), "main");
+  await user.selectOptions(within(passes).getByLabelText("Which branch"), "published");
+  // No branch to name any more, and the hint says which commit is checked.
+  expect(within(passes).queryByLabelText("Branch")).toBeNull();
+  expect(within(passes).getByText(/the commit the Job's own publish_branch sent/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  expect(fake.triggers.create.mock.calls.at(-1)![0]).toMatchObject({
+    doneWhen: { passes: { command: "npm test", repository: "https://github.com/owner/repository", published: true } },
+  });
+  expect((fake.triggers.create.mock.calls.at(-1)![0] as { doneWhen: { passes: object } }).doneWhen.passes).not.toHaveProperty("branch");
+});
+
 test("TriggerSheet creates a table-change trigger on a primitive table: its changes, its fields and its hour's cap", async () => {
   fake.triggers.create.mockResolvedValue(triggerRow());
   fake.tables.list.mockResolvedValue([clients, { ...clients, id: "tbl_2", name: "Notes", primitive: false }]);

@@ -20,6 +20,7 @@ import { markSteered } from "./steering.ts";
 import { recordAudit } from "../audit/record.ts";
 import { checkRoute, checkTokenOf } from "../git/check-token.ts";
 import type { SecretBox } from "../secrets.ts";
+import { CHECK_MOVED, CHECK_STACK, checkTarget } from "./check-branch.ts";
 
 // A trigger's "Done when" check on a commit (`passes`): as a Job that ended well is about to succeed, its runner checks the
 // branch's commit, cloned from its repository, anonymously or through the Git gateway (`check.run`); the Job stays running ("Checking…") until the reply, which is
@@ -50,6 +51,8 @@ export const CHECK_NOW_REFUSALS = {
   running: "A check of this Job is running already: its result comes to you as a message",
   capped: `This Job ran its ${MAX_CHECK_RUNS} checks already: finish, and its person decides`,
   noRunner: "This Job runs on no runner of the workspace's that can run its check",
+  notPublished: "Its check runs on the branch this Job publishes: publish it with publish_branch first",
+  stack: "Its check runs on one branch this Job publishes: its last publish_branch sent several together, so none can stand for them",
 } as const;
 
 /** A check's outcome as a code, for its Job's last Audit row: never its words. */
@@ -160,6 +163,8 @@ export class RunnerChecks {
       }
       // Its organization refused: no check starts, as no Tool or Data step does; the Job waits and looks again (a restart's `recover` too).
       if (await this.host.refused(tx, runId)) return "refused" as const;
+      const found = checkTarget(passes, run.proof);
+      const target = "refused" in found ? null : found;
       if ("trial" in run.trigger && run.trigger.trial) {
         const at = new Date().toISOString();
         await addProof(tx, runId, [
@@ -168,7 +173,8 @@ export class RunnerChecks {
             requestId: newId("req"),
             runnerId: null,
             repository: passes.repository,
-            branch: passes.branch,
+            // None ran: a branch its agent published, its own choice, isn't kept for it.
+            branch: passes.branch ?? "",
             sha: null,
             passed: null,
             startedAt: at,
@@ -188,12 +194,12 @@ export class RunnerChecks {
       const runnerId = step?.runnerId && step.runnerId !== CLOUD_SOURCE ? step.runnerId : null;
       const now = new Date().toISOString();
       const item: JobCheckProof = {
-        ...{ kind: "check", requestId: newId("req"), runnerId, repository: passes.repository, branch: passes.branch },
-        ...{ sha: null, passed: null, startedAt: now, at: null },
+        ...{ kind: "check", requestId: newId("req"), runnerId, repository: passes.repository, branch: target?.branch ?? "" },
+        ...{ sha: null, ...(target?.sha ? { expected: target.sha } : {}), passed: null, startedAt: now, at: null },
       };
-      // None can run it, or its runners ran as many as one Job may: its person decides, as for any check that couldn't run
-      // (accept or fail: running it again can't help).
-      const refusal = !runnerId ? NO_RUNNER : checkRuns(run.proof) >= MAX_CHECK_RUNS ? CHECK_CAPPED : null;
+      // Nothing to check, none can run it, or its runners ran as many as one Job may: its person decides, as for any check that
+      // couldn't run (accept or fail: running it again can't help).
+      const refusal = "refused" in found ? found.refused : !runnerId ? NO_RUNNER : checkRuns(run.proof) >= MAX_CHECK_RUNS ? CHECK_CAPPED : null;
       if (refusal) {
         const none = { ...item, error: refusal, at: now };
         await addProof(tx, runId, [none]);
@@ -201,7 +207,7 @@ export class RunnerChecks {
       }
       await addProof(tx, runId, [item]);
       await this.shown(tx, runId, out);
-      return { runnerId: runnerId!, requestId: item.requestId, passes, startedAt: now };
+      return { runnerId: runnerId!, requestId: item.requestId, passes, branch: item.branch, startedAt: now };
     });
     this.host.publish(out);
     if (typeof send === "object" && "turn" in send) {
@@ -220,9 +226,9 @@ export class RunnerChecks {
   /** Sends a check recorded as running to its runner; its reply, or its loss, is recorded on it (`settle`). */
   private sendCheck(
     runId: string,
-    { runnerId, requestId, passes, startedAt }: { runnerId: string; requestId: string; passes: PassesCheck; startedAt: string },
+    { runnerId, requestId, passes, branch, startedAt }: { runnerId: string; requestId: string; passes: PassesCheck; branch: string; startedAt: string },
   ) {
-    const { command, repository, branch, minutes } = passes;
+    const { command, repository, minutes } = passes;
     const msg = { type: "check.run" as const, requestId, command, repository, branch, minutes, timeoutMs: minutes * 60_000 };
     this.asked.add(requestId);
     const refused = (error: string): CheckRanMessage => ({ type: "check.ran", requestId, durationMs: 0, error });
@@ -282,6 +288,8 @@ export class RunnerChecks {
       if (run.proof?.some((p) => p.kind === "check" && p.at === null && !p.early)) return CHECK_NOW_REFUSALS.running;
       if ((await this.earlyLeft(tx, runId, run.proof, passes.minutes)) !== null) return CHECK_NOW_REFUSALS.running;
       if (checkRuns(run.proof) >= MAX_CHECK_RUNS) return CHECK_NOW_REFUSALS.capped;
+      const target = checkTarget(passes, run.proof);
+      if ("refused" in target) return target.refused === CHECK_STACK ? CHECK_NOW_REFUSALS.stack : CHECK_NOW_REFUSALS.notPublished;
       const [step] = await tx
         .select({ runnerId: stepRuns.runnerId })
         .from(stepRuns)
@@ -291,8 +299,8 @@ export class RunnerChecks {
       if (!step?.runnerId || step.runnerId === CLOUD_SOURCE) return CHECK_NOW_REFUSALS.noRunner;
       const now = new Date().toISOString();
       const item: JobCheckProof = {
-        ...{ kind: "check", requestId: newId("req"), runnerId: step.runnerId, repository: passes.repository, branch: passes.branch },
-        ...{ sha: null, passed: null, startedAt: now, at: null, early: true },
+        ...{ kind: "check", requestId: newId("req"), runnerId: step.runnerId, repository: passes.repository, branch: target.branch },
+        ...{ sha: null, ...(target.sha ? { expected: target.sha } : {}), passed: null, startedAt: now, at: null, early: true },
       };
       await addProof(tx, runId, [item]);
       // Its Audit row, in the transaction that records it, before its runner gets it: which runner runs the Job's command.
@@ -307,7 +315,7 @@ export class RunnerChecks {
         details: { runnerId: step.runnerId },
       });
       await this.shown(tx, runId, out);
-      return { runnerId: step.runnerId, requestId: item.requestId, passes, startedAt: now };
+      return { runnerId: step.runnerId, requestId: item.requestId, passes, branch: target.branch, startedAt: now };
     });
     this.host.publish(out);
     if (typeof done !== "object") return { ok: false, error: done ?? CHECK_NOW_REFUSALS.over };
@@ -433,17 +441,21 @@ export class RunnerChecks {
       const [run] = await tx.select({ proof: runs.proof }).from(runs).where(eq(runs.id, runId));
       const check = run?.proof?.find((p): p is JobCheckProof => p.kind === "check" && p.requestId === requestId);
       if (!check || check.at !== null) return false;
+      // The branch the Job publishes, found at another commit than it published: what ran proves nothing about the Job's work.
+      const moved = !!check.expected && reply.error === undefined && reply.sha !== check.expected;
       const passed = reply.error !== undefined ? null : reply.exitCode === 0 && !reply.timedOut;
-      const ran: JobCheckProof = {
-        ...check,
-        sha: reply.sha ?? null,
-        passed,
-        ...(reply.exitCode !== undefined ? { exitCode: reply.exitCode } : {}),
-        ...(reply.timedOut ? { timedOut: true } : {}),
-        ...(reply.error !== undefined ? { error: KNOWN_ERRORS.has(reply.error) ? reply.error : CHECK_REFUSALS.notStarted } : {}),
-        ...(reply.output ? { output: reply.output } : {}),
-        at: new Date().toISOString(),
-      };
+      const ran: JobCheckProof = moved
+        ? { ...check, sha: reply.sha ?? null, passed: null, error: CHECK_MOVED, at: new Date().toISOString() }
+        : {
+            ...check,
+            sha: reply.sha ?? null,
+            passed,
+            ...(reply.exitCode !== undefined ? { exitCode: reply.exitCode } : {}),
+            ...(reply.timedOut ? { timedOut: true } : {}),
+            ...(reply.error !== undefined ? { error: KNOWN_ERRORS.has(reply.error) ? reply.error : CHECK_REFUSALS.notStarted } : {}),
+            ...(reply.output ? { output: reply.output } : {}),
+            at: new Date().toISOString(),
+          };
       await setCheck(tx, runId, requestId, ran);
       await this.shown(tx, runId, out);
       return check.early ? this.tell(tx, runId, ran, out) : true;
@@ -489,10 +501,10 @@ export function earlyText(passes: PassesCheck, check: JobCheckProof): string {
     check.error !== undefined
       ? check.error
       : check.passed
-        ? `passed on commit ${sha} of ${passes.branch}.`
+        ? `passed on commit ${sha} of ${check.branch}.`
         : check.timedOut
-          ? `went past its time limit (${passes.minutes} min) on commit ${sha} of ${passes.branch}.`
-          : `failed (exit code ${check.exitCode ?? 0}) on commit ${sha} of ${passes.branch}.`;
+          ? `went past its time limit (${passes.minutes} min) on commit ${sha} of ${check.branch}.`
+          : `failed (exit code ${check.exitCode ?? 0}) on commit ${sha} of ${check.branch}.`;
   const lines = [`Your check_now: Done when's check \`${passes.command}\` ${check.error !== undefined ? `didn't run. ${what}` : what}`];
   if (check.output) {
     const tag = dataTag();

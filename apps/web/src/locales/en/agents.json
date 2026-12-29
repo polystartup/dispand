@@ -647,6 +647,10 @@
       "command": "Command",
       "repository": "Repository",
       "branch": "Branch",
+      "branchFrom": "Which branch",
+      "named": "A branch you name",
+      "published": "The branch the Job publishes",
+      "publishedHint": "Checked on the commit the Job's own publish_branch sent, never a branch the agent names. A Job that published no branch has nothing to check. Only the published commit counts. When the Job's last publish sent several branches together, the check can't run: name a branch for a stack.",
       "minutes": "Time limit, in minutes",
       "tries": "Tries",
       "triesHint": "From 1 to 6. Each failed check sends the agent back to fix it, until its tries are used up; then you decide."

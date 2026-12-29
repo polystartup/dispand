@@ -293,7 +293,8 @@ const JobRecord = only({
         }),
         // A runner's check, by the runner's name then; its output is content (`LONG`).
         z.strictObject({
-          ...{ kind: z.literal("check"), runnerId: Named("runners").nullable(), repository: CheckRepository, branch: CheckBranch },
+          // Its branch is none ("") when it was to check the branch its Job publishes, and the Job published none.
+          ...{ kind: z.literal("check"), runnerId: Named("runners").nullable(), repository: CheckRepository, branch: z.union([CheckBranch, z.literal("")]) },
           ...{
             sha: z
               .string()
@@ -301,6 +302,12 @@ const JobRecord = only({
               .nullable(),
             passed: z.boolean().nullable(),
           },
+          // A check of the branch its Job publishes: the commit it had to find. Absent from archives written before it.
+          expected: z
+            .string()
+            .regex(/^([0-9a-f]{40}|[0-9a-f]{64})$/)
+            .nullable()
+            .default(null),
           ...{ exitCode: z.int().min(0).max(255).nullable(), timedOut: z.boolean(), error: Short.nullable(), output: Long.nullable() },
           ...{ startedAt: Time, at: Time.nullable() },
           // Its correction loop (`engine/check-tries.ts`): an archive written before it has none.

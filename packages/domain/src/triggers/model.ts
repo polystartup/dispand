@@ -220,12 +220,16 @@ export const PassesCheck = z
   .object({
     command: CheckCommand,
     repository: CheckRepository,
-    branch: CheckBranch,
+    /** A fixed branch; or none, with `published`: the branch the Job publishes (`engine/check-branch.ts`). */
+    branch: CheckBranch.optional(),
+    /** The check runs on the commit the Job's own `publish_branch` recorded, never a branch its agent names. */
+    published: z.literal(true).optional(),
     minutes: z.int().min(CHECK_MINUTES.min).max(CHECK_MINUTES.max).default(CHECK_MINUTES.default),
     /** How many times its agent may finish before its person is asked: each failed check after the first sends a correction turn. */
     tries: z.int().min(CHECK_TRIES.min).max(CHECK_TRIES.max).default(CHECK_TRIES.default),
   })
-  .strict();
+  .strict()
+  .refine((p) => (p.branch === undefined) === (p.published === true), { error: "a branch, or the branch the Job publishes", path: ["branch"] });
 export type PassesCheck = z.infer<typeof PassesCheck>;
 
 /**

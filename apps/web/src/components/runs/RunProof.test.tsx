@@ -57,6 +57,10 @@ test("a runner's check: running, passed, failed with what it wrote, out of time,
           { ...check, sha, passed: false, exitCode: 1, output: "1 test failed", at },
           { ...check, sha, passed: false, timedOut: true, at },
           { ...check, sha: null, passed: null, error: "The check couldn't run: the runner is stopping.", at },
+          // The branch its Job published, gone with its content: the commit alone.
+          { ...check, branch: "", sha, passed: true, exitCode: 0, at },
+          { ...check, branch: "", sha, passed: false, exitCode: 2, at },
+          { ...check, branch: "", sha, passed: false, timedOut: true, at },
         ]}
       />
     </QueryClientProvider>,
@@ -68,6 +72,9 @@ test("a runner's check: running, passed, failed with what it wrote, out of time,
     "The check fails on commit 0123456 of main (exit code 1)",
     "The check ran out of time on commit 0123456 of main",
     "The check couldn't run: the runner is stopping.",
+    "The check passes on commit 0123456",
+    "The check fails on commit 0123456 (exit code 2)",
+    "The check ran out of time on commit 0123456",
   ]);
   expect(within(items[2]!).getByText("1 test failed").closest("details")).toBeTruthy();
 });
