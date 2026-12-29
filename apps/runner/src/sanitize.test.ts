@@ -61,6 +61,18 @@ const cases: Record<HarnessEvent["type"], unknown> = {
   "outputs-accepted": { type: "outputs-accepted", values: { summary: huge } },
   result: { type: "result", text: huge },
   error: { type: "error", message: huge },
+  helper: {
+    type: "helper",
+    helperId: bad(300),
+    parentId: bad(300),
+    status: "running",
+    description: huge,
+    prompt: huge,
+    toolCalls: 1e15,
+    durationMs: -3,
+    usage: Array.from({ length: 9 }, () => ({ model: bad(300), input: -1, cacheRead: Number.NaN, cacheWrite: 2, cacheWrite1h: 5, output: 1.5 })),
+  },
+  "helper-text": { type: "helper-text", helperId: bad(300), text: huge },
 };
 const more: [string, unknown][] = [
   [

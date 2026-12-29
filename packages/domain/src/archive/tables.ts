@@ -97,6 +97,8 @@ export const TABLES: Record<string, Place[]> = {
   page_request_stops: stays("A stop is of the requests that stay; the page's new ones are the person's to stop again"),
   job_narrowings: stays("A running Job that holds private code, for its sessions' network: nothing runs while a workspace moves, and a Job's ended"),
   job_repositories: stays("What a running Job opened for its Git gateway: nothing runs while a workspace moves, and a Job's ended"),
+  // shortcut: a Job's helpers stay behind when its workspace moves; carry them in its history once anyone asks.
+  job_helpers: stays("A Job's helpers, for its page: their cost is in its spending, which goes, and their Audit rows go too"),
   staged_pushes: stays("A running Job's push waiting for publish_branch: nothing runs while a workspace moves, and a Job's ended"),
   published_branches: stays("Which branches Dispand published with a tool: on the new install, an agent publishes a branch of its own again"),
   memories: [

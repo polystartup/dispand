@@ -1146,3 +1146,14 @@ test("a file's name is one any system keeps", () => {
   expect(decodeURIComponent(encodeURIComponent(long))).toBe(long);
   expect(Buffer.byteLength(fileName("𠮷".repeat(80), at))).toBe(255);
 });
+
+test("a helper an Audit row names leaves its id behind: the export opens", async () => {
+  await context.db.execute(sql`insert into ${db.audit} (id, workspace_id, owner_id, actor, action, resource_type, resource_id, result, details)
+    values ('aud_01HELPERAUDIT0000000000000', ${context.workspaceId}, ${context.ownerId}, '{"type":"scheduler"}', 'helper.started', 'job',
+      'run_01HELPERAUDIT0000000000000', 'ok', '{"helperId":"hlp_01HELPERAUDIT0000000000000"}')`);
+  await confirmed(context);
+  const read = await opened(await bytesOf((await start(context)).body));
+  if (!read.ok) throw new Error(JSON.stringify(read.problems));
+  const row = (await all(read.model.audit)).find((r) => r.action === "helper.started");
+  expect(row?.details).toMatchObject({ helperId: expect.stringMatching(/^x[1-9]\d*$/) });
+});

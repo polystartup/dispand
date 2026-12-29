@@ -88,6 +88,10 @@
       "asked": "Agent consulted",
       "ended": "Consult ended"
     },
+    "helper": {
+      "started": "Helper started",
+      "ended": "Helper ended"
+    },
     "conversation": {
       "setupPostponed": "Setup taken out of the Inbox",
       "shared": "Conversation shared with the workspace",
@@ -317,6 +321,7 @@
     "memoryId": "Memory",
     "attachmentId": "File",
     "stagedPushId": "Staged push",
+    "helperId": "Helper",
     "replacedPushId": "Replaced staged push",
     "setupStepId": "Setup step",
     "grantId": "Grant",
@@ -490,6 +495,7 @@
     "checkpoint": "Checkpoints",
     "question": "Questions and Approvals",
     "consult": "Consults",
+    "helper": "Helpers",
     "conversation": "Conversations",
     "platform": "Dispand tool calls",
     "tool": "Tool actions",

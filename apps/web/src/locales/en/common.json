@@ -39,7 +39,8 @@
     "noAnswer": "no answer",
     "ended": "ended",
     "paused": "paused",
-    "refused": "refused"
+    "refused": "refused",
+    "stopped": "stopped"
   },
   "duration": {
     "hours": "{{hours}} h {{minutes}} min",

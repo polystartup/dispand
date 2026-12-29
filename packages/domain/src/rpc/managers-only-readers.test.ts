@@ -154,7 +154,7 @@ const OTHERS: Record<string, string[]> = {
       "access moved agentUpdated instructions start sendChat addContext setChatSelection steerQueued editQueued removeQueued interruptChat stop goOn changeDeadline",
     ),
     ...paths("runs", "share unshare list conversations failures acknowledge"),
-    ...paths("jobs", "start def consults list get did rerun continueOnSubscription continuePastPlanLimit"),
+    ...paths("jobs", "start def consults helpers list get did rerun continueOnSubscription continuePastPlanLimit"),
     ...paths("cases", "keep list forJob delete run results"),
     ...paths("notes", "list markRead"),
     ...paths("artifacts", "get consent setConsent"),

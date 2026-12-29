@@ -63,6 +63,7 @@ test.each([
   expect(options).not.toHaveProperty("strictMcpConfig");
   expect(options.systemPrompt).toEqual({ type: "preset", preset: "claude_code", append: start.systemPrompt });
   expect(options.includePartialMessages).toBe(true);
+  expect(options.forwardSubagentText).toBe(true);
   expect(options.mcpServers).toBe(given.sdkServers);
   expect(options.canUseTool).toBe(given.canUseTool);
   expect(options.hooks).toEqual({ PreToolUse: [{ hooks: [given.hook] }] });

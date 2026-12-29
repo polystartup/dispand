@@ -59,6 +59,9 @@ export const AUDIT_ACTIONS = [
   "question.unanswered",
   "consult.asked",
   "consult.ended",
+  // A helper a Job's CLI started inside its session, and its end (`engine/helpers.ts`): its id and how it ended, never what it was asked or wrote.
+  "helper.started",
+  "helper.ended",
   "conversation.shared",
   "conversation.unshared",
   "conversation.stepTicked",
@@ -317,6 +320,8 @@ export const AuditDetails = z
     memoryId: id,
     /** A file a Job read (`files_read`). */
     attachmentId: id,
+    /** A Job's helper (`helper.started`, `helper.ended`), by Dispand's id for it. */
+    helperId: id,
     /** A push a Job staged (`tool.pushStaged`), and the one it replaced for the same branch. */
     stagedPushId: id,
     replacedPushId: id,

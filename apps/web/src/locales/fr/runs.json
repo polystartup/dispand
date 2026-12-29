@@ -1,6 +1,17 @@
 {
   "consults": "Consultations",
   "files": "Fichiers",
+  "helpers": {
+    "title": "Assistants",
+    "heading_one": "Assistant ({{count}})",
+    "heading_other": "Assistants ({{count}})",
+    "about": "Lancés par la CLI de l’agent dans ce Job : mêmes outils, approbations et budget. Leur coût, {{cost}}, fait partie de celui du Job.",
+    "untitled": "Assistant",
+    "toolCalls_one": "{{count}} appel d’outil",
+    "toolCalls_other": "{{count}} appels d’outils",
+    "asked": "Demandé",
+    "wrote": "Ce qu’il a écrit"
+  },
   "consultedBy": "Consulté par {{agent}}",
   "consulted": "Agent consulté : {{agent}}",
   "openJob": "Ouvrir son Job",

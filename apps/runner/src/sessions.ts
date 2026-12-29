@@ -240,6 +240,8 @@ export const TOKEN_SHOWN = {
 export function outgoing(event: HarnessEvent, tokens: (string | undefined)[], refuse: (questionId: string) => void): HarnessEvent | undefined {
   const known = tokens.filter((t): t is string => !!t);
   if (event.type === "tool" && event.args) return { ...event, args: redact(event.args, known) };
+  // What a helper was asked is its `Agent` call's arguments, and it may write them again.
+  if (event.type === "helper" || event.type === "helper-text") return redact(event, known);
   if (event.type !== "question" || event.payload.kind !== "permission") return event;
   if (JSON.stringify(redact(event.payload, known)) === JSON.stringify(event.payload)) return event;
   refuse(event.questionId);

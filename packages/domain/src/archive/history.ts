@@ -1202,6 +1202,8 @@ const DETAIL_IDS = {
   /** So do its staged pushes (`tables.ts`). */
   stagedPushId: Gone.optional(),
   replacedPushId: Gone.optional(),
+  /** So do its helpers (`tables.ts`). */
+  helperId: Gone.optional(),
   agentId: Named("agents").optional(),
   harnessId: Named("harnesses").optional(),
   runnerId: Named("runners").optional(),

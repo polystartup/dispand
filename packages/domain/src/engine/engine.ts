@@ -72,6 +72,7 @@ import {
 } from "../db/schema.ts";
 import { PendingAction } from "../db/jsonb.ts";
 import { newId } from "../ids.ts";
+import { helperEvent, helpersStopped } from "./helpers.ts";
 import { errorKind, logError } from "../log.ts";
 import type { DataEvents } from "../data/events.ts";
 import { uncertainCalls } from "../tools/effects.ts";
@@ -2152,11 +2153,13 @@ export class Engine {
         return null;
       }
       annotate({ "dispand.job.id": step.runId, "dispand.step.id": step.id });
-      // Any event but words (and receipts, which say nothing of the reply) ends the step's messages: their parts fold into their text, under the step's row written above.
-      if (event.type !== "text" && event.type !== "received") {
+      // Any event but words (and receipts and helpers' reports, which say nothing of the reply) ends the step's messages: their parts fold into their text, under the step's row written above.
+      if (event.type !== "text" && event.type !== "received" && event.type !== "helper" && event.type !== "helper-text") {
         await foldParts(tx, step.id);
         this.streamed.delete(step.id);
       }
+      // Its helpers end with the session, whatever became of its step (`helpers.ts`).
+      if (event.type === "session-ended") await helpersStopped(tx, step);
       const next = await this.apply(tx, step, event, out, from.runnerId === CLOUD_SOURCE);
       tell = await this.toldToEnd(tx, sessionId, from.runnerId, event);
       return { step, next };
@@ -2982,6 +2985,8 @@ export class Engine {
   private async apply(tx: Tx, step: StepRow, event: CloudEvent, out: Out[], own = false): Promise<"advance" | "resume" | "wake" | "limits" | "stop" | null> {
     // What a session's calls used counts whatever became of its step: its outputs may have completed it first.
     if (event.type === "usage") return this.meterUsage(tx, step, event);
+    // A helper's report, whatever became of its step: its end may come after it.
+    if (event.type === "helper" || event.type === "helper-text") return helperEvent(tx, step, event);
     // A closed step keeps its transcript and questions, but for a CLI's words after its outputs (`lateAnswer`); a turn a wait cut too.
     if ((!OPEN_STEP.includes(step.status) && !lateAnswer(step, event)) || (await cutByWait(tx, step, event))) return null;
     switch (event.type) {

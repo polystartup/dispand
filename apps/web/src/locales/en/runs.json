@@ -1,6 +1,17 @@
 {
   "consults": "Consults",
   "files": "Files",
+  "helpers": {
+    "title": "Helpers",
+    "heading_one": "Helper ({{count}})",
+    "heading_other": "Helpers ({{count}})",
+    "about": "Started by the agent's CLI inside this Job: same tools, approvals and budget. Their cost, {{cost}}, is part of the Job's.",
+    "untitled": "Helper",
+    "toolCalls_one": "{{count}} tool call",
+    "toolCalls_other": "{{count}} tool calls",
+    "asked": "Asked",
+    "wrote": "What it wrote"
+  },
   "consultedBy": "Consulted by {{agent}}",
   "consulted": "Consulted {{agent}}",
   "openJob": "Open its Job",

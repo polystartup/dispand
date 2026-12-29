@@ -27,6 +27,7 @@ const TABLES = [
   "attachments",
   "attachmentTexts",
   "setupSteps",
+  "jobHelpers",
 ];
 const COLUMNS = ["def", "snapshot", "trigger", "cause", "error", "remembered"];
 
@@ -93,6 +94,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/jobs/did.ts", COUNTS],
   ["packages/domain/src/jobs/counts.ts", RULE],
   ["packages/domain/src/jobs/failures.ts", RULE],
+  ["packages/domain/src/jobs/helpers.ts", "reads the helpers of the one Job its caller (`jobs.helpers`) found with `readableRun`"],
   ["packages/domain/src/jobs/procedures.ts", RULE],
   ["packages/domain/src/jobs/show.ts", RULE],
   ["packages/domain/src/models/resolve.ts", COUNTS],

@@ -47,6 +47,7 @@ Select a Job to open its page. It shows:
 - "Outcome unknown", for each tool action whose answer was lost: the action, the tool and when. It may or may not have happened, such as a mail that may have been sent, so check the service before doing it again. Actions that only read get no such line. Until it is settled, the agent can't make that same call again: it checks the service itself, or asks you. In your Inbox, answer **It happened**, **It didn't happen: do it again** (the agent may make it once more, asking for approval as usual; nothing runs by itself) or **Don't do it again**. A Tool step of a workflow waits for that answer: "do it again" makes its call once more, and the other two fail the step and the workflow. If the tool's address or account changed since, it isn't made again: you are asked once more, with only **It happened** and **Don't do it again**;
 - **What it did**: in each table, the rows created, changed and deleted, each tool action with how often it ran and how it ended, the questions and approvals it asked and how they were answered, memory written, files handed over in its chat, consults and refused calls. See [What it did](#what-it-did);
 - **Consults** and **Consulted by**, each with **Open its Job**;
+- **Helpers**, on Claude Code: the helpers the agent's CLI started inside the Job (its subagents). See [Helpers](#helpers);
 - **Files**, the files the Job handed over, each with **Download**. See [Files agents hand over](../data/files.md#files-agents-hand-over);
 - **Keep as a case**, on a Job started by a poll, a webhook or a table change. See [Cases](#cases);
 - the steps, each with **Outputs**, **System prompt**, a **Transcript** and **Questions**. A step that asked a person shows who it asked, and how many hops it went through.
@@ -62,6 +63,14 @@ When a Job finishes having changed nothing (a file it handed over counts as a ch
 In a chat, you can ask Stem what a Job did, such as "what did last night's Job do": it reads the same counts.
 
 A Job that started before the Audit period of your [retention](../workspace/retention.md) settings says that not all of what it did is kept.
+
+### Helpers
+
+On Claude Code, the agent can start helpers: subagents that work on part of the Job inside its session. A helper is part of its Job, not an agent of your workspace. It uses the Job's tools and asks the same approvals, its network is the Job's, and its cost counts in the Job's spending and budget. It ends with the Job.
+
+The Job page lists them under **Helpers**, each with its state (**Running**, **Succeeded**, **Failed** or **Stopped**), what it was started for, how long it took, its model, how many tool calls it made and what it cost. A helper that another helper started is listed under it. Open a helper to read what it was asked (its first 8,000 characters) and the end of what it wrote (its last 20,000). Everyone who can read the Job can read its helpers. Audit has a row when each helper starts and ends, never what it was asked or wrote. A helper still running when its session or its Job ends shows as **Stopped**. A Job keeps its first 100 helpers; later ones aren't listed.
+
+When your [retention](../workspace/retention.md) settings remove a Job's content, its helpers go with it.
 
 A Job that belongs to someone else opens read-only: "Read-only: this run belongs to {name}."
 
