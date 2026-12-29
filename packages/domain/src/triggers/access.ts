@@ -1,5 +1,5 @@
-import { and, eq, exists, inArray, ne, or, type SQL, sql } from "drizzle-orm";
-import { accessible, type Caller } from "../access/check.ts";
+import { and, eq, exists, inArray, or, type SQL, sql } from "drizzle-orm";
+import { accessible, type Caller, everyone, restricted } from "../access/check.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, type TriggerAccess, triggers } from "../db/schema.ts";
 import { hasRole } from "../workspace/authorize.ts";
@@ -47,10 +47,7 @@ const onAgent = (db: Db | Tx, condition: SQL | undefined) =>
  * Once they left, it fires nothing, and stays until they are back or it is deleted.
  */
 export const standing = (db: Db | Tx): SQL =>
-  or(
-    eq(triggers.access, "workspace"),
-    hasRole(db, triggers.ownerId, sql`(select ${agents.workspaceId} from ${agents} where ${agents.id} = ${triggers.agentId})`),
-  )!;
+  or(everyone("trigger"), hasRole(db, triggers.ownerId, sql`(select ${agents.workspaceId} from ${agents} where ${agents.id} = ${triggers.agentId})`))!;
 
 /** `standing`, of one trigger. */
 export async function stands(db: Db | Tx, trigger: { id: string; access: TriggerAccess }): Promise<boolean> {
@@ -70,7 +67,7 @@ export const recordedName = (trigger: { name: string; access: string }) => (trig
 /** What a record that names no trigger keeps of a private one, so that it stays its owner's if the trigger is deleted (`openTriggers`, `audit/list.ts`). */
 export const recordedPrivate = (trigger: { access: string }) => (trigger.access === "workspace" ? {} : { triggerName: PRIVATE_NAME });
 /** `recordedName`, in a query. */
-export const recordedNameSql = sql<string>`case when ${triggers.access} = 'workspace' then ${triggers.name} else ${PRIVATE_NAME} end`;
+export const recordedNameSql = sql<string>`case when ${everyone("trigger")} then ${triggers.name} else ${PRIVATE_NAME} end`;
 
 /** A trigger's name as `reader` is told it. */
 export const nameFor = (reader: TriggerReader) => sql<string>`case when ${openTrigger(reader)} then ${triggers.name} else ${PRIVATE_NAME} end`;
@@ -96,7 +93,7 @@ export const PRIVATE_AGENT = "Private agent";
 /** An agent's name for a record others read (the Audit, what its calls cost, its deleted Jobs). */
 export const recordedAgentName = (agent: { name: string; access: string }) => (agent.access === "workspace" ? agent.name : PRIVATE_AGENT);
 /** `recordedAgentName`, in a query; null where there is no agent. `PRIVATE_AGENT` in its text: as a parameter, a list couldn't be ordered by it. */
-export const recordedAgentNameSql = sql<string>`case when ${agents.access} <> 'workspace' then 'Private agent' else ${agents.name} end`;
+export const recordedAgentNameSql = sql<string>`case when ${restricted("agent")} then 'Private agent' else ${agents.name} end`;
 
 /** An agent's name as `reader` is told it; null where there is no agent. */
 export const agentNameFor = (reader: TriggerReader) =>
@@ -107,7 +104,7 @@ export const privateAgents = ({ db, ...reader }: TriggerReader, workspaceId: str
   db
     .select({ id: agents.id, name: agents.name, ownerId: agents.ownerId, open: sql<boolean>`(${openAgent({ db, ...reader })}) is true` })
     .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), ne(agents.access, "workspace")))
+    .where(and(eq(agents.workspaceId, workspaceId), restricted("agent")))
     .orderBy(agents.createdAt, agents.id);
 
 /** Whether the agent is private now, whoever asks. */
@@ -116,5 +113,5 @@ export const isPrivate = async (db: Db | Tx, agentId: string): Promise<boolean> 
     await db
       .select({ id: agents.id })
       .from(agents)
-      .where(and(eq(agents.id, agentId), ne(agents.access, "workspace")))
+      .where(and(eq(agents.id, agentId), restricted("agent")))
   ).length > 0;

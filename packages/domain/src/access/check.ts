@@ -35,6 +35,20 @@ const KINDS = {
 /** The kinds this check covers so far: the others still keep their own (`access/readers.test.ts`). */
 export type CheckedKind = keyof typeof KINDS;
 
+/**
+ * Whether everyone who can open the workspace may view an item of `kind`: Workspace, or Custom with everyone on its list.
+ * What its name, its counts and what others may use of it go by. No db: it embeds in any statement.
+ */
+export function everyone(kind: CheckedKind): SQL {
+  const { table, workspaceId } = KINDS[kind];
+  // Literals, no parameters: the same text twice in one statement (a `select distinct` ordered by it) is one expression.
+  const listed = sql`exists (select 1 from ${accessGrants} where ${accessGrants.workspaceId} = ${workspaceId} and ${accessGrants.itemType} = ${sql.raw(`'${kind}'`)} and ${accessGrants.itemId} = ${table.id} and ${accessGrants.everyone})`;
+  return sql`(${table.access} = 'workspace' or (${table.access} = 'custom' and ${listed}))`;
+}
+
+/** Restricted: not everyone may view it (`everyone`). */
+export const restricted = (kind: CheckedKind): SQL => not(everyone(kind));
+
 const above = (level: AccessLevel, than: AccessLevel) => ACCESS_LEVELS.indexOf(level) > ACCESS_LEVELS.indexOf(than);
 
 /**

@@ -1,3 +1,4 @@
+import { everyone } from "../access/check.ts";
 import { call, ORPCError } from "@orpc/server";
 import { and, asc, eq } from "drizzle-orm";
 import { agents as agentProcedures, READ_FIELDS } from "../agents/procedures.ts";
@@ -33,7 +34,7 @@ export async function toolOffers(db: Db, workspaceId: string, pluginId: string, 
   const following = await db
     .select({ id: agents.id, name: agents.name, template: agents.pluginComponent })
     .from(agents)
-    .where(and(eq(agents.pluginId, pluginId), eq(agents.workspaceId, workspaceId), eq(agents.access, "workspace")))
+    .where(and(eq(agents.pluginId, pluginId), eq(agents.workspaceId, workspaceId), everyone("agent")))
     .orderBy(asc(agents.name), asc(agents.id));
   // A tool by its exact name, as setup resolves it: a catalog id and a server may differ by case alone.
   const asks = (template: string | null, tool: string) =>

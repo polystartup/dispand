@@ -1,3 +1,4 @@
+import { everyone } from "../access/check.ts";
 import { ORPCError } from "@orpc/server";
 import { JOB_SERVER_NAME, storable } from "@dispand/runner-protocol";
 import { randomBytes } from "node:crypto";
@@ -1810,7 +1811,7 @@ async function beforesOf(db: Db, workspaceId: string, items: ProposalItem[], rea
       ? await db
           .select({ ...getTableColumns(agents), dataTables: tableScope })
           .from(agents)
-          .where(and(inArray(agents.id, updated), eq(agents.workspaceId, workspaceId), reader ? openAgent(reader) : eq(agents.access, "workspace")))
+          .where(and(inArray(agents.id, updated), eq(agents.workspaceId, workspaceId), reader ? openAgent(reader) : everyone("agent")))
       : []
     ).map((a) => [a.id, a]),
   );
@@ -1823,7 +1824,7 @@ async function beforesOf(db: Db, workspaceId: string, items: ProposalItem[], rea
           .select({ ...Object.fromEntries(TRIGGER_BEFORE_KEYS.map((k) => [k, triggers[k]])), id: triggers.id })
           .from(triggers)
           .innerJoin(agents, eq(agents.id, triggers.agentId))
-          .where(and(inArray(triggers.id, retimed), eq(agents.workspaceId, workspaceId), reader ? openTrigger(reader) : eq(triggers.access, "workspace")))
+          .where(and(inArray(triggers.id, retimed), eq(agents.workspaceId, workspaceId), reader ? openTrigger(reader) : everyone("trigger")))
       : []
     ).map((t) => [t.id, t as Record<string, unknown>]),
   );
@@ -2290,7 +2291,7 @@ export async function itemsView(
         .select({
           id: triggers.id,
           name: triggersOf ? nameFor(triggersOf) : recordedNameSql,
-          agent: sql<string | null>`case when ${triggersOf ? openTrigger(triggersOf) : eq(triggers.access, "workspace")} then ${agents.name} end`,
+          agent: sql<string | null>`case when ${triggersOf ? openTrigger(triggersOf) : everyone("trigger")} then ${agents.name} end`,
         })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))

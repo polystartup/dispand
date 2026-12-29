@@ -1,3 +1,4 @@
+import { everyone } from "../access/check.ts";
 import { and, asc, eq, exists, or, inArray, isNull, not, notInArray, type SQL, sql } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
@@ -111,7 +112,7 @@ export const timelineRead: PageRead = {
       const { within, known } = await reachOf(tx, tableCaller(context), context.given as string[] | "all", [tableId]);
       if (!within || !known) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
       const readable = and(visibleJobs({ ...context, db: tx, job: undefined }), isNull(runs.conversationId), not(runs.managersOnly));
-      const shownTrigger = and(eq(agents.workspaceId, context.access.workspaceId), eq(triggers.access, "workspace"), eq(agents.access, "workspace"));
+      const shownTrigger = and(eq(agents.workspaceId, context.access.workspaceId), everyone("trigger"), everyone("agent"));
       const ofRow = and(eq(events.tableId, tableId), eq(events.rowId, rowId));
       const told = and(shownTrigger, await openLists(tx, context, context.given as TableScope, shownTrigger));
       const changes = await tx

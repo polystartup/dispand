@@ -1,5 +1,6 @@
+import { restricted } from "../access/check.ts";
 import { ORPCError } from "@orpc/server";
-import { and, count, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, count, eq, inArray, sql } from "drizzle-orm";
 import { calledBy } from "../audit/record.ts";
 import { refuseChange } from "../data/managers-only.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -37,7 +38,7 @@ const listsPrivate = (db: Db | Tx, agentId: string) =>
     .select({ id: agentConsults.consultedId })
     .from(agentConsults)
     .innerJoin(agents, eq(agents.id, agentConsults.consultedId))
-    .where(and(eq(agentConsults.agentId, agentId), ne(agents.access, "workspace")));
+    .where(and(eq(agentConsults.agentId, agentId), restricted("agent")));
 
 /**
  * What opening the agent shows and drops: whether it has memory, how many of its consults that wait end, and whether `readerId`, who opens it, has

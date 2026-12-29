@@ -1,5 +1,6 @@
+import { restricted } from "../access/check.ts";
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import { z } from "zod";
 import { agents, BUDGET_PERIODS, runs, spendingCalls, spendingLimits, stepRuns, triggers } from "../db/schema.ts";
@@ -115,7 +116,7 @@ async function privateTriggers(context: InitialContext & Admitted) {
         .select({ id: triggers.id, name: triggers.name })
         .from(triggers)
         .innerJoin(agents, eq(agents.id, triggers.agentId))
-        .where(and(eq(agents.workspaceId, access.workspaceId), ne(triggers.access, "workspace"), openTrigger(triggerReader(context))))
+        .where(and(eq(agents.workspaceId, access.workspaceId), restricted("trigger"), openTrigger(triggerReader(context))))
     ).map((t) => [t.id, t.name]),
   );
   const told = <T extends object>(rows: T[]): T[] =>

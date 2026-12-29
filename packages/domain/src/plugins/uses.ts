@@ -1,3 +1,4 @@
+import { everyone } from "../access/check.ts";
 import { and, asc, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -94,7 +95,7 @@ export async function pluginUses(db: Db | Tx, workspaceId: string, pluginId: str
   const agentCols = { id: agents.id, name: agents.name, ownerId: agents.ownerId, pluginId: agents.pluginId, extraInstructions: agents.extraInstructions };
 
   // Someone's private agent or trigger is its owner's alone to read and change, and follows no update.
-  const open = eq(agents.access, "workspace");
+  const open = everyone("agent");
   // Agents: by their skill packages, tools, tables and consults.
   if (skillIds.length)
     for (const r of await db
@@ -154,7 +155,7 @@ export async function pluginUses(db: Db | Tx, workspaceId: string, pluginId: str
     })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
-    .where(and(eq(agents.workspaceId, workspaceId), eq(triggers.access, "workspace")));
+    .where(and(eq(agents.workspaceId, workspaceId), everyone("trigger")));
   for (const t of triggerRows) {
     if (agentIds.includes(t.agentId)) add(`agent:${t.agentId}`, "trigger", t, "agentId");
     if (t.config.kind === "poll" && toolIds.includes(t.config.toolId)) add(`tool:${t.config.toolId}`, "trigger", t, "config.toolId");

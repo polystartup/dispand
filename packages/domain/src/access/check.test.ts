@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { accessGrants, ACCESS_LEVELS, agents, runs, teamMembers, teams, user, workspaceMembers } from "../db/schema.ts";
 import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
-import { accessible, type Caller } from "./check.ts";
+import { accessible, type Caller, everyone, restricted } from "./check.ts";
 
 // Who has which level on an item: Workspace gives everyone what its kind gives and its owner the rest, Private its owner
 // alone, Custom its owner and its list. Readers stop at View, and a gone owner's open item is the organization owner's.
@@ -132,4 +132,19 @@ test("access check › a Job has what its person has, read when used", async () 
   expect(await s.levels(id, job)).toEqual(["view"]);
   await s.db.update(runs).set({ ownerId: "rae" }).where(eq(runs.id, "run_1"));
   expect(await s.levels(id, job)).toEqual([]);
+});
+
+test("access check › everyone sees a Workspace agent and a Custom one that lists everyone; the rest is restricted", async () => {
+  const s = await setup();
+  const [open, closed, listed, named] = [
+    await s.agent("pat", "workspace"),
+    await s.agent("pat", "private"),
+    await s.agent("pat", "custom"),
+    await s.agent("pat", "custom"),
+  ];
+  await s.grant(listed, { everyone: true }, "view");
+  await s.grant(named, { userId: "sam" }, "manage");
+  const ids = async (where: typeof everyone) => (await s.db.select({ id: agents.id }).from(agents).where(where("agent"))).map((a) => a.id).sort();
+  expect(await ids(everyone)).toEqual([listed, open].sort());
+  expect(await ids(restricted)).toEqual([closed, named].sort());
 });

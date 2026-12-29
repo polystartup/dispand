@@ -1,3 +1,4 @@
+import { everyone } from "../access/check.ts";
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -60,7 +61,7 @@ export async function missingTable(db: Db, workspaceId: string, powers: Powers):
 /** The agents whose triggers, turned on now, wait for a change of rows that powers can make: what each of `given` starts (`PageShown`). */
 export async function startedBy(db: Db, workspaceId: string, given: Powers[]): Promise<PageShown[]> {
   const waiting = await db
-    .select({ agentId: triggers.agentId, config: triggers.config, table: tableMark, open: sql<boolean>`${triggers.access} = 'workspace'` })
+    .select({ agentId: triggers.agentId, config: triggers.config, table: tableMark, open: sql<boolean>`${everyone("trigger")}` })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
     .leftJoin(tables, eq(tables.id, sql`${triggers.config}->>'tableId'`))

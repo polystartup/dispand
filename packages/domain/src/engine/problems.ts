@@ -1,3 +1,4 @@
+import { everyone } from "../access/check.ts";
 import { cliTooOld, SessionStart, TEXT } from "@dispand/runner-protocol";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
@@ -111,7 +112,7 @@ async function presentAgents(db: Db | Tx, workspaceId: string, ids: string[]): P
   const rows = await db
     .select({ id: agents.id })
     .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, ids), eq(agents.access, "workspace")));
+    .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, ids), everyone("agent")));
   return new Set(rows.map((r) => r.id));
 }
 

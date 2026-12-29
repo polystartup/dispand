@@ -1,3 +1,4 @@
+import { everyone } from "../access/check.ts";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, triggers } from "../db/schema.ts";
@@ -12,7 +13,7 @@ const isChat = sql`${triggers.config}->>'placement' = 'chat'`;
 
 /** The chat a person opens on an agent: its oldest chat trigger that is on and anyone's to open, or on a private agent, its owner's. It may have others. */
 export function firstChatTrigger(db: Db | Tx, agentId: string | typeof agents.id, privateTo?: string) {
-  const open = privateTo === undefined ? eq(triggers.access, "workspace") : and(eq(triggers.access, "private"), eq(triggers.ownerId, privateTo));
+  const open = privateTo === undefined ? everyone("trigger") : and(eq(triggers.access, "private"), eq(triggers.ownerId, privateTo));
   return db
     .select({ id: triggers.id })
     .from(triggers)

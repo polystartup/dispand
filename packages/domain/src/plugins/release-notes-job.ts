@@ -1,3 +1,4 @@
+import { everyone } from "../access/check.ts";
 import { createHash } from "node:crypto";
 import { canonical } from "../platform/approvals.ts";
 import { canonicalHash } from "../platform/approvals.ts";
@@ -371,14 +372,14 @@ export async function draftFix(app: App, job: JobIdentity, input: unknown, tools
 /** A use's input for its tool, as it is now: an agent's whole fields, a trigger's id, a workflow's name and definition; null once gone, or someone's private one. */
 async function currentOf(db: App["db"], kind: (typeof EDITABLE)[number], id: string): Promise<{ input: Record<string, unknown>; follows?: boolean } | null> {
   if (kind === "agent") {
-    const [row] = await agentsWithTables(db).where(and(eq(agents.id, id), eq(agents.access, "workspace")));
+    const [row] = await agentsWithTables(db).where(and(eq(agents.id, id), everyone("agent")));
     return row ? { input: { id, ...(await agentValues(db, row)) }, follows: row.pluginId !== null } : null;
   }
   if (kind === "trigger") {
     const [t] = await db
       .select({ instructions: triggers.instructions })
       .from(triggers)
-      .where(and(eq(triggers.id, id), eq(triggers.access, "workspace")));
+      .where(and(eq(triggers.id, id), everyone("trigger")));
     return t ? { input: { id, instructions: t.instructions ?? "" } } : null;
   }
   const w = await workflowOf(db, id);

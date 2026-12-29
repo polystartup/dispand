@@ -1,3 +1,4 @@
+import { everyone } from "../access/check.ts";
 import { and, eq, exists, isNull, ne, or, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
@@ -32,7 +33,7 @@ export async function pollableActions(db: Db | Tx, workspaceId: string, toolId: 
   const owned = await db
     .select({ id: agents.id, name: agents.name })
     .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), or(eq(agents.access, "workspace"), agentId === undefined ? undefined : eq(agents.id, agentId))));
+    .where(and(eq(agents.workspaceId, workspaceId), or(everyone("agent"), agentId === undefined ? undefined : eq(agents.id, agentId))));
   // Under strict permissions, only the grants that still hold, as in its Jobs.
   const chosen = await unaskedByAgent(db, workspaceId, tool);
   const holders: { name: string; unasked: string[] }[] = [];

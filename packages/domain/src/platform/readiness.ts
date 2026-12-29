@@ -1,3 +1,4 @@
+import { everyone } from "../access/check.ts";
 import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { openAgent } from "../triggers/access.ts";
@@ -277,7 +278,7 @@ function appliedItems(applied: Pick<typeof proposals.$inferSelect, "id" | "items
 async function keepOpen(db: ReadinessApp["db"], setups: { agentIds: Set<string> }[], personIds: string[]): Promise<void> {
   const agentIds = setups.flatMap((s) => [...s.agentIds]);
   if (!agentIds.length) return;
-  const open = or(eq(agents.access, "workspace"), ...personIds.map((ownerId) => openAgent({ db, ownerId })));
+  const open = or(everyone("agent"), ...personIds.map((ownerId) => openAgent({ db, ownerId })));
   const rows = await db
     .select({ id: agents.id })
     .from(agents)
