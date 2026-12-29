@@ -25,7 +25,7 @@ import {
   type Writer,
 } from "../spending/procedures.ts";
 import type { Change } from "../spending/settings.ts";
-import { manages } from "../workspace/authorize.ts";
+import { can } from "../workspace/permissions.ts";
 import type { ActPage, PageAct } from "./acts.ts";
 import { inReach, manageable } from "./agent-acts.ts";
 import type { PageRead } from "./reads.ts";
@@ -97,7 +97,7 @@ async function setting(
     first,
     check: async (tx, made) => {
       await page.hold(tx);
-      if (!(await manages(tx, workspaceId, context.actorId))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
+      if (!(await can(tx, workspaceId, context.actorId, "budgets"))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
       if ("agentId" in made) await inReach(tx, workspaceId, made.agentId);
       if (canonical(made.before) !== canonical(before)) throw new ORPCError("CONFLICT", message("pages.spendingMoved"));
       const kind =

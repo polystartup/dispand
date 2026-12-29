@@ -16,7 +16,7 @@ const ASKS = /(===|!==) "manager"|"manager" (===|!==)|\bmanages\(|\bisManager\(|
 
 const TABLES = "a managers-only table or run: the manager role until such tables take access lists";
 const ROUTING = "who is told or asked (notices, stuck items, the addressee), which follows the permission it is about in a later change";
-const PAGES = "a page's or a proposal's manager rights, which take the permission of each power and item in a later change";
+const PROPOSALS = "a proposal's manager rights, which take the permission of each item in a later change";
 const ROLE = "the role itself, as the rules on people read it";
 
 const EXCUSED: Record<string, [number, string]> = {
@@ -28,22 +28,11 @@ const EXCUSED: Record<string, [number, string]> = {
   "engine/consults.ts": [1, TABLES],
   "engine/discovery.ts": [1, ROUTING],
   "engine/routing.ts": [1, ROUTING],
-  "pages/agent-acts.ts": [1, PAGES],
-  "pages/budget-acts.ts": [1, PAGES],
-  "pages/build.ts": [1, PAGES],
-  "pages/invite-acts.ts": [1, PAGES],
-  "pages/people-acts.ts": [1, PAGES],
-  "pages/plugin-acts.ts": [1, PAGES],
-  "pages/tool-acts.ts": [1, PAGES],
-  "pages/use.ts": [1, PAGES],
-  "pages/versions.ts": [2, PAGES],
-  "platform/manager-steps.ts": [2, PAGES],
-  "platform/proposals.ts": [3, PAGES],
+  "platform/manager-steps.ts": [2, PROPOSALS],
+  "platform/proposals.ts": [2, PROPOSALS],
   "platform/setup-inbox.ts": [1, ROUTING],
   "plugins/from-template.ts": [1, TABLES],
-  "questions/answer.ts": [1, PAGES],
   "questions/procedures.ts": [1, ROUTING],
-  "questions/receive.ts": [1, PAGES],
   "questions/stuck.ts": [4, ROUTING],
   "questions/waiting.ts": [1, TABLES],
   "rpc/context.ts": [3, TABLES],

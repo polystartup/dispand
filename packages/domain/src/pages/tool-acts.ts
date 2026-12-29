@@ -6,7 +6,7 @@ import { agents, agentSkills, agentTools, skillPackages, tools } from "../db/sch
 import { requiredToolIds } from "../agents/skills-and-tools.ts";
 import { Permission, savedPermissions, type StrictTargets, strictTargets } from "../agents/tool-ask.ts";
 import { message } from "../messages/index.ts";
-import { manages } from "../workspace/authorize.ts";
+import { can } from "../workspace/permissions.ts";
 import { enabledActions } from "../tools/catalog.ts";
 import type { PageAct } from "./acts.ts";
 import { inReach, manageable } from "./agent-acts.ts";
@@ -140,8 +140,8 @@ const toolPermissionsSet: PageAct = {
       await page.hold(tx);
       // Read in the save's transaction, after its lock: one made private or given to a plugin meanwhile is out of reach.
       await inReach(tx, workspaceId, id);
-      // The procedure admits a member: whoever has the page open still manages the workspace, read with the save's locks held.
-      if (!(await manages(tx, workspaceId, context.actorId))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
+      // The procedure admits a member: whoever has the page open still holds the power's permission, read with the save's locks held.
+      if (!(await can(tx, workspaceId, context.actorId, "settings"))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
       // The action, its tool and its strict target as the page read them: a repoint, a plugin update, or any change of what it lists of the action since, is refused.
       const [tool] = await tx.select().from(tools).where(eq(tools.id, input.toolId)).for("share");
       const action = tool && enabledActions(tool).find((a) => a.name === input.action);

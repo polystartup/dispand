@@ -177,10 +177,11 @@
   each of its people who can be asked then (the checks above, and not stopped), the team and its people held until the
   questions are in; with none, it is refused. Its answer takes the request's lock, is refused to someone no longer in the team,
   and settles every question of it that waits as that person's answer. Leaving the team closes theirs (`left_team`).
-  A power marked `manager` (`pages/powers.ts`: Stop anyone's Jobs, `jobs_stop_any`, Read the Audit, `audit_list`, and the agents' powers below) uses the opener's manager rights: a version
-  holding one is approved only by someone who manages the workspace, read in the transaction that writes it (`buildPageTool`), its
-  Approval goes only to a manager (`managerOnly`) and the proposal is refused up front otherwise; bringing it back (`pages.restore`)
-  takes a manager too. Its calls go through only for an opener who manages the workspace when they call (`pages.use`). Every other
+  A power that names a permission (`pages/powers.ts`: Stop anyone's Jobs, `jobs_stop_any`, Read the Audit, `audit_list`, and the agents' powers below) uses the opener's rights
+  of that permission: a version holding such powers is approved only by someone who holds every permission they name, read in the
+  transaction that writes it (`buildPageTool`), its Approval goes only to such a person (`managerOnly`) and the proposal is refused up
+  front otherwise; bringing it back (`pages.restore`) takes them all too. Its calls go through only for an opener who holds the
+  power's permission when they call (`pages.use`). A permission never opens a managers-only table. Every other
   power keeps a member's reach. `jobs_stop_any` never stops a conversation's Job, a private agent's or trigger's included. `audit_list` reads the Audit as the
   manager does in Dispand, with its output schema alone, and leaves out people's account rows (`ACCOUNT_ACTIONS`, `noAccounts`), as a Job's does. A test
   holds every power with a call of a manager's tool marked `manager`. What a page was shown is what it applies: each act on

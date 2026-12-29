@@ -56,6 +56,13 @@ export async function can(db: Db | Tx, workspaceId: string, userId: string | nul
   return (await permissionsOf(db, workspaceId, userId, known)).includes(permission);
 }
 
+/** Whether the person holds every one of these permissions now, read once: none asked is held by anyone. */
+export async function holdsAll(db: Db | Tx, workspaceId: string, userId: string | null | undefined, permissions: readonly Permission[]): Promise<boolean> {
+  if (permissions.length === 0) return true;
+  const held = await permissionsOf(db, workspaceId, userId);
+  return permissions.every((p) => held.includes(p));
+}
+
 /**
  * Every permission the person holds in the workspace now, in `PERMISSIONS` order: all for an Admin, else those of the
  * teams they are in (Managers by the manager role, Members by the member role, any other by name). The one place a
