@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { sql } from "drizzle-orm";
 import pg from "pg";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { match, parse } from "../test-support-source.ts";

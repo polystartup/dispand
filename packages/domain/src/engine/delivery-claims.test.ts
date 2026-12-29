@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { expect, test } from "vitest";
 import { match, named, onThis, optional, owner, parse, shape, statement, statementOf, tokens, unwrap, where } from "../test-support-source.ts";
 

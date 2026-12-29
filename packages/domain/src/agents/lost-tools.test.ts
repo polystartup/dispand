@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { call } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, plugins, type ProposalItem, skillPackages, tools, workspaceSettings } from "../db/schema.ts";
 import { snapshotToolPermissions } from "../platform/proposals.ts";

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { call } from "@orpc/server";
 import { type Answer, type QuestionPayload } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { Engine } from "../engine/engine.ts";
 import { answerText } from "../engine/answers.ts";

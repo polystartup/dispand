@@ -1,6 +1,6 @@
 import { readdirSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { expect, test } from "vitest";
 import { gate as tokenGate } from "../api/gate.ts";
 import { apiRouter } from "../api/router.ts";

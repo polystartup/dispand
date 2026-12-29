@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { isTable } from "drizzle-orm";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { expect, test } from "vitest";
 import * as schema from "../db/schema.ts";
 import { match, optional, owner, parse, shape, statement, statementOf, type Step, where } from "../test-support-source.ts";

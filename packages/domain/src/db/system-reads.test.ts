@@ -3,7 +3,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import { eq, getTableColumns, getTableName, isTable, type Table } from "drizzle-orm";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { expect, onTestFinished, test } from "vitest";
 import { syncPlatformSkills } from "../assistant/skill.ts";
 import { Engine } from "../engine/engine.ts";

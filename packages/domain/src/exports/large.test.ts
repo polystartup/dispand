@@ -12,7 +12,7 @@ const COMPILED = `
   import { readFileSync } from "node:fs";
   import { registerHooks } from "node:module";
   import { fileURLToPath } from "node:url";
-  import ts from ${JSON.stringify(import.meta.resolve("typescript"))};
+  import ts from ${JSON.stringify(import.meta.resolve("@typescript/typescript6"))};
   const compilerOptions = { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ESNext };
   registerHooks({
     load: (url, context, next) =>
