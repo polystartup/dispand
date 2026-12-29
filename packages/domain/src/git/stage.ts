@@ -1,7 +1,9 @@
 import { spawn } from "node:child_process";
-import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
+import { createReadStream, type ReadStream } from "node:fs";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pipeline } from "node:stream/promises";
 import { sizeOf } from "../plugins/git.ts";
 
 // A push, staged: the server's own git (as `plugins/git.ts` runs it: no hooks, no system or user config, https only, no
@@ -376,9 +378,11 @@ function gitIn(root: string, input: Pick<StageInput, "authorization" | "insecure
       const out: Buffer[] = [];
       let size = 0;
       let settled = false;
+      let file: ReadStream | undefined;
       const finish = (err: Error | null) => {
         if (settled) return;
         settled = true;
+        file?.destroy();
         clearTimeout(timer);
         clearInterval(poll);
         signal?.removeEventListener("abort", stop);
@@ -416,12 +420,12 @@ function gitIn(root: string, input: Pick<StageInput, "authorization" | "insecure
       child.on("error", () => finish(new Error("git couldn't start")));
       child.on("close", (code) => finish(code === 0 ? null : o.refuse ? new Refusal(o.refuse) : new GitFailed(args[0]!, stderr)));
       child.stdin.on("error", () => undefined);
-      if (o.stdin)
-        void open(o.stdin).then(
-          (h) => h.createReadStream().pipe(child.stdin),
-          () => child.stdin.end(),
-        );
-      else child.stdin.end(o.input ?? "");
+      // The file stream owns its file: however git ends (early, killed, never started), the pipeline or `finish` closes it.
+      if (o.stdin && settled) child.stdin.destroy();
+      else if (o.stdin) {
+        file = createReadStream(o.stdin);
+        pipeline(file, child.stdin).catch(() => undefined);
+      } else child.stdin.end(o.input ?? "");
     });
 }
 
