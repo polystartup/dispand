@@ -146,6 +146,16 @@ test("a tick still queued when the tab moves to another workspace isn't sent the
   expect(workspace.setTeamPermission).toHaveBeenCalledTimes(1);
 });
 
+test("a page that names no workspace still saves a tick: the server takes the person's only one", async () => {
+  const user = userEvent.setup();
+  workspace.teams.mockResolvedValue([finance, support]);
+  workspace.setTeamPermission.mockResolvedValue({ changed: true });
+  open();
+  setWorkspace(null);
+  await user.click(await screen.findByRole("checkbox", { name: "Members: Install plugins" }));
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saved. Members: Install plugins is now on."));
+});
+
 test("Admins' boxes stay ticked and say why, and Read-only has none", async () => {
   const user = userEvent.setup();
   workspace.teams.mockResolvedValue([]);

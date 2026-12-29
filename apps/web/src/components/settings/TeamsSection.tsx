@@ -257,7 +257,9 @@ function useTick(
     scope: { id: "team-permissions" },
     mutationFn: async ({ column, permission, held }: Tick) => {
       // A tick queued behind another runs later: if the tab moved to another workspace meanwhile, it isn't sent there.
-      if (workspaceHeaders()["dispand-workspace"] !== scope.workspaceId) throw new Error("The workspace changed");
+      // No header: the page names no workspace, and the server takes the person's only one.
+      const named = workspaceHeaders()["dispand-workspace"];
+      if (named && named !== scope.workspaceId) throw new Error("The workspace changed");
       return api.workspace.setTeamPermission({ team: column.team!, permission, held });
     },
     onMutate: ({ column, permission, held }) => {

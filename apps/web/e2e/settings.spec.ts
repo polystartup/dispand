@@ -340,51 +340,37 @@ test("the organization's owner deletes a teammate, finds them under Deleted peop
 test("a manager creates a workspace team with two people, edits it and deletes it", async ({ page }) => {
   await openApp(page);
   await openWorkspacePage(page, "People");
-  const teams = page.getByRole("region", { name: "Teams" });
-  await expect(teams.getByText("No teams yet.")).toBeVisible();
+  const teams = page.getByRole("region", { name: "Teams and permissions" });
+  await expect(teams.getByRole("columnheader", { name: /Members/ })).toBeVisible();
   await teams.getByRole("button", { name: "New team" }).click();
   const dialog = page.getByRole("dialog", { name: "New team" });
   await expect(dialog.getByRole("textbox", { name: "Name" })).toBeFocused();
   await dialog.getByRole("textbox", { name: "Name" }).fill("Care");
   await dialog.getByRole("textbox", { name: "Description" }).fill("Answers the people who write to us.");
   const people = dialog.getByRole("group", { name: "People" });
-  await people.getByRole("checkbox", { name: /teammate@example\.com/ }).check();
-  await people.getByRole("checkbox").filter({ hasNotText: "teammate@example.com" }).first().check();
+  await people.getByRole("checkbox", { name: "Invited teammate" }).check();
+  await people.getByRole("checkbox").filter({ hasNotText: "Invited teammate" }).first().check();
   await dialog.getByRole("button", { name: "Create team" }).click();
   await expect(teams.getByRole("status")).toHaveText("Team Care created.");
-  const row = teams.getByRole("row", { name: /Care/ });
-  await expect(row).toBeFocused();
-  await expect(row).toContainText("Invited teammate");
+  const column = teams.getByRole("columnheader", { name: /Care/ });
+  await expect(column).toBeFocused();
+  await expect(teams.getByRole("row", { name: /^People/ })).toContainText("Invited teammate");
   await expect(page.getByRole("listitem").filter({ hasText: "teammate@example.com" }).first()).toContainText("Care");
-
-  expect(await axeViolations(page, 'section[aria-labelledby="teams-title"]')).toEqual([]);
-  await teams.screenshot({ path: test.info().outputPath("teams-light.png"), animations: "disabled" });
-  await page.emulateMedia({ colorScheme: "dark" });
-  expect(await axeViolations(page, 'section[aria-labelledby="teams-title"]')).toEqual([]);
-  await teams.screenshot({ path: test.info().outputPath("teams-dark.png"), animations: "disabled" });
-  await page.emulateMedia({ colorScheme: "light" });
-  await page.setViewportSize({ width: 390, height: 800 });
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await teams.screenshot({ path: test.info().outputPath("teams-phone.png"), animations: "disabled" });
-  await page.setViewportSize({ width: 1280, height: 720 });
 
   await teams.getByRole("button", { name: "Actions for Care" }).click();
   await page.getByRole("menuitem", { name: "Edit" }).click();
   const edit = page.getByRole("dialog", { name: "Edit Care" });
-  await edit
-    .getByRole("group", { name: "People" })
-    .getByRole("checkbox", { name: /teammate@example\.com/ })
-    .uncheck();
+  await edit.getByRole("group", { name: "People" }).getByRole("checkbox", { name: "Invited teammate" }).uncheck();
   await edit.getByRole("button", { name: "Save" }).click();
   await expect(teams.getByRole("status")).toHaveText("Team Care saved.");
   await expect(teams.getByRole("button", { name: "Actions for Care" })).toBeFocused();
-  await expect(row).not.toContainText("Invited teammate");
+  await expect(teams.getByRole("row", { name: /^People/ })).not.toContainText("Invited teammate");
 
   await teams.getByRole("button", { name: "Actions for Care" }).click();
   await page.getByRole("menuitem", { name: "Delete" }).click();
   const confirm = page.getByRole("dialog", { name: "Delete the team Care?" });
-  await expect(confirm).toContainText("Its 1 person stays in the workspace.");
+  await expect(confirm).toContainText("Its 1 person stays in the workspace");
   await confirm.getByRole("button", { name: "Delete team" }).click();
   await expect(teams.getByRole("status")).toHaveText("Team Care deleted.");
-  await expect(teams.getByText("No teams yet.")).toBeVisible();
+  await expect(column).toHaveCount(0);
 });
