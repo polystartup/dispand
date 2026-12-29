@@ -1,7 +1,7 @@
 import { and, count, eq, isNull, max, min, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db } from "../db/client.ts";
-import { agents, eventFires, events, pollItems, runs, schedules, triggers, user, workflows, workspaces } from "../db/schema.ts";
+import { agents, eventFires, events, pollItems, schedules, triggers, user, workflows, workspaces } from "../db/schema.ts";
 import { deferredEventFire, deferredPollItem, dueSchedule, dueTriggerTime, pollFull } from "../engine/discovery.ts";
 import { managerProcedure, notJob } from "../rpc/context.ts";
 import { closeAutomationsHeld, openAutomationsHeld } from "../spending/items.ts";
@@ -20,7 +20,7 @@ const watched = sql`${triggers.config}->>'tableId' = ${events.tableId}
   and ${triggers.config}->'operations' @> to_jsonb(${events.operation})
   and (${events.operation} <> 'updated' or ${triggers.config}->'fields' is null
     or exists (select 1 from jsonb_array_elements(${triggers.config}->'fields') field where ${events.changedFieldIds} @> field))
-  and not exists (select 1 from ${runs} where ${runs.id} = ${events.actorRunId} and ${runs.source} = 'agent' and ${runs.agentId} = ${triggers.agentId})`;
+  and ${events.actorAgentId} is distinct from ${triggers.agentId}`;
 
 /** What a workspace's enabled triggers and schedules have waiting, by trigger, oldest first: a schedule is one, however many times it missed. */
 export async function automationsWait(

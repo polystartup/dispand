@@ -950,7 +950,7 @@ async function declineRow(
   { version, workspaceId, eventId, rootId }: { version: number; workspaceId: string; eventId: string; rootId: string },
 ): Promise<void> {
   const [current] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
-  if (!current?.enabled || !takes(current) || current.heldAt) return;
+  if (!current?.enabled || !takes(current) || current.heldAt || (await automationsHeldOf(tx, current.id))) return;
   const of = await waitingWhere(tx, current);
   if (!of || of.tableId !== task.tableId) return;
   const [waiting] = await tx
