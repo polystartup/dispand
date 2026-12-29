@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 vi.mock("@tanstack/react-router", () => ({ retainSearchParams: () => () => ({}), useNavigate: () => vi.fn() }));
@@ -105,7 +106,7 @@ test("HarnessSheet › an existing OpenAI-compatible harness can be marked as no
   fake.harnesses.update.mockResolvedValue(local);
   const onSaved = vi.fn();
   render(
-    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "manager" }]} w="w">
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "manager", permissions: permissionsAt("manager") }]} w="w">
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <HarnessSheet harness={local} runners={[]} onClose={() => {}} onSaved={onSaved} />
       </QueryClientProvider>

@@ -23,6 +23,7 @@ import type { Permission } from "../db/schema.ts";
 import { authorize, listMine, roleIn } from "./authorize.ts";
 import { can, isAdmin } from "./permissions.ts";
 import { refuseOrganization } from "./gate.ts";
+import { permissionsOf } from "./permissions.ts";
 import { leaveTeams, teamPeople } from "./teams.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 import { endPersonTokens } from "../tokens/tokens.ts";
@@ -65,8 +66,20 @@ export async function asManager<T>(db: Db, actorId: string, scope: z.infer<typeo
   return inScope({ userId: actorId, organizationId: scope.organizationId, workspaceId: scope.workspaceId }, work);
 }
 
-/** The workspaces the person can open, with their role in each: what a page lists to choose from. */
-export const mine = signedInProcedure.use(notJob).handler(({ context }) => listMine(context.db, context.ownerId));
+/**
+ * The workspaces the person can open, with their role and their permissions in each: what a page lists to choose from
+ * and shows. Each workspace's permissions are read in its own scope, one workspace at a time.
+ */
+export const mine = signedInProcedure.use(notJob).handler(async ({ context }) => {
+  const userId = context.ownerId;
+  const listed = [];
+  for (const place of await listMine(context.db, userId)) {
+    const { organizationId, workspaceId, role } = place;
+    const permissions = await inScope({ userId, organizationId, workspaceId }, () => permissionsOf(context.db, workspaceId, userId, role));
+    listed.push({ ...place, permissions });
+  }
+  return listed;
+});
 
 export const managed = signedInProcedure
   .use(notJob)

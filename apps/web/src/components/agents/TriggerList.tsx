@@ -16,9 +16,8 @@ import { ReleaseTrigger } from "./ReleaseTrigger.tsx";
 import { DeleteTrigger } from "./DeleteTrigger.tsx";
 import { TriggerSheet } from "./TriggerSheet.tsx";
 import { useStored } from "@/lib/message";
-import { managesWorkspace } from "../../lib/roles.ts";
-import { useWorkspaces } from "../../lib/workspace.tsx";
 import { SpendAmount } from "../spending/ThisMonth.tsx";
+import { useCan } from "../../lib/can.ts";
 
 export type Trigger = Awaited<ReturnType<typeof api.triggers.list>>[number];
 
@@ -71,8 +70,7 @@ export function TriggerList({ agentId }: { agentId: string }) {
     orpc.jobs.start.mutationOptions({ onSuccess: ({ runId }) => void navigate({ to: "/settings/workflows/runs/$runId", params: { runId } }) }),
   );
   // To a manager, the agent's triggers they can't open: someone's private ones, each with its person and what it cost this month.
-  const { current } = useWorkspaces();
-  const manages = managesWorkspace(current?.role);
+  const manages = useCan("oversee");
   const closed = useQuery({ ...orpc.triggers.closed.queryOptions(), enabled: manages });
   const month = useQuery({ ...orpc.spending.month.queryOptions(), enabled: manages && (closed.data ?? []).some((c) => c.agentId === agentId) });
   const shut = (closed.data ?? []).filter((c) => c.agentId === agentId);

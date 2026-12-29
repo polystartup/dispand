@@ -6,6 +6,7 @@ import { act, cleanup, render, screen, waitFor, within } from "@testing-library/
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake, idleStream } = await import("../../test/fake-api.ts");
@@ -70,8 +71,8 @@ function mount(page = <WhoReads runId="run_1" agent="Quill" />, lng: "en" | "fr"
       {/* The page has another workspace open: the dialog names the conversation's. */}
       <WorkspaceScope
         workspaces={[
-          { organizationId: "o", workspaceId: "w_2", name: "Atelier Sud", role: "member" },
-          { organizationId: "o", workspaceId: "w_1", name: "Atelier Nord", role: "member" },
+          { organizationId: "o", workspaceId: "w_2", name: "Atelier Sud", role: "member", permissions: permissionsAt("member") },
+          { organizationId: "o", workspaceId: "w_1", name: "Atelier Nord", role: "member", permissions: permissionsAt("member") },
         ]}
         w="w_2"
       >

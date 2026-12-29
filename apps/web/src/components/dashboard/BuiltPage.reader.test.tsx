@@ -5,11 +5,15 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import type { PageCall } from "../../lib/page-calls.ts";
 import { createQueryClient } from "../../lib/query-client.ts";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
 vi.mock("../../lib/workspace.tsx", () => ({
-  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: "reader" } }),
+  useWorkspaces: () => ({
+    workspaces: [],
+    current: { organizationId: "o", workspaceId: "w", name: "W", role: "reader", permissions: permissionsAt("reader") },
+  }),
 }));
 vi.mock("../../lib/ask-agent.ts", () => ({ useAskForPage: () => vi.fn() }));
 // The frame that runs the page's code: here, only the way its calls take.

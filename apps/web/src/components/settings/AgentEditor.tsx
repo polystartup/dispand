@@ -22,7 +22,6 @@ import { fieldErrors } from "../../lib/field-errors.ts";
 import { useFormat } from "../../lib/format.ts";
 import { messageText } from "../../lib/message.ts";
 import { refusal } from "../../lib/refusal.ts";
-import { useWorkspaces } from "../../lib/workspace.tsx";
 import { ConsultList, type ConsultEntry, type ConsultMode } from "./ConsultList.tsx";
 import { EscalationList, type EscalationEntry } from "./EscalationList.tsx";
 import { ToolAsk } from "./ToolAsk.tsx";
@@ -37,6 +36,7 @@ import { qualifiedName } from "@dispand/domain/plugins/names";
 import { LockedInstructions } from "../agents/AgentTemplate.tsx";
 import { BannerSlot, Empty, FormField, NextStep } from "./parts.tsx";
 import { Switch } from "@/components/ui/switch";
+import { useCan } from "../../lib/can.ts";
 
 const LEFT_OUT_KINDS = ["skills", "runnerTools"] as const;
 
@@ -670,8 +670,7 @@ export function ModelSetting({
 /** Stem's budget is read on its page: managers change it in Settings › Spending. */
 function EditInSpending() {
   const { t } = useTranslation("agents");
-  const role = useWorkspaces().current?.role;
-  if (role !== "owner" && role !== "manager") return null;
+  if (!useCan("budgets")) return null;
   return (
     <Link to="/settings/spending" className="block text-[13px] underline">
       {t("editor.editInSpending")}

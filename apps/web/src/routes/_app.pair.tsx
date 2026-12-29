@@ -11,6 +11,7 @@ import { PageHeader } from "../components/Placeholder.tsx";
 import { Check, FormField, Section } from "../components/settings/parts.tsx";
 import { orpc } from "../lib/api.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
+import { useCan } from "../lib/can.ts";
 
 export const Route = createFileRoute("/_app/pair")({
   component: Pair,
@@ -28,7 +29,7 @@ function Pair() {
   const navigate = Route.useNavigate();
   const { current } = useWorkspaces();
   const [typed, setTyped] = useState("");
-  const manager = current?.role === "owner" || current?.role === "manager";
+  const manager = useCan("runners");
 
   let body: ReactNode;
   if (!manager)

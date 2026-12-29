@@ -7,11 +7,15 @@ import { formatters } from "../../lib/format.ts";
 import { createQueryClient } from "../../lib/query-client.ts";
 import { ORPCError } from "@orpc/client";
 import { createI18n } from "../../lib/i18n.ts";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const role = vi.hoisted(() => ({ current: "member" as "member" | "manager" | "reader" }));
 vi.mock("../../lib/workspace.tsx", () => ({
-  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "Operations", role: role.current } }),
+  useWorkspaces: () => ({
+    workspaces: [],
+    current: { organizationId: "o", workspaceId: "w", name: "Operations", role: role.current, permissions: permissionsAt(role.current) },
+  }),
 }));
 const { fake } = await import("../../test/fake-api.ts");
 const { AccessTokens } = await import("./AccessTokens.tsx");

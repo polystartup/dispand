@@ -6,6 +6,7 @@ import { afterEach, expect, test, vi } from "vitest";
 import { createI18n } from "../../lib/i18n.ts";
 import { ChatSessions } from "../../lib/chat-sessions.tsx";
 import { ChatSessionsContext } from "../../lib/chat-sessions-context.ts";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
@@ -19,7 +20,10 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
 }));
 vi.mock("../../lib/workspace.tsx", () => ({
-  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "Acme", role: "reader" } }),
+  useWorkspaces: () => ({
+    workspaces: [],
+    current: { organizationId: "o", workspaceId: "w", name: "Acme", role: "reader", permissions: permissionsAt("reader") },
+  }),
 }));
 vi.mock("./UserMenu.tsx", () => ({ UserMenu: () => null }));
 const { Sidebar } = await import("./Sidebar.tsx");

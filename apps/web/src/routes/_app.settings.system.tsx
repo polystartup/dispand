@@ -6,16 +6,15 @@ import { List, Section, StatusDot } from "../components/settings/parts.tsx";
 import { orpc, type api } from "../lib/api.ts";
 import { useFormat } from "../lib/format.ts";
 import { useStored } from "../lib/message.ts";
-import { useWorkspaces } from "../lib/workspace.tsx";
 import { cn } from "@/lib/utils";
+import { useCan } from "../lib/can.ts";
 
 export const Route = createFileRoute("/_app/settings/system")({ component: System });
 
 /** What a workspace's managers check when something seems wrong: the scheduler, the runners and the polls that fail. */
 function System() {
   const { t } = useTranslation("settings");
-  const role = useWorkspaces().current?.role;
-  const manages = role === "owner" || role === "manager";
+  const manages = useCan("settings");
   // The scheduler ticks every 15 s: refreshed as often.
   const status = useQuery(orpc.system.status.queryOptions({ enabled: manages, refetchInterval: 15_000 }));
   const { dateTimeSeconds } = useFormat();

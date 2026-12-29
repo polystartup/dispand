@@ -2,8 +2,8 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
-import { useWorkspaces } from "../../lib/workspace.tsx";
 import { CommunityNote } from "./PluginNative.tsx";
+import { useCan } from "../../lib/can.ts";
 
 /**
  * The native plugins granted to an agent: in a container runner its conversations mount each one
@@ -12,8 +12,7 @@ import { CommunityNote } from "./PluginNative.tsx";
  */
 export function NativePlugins({ agentId }: { agentId: string }) {
   const { t } = useTranslation("agents");
-  const role = useWorkspaces().current?.role;
-  const manages = role === "owner" || role === "manager";
+  const manages = useCan("plugins");
   const granted = useQuery(orpc.agents.nativePlugins.queryOptions({ input: { agentId } }));
   const plugins = useQuery(orpc.plugins.list.queryOptions());
   const set = useMutation(orpc.agents.setNativePlugins.mutationOptions());

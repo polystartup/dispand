@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 vi.mock("@tanstack/react-router", () => ({ retainSearchParams: () => () => ({}), useNavigate: () => vi.fn() }));
@@ -148,7 +149,7 @@ test("an address with a user name and password is refused on its field, in the p
 function formAs(role: "owner" | "member", harness?: Parameters<typeof CloudHarnessForm>[0]["harness"]) {
   const onSaved = vi.fn();
   render(
-    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role }]} w="w">
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role, permissions: permissionsAt(role) }]} w="w">
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <CloudHarnessForm harness={harness} onClose={() => {}} onSaved={onSaved} />
       </QueryClientProvider>
@@ -390,7 +391,7 @@ test("CloudHarnessForm › a saved Anthropic harness keeps showing the address i
 async function keyStep() {
   const onSaved = vi.fn();
   render(
-    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "owner" }]} w="w">
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "owner", permissions: permissionsAt("owner") }]} w="w">
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <HarnessSheet runners={[]} onClose={() => {}} onSaved={onSaved} />
       </QueryClientProvider>

@@ -6,10 +6,14 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ScanState } from "@dispand/domain";
 import { createQueryClient } from "../../lib/query-client.ts";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 vi.mock("../../lib/workspace.tsx", () => ({
-  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "Acme", role: "owner" } }),
+  useWorkspaces: () => ({
+    workspaces: [],
+    current: { organizationId: "o", workspaceId: "w", name: "Acme", role: "owner", permissions: permissionsAt("owner") },
+  }),
 }));
 const { fake } = await import("../../test/fake-api.ts");
 const { QuestionForm } = await import("./QuestionForm.tsx");

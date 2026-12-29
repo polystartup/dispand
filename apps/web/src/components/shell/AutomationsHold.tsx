@@ -6,8 +6,8 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { type api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
-import { managesWorkspace } from "../../lib/roles.ts";
 import { focusHolder, SeeWhatWaits } from "../spending/WhatWaits.tsx";
+import { useCan } from "../../lib/can.ts";
 
 type Held = Awaited<ReturnType<typeof api.workspace.held>>;
 
@@ -37,6 +37,7 @@ export function AutomationsNotice({ held: { automationsHeldAt, automationsHeldBy
   const format = useFormat();
   const since = useSince();
   const { current } = useWorkspaces();
+  const manages = useCan("budgets");
   if (!automationsHeldAt || !waiting) return null;
   const at = { since: since(automationsHeldAt) };
   const { count, more, atLeast, stoppedPolls } = waiting;
@@ -54,7 +55,7 @@ export function AutomationsNotice({ held: { automationsHeldAt, automationsHeldBy
         {stoppedPolls.length > 0 && <> {t("automations.stopped", { names: format.list(stoppedPolls), count: stoppedPolls.length })}</>}{" "}
         {t("automations.goesOn")}
       </p>
-      {current && managesWorkspace(current.role) && (
+      {current && manages && (
         <div className="flex flex-wrap gap-2">
           <Release count={count} shown={atLeast ? t("automations.atLeast", { shown }) : shown} oldest={waiting.oldest} atLeast={atLeast} />
           <SeeWhatWaits budgets={[{ subject: { scope: "automations" }, period: "month", about: t("automations.region") }]} manages />
@@ -92,9 +93,10 @@ function Release({ count, shown, oldest, atLeast }: { count: number; shown: stri
 export function HoldAutomations() {
   const { t } = useTranslation("shell");
   const { current } = useWorkspaces();
+  const manages = useCan("budgets");
   const { data } = useHeld();
   const hold = useMutation(orpc.workspace.holdAutomations.mutationOptions());
-  if (!current || !managesWorkspace(current.role) || !data || data.held || data.automationsHeldAt) return null;
+  if (!current || !manages || !data || data.held || data.automationsHeldAt) return null;
   return (
     <Asks
       label={t("automations.hold.open")}

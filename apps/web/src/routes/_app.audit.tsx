@@ -5,7 +5,7 @@ import { z } from "zod";
 import { AuditFilters, auditFilter } from "../components/audit/AuditFilters.tsx";
 import { AuditList } from "../components/audit/AuditList.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
-import { useWorkspaces } from "../lib/workspace.tsx";
+import { useCan } from "../lib/can.ts";
 
 export const Route = createFileRoute("/_app/audit")({
   component: Audit,
@@ -28,8 +28,7 @@ function Audit() {
   const { t } = useTranslation(["audit", "settings"]);
   const search = Route.useSearch();
   const navigate = useNavigate({ from: Route.fullPath });
-  const role = useWorkspaces().current?.role;
-  const manages = role === "owner" || role === "manager";
+  const manages = useCan("audit");
   return (
     <>
       <PageHeader title={t("title")} subtitle={t("subtitle")} />

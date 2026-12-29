@@ -5,6 +5,7 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createQueryClient } from "../lib/query-client.ts";
+import { permissionsAt } from "../test/permissions.ts";
 
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
@@ -78,7 +79,7 @@ function open(mine: Mine) {
   fake.spending.mine.mockResolvedValue(mine);
   const Page = Route.options.component as () => React.JSX.Element;
   render(
-    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "member" }]} w="w">
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "member", permissions: permissionsAt("member") }]} w="w">
       <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <Page />
       </QueryClientProvider>
@@ -320,7 +321,7 @@ test("Limits › no subscription, and a failed read, each say so", async () => {
   fake.spending.mine.mockRejectedValue(new Error("down"));
   const Page = Route.options.component as () => React.JSX.Element;
   render(
-    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "member" }]} w="w">
+    <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "member", permissions: permissionsAt("member") }]} w="w">
       <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <Page />
       </QueryClientProvider>

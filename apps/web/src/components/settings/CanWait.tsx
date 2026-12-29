@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Switch } from "@/components/ui/switch";
 import { orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
-import { useWorkspaces } from "../../lib/workspace.tsx";
+import { useCan } from "../../lib/can.ts";
 
 /**
  * "Can wait before going on": whether the agent's Jobs and chats are offered `jobs_wait`. A manager's switch, saved at each
@@ -12,8 +12,7 @@ import { useWorkspaces } from "../../lib/workspace.tsx";
 export function CanWait({ agentId, canWait }: { agentId: string; canWait: boolean }) {
   const { t } = useTranslation("agents");
   const queryClient = useQueryClient();
-  const role = useWorkspaces().current?.role;
-  const manages = role === "owner" || role === "manager";
+  const manages = useCan("settings");
   const set = useMutation(
     orpc.agents.setCanWait.mutationOptions({
       // Pending until the agent is read again: the switch then shows the server's value.

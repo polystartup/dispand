@@ -3,12 +3,16 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, expect, test, vi } from "vitest";
 import { ProposalItems, type ProposalView } from "./ProposalItems.tsx";
 import { ProposalSummary } from "./ProposalSummary.tsx";
+import { permissionsAt } from "../../test/permissions.ts";
 
 /** The reader's, which a schedule's words leave out. */
 const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const workspace = vi.hoisted(() => ({ role: "owner" }));
 vi.mock("../../lib/workspace.tsx", () => ({
-  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role } }),
+  useWorkspaces: () => ({
+    workspaces: [],
+    current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role, permissions: permissionsAt(workspace.role) },
+  }),
 }));
 
 // What a plugin installs is shown by its own component, which reads the workspace's harnesses.

@@ -7,9 +7,9 @@ import { useTranslation } from "react-i18next";
 import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import { orpc } from "../../lib/api.ts";
 import { conversationTarget, useAgentAndPerson } from "../../lib/conversation-link.ts";
-import { useWorkspaces } from "../../lib/workspace.tsx";
+import { useWorkspaces, type Workspace } from "../../lib/workspace.tsx";
 import { managesWorkspace } from "../../lib/roles.ts";
-import type { ShellPerson, ShellWorkspace } from "../../shell/contract.ts";
+import type { ShellPerson } from "../../shell/contract.ts";
 import { useShellText } from "./ShellPlace.tsx";
 import { visibleWorkspaceDestinations } from "./workspace-destinations.ts";
 
@@ -64,7 +64,7 @@ export function WorkspaceSearch({ open, onOpenChange, person, onSelectResult, op
   );
 }
 
-type SearchContext = Pick<Props, "person"> & { workspace: ShellWorkspace };
+type SearchContext = Pick<Props, "person"> & { workspace: Workspace };
 
 function useSearchResults({ workspace, person }: SearchContext, normalized: string) {
   const { t } = useTranslation(["search", "shell"]);
@@ -116,7 +116,7 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
   }
   staticHit(t("shell:inbox.label"), () => void navigate({ to: "/inbox" }));
   staticHit(t("shell:nav.help"), () => void navigate({ to: "/help" }));
-  for (const destination of visibleWorkspaceDestinations(manages)) {
+  for (const destination of visibleWorkspaceDestinations(workspace.permissions)) {
     staticHit(t(`shell:${destination.label}`), () => void navigate({ to: destination.to }));
     for (const { label, to } of destination.aliases) staticHit(t(`shell:${label}`), () => void navigate({ to }), t(`shell:${destination.label}`));
   }

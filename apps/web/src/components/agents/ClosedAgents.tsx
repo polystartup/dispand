@@ -6,17 +6,15 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
-import { managesWorkspace } from "../../lib/roles.ts";
-import { useWorkspaces } from "../../lib/workspace.tsx";
 import { List } from "../settings/parts.tsx";
 import { SpendAmount } from "../spending/ThisMonth.tsx";
+import { useCan } from "../../lib/can.ts";
 
 /** To who manages the workspace, other people's private agents: whose each is, its cost this month and its limits, nothing else, and its deletion. */
 export function ClosedAgents() {
   const { t } = useTranslation("agents");
   const format = useFormat();
-  const { current } = useWorkspaces();
-  const manages = managesWorkspace(current?.role);
+  const manages = useCan("oversee");
   const closed = useQuery({ ...orpc.agents.closed.queryOptions(), enabled: manages });
   const rows = closed.data ?? [];
   const month = useQuery({ ...orpc.spending.month.queryOptions(), enabled: rows.length > 0 });

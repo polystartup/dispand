@@ -5,6 +5,7 @@ import { act, cleanup, render, renderHook, screen, within } from "@testing-libra
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
+import { permissionsAt } from "../test/permissions.ts";
 
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
@@ -45,6 +46,9 @@ afterEach(() => {
 
 type Workspace = { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" | "reader" };
 
+/** The workspaces as the server lists them: each with what its role holds. */
+const withPermissions = (workspaces: Workspace[]) => workspaces.map((w) => ({ ...w, permissions: permissionsAt(w.role) }));
+
 /** Has the open page's root read the person's workspaces again, as `router.invalidate()` does. */
 let readRoles: (workspaces: Workspace[]) => void;
 
@@ -63,8 +67,8 @@ function open(workspaces: Workspace[] = [{ ...scope, name: "Engineering", role: 
   const Page = Route.options.component as () => React.JSX.Element;
   // The tab works in `w`; WorkspaceScope's own cache is unused here, the page reads `client`.
   function Tab() {
-    const [read, setRead] = useState(workspaces);
-    readRoles = setRead;
+    const [read, setRead] = useState(() => withPermissions(workspaces));
+    readRoles = (next) => setRead(withPermissions(next));
     return (
       <WorkspaceScope workspaces={read} w="w">
         <QueryClientProvider client={client}>
@@ -390,7 +394,7 @@ test("a workspace manager who doesn't own the organization sees no Delete and no
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   const Page = Route.options.component as () => React.JSX.Element;
   render(
-    <WorkspaceScope workspaces={[{ ...scope, name: "Engineering", role: "manager" }]} w="w">
+    <WorkspaceScope workspaces={[{ ...scope, name: "Engineering", role: "manager", permissions: permissionsAt("manager") }]} w="w">
       <QueryClientProvider client={client}>
         <Page />
       </QueryClientProvider>

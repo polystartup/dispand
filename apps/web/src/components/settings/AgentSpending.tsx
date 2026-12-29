@@ -6,13 +6,12 @@ import { api, orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { refused } from "../../lib/run-watch.ts";
-import { useWorkspaces } from "../../lib/workspace.tsx";
-import { managesWorkspace } from "../../lib/roles.ts";
 import { Choice } from "../spending/Choice.tsx";
 import { amountText, MAX_CENTS, MoneyInput, parseCents } from "../spending/MoneyInput.tsx";
 import { SpendAmount, useResetDate } from "../spending/ThisMonth.tsx";
 import type { Outcome } from "../spending/ThisWorkspace.tsx";
 import { SeeWhatWaits, type WaitsSubject } from "../spending/WhatWaits.tsx";
+import { useCan } from "../../lib/can.ts";
 
 type AgentRead = Awaited<ReturnType<typeof api.spending.agent>>;
 /** An agent's or a trigger's limits, as `spending.agent` and `spending.trigger` read them: a trigger's limit per Job inherits its agent's. */
@@ -43,8 +42,7 @@ export function SpendingLimits({ subject, name }: { subject: SpendingSubject; na
       ? orpc.spending.agent.queryOptions({ input: { agentId: subject.agentId } })
       : orpc.spending.trigger.queryOptions({ input: { triggerId: subject.triggerId } }),
   );
-  const { current } = useWorkspaces();
-  const manages = managesWorkspace(current?.role);
+  const manages = useCan("budgets");
   const [outcome, setOutcome] = useState<Outcome>(null);
   if (refused(read.error) || (read.error && !read.data))
     return (

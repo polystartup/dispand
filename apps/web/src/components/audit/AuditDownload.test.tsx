@@ -5,10 +5,14 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 vi.mock("../../lib/workspace.tsx", () => ({
-  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "org_1", workspaceId: "ws_1", name: "Nord & Sud", role: "manager" } }),
+  useWorkspaces: () => ({
+    workspaces: [],
+    current: { organizationId: "org_1", workspaceId: "ws_1", name: "Nord & Sud", role: "manager", permissions: permissionsAt("manager") },
+  }),
 }));
 const { fake } = await import("../../test/fake-api.ts");
 const { AuditFilters } = await import("./AuditFilters.tsx");

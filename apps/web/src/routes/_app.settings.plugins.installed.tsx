@@ -8,9 +8,9 @@ import { PluginRow } from "../components/settings/PluginRow.tsx";
 import { SetupExportButton } from "../components/settings/SetupExportDialog.tsx";
 import { PluginTabs } from "../components/settings/ResourceTabs.tsx";
 import { ReleaseNotesBox } from "../components/settings/ReleaseNotesBox.tsx";
-import { useWorkspaces } from "../lib/workspace.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { orpc } from "../lib/api.ts";
+import { useCan } from "../lib/can.ts";
 
 export const Route = createFileRoute("/_app/settings/plugins/installed")({
   component: Installed,
@@ -21,7 +21,7 @@ function Installed() {
   const { t } = useTranslation("plugins");
   const { plugin: selectedId } = Route.useSearch();
   const plugins = useQuery(orpc.plugins.list.queryOptions());
-  const role = useWorkspaces().current?.role;
+  const manages = useCan("plugins");
   return (
     <>
       <PluginTabs />
@@ -29,7 +29,7 @@ function Installed() {
         <PageHeader title={t("installedPage.title")} subtitle={t("installedPage.subtitle")} />
         <SetupExportButton />
       </div>
-      <ReleaseNotesBox manages={role === "owner" || role === "manager"} />
+      <ReleaseNotesBox manages={manages} />
       {plugins.error && !plugins.data && (
         <p role="alert" className="text-[14px] text-danger">
           {t("installedPage.failed")}

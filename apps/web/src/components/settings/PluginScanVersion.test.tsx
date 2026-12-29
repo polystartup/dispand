@@ -5,11 +5,15 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { ScanFinding, ScanState } from "@dispand/domain";
 import { createQueryClient } from "../../lib/query-client.ts";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const workspace = { role: "owner" as "owner" | "manager" | "member" };
 vi.mock("../../lib/workspace.tsx", () => ({
-  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "Acme", role: workspace.role } }),
+  useWorkspaces: () => ({
+    workspaces: [],
+    current: { organizationId: "o", workspaceId: "w", name: "Acme", role: workspace.role, permissions: permissionsAt(workspace.role) },
+  }),
 }));
 const { fake } = await import("../../test/fake-api.ts");
 type Preview = import("../../test/fake-api.ts").Outputs["plugins"]["preview"];

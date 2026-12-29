@@ -2,9 +2,9 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { orpc } from "../../lib/api.ts";
-import { useWorkspaces } from "../../lib/workspace.tsx";
 import type { Runner } from "./HarnessSheet.tsx";
 import { usePlanText } from "./PlanLimits.tsx";
+import { useCan } from "../../lib/can.ts";
 
 /**
  * A runner that is stopping (an update or a restart): it takes no new work and lets its turns end, then pauses those still
@@ -16,9 +16,8 @@ export function RunnerDrain({ runner }: { runner: Runner }) {
   const queryClient = useQueryClient();
   // The runner says it is pausing in its next report (at once): the card follows the reports, not the click.
   const stop = useMutation(orpc.runners.stopWaiting.mutationOptions({ onSuccess: () => queryClient.invalidateQueries({ queryKey: orpc.runners.list.key() }) }));
-  const role = useWorkspaces().current?.role;
+  const manages = useCan("runners");
   if (!runner.draining) return null;
-  const manages = role === "owner" || role === "manager";
   const pausing = runner.draining.leftMs === 0;
   return (
     <section aria-labelledby="runner-drain" className="space-y-2 text-[14px]">

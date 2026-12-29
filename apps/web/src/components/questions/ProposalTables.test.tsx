@@ -6,9 +6,10 @@ import { createI18n } from "../../lib/i18n.ts";
 import type { ProposalView } from "./ProposalItems.tsx";
 import { ProposalSummary } from "./ProposalSummary.tsx";
 import { shownFields, tablePreviews } from "./ProposalTables.tsx";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/workspace.tsx", () => ({
-  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: "owner" } }),
+  useWorkspaces: () => ({ workspaces: [], current: { organizationId: "o", workspaceId: "w", name: "W", role: "owner", permissions: permissionsAt("owner") } }),
 }));
 vi.mock("./PluginInstallItem.tsx", () => ({ PluginInstallItem: () => null }));
 

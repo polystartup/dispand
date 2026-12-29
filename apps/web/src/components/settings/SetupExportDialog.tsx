@@ -8,6 +8,7 @@ import { api, orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { type SetupExport, type SetupText, textsOf } from "./setup-texts.ts";
+import { useCan } from "../../lib/can.ts";
 
 type Kind = SetupExport["items"][number]["kind"];
 const KINDS: Kind[] = ["table", "tool", "agent", "trigger", "workflow"];
@@ -373,10 +374,10 @@ function ExportForm({ initial, onClose, onDone }: { initial: string; onClose: ()
 /** The "Export setup" button of the installed page, for those who manage the workspace, with the dialog and what it says once done. */
 export function SetupExportButton() {
   const { t } = useTranslation("plugins");
-  const role = useWorkspaces().current?.role;
+  const manages = useCan("plugins");
   const [open, setOpen] = useState(false);
   const [done, setDone] = useState(false);
-  if (role !== "owner" && role !== "manager") return null;
+  if (!manages) return null;
   return (
     <>
       <Button variant="outline" onClick={() => (setDone(false), setOpen(true))}>

@@ -47,7 +47,7 @@ test("UserMenu › signing out names the workspace the person leaves from, for t
     <QueryClientProvider client={new QueryClient()}>
       <UserMenu
         user={{ name: "Ada", email: "ada@example.com", language: null }}
-        workspace={{ organizationId: "org_b", workspaceId: "ws_b", name: "Beta", role: "member" }}
+        workspace={{ organizationId: "org_b", workspaceId: "ws_b", name: "Beta", role: "member", permissions: [] }}
       />
     </QueryClientProvider>,
   );
@@ -64,7 +64,7 @@ test("a Read-only person's menu leads to Connected apps, where their access toke
     <QueryClientProvider client={new QueryClient()}>
       <UserMenu
         user={{ name: "Ada", email: "ada@example.com", language: null }}
-        workspace={{ organizationId: "org_b", workspaceId: "ws_b", name: "Beta", role: "reader" }}
+        workspace={{ organizationId: "org_b", workspaceId: "ws_b", name: "Beta", role: "reader", permissions: [] }}
         onNavigate={() => {}}
       />
     </QueryClientProvider>,

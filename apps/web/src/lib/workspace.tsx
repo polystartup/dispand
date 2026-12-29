@@ -9,8 +9,17 @@ import { createQueryClient } from "./query-client.ts";
 import { forgetReadOnly, onTableRefused, roleKey, useReadOnlyRefused } from "./role-change.ts";
 import { managesWorkspace } from "./roles.ts";
 
-/** A workspace the person can open, as `workspace.mine` lists it. */
-export type Workspace = { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" | "reader" };
+/** A workspace permission, as the server decides who holds it. */
+export type Permission = Awaited<ReturnType<typeof api.workspace.mine>>[number]["permissions"][number];
+
+/** A workspace the person can open, as `workspace.mine` lists it: their role and the permissions they hold there. */
+export type Workspace = {
+  organizationId: string;
+  workspaceId: string;
+  name: string;
+  role: "owner" | "manager" | "member" | "reader";
+  permissions: Permission[];
+};
 
 /** The root route's `?w`, the tab's workspace, kept by every navigation that doesn't name another. */
 export const workspaceSearch = {
@@ -53,16 +62,16 @@ export function WorkspaceScope({
   const navigate = useNavigate();
   const pinned = workspaces.length <= 1 || workspaces.some((x) => x.workspaceId === w);
   const read = pinned ? resolveWorkspace(w, workspaces, null) : undefined;
-  // The role the shell opened with: a role read later (a navigation) or refused (a read-only answer) changes the page only once it is reloaded.
-  const [held, setHeld] = useState<Record<string, Workspace["role"]>>({});
+  // The role and permissions the shell opened with: a role read later (a navigation) or refused (a read-only answer) changes the page only once it is reloaded.
+  const [held, setHeld] = useState<Record<string, Pick<Workspace, "role" | "permissions">>>({});
   // The workspaces as read before the person changed their own roles (`applyRoles`): the next read is held anew.
   const [before, setBefore] = useState<Workspace[]>();
   const key = roleKey(viewerId, read?.workspaceId);
   if (before && workspaces !== before) {
     setBefore(undefined);
-    setHeld(read ? { [key]: read.role } : {});
-  } else if (read && !(key in held)) setHeld({ ...held, [key]: read.role });
-  const current = read && { ...read, role: held[key] ?? read.role };
+    setHeld(read ? { [key]: { role: read.role, permissions: read.permissions } } : {});
+  } else if (read && !(key in held)) setHeld({ ...held, [key]: { role: read.role, permissions: read.permissions } });
+  const current = read && { ...read, ...held[key] };
   const refused = useReadOnlyRefused(key);
   // The role read again after a table was refused, until the workspaces are read anew.
   const [again, setAgain] = useState<{ since: Workspace[]; key: string; role: Workspace["role"] }>();

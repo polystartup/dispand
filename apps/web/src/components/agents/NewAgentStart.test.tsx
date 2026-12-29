@@ -8,6 +8,7 @@ import "../../test/jsdom-shims.ts";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createI18n } from "../../lib/i18n.ts";
 import { createQueryClient } from "../../lib/query-client.ts";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
@@ -16,7 +17,7 @@ vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
 }));
-vi.mock("../../lib/workspace.tsx", () => ({ useWorkspaces: () => ({ current: { role: "member" } }) }));
+vi.mock("../../lib/workspace.tsx", () => ({ useWorkspaces: () => ({ current: { role: "member", permissions: permissionsAt("member") } }) }));
 const { ExistingStart, StartChoice, TemplateStart } = await import("./NewAgentStart.tsx");
 
 const template = (name: string, more: object = {}) =>

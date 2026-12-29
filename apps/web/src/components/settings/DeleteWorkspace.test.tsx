@@ -3,6 +3,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
+import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
@@ -31,7 +32,7 @@ function open(workspaces = spaces, after?: typeof spaces) {
   // Read again once a deletion commits: without the deleted workspace, whose row (and dialog) then goes.
   fake.organization.directory.mockResolvedValueOnce({ workspaces, people: [] }).mockResolvedValue({ workspaces: after ?? workspaces, people: [] });
   render(
-    <WorkspaceScope workspaces={[{ workspaceId: "w", organizationId: "o", name: "Engineering", role: "owner" }]} w="w">
+    <WorkspaceScope workspaces={[{ workspaceId: "w", organizationId: "o", name: "Engineering", role: "owner", permissions: permissionsAt("owner") }]} w="w">
       <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
         <DeleteWorkspace />
       </QueryClientProvider>

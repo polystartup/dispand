@@ -5,6 +5,7 @@ import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 import { createI18n } from "../lib/i18n.ts";
 import { createQueryClient } from "../lib/query-client.ts";
+import { permissionsAt } from "../test/permissions.ts";
 
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
@@ -41,7 +42,7 @@ function open(role: "owner" | "manager" | "member", language: "en" | "fr" = "en"
   const Page = Route.options.component as () => React.JSX.Element;
   render(
     <I18nextProvider i18n={createI18n(language)}>
-      <WorkspaceScope workspaces={[{ workspaceId: "w", organizationId: "o", name: "Engineering", role }]} w="w">
+      <WorkspaceScope workspaces={[{ workspaceId: "w", organizationId: "o", name: "Engineering", role, permissions: permissionsAt(role) }]} w="w">
         <QueryClientProvider client={client}>
           <Page />
         </QueryClientProvider>
