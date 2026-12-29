@@ -98,9 +98,10 @@
   whether it ran out of time and the last 16 KiB of its output, or why it couldn't run. The engine records the check in the
   Job's proof as it sends it (`engine/runner-check.ts`) and ends the Job with the reply; one lost (no reply past its limit
   and 5 minutes, a restart since: a wake-up is set for it) fails the Job, and a Job stopped while it checks ends its check,
-  so a late reply is dropped. From protocol 68 (`CHECK_GATEWAY_PROTOCOL`), a check of a Job that holds private code carries `gateway`:
+  so a late reply is dropped. From protocol 68 (`CHECK_GATEWAY_PROTOCOL`), a check of a Job that holds private code, or of a branch the Job pushed that the server keeps for `publish_branch`, carries `gateway`:
   the runner's supervisor clones through the server's Git gateway with the check's own token (`git-route.ts`, as a session's git),
-  its worker narrowed to `gateway.narrow`. Once that commits, `check.stop` (protocol 67, `CHECK_STOP_PROTOCOL`; no reply, sent only on the
+  its worker narrowed to `gateway.narrow`; the gateway serves it a push of the checked branch that the server keeps for
+  `publish_branch`, when there is one, rather than the host's branch. Once that commits, `check.stop` (protocol 67, `CHECK_STOP_PROTOCOL`; no reply, sent only on the
   hub's own connection to the runner, as a session's stop is) has the runner remove that check's worker at once; an older
   runner runs it to its time limit.
 - **Draining (protocol 63):** a runner the setup gives time to stop (`DISPAND_RUNNER_DRAIN=1`, beside a stop timeout past

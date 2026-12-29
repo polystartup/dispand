@@ -8,6 +8,7 @@ import {
   events,
   type JobCheckProof,
   jobNarrowings,
+  stagedPushes,
   jobRepositories,
   messages,
   questions,
@@ -352,7 +353,7 @@ test("a Job whose trigger asks for a check is checked by its runner on the branc
   expect(s.adapter.checkStops).toEqual([[runnerId, s.adapter.checks.at(-1)![1].requestId]]);
 });
 
-test("once its Job holds private code, a check goes through the Git gateway with a token of its own, narrowed, and only on a repository the Job opened", async () => {
+test("once its Job holds private code or checks a branch it pushed, a check goes through the Git gateway with a token of its own, narrowed, and only on a repository the Job opened", async () => {
   const s = await setup();
   const go = await s.trigger({ kind: "manual", placement: "button" }, { passes: { ...passes, tries: 1, repository: "https://GitHub.com/acme/shop" } });
   const installed = await call(router.tools.installFromCatalog, { catalogId: "github", settings: { token: "ghp_secret123" } }, { context: s.context });
@@ -365,6 +366,26 @@ test("once its Job holds private code, a check goes through the Git gateway with
   await open(opened, "acme/shop");
   await s.end(opened);
   expect(s.adapter.checks.at(-1)![1]).not.toHaveProperty("gateway");
+
+  // Holding no private code, but checking a branch it pushed that Dispand keeps for publish_branch: only the gateway has
+  // that commit, so through it, narrowed as private code would be.
+  const pushed = await s.start(go.id);
+  await open(pushed, "acme/shop");
+  await s.context.db.insert(stagedPushes).values({
+    id: "stg_check",
+    runId: pushed,
+    workspaceId: s.context.workspaceId,
+    repository: "acme/shop",
+    toolId: installed.tool.id,
+    mark: "m",
+    branch: passes.branch,
+    newSha: "c".repeat(40),
+    summary: { commits: [], commitCount: 1, files: [], fileCount: 0, flags: [] },
+    bytes: 1,
+  });
+  await s.end(pushed);
+  const [, viaStaged] = s.adapter.checks.at(-1)!;
+  expect(viaStaged).toMatchObject({ gateway: { token: checkTokenOf(s.context.secrets, pushed, viaStaged.requestId), narrow: REGISTRY_HOSTS } });
 
   // Holding private code, of that repository: at its canonical address, narrowed to the registries as its sessions are,
   // with a token that names the check, never the Job's.
