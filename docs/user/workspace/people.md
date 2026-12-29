@@ -13,7 +13,7 @@ An organization holds people, and each workspace gives them a role. This page co
 | --- | --- | --- |
 | **Organization owner** | Once per organization | Everything, in every workspace of the organization. Needs no workspace role: the owner "Has every right in every workspace." |
 | **Workspace manager** | Per workspace | Everything a member can, plus: invite people to the workspace and revoke invitations, remove someone's access to it, see who has two-factor sign-in on, see **Audit**, **People** and **System**, hold all automations, and change budgets, limits per Job, prices and the time zone, tools, plugins, runners, harnesses and strict permissions. |
-| **Workspace member** | Per workspace | Use agents and chats, create and edit agents, work with tables, pages, memory and the Inbox, and read **Spending**. Members don't see **Audit** or **System** in the account menu. They see **People**, which shows them the [teams](#teams) alone. |
+| **Workspace member** | Per workspace | Use agents and chats, create and edit agents, work with tables, pages, memory and the Inbox, and read **Spending**. Members don't see **Audit** or **System** in the account menu. They see **People**, which shows them [Teams and permissions](#teams-and-permissions) alone. |
 | **Read-only** | Per workspace | Read **Data** (tables, their rows and their files) and **Pages**, and nothing else. A Read-only person can't change anything, has no agents, conversations, **Inbox** or notifications, and is never asked a question or for an approval: see [Change someone's role](#change-someones-role-owner-only) for what already waits for them. They can't connect AI apps. In **Your profile** they keep their password and two-factor sign-in, and their language and theme. |
 
 Only the organization owner can:
@@ -178,27 +178,61 @@ Until the date shown under **Deleted people** ("Deleted for good on ..."), choos
 
 After the date, a nightly purge removes the account, memberships, notification devices, the person's pages and their unshared conversations. Whatever they made in shared places stays without an author, and Audit shows "A former member". Nothing brings them back.
 
-## Teams
+## Teams and permissions
 
-A team is a named group of people of this workspace, for example Finance or Support. The word has nothing to do with Microsoft Teams, which Dispand connects to separately. A person can be in several teams.
+The **Teams and permissions** section of **People** shows what each team can do, and who is in it. A team is a named group of people of this workspace, for example Finance or Support. The word has nothing to do with Microsoft Teams, which Dispand connects to separately. A person can be in several teams, and has the permissions of all of them. Read-only people have none.
 
-A team can give its people permissions, such as Read the Audit or Install plugins, on top of what every member can do. Being in several teams adds up their permissions, and a Read-only person gets none, whatever teams they're in.
+The section is one table: the ten permissions down the side, each with a line saying what it lets someone do, and the teams across:
 
-- **Who decides what a team may do:** the workspace's Admins alone. Admins hold every permission, always. The organization owner is always one, and an Admin can make other people of the workspace Admins, or take them out (themselves included). A Read-only person can't be an Admin, and an Admin made Read-only stops being one. Every member can see who the Admins are, by name.
-- **Managers and Members** are teams too, whose people are those with that role. At first Managers hold every permission and Members none; Admins can change both.
-- **Adding people to a team that has permissions:** only someone who holds every permission of that team, or an Admin, can add people to it, themselves included. Otherwise Dispand refuses and says that only an Admin can.
+| Permission | Lets someone |
+| --- | --- |
+| **Invite and remove people** | Invite people as Member or Read-only, see their e-mail addresses, and remove them. |
+| **Manage teams** | Create, rename and delete teams, and choose who is in them. |
+| **Read the Audit** | Open and download the [Audit](audit.md). |
+| **Set budgets and limits** | Set budgets, limits per Job and prices, and let paused work go on. |
+| **Change workspace settings** | Change the workspace's name, strict permissions and the **System** page. |
+| **Set up tools** | Add a kind of tool, set it up, and remove it. |
+| **Install plugins** | Add marketplaces, and install, update and remove plugins. |
+| **Manage runners** | Pair, move and revoke runners. |
+| **Manage harnesses and model keys** | Change harnesses, their limits and the workspace's model keys. |
+| **Oversee private items** | See other people's private agents and triggers, with their owner. |
+
+The first four columns are built in:
+
+- **Admins** ("Everything, always") hold every permission, and that can't change. They alone change what a team can do and who is in Admins. The organization's owner is always one of them.
+- **Managers** ("Manager role") and **Members** ("Member role") are the people with that role. They start with what each role could do before: Managers every permission, Members none.
+- **Read-only** ("Can view, never change") is a role, not a team: it has no permission and nothing to tick.
+
+Custom teams follow, by name. The table's last row, **People**, names the Admins (the organization's owner first, marked "Organization's owner"), says "By role" for Managers, Members and Read-only, and names up to two people of each custom team with how many more.
+
+On a phone, each team is a card that shows its name and what it can do ("Everything", or the permissions it holds). Tap it to see each permission and its people.
+
+### Change what a team can do (Admins)
+
+An Admin sees a box in each cell. Tick or untick it: the change is saved at once, with no **Save** button, and the line under the table says what changed, for example "Saved. Members: Install plugins is now on." If it can't be saved, the box goes back and the line offers **Try again**. Admins' own boxes stay ticked, and Read-only has a dash.
+
+Everyone else reads "Yes" and "No", with the sentence "Only Admins change what a team can do." An Admin who loses that while the page is open is told "Only Admins change what a team can do. Your view is now read-only." and the table turns to "Yes" and "No".
+
+When someone else changes a cell while you have the page open, it changes in place, marked, and the line says "Changed by someone else: …". Every open page follows a change of what you may do at once: a button you were just given appears without a reload, and one you lost goes.
+
+### Change who is in Admins (Admins)
+
+Choose **Change Admins** in the Admins column, tick or untick people, then choose **Save**. The organization's owner is always in and can't be unticked. Read-only people can't be Admins, so they aren't listed, and an Admin made Read-only stops being one. Adding someone doesn't change their role. You may remove yourself: the dialog warns "You won't be able to add yourself back."
+
+### Create, change and delete custom teams
+
+People with **Manage teams** see **New team** and each custom team's actions menu.
+
+- **Create one:** choose **New team**, give a name (80 characters at most, no other team of the workspace has it, and not Admins, Managers, Members or Read-only, which are kept for built-in teams) and optionally a description (500 at most), tick the people, then choose **Create team**. A new team can do nothing until an Admin ticks its boxes.
+- **Change one:** in the team's actions menu, choose **Edit**, change the name, the description or the people, then choose **Save**. The dialog says what being in the team gives ("People in Finance can: …"). Only someone who holds every permission of the team, or an Admin, can add people to it, themselves included. Otherwise you can remove people but not add any: the others read "Can't add", and the dialog says an Admin can add them. Two people who change the same team at once don't undo each other's additions and removals.
+- **Delete one:** in the actions menu, choose **Delete**, then **Delete team**. Its people stay in the workspace, without what the team gave. A page that asks it can no longer ask it.
+- **Who is shown:** every member sees the section, with people by name and never their e-mail addresses. The managers' people list also names each person's teams.
 
 A [page](../data/pages.md#pages-that-ask-for-approval) may ask a team to approve a change: each person in it who can answer gets the request, and the first answer settles it. Removing someone from the team, or deleting it, closes what it waits on from them.
 
-- **See them:** every member sees the **Teams** section of **People**: each team with its description and its people by name, never their e-mail addresses. Only managers see the rest of the page. With no team, a member reads "No teams yet. A manager can create them."
-- **Create one:** a manager chooses **New team**, gives a name (80 characters at most, no other team of the workspace has it, and not Admins, Managers, Members or Read-only, which are kept for built-in teams) and optionally a description (500 at most), ticks the people, then chooses **Create team**.
-- **Change one:** in the team's **Actions** menu, choose **Edit**, change the name, the description or the people, then choose **Save**. Two managers who change the same team at once don't undo each other's additions and removals.
-- **Delete one:** in the **Actions** menu, choose **Delete**, then **Delete team**. Its people stay in the workspace. A page that asks it can no longer ask it.
-- **Who is shown:** the managers' people list also names each person's teams.
-
 A person who leaves the workspace, because a manager removed their access or the organization removed or deleted them, leaves its teams at the same time. Being added back later does not restore their places.
 
-A Read-only person can be in a team, and stays in their teams when made Read-only. They don't see the Teams section, and change no team.
+A Read-only person can be in a team, and stays in their teams when made Read-only, but holds none of their permissions. They don't see the section, and change no team.
 
 An agent can propose to create, change or delete a team that has no permissions, and read the teams. It can never change a team that has permissions, the built-in teams, what a team may do or who the Admins are, even through an approved proposal or a page: only a person can, in **Teams and permissions**. A proposal changes nothing until a manager approves it: its card names the team and the people, and the change is made with the approving manager's rights. See [Review a proposal](review-a-proposal.md).
 
