@@ -1078,7 +1078,7 @@ const DRAFT_VALUES: Record<"address" | "text" | "name" | "chosen" | "id", string
     "business notes.* agents.*.description agents.*.systemPrompt pages.*.purpose pages.*.title tables.*.fields.*.choices.*.label",
     "triggers.*.instructions triggers.*.config.arguments.{} triggers.*.config.conditions.*.value triggers.*.doneWhen.rowMeets.*.value",
     "triggers.*.config.continuation.argument triggers.*.config.continuation.path triggers.*.config.continuation.query",
-    "triggers.*.config.cron triggers.*.config.timezone triggers.*.config.idPath triggers.*.config.itemsPath",
+    "triggers.*.config.cron triggers.*.config.timezone triggers.*.config.idPath triggers.*.config.itemsPath triggers.*.config.filterFields.*",
     "workflows.*.def.steps.*.prompt workflows.*.def.steps.*.operand workflows.*.def.steps.*.filters.*.value.value",
     "workflows.*.def.steps.*.inputs.*.source.value workflows.*.def.steps.*.rowId.value workflows.*.def.trigger.field.cron",
     "workflows.*.def.trigger.field.label workflows.*.def.trigger.field.prompt workflows.*.def.trigger.field.timezone",
