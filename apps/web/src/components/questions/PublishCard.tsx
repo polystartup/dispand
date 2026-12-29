@@ -15,6 +15,7 @@ export type PublishView =
         fileCount: number;
         flags: { flag: "ci-config" | "submodule" | "large-file" | "symlink" | "lfs-pointer" | "in-history"; path: string }[];
         from?: string;
+        replaces?: { sha: string; commits: number; onto: string; differs: string[] };
       };
       pullRequest: { base: string; title: string; body: string; draft: boolean } | null;
     }
@@ -54,10 +55,38 @@ export function PublishCard({ card: staged }: { card: PublishView }) {
   return (
     <section aria-label={t("publish.label")} className="flex flex-col gap-3 text-[14px]">
       <p>
-        {card.oldSha
-          ? t("publish.onto", { count: summary.commitCount, branch: card.branch, repository: card.repository, from: short(card.oldSha) })
-          : t("publish.new", { count: summary.commitCount, branch: card.branch, repository: card.repository })}
+        {summary.replaces
+          ? t("publish.replaces", {
+              count: summary.replaces.commits,
+              branch: card.branch,
+              repository: card.repository,
+              old: short(summary.replaces.sha),
+              onto: summary.replaces.onto,
+            })
+          : card.oldSha
+            ? t("publish.onto", { count: summary.commitCount, branch: card.branch, repository: card.repository, from: short(card.oldSha) })
+            : t("publish.new", { count: summary.commitCount, branch: card.branch, repository: card.repository })}
       </p>
+      {summary.replaces && (
+        <div role="note" className="rounded-lg bg-hover px-3 py-2 text-[13px]">
+          {summary.replaces.differs.length === 0 ? (
+            <p>{t("publish.replacesSame", { old: short(summary.replaces.sha), onto: summary.replaces.onto })}</p>
+          ) : (
+            <>
+              <p className="font-medium text-danger">
+                {t("publish.replacesDiffer", { count: summary.replaces.differs.length, old: short(summary.replaces.sha), onto: summary.replaces.onto })}
+              </p>
+              <ul className="mt-1 space-y-0.5 font-mono">
+                {summary.replaces.differs.map((path) => (
+                  <li key={path} className="break-words">
+                    {path}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </div>
+      )}
       {summary.from && <p className="text-danger">{t("publish.from", { from: summary.from })}</p>}
       {summary.flags.length > 0 && (
         <div role="note" className="rounded-lg bg-hover px-3 py-2 text-[13px]">

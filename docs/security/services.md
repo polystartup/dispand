@@ -57,7 +57,10 @@
   held at once are bounded by the lengths they announce, two of the largest for the install and one for a workspace. The server's own git (`git/stage.ts`, run as
   `plugins/git.ts` runs it, the credential in its environment) fetches that tip one commit deep (and the commits a push builds on past it, sixteen at most, as another branch it grew from: only branch tips the host advertises, never a commit it serves by its id alone), completes the thin
   pack against it and checks it (`index-pack --fix-thin --fsck-objects`), refuses objects it can't account for, a
-  push that isn't a fast-forward, more than 1,000 commits, a pack over 100 MiB or a file over 100 MiB, and reads the
+  push that isn't a fast-forward (but on a branch Dispand published for the Job's agent, with the same tool, while the
+  host's tip is still the commit Dispand pushed there, `mayReplace` in `git/published.ts`: then the summary counts from
+  the branch its pull request merges into, read with GitHub's API, never from the commit it replaces, and names the
+  files whose changes differ from it; the push still lands only on that tip), more than 1,000 commits, a pack over 100 MiB or a file over 100 MiB, and reads the
   commits, files (a rename with its old path) and flags (CI configuration, submodules, links, large files, LFS pointers, and a file changed in a commit but not in the result) itself, the flags from every new commit, not only the result: what one commit adds and a later one removes still lands in the history. Its discovery advertises `no-thin`, so git sends whole objects, never deltas on what only another branch holds. The objects are
   kept as one pack in the file store, under the Job's id (`staged_pushes`, 5 at most a Job, counted in the organization's files limit as an attachment is, `dispand_staged_push_usage`, and recorded in the Audit as `tool.pushStaged`; the count is checked with the Job's row locked; the summary keeps at most 200 commits, their subjects cut at 300 characters, 1,000 files and 1,000 flags, and refuses a path over 1,024 characters rather than cut it), until `publish_branch`
   sends them; git prints the branch as rejected with "staged: call publish_branch". `publish_branch`, served like

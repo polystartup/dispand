@@ -75,3 +75,42 @@ export async function isPublicRepository(api: string, token: string, repo: { own
     return false;
   }
 }
+
+/**
+ * Where a branch Dispand published grew from, read with the tool's credential through GitHub's REST API: the branch its
+ * pull request merges into (else `fallback`, the default branch), and the commit the branch's `tip` forked from it, with how
+ * many commits it has past it. Null when GitHub can't say.
+ */
+export async function replacedRange(
+  api: string,
+  authorization: string,
+  repo: { owner: string; name: string },
+  { pullRequest, fallback, tip }: { pullRequest: number | null; fallback: string; tip: string },
+  signal: AbortSignal,
+): Promise<{ onto: string; oldBase: string; oldCommits: number } | null> {
+  const path = `${api}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`;
+  const read = async (url: string) => {
+    try {
+      // To GitHub's own API (or a test's), with the repository's checked names: a Semgrep SSRF false positive.
+      // nosemgrep
+      const answer = await fetch(url, {
+        headers: { authorization, accept: "application/vnd.github+json", "user-agent": "dispand" },
+        redirect: "manual",
+        signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+      });
+      if (answer.status === 200) return (await answer.json().catch(() => null)) as Record<string, unknown> | null;
+      await answer.body?.cancel().catch(() => undefined);
+      return null;
+    } catch {
+      return null;
+    }
+  };
+  const pr = pullRequest === null ? null : await read(`${path}/pulls/${pullRequest}`);
+  const base = (pr?.base as { ref?: unknown } | undefined)?.ref;
+  // Its pull request, while open; merged or closed, the branch merges into the default one again.
+  const onto = pr?.state === "open" && typeof base === "string" ? base : fallback;
+  const compared = await read(`${path}/compare/${encodeURIComponent(onto)}...${tip}`);
+  const oldBase = (compared?.merge_base_commit as { sha?: unknown } | undefined)?.sha;
+  const ahead = compared?.ahead_by;
+  return typeof oldBase === "string" && /^[0-9a-f]{40}$/.test(oldBase) && typeof ahead === "number" ? { onto, oldBase, oldCommits: ahead } : null;
+}

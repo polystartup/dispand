@@ -391,3 +391,33 @@ test("a publish_branch Approval shows the staged commits, files and flags it lan
   expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
   expect(screen.getByRole("button", { name: "Deny" })).toBeTruthy();
 });
+
+test("a publish_branch Approval that replaces a branch says what it replaces, and whether its changes are the same or which files differ", () => {
+  const input = { repository: "acme/api", branch: "dispand/hello", staged: "push_02" };
+  const payload: QuestionPayload = { kind: "permission", toolName: "mcp__job_tools__github_publish_branch", input, canAlwaysAllow: false };
+  const about = { tool: "GitHub", action: "publish_branch", description: "Pushes a staged branch." };
+  const card = (differs: string[]) => ({
+    repository: "acme/api",
+    branch: "dispand/hello",
+    oldSha: "c".repeat(40),
+    newSha: "d".repeat(40),
+    summary: {
+      commits: [{ sha: "d".repeat(40), subject: "Say hello", author: "Agent" }],
+      commitCount: 1,
+      files: [{ path: "README.md", added: 1, removed: 1, status: "M" as const }],
+      fileCount: 1,
+      flags: [],
+      replaces: { sha: "c".repeat(40), commits: 2, onto: "main", differs },
+    },
+    pullRequest: null,
+  });
+  const { rerender } = render(<QuestionForm question={{ payload, about, publish: card([]) }} onAnswer={vi.fn()} />);
+  expect(
+    screen.getByText("Replaces dispand/hello of acme/api (ccccccc, 2 commits past main). The replaced commits won't be on any branch any more."),
+  ).toBeTruthy();
+  expect(screen.getByText("Same changes as ccccccc, on a newer main: the commits and files below count from main.")).toBeTruthy();
+  rerender(<QuestionForm question={{ payload, about, publish: card(["README.md"]) }} onAnswer={vi.fn()} />);
+  expect(screen.getByRole("note").textContent).toBe(
+    "The changes differ from ccccccc in 1 file: read it again. The commits and files below count from main.README.md",
+  );
+});

@@ -439,6 +439,8 @@ export const AuditDetails = z
     files: n,
     /** The new commits of a staged push (`tool.pushStaged`). */
     commits: n,
+    /** The commits a staged push replaces, when it rewrites a branch Dispand published (`tool.pushStaged`). */
+    replacesCommits: n,
     messages: n,
     privateMemories: n,
     /** How many searches a skill directory search sent (`skills_search`): never their words. */

@@ -8,7 +8,9 @@ import { logError } from "../log.ts";
 import type { PlatformApp } from "../platform/call.ts";
 import type { JobIdentity } from "../platform/rights.ts";
 import { grantOf, refuse, type Result } from "./gateway.ts";
-import { hostTips, readAtMost } from "./host.ts";
+import { hostTips, readAtMost, replacedRange } from "./host.ts";
+import { GITHUB } from "./publish.ts";
+import { mayReplace } from "./published.ts";
 import { type Advertised, pushReport, readPush, receiveAdvertisement } from "./receive.ts";
 import { inBodyRoom, inGitSlot, PUSH_LIMITS, stagePush, stagingStep } from "./stage.ts";
 
@@ -72,7 +74,7 @@ export async function servePush(
 
 async function stage(
   body: Uint8Array,
-  app: PlatformApp,
+  app: PlatformApp & { gitApi?: string },
   job: JobIdentity & { scope: Scope },
   { host, repo, remote, insecure }: Omit<Place, "discovery">,
   { grant, tips }: { grant: { toolId: string; mark: string; authorization: string }; tips: Advertised },
@@ -110,6 +112,25 @@ async function stage(
         : `the branch isn't on ${host} any more: push it as a new branch`,
     );
   let step = "staging";
+  // A branch Dispand published for this agent may be replaced by a rebased push, while it is still at what Dispand pushed.
+  const may = tip ? await mayReplace(app.db, { toolId: grant.toolId, repository: repo.key, branch }, job.agentId, tip) : null;
+  const range =
+    may && "pullRequest" in may
+      ? await replacedRange(
+          app.gitApi ?? GITHUB.api,
+          grant.authorization,
+          repo,
+          { pullRequest: may.pullRequest, fallback: tips.head.slice("refs/heads/".length), tip: tip! },
+          AbortSignal.timeout(30_000),
+        )
+      : null;
+  const replacing = range && { ...range, ontoTip: tips.refs.get(`refs/heads/${range.onto}`) ?? null };
+  const notReplaced =
+    may && "refused" in may
+      ? may.refused
+      : may && !range
+        ? `${host} couldn't be read to compare the branch with what it replaces: try again later.`
+        : undefined;
   try {
     const headTip = tips.head ? (tips.refs.get(tips.head) ?? null) : null;
     const staged = await stagePush({
@@ -120,6 +141,8 @@ async function stage(
       advertised: [...tips.refs].filter(([ref]) => ref.startsWith("refs/heads/")).map(([ref, sha]) => ({ branch: ref.slice("refs/heads/".length), sha })),
       newSha: command.newSha,
       pack: read.pack,
+      ...(replacing ? { replacing } : {}),
+      ...(notReplaced ? { notReplaced } : {}),
       insecure,
     });
     if ("refused" in staged) return answer(command.ref, staged.refused.replace(/\.$/, ""));
@@ -174,6 +197,7 @@ async function stage(
             ...(had ? { replacedPushId: had.id } : {}),
             commits: staged.summary.commitCount,
             files: staged.summary.fileCount,
+            ...(staged.summary.replaces ? { replacesCommits: staged.summary.replaces.commits } : {}),
           },
         });
         return had?.id ?? null;

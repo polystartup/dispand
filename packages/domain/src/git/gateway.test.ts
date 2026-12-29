@@ -125,7 +125,11 @@ async function githubApi() {
   const seen: { path: string; authorization: string; body: unknown }[] = [];
   /** The repositories GitHub calls private; every other one it calls public. */
   const hidden = new Set<string>();
+  /** What a GET of a path answers, before the defaults below: a test's pull request or comparison. */
+  const answers = new Map<string, unknown>();
   const server = createServer((req, res) => {
+    if (req.method === "GET" && answers.has(req.url ?? ""))
+      return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(answers.get(req.url ?? "")));
     // A repository's visibility, as checkout_repository reads it.
     const repo = /^\/repos\/([^/]+)\/([^/]+)$/.exec(req.url ?? "");
     if (req.method === "GET" && repo) {
@@ -142,7 +146,7 @@ async function githubApi() {
   });
   const url = await listen(server);
   onTestFinished(() => void server.close());
-  return { url, seen, hidden };
+  return { url, seen, hidden, answers };
 }
 
 /** The gateway at a local address, as the app serves it, for a real git to clone from. */
@@ -895,4 +899,83 @@ test("a push whose body never ends takes no staging slot, is cut at its own dead
     expect(answer.status).toBe(408);
     expect(await answer.text()).toContain("didn't arrive");
   }
+});
+
+test("a branch Dispand published for this agent may be replaced by a rebased push, only while it is still at what Dispand pushed", async () => {
+  const s = await setup();
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  const dir = join(s.work, "rebased");
+  const remote = `${s.url}/git/job/github.com/acme/api.git`;
+  const auth = `http.extraHeader=Authorization: Bearer ${s.token}`;
+  expect((await gitAsync(s.work, "-c", auth, "clone", "-q", remote, dir)).ok).toBe(true);
+  const ident = ["-c", "user.name=Agent", "-c", "user.email=agent@example.com"];
+  const hostGit = join(s.upstream.root, "acme", "api.git");
+  const onHost = (ref: string) => spawnSync("git", ["--git-dir", hostGit, "rev-parse", ref]).stdout.toString().trim();
+  const stagedId = async () => (await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId)))[0]!;
+  const forced = () => gitAsync(dir, "-c", auth, "push", "--force", "origin", "HEAD:refs/heads/dispand/hello");
+  git(dir, "checkout", "-q", "-b", "dispand/hello");
+  writeFileSync(join(dir, "README.md"), "hello from the agent\n");
+  git(dir, ...ident, "commit", "-qam", "Say hello");
+  expect((await forced()).out).toContain("Dispand staged 1 commit");
+  const first = await stagedId();
+  const published = await s.publish({ repository: "acme/api", branch: "dispand/hello", staged: first.id, pull_request: { base: "main", title: "Say hello" } });
+  expect(published).toMatchObject({ result: { isError: false } });
+  const oldTip = onHost("refs/heads/dispand/hello");
+  const oldMain = onHost("refs/heads/main");
+
+  // main moves on; the agent rebases onto it and pushes with --force.
+  const other = join(s.work, "other");
+  git(s.work, "clone", "-q", hostGit, other);
+  writeFileSync(join(other, "other.txt"), "on main\n");
+  git(other, "add", ".");
+  git(other, ...ident, "commit", "-qm", "Main moves");
+  git(other, "push", "-q", "origin", "HEAD:main");
+  expect((await gitAsync(dir, "-c", auth, "fetch", "-q", "origin")).ok).toBe(true);
+  git(dir, ...ident, "rebase", "-q", "origin/main");
+  s.api.answers.set("/repos/acme/api/pulls/7", { state: "open", base: { ref: "main" } });
+  s.api.answers.set(`/repos/acme/api/compare/main...${oldTip}`, { merge_base_commit: { sha: oldMain }, ahead_by: 1 });
+  expect((await forced()).out).toContain("Dispand staged 1 commit");
+  const rebased = await stagedId();
+  // The card counts from main, never from what it replaces, and says the changes are the same.
+  expect(rebased.summary).toMatchObject({
+    commitCount: 1,
+    commits: [{ subject: "Say hello" }],
+    replaces: { sha: oldTip, commits: 1, onto: "main", differs: [] },
+  });
+  expect(rebased.summary.files.map((f) => f.path)).toEqual(["README.md"]);
+  const stagings = await s.context.db
+    .select({ details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.jobId, s.runId), eq(audit.action, "tool.pushStaged")));
+  expect(stagings.map((r) => r.details)).toContainEqual(expect.objectContaining({ stagedPushId: rebased.id, commits: 1, replacesCommits: 1 }));
+
+  // Changed as well as rebased: the card names the file whose changes differ.
+  writeFileSync(join(dir, "README.md"), "hello, rewritten\n");
+  git(dir, ...ident, "commit", "-q", "--amend", "-am", "Say hello");
+  expect((await forced()).out).toContain("Dispand staged 1 commit");
+  expect((await stagedId()).summary.replaces).toMatchObject({ differs: ["README.md"] });
+
+  // Published: exactly that lands, over the commit Dispand pushed, and the record follows.
+  const head = git(dir, "rev-parse", "HEAD").out.trim();
+  expect(await s.publish({ repository: "acme/api", branch: "dispand/hello", staged: (await stagedId()).id })).toMatchObject({ result: { isError: false } });
+  expect(onHost("refs/heads/dispand/hello")).toBe(head);
+  expect(await s.context.db.select({ sha: publishedBranches.sha, pullRequest: publishedBranches.pullRequest }).from(publishedBranches)).toEqual([
+    { sha: head, pullRequest: 7 },
+  ]);
+
+  // Someone else pushes on top: the branch isn't replaced over their commit.
+  git(other, "fetch", "-q", "origin");
+  git(other, "checkout", "-q", "-b", "theirs", "origin/dispand/hello");
+  writeFileSync(join(other, "theirs.txt"), "theirs\n");
+  git(other, "add", ".");
+  git(other, ...ident, "commit", "-qm", "Theirs");
+  git(other, "push", "-q", "origin", "HEAD:dispand/hello");
+  expect((await gitAsync(dir, "-c", auth, "fetch", "-q", "origin")).ok).toBe(true);
+  git(dir, ...ident, "commit", "-q", "--amend", "-m", "Say hello again");
+  expect((await forced()).out).toContain("Someone else pushed to dispand/hello since Dispand published it");
+
+  // A branch Dispand never published: a push must be a fast-forward of it.
+  git(other, "push", "-q", "origin", "HEAD:refs/heads/theirs");
+  expect((await gitAsync(dir, "-c", auth, "fetch", "-q", "origin")).ok).toBe(true);
+  expect((await gitAsync(dir, "-c", auth, "push", "--force", "origin", "HEAD:refs/heads/theirs")).out).toContain("isn't a fast-forward of the branch");
 });
