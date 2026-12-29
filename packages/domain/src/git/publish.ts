@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { FileStore } from "../data/file-store.ts";
 import type { Db } from "../db/client.ts";
-import { stagedPushes } from "../db/schema.ts";
+import { publishedBranches, stagedPushes } from "../db/schema.ts";
 import type { ToolResult } from "../tools/mcp.ts";
 import type { Work } from "../tools/sign-in-for.ts";
 import { repositoryKey } from "./open.ts";
@@ -145,9 +145,7 @@ async function send(
   const sent = await publishPack({ remote, authorization, insecure: !!deps.places, branches, signal });
   if ("refused" in sent && sent.lost) {
     // Its answer lost: GitHub's branches say whether it landed; what they don't prove stays uncertain.
-    const look = await pushLanded(remote, authorization, branches);
-    if (look === "not") return refusal(`${sent.refused} GitHub shows ${stack ? "the branches" : "the branch"} unchanged: nothing landed.`);
-    if (look === "unknown") return { ...refusal(sent.refused), unanswered: true };
+    if ((await pushLanded(remote, authorization, branches)) === "unknown") return { ...refusal(sent.refused), unanswered: true };
   } else if ("refused" in sent) return refusal(sent.refused);
   // Landed: what was staged is done with.
   await recordPublished(
@@ -155,13 +153,13 @@ async function send(
     layers.map((l) => l.staged),
   );
   for (const { staged } of layers) await deps.files.delete(staged.runId, staged.id);
-  // A pull request whose opening answer was lost is looked for: found, it opened; none listed, it didn't; else uncertain.
+  // A pull request whose opening answer was lost is looked for: listed as this call's, it opened; else it stays uncertain.
   const open = async (head: string, pr: NonNullable<Layer["pull_request"]>) => {
+    const since = new Date();
     const opened = await openPullRequest(places.api, token, repo, { head, ...pr }, signal);
     if ("number" in opened || !opened.lost) return opened;
-    const look = await openedPullRequest(places.api, token, repo, { head, base: pr.base });
-    if (look === "unknown") return opened;
-    return look === "none" ? { error: `${opened.error} GitHub lists no pull request from it: it wasn't opened.` } : look;
+    const look = await openedPullRequest(places.api, token, repo, { head, base: pr.base, title: pr.title }, since);
+    return look === "unknown" ? opened : look;
   };
   const pushedTo = (staged: typeof stagedPushes.$inferSelect) => {
     const n = staged.summary.commitCount;
@@ -202,6 +200,75 @@ async function send(
       ...(opened.lost ? { unanswered: true as const } : {}),
     };
   }
+  return { text: lines.join("\n"), isError: false };
+}
+
+/**
+ * A `publish_branch` call left uncertain, looked at again as the same call is made: what GitHub shows now, when that proves the
+ * whole call happened (each branch pushed, at its staged commit or as Dispand recorded it then, and each pull request it asked
+ * for opened since `since`), recorded as a landing would be. Null when it proves less: the call stays uncertain.
+ */
+export async function lookedBack(
+  deps: { db: Db; files?: FileStore; places?: GitPlaces },
+  { toolId, token }: { toolId: string; token: string | undefined },
+  work: Work,
+  args: Record<string, unknown>,
+  since: Date,
+): Promise<ToolResult | null> {
+  const call = publishLayers(args);
+  if (!("runId" in work) || typeof call === "string" || !token || call.repository.endsWith(".git")) return null;
+  const repo = repositoryKey(call.repository);
+  if (!repo) return null;
+  const places = deps.places ?? GITHUB;
+  const staged: (typeof stagedPushes.$inferSelect)[] = [];
+  for (const { branch, staged: id } of call.layers) {
+    const [row] = await deps.db
+      .select()
+      .from(stagedPushes)
+      .where(
+        and(
+          eq(stagedPushes.id, id),
+          eq(stagedPushes.runId, work.runId),
+          eq(stagedPushes.toolId, toolId),
+          eq(stagedPushes.repository, repo.key),
+          eq(stagedPushes.branch, branch),
+        ),
+      );
+    if (row) staged.push(row);
+    else {
+      // Its push proven then, its staging gone with it: this Job's record of the branch says so.
+      const [mine] = await deps.db
+        .select({ id: publishedBranches.id })
+        .from(publishedBranches)
+        .where(
+          and(
+            eq(publishedBranches.toolId, toolId),
+            eq(publishedBranches.repository, repo.key),
+            eq(publishedBranches.branch, branch),
+            eq(publishedBranches.runId, work.runId),
+          ),
+        );
+      if (!mine) return null;
+    }
+  }
+  const remote = `${places.git}/${repo.owner}/${repo.name}.git`;
+  const authorization = `Basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`;
+  if (staged.length && (await pushLanded(remote, authorization, staged)) !== "landed") return null;
+  const opened: { branch: string; number: number; url: string }[] = [];
+  for (const { branch, pull_request: pr } of call.layers) {
+    if (!pr) continue;
+    const found = await openedPullRequest(places.api, token, repo, { head: branch, base: pr.base, title: pr.title }, since);
+    if (found === "unknown") return null;
+    opened.push({ branch, ...found });
+  }
+  if (staged.length) await recordPublished(deps.db, staged);
+  for (const row of staged) await deps.files?.delete(row.runId, row.id);
+  for (const pr of opened) await recordPullRequest(deps.db, { toolId, repository: repo.key, branch: pr.branch }, pr.number);
+  const lines = [
+    `GitHub shows that this call already happened: ${call.layers.map((l) => l.branch).join(", ")} of ${repo.owner}/${repo.name} ${call.layers.length === 1 ? "is" : "are"} pushed.`,
+    ...opened.map((pr) => `Pull request #${pr.number} from ${pr.branch}: ${pr.url}`),
+    "It isn't made again.",
+  ];
   return { text: lines.join("\n"), isError: false };
 }
 

@@ -1166,46 +1166,91 @@ test("a lost answer is looked for on GitHub: what it proves settles the call, an
       .where(and(eq(stagedPushes.runId, s.runId), eq(stagedPushes.branch, branch)));
     return row!;
   };
-  const listed = (head: string) => `/repos/acme/api/pulls?${new URLSearchParams({ state: "open", head: `acme:${head}`, base: "main" })}`;
+  const listed = (head: string) => `/repos/acme/api/pulls?${new URLSearchParams({ state: "all", head: `acme:${head}`, base: "main" })}`;
+  const now = () => new Date().toISOString();
+  const stagedIds = new Map<string, string>();
+  const lost = async (branch: string, title: string) => {
+    const staged = await stage(branch);
+    stagedIds.set(branch, staged.id);
+    s.api.loses.add(branch);
+    return s.publish({ repository: "acme/api", branch, staged: staged.id, pull_request: { base: "main", title } });
+  };
+  const uncertain = (called: Awaited<ReturnType<typeof lost>>) =>
+    expect(called).toMatchObject({ result: { isError: true, unanswered: true, text: expect.stringContaining("Whether the pull request opened is unknown") } });
 
-  // The pull request's answer is lost, and GitHub lists it: it opened, and the record keeps its number.
-  const found = await stage("dispand/found");
-  s.api.loses.add("dispand/found");
-  s.api.answers.set(listed("dispand/found"), [{ number: 9, html_url: "https://github.com/acme/api/pull/9" }]);
-  expect(await s.publish({ repository: "acme/api", branch: "dispand/found", staged: found.id, pull_request: { base: "main", title: "Found" } })).toMatchObject({
+  // The pull request's answer is lost, and GitHub lists it as this call's (its title, made since): it opened, and the record keeps its number.
+  s.api.answers.set(listed("dispand/found"), [
+    { number: 3, html_url: "https://github.com/acme/api/pull/3", title: "Found", created_at: "2026-01-01T00:00:00Z", state: "closed" },
+    { number: 9, html_url: "https://github.com/acme/api/pull/9", title: "Found", created_at: now(), state: "open" },
+  ]);
+  expect(await lost("dispand/found", "Found")).toMatchObject({
     result: { isError: false, text: expect.stringContaining("Opened pull request #9: https://github.com/acme/api/pull/9") },
   });
   expect(
     await s.context.db.select({ pullRequest: publishedBranches.pullRequest }).from(publishedBranches).where(eq(publishedBranches.branch, "dispand/found")),
   ).toEqual([{ pullRequest: 9 }]);
+  const found = (await s.context.db.select().from(publishedBranches).where(eq(publishedBranches.branch, "dispand/found")))[0]!;
 
-  // GitHub lists none: it didn't open, and the call failed, not uncertain.
-  const none = await stage("dispand/none");
-  s.api.loses.add("dispand/none");
+  // None listed yet (it may still be opening), only one made before this call, or one of another title: whether it opened stays
+  // unknown, and the call uncertain, for its agent or a person.
   s.api.answers.set(listed("dispand/none"), []);
-  const failed = await s.publish({ repository: "acme/api", branch: "dispand/none", staged: none.id, pull_request: { base: "main", title: "None" } });
-  expect(failed).toMatchObject({ result: { isError: true, text: expect.stringContaining("GitHub lists no pull request from it: it wasn't opened.") } });
-  expect("result" in failed && failed.result).not.toHaveProperty("unanswered");
+  uncertain(await lost("dispand/none", "None"));
+  s.api.answers.set(listed("dispand/before"), [
+    { number: 4, html_url: "https://github.com/acme/api/pull/4", title: "Before", created_at: "2026-01-01T00:00:00Z", state: "open" },
+  ]);
+  uncertain(await lost("dispand/before", "Before"));
+  s.api.answers.set(listed("dispand/other"), [
+    { number: 5, html_url: "https://github.com/acme/api/pull/5", title: "Another", created_at: now(), state: "open" },
+  ]);
+  uncertain(await lost("dispand/other", "Other"));
+  // GitHub's list can't be read: the same.
+  uncertain(await lost("dispand/unread", "Unread"));
+  expect((await s.context.db.select().from(toolEffects).where(eq(toolEffects.runId, s.runId))).filter((e) => e.state === "uncertain")).toHaveLength(4);
 
-  // GitHub's list can't be read: whether it opened stays unknown, and the call uncertain.
-  const unread = await stage("dispand/unread");
-  s.api.loses.add("dispand/unread");
-  const uncertain = await s.publish({ repository: "acme/api", branch: "dispand/unread", staged: unread.id, pull_request: { base: "main", title: "Unread" } });
-  expect(uncertain).toMatchObject({ result: { isError: true, text: expect.stringContaining("Whether the pull request opened is unknown") } });
-  expect((await s.context.db.select().from(toolEffects).where(eq(toolEffects.runId, s.runId))).map((e) => e.state)).toContain("uncertain");
+  // The same call made again: GitHub now lists the pull request as this call's, so the call is settled as happened, by nobody,
+  // and not made again. One GitHub still doesn't prove stays refused as uncertain.
+  const none = (
+    await s.context.db
+      .select()
+      .from(stagedPushes)
+      .where(and(eq(stagedPushes.runId, s.runId), eq(stagedPushes.branch, "dispand/none")))
+  )[0];
+  expect(none).toBeUndefined();
+  const again = (branch: string, title: string, staged: string) => s.publish({ repository: "acme/api", branch, staged, pull_request: { base: "main", title } });
+  s.api.answers.set(listed("dispand/none"), [{ number: 11, html_url: "https://github.com/acme/api/pull/11", title: "None", created_at: now(), state: "open" }]);
+  const seenBefore = s.api.seen.length;
+  expect(await again("dispand/none", "None", stagedIds.get("dispand/none")!)).toMatchObject({
+    result: { isError: false, text: expect.stringContaining("GitHub shows that this call already happened") },
+  });
+  // Nothing was sent again: no pull request opened, no push.
+  expect(s.api.seen).toHaveLength(seenBefore);
+  expect(
+    await s.context.db.select({ pullRequest: publishedBranches.pullRequest }).from(publishedBranches).where(eq(publishedBranches.branch, "dispand/none")),
+  ).toEqual([{ pullRequest: 11 }]);
+  const settled = (await s.context.db.select().from(toolEffects).where(eq(toolEffects.runId, s.runId))).filter((e) => e.state === "happened");
+  expect(settled.map((e) => e.settledBy)).toEqual(["nobody"]);
+  const audited = await s.context.db
+    .select({ details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.jobId, s.runId), eq(audit.action, "tool.settled")));
+  expect(audited.map((a) => a.details)).toEqual([expect.objectContaining({ action: "publish_branch", outcome: "happened", answeredBy: "nobody" })]);
+  expect(await again("dispand/before", "Before", stagedIds.get("dispand/before")!)).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("may already have happened, and it isn't settled yet"),
+  });
 
-  // A push: landed only when every branch is at what was pushed, not only when each is still where its lease held it.
+  // A push: landed only when every branch is at what was pushed; a branch still where it was proves nothing, as the host may
+  // still be taking the push.
   const hostRemote = `${s.upstream.url}/acme/api.git`;
   const basic = `Basic ${Buffer.from("x-access-token:ghp_secret123").toString("base64")}`;
-  const at = found.newSha;
-  expect(await pushLanded(hostRemote, basic, [{ branch: "dispand/found", oldSha: null, newSha: at }])).toBe("landed");
-  expect(await pushLanded(hostRemote, basic, [{ branch: "dispand/found", oldSha: at, newSha: "0".repeat(40) }])).toBe("not");
-  expect(await pushLanded(hostRemote, basic, [{ branch: "dispand/later", oldSha: null, newSha: at }])).toBe("not");
+  const at = found.sha;
+  expect(await pushLanded(hostRemote, basic, [{ branch: "dispand/found", newSha: at }])).toBe("landed");
+  expect(await pushLanded(hostRemote, basic, [{ branch: "dispand/found", newSha: "0".repeat(40) }])).toBe("unknown");
   expect(
     await pushLanded(hostRemote, basic, [
-      { branch: "dispand/found", oldSha: null, newSha: at },
-      { branch: "dispand/later", oldSha: null, newSha: at },
+      { branch: "dispand/found", newSha: at },
+      { branch: "dispand/later", newSha: at },
     ]),
   ).toBe("unknown");
-  expect(await pushLanded(`${s.upstream.url}/acme/gone.git`, basic, [{ branch: "dispand/found", oldSha: null, newSha: at }])).toBe("unknown");
+  expect(await pushLanded(`${s.upstream.url}/acme/gone.git`, basic, [{ branch: "dispand/found", newSha: at }])).toBe("unknown");
 });

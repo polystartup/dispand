@@ -38,7 +38,7 @@ export const METRICS = {
   "dispand.git.requests": ["dispand.result"],
   // The bytes the Git gateway streamed a Job: ok, or cut at a limit or by its end.
   "dispand.git.bytes": ["dispand.result"],
-  // A look at GitHub after its answer to publish_branch was lost (`git/look.ts`): landed, not or unknown for a push; found, none or unknown for a pull request.
+  // A look at GitHub after its answer to publish_branch was lost (`git/look.ts`): landed or unknown for a push, found or unknown for a pull request.
   "dispand.git.looks": ["dispand.result"],
   // A Word or Excel file opened by the reader (`data/office.ts`): ok, not-office, protected, old-format, too-complex or unreadable, and for one sheet no-sheet, too-many-rows or too-many-columns; its kind, when known.
   "dispand.office.read": ["dispand.result", "dispand.office.kind"],

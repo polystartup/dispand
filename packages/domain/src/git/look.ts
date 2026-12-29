@@ -10,34 +10,31 @@ const counts = meter("git");
 const counted = <T extends string>(result: T): T => (counts.counter("dispand.git.looks").add(1, { "dispand.result": result }), result);
 
 /**
- * Whether a push whose answer was lost landed: `landed` when every branch is at the commit pushed, `not` when every branch is
- * still where its lease held it (absent for a new one; an atomic push lands whole or not at all), else `unknown`.
+ * Whether a push whose answer was lost landed: `landed` when every branch is at the commit pushed (an atomic push lands whole or
+ * not at all), else `unknown`. Branches still where their lease held them prove nothing: the host may still be taking the push.
  */
-export async function pushLanded(
-  remote: string,
-  authorization: string,
-  branches: { branch: string; oldSha: string | null; newSha: string }[],
-): Promise<"landed" | "not" | "unknown"> {
+export async function pushLanded(remote: string, authorization: string, branches: { branch: string; newSha: string }[]): Promise<"landed" | "unknown"> {
   const tips = await hostTips(remote, authorization, AbortSignal.timeout(LOOK_MS));
   if (typeof tips === "string") return counted("unknown");
-  const at = branches.map((b) => tips.refs.get(`refs/heads/${b.branch}`) ?? null);
-  if (branches.every((b, i) => at[i] === b.newSha)) return counted("landed");
-  if (branches.every((b, i) => at[i] === b.oldSha)) return counted("not");
-  return counted("unknown");
+  return counted(branches.every((b) => tips.refs.get(`refs/heads/${b.branch}`) === b.newSha) ? "landed" : "unknown");
 }
 
+/** How far GitHub's clock may be behind ours when a pull request's creation time is compared with the call's start. */
+const SKEW_MS = 5_000;
+
 /**
- * The open pull request from `head` into `base` whose opening answer was lost: its number and address, `none` when GitHub lists
- * none (opening it again is refused if it exists, so it is never opened twice), else `unknown`.
+ * The pull request this call opened, whose opening answer was lost: the one from `head` into `base` with its title, created
+ * since `since`, open or not. Else `unknown`: none listed yet may still be opening, and one made before isn't this call's.
  */
 export async function openedPullRequest(
   api: string,
   token: string,
   repo: { owner: string; name: string },
-  { head, base }: { head: string; base: string },
-): Promise<{ number: number; url: string } | "none" | "unknown"> {
-  const found = await listedPullRequest(api, token, repo, { head, base });
-  counted(typeof found === "string" ? found : "found");
+  pr: { head: string; base: string; title: string },
+  since: Date,
+): Promise<{ number: number; url: string } | "unknown"> {
+  const found = await listedPullRequest(api, token, repo, pr, since);
+  counted(found === "unknown" ? found : "found");
   return found;
 }
 
@@ -45,10 +42,11 @@ async function listedPullRequest(
   api: string,
   token: string,
   repo: { owner: string; name: string },
-  { head, base }: { head: string; base: string },
-): Promise<{ number: number; url: string } | "none" | "unknown"> {
+  { head, base, title }: { head: string; base: string; title: string },
+  since: Date,
+): Promise<{ number: number; url: string } | "unknown"> {
   try {
-    const query = new URLSearchParams({ state: "open", head: `${repo.owner}:${head}`, base });
+    const query = new URLSearchParams({ state: "all", head: `${repo.owner}:${head}`, base });
     // To GitHub's own API (or a test's), with the repository's checked names: a Semgrep SSRF false positive.
     // nosemgrep
     const answer = await fetch(`${api}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/pulls?${query}`, {
@@ -62,9 +60,16 @@ async function listedPullRequest(
     }
     const listed = (await answer.json()) as unknown;
     if (!Array.isArray(listed)) return "unknown";
-    if (listed.length === 0) return "none";
-    const [pr] = listed as { number?: unknown; html_url?: unknown }[];
-    return listed.length === 1 && typeof pr?.number === "number" && typeof pr.html_url === "string" ? { number: pr.number, url: pr.html_url } : "unknown";
+    const ours = (listed as { number?: unknown; html_url?: unknown; title?: unknown; created_at?: unknown }[]).filter(
+      (p) =>
+        typeof p.number === "number" &&
+        typeof p.html_url === "string" &&
+        p.title === title &&
+        typeof p.created_at === "string" &&
+        Date.parse(p.created_at) >= since.getTime() - SKEW_MS,
+    );
+    const [pr] = ours;
+    return ours.length === 1 && pr ? { number: pr.number as number, url: pr.html_url as string } : "unknown";
   } catch {
     return "unknown";
   }
