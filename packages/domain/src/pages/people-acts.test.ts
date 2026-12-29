@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
-import { expect, test } from "vitest";
-import { audit, teamMembers, teams, workspaceMembers } from "../db/schema.ts";
+import { and, eq, sql } from "drizzle-orm";
+import { expect, test, vi } from "vitest";
+import { audit, pages, teamMembers, teams, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { buildPage } from "./build.ts";
@@ -90,3 +90,62 @@ test("a page lists people and teams by name, never an email, changes teams and r
       .where(and(eq(workspaceMembers.workspaceId, owner.workspaceId), eq(workspaceMembers.userId, "mia"))),
   ).toEqual([]);
 });
+
+// Two connections at once: PGlite has one.
+test.skipIf(!process.env.DISPAND_TEST_DATABASE_URL)(
+  "an act reads its opener's manager role again in its write: no longer a manager by then, nothing is written",
+  async () => {
+    const owner = await ownerContext();
+    const { runnerId } = await runnerWithClis(owner);
+    const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner });
+    const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context: owner });
+    const mia = await personContext(owner, "mia", "manager");
+    const { id } = await owner.db.transaction((tx) =>
+      buildPage(tx, {
+        workspaceId: owner.workspaceId,
+        title: "Teams",
+        code: "<p>Teams</p>",
+        powers: { changeTeams: true },
+        agentId: agent.id,
+        approvedBy: owner.ownerId,
+      }),
+    );
+    const waiting = async () => {
+      const { rows } = (await owner.db.execute(
+        sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and pid <> pg_backend_pid() and wait_event_type = 'Lock'`,
+      )) as unknown as { rows: { n: number }[] };
+      return rows[0]!.n;
+    };
+    let held!: () => void;
+    let release!: () => void;
+    const locked = new Promise<void>((resolve) => (held = resolve));
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    // The page's row held, so the act waits in its write (`page.hold`) after the check at its call, which Mia passes as a manager.
+    const holder = owner.db.transaction(async (tx) => {
+      await tx.select({ id: pages.id }).from(pages).where(eq(pages.id, id)).for("update");
+      held();
+      await gate;
+    });
+    await locked;
+    try {
+      const made = call(router.pages.use, { id, version: 1, call: "teams_add", input: { name: "Buyers", people: [] }, clicked: true }, { context: mia }).then(
+        () => "made",
+        (error: unknown) => error,
+      );
+      await vi.waitFor(async () => expect(await waiting()).toBe(1), { timeout: 10_000 });
+      // Meanwhile she stops managing the workspace.
+      await owner.db
+        .update(workspaceMembers)
+        .set({ role: "member" })
+        .where(and(eq(workspaceMembers.workspaceId, owner.workspaceId), eq(workspaceMembers.userId, "mia")));
+      release();
+      expect(await made).toMatchObject({ code: "FORBIDDEN", data: { key: "pages.managersOnly" } });
+    } finally {
+      release();
+      await holder;
+    }
+    expect(await owner.db.select({ id: teams.id }).from(teams).where(eq(teams.workspaceId, owner.workspaceId))).toEqual([]);
+    const used = await owner.db.select({ result: audit.result }).from(audit).where(eq(audit.action, "page.used"));
+    expect(used.some((row) => row.result === "ok")).toBe(false);
+  },
+);

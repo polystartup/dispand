@@ -118,6 +118,8 @@ export function PageRequestItem({ request, onDone }: { request: PageRequestEntry
       },
     }),
   );
+  const stop = useMutation(orpc.questions.stopPageRequests.mutationOptions({ onSuccess: () => onDone?.(t("pageRequest.said.stopped", { page })) }));
+  const resume = useMutation(orpc.questions.resumePageRequests.mutationOptions());
   const decide = (decision: "allow" | "deny") => answer.mutate({ questionId: request.id, answer: { kind: "permission", decision } });
   // Hidden: a yes is never theirs to make, nor a no that changes anything.
   const mayApprove = !request.hidden && yes.ready;
@@ -139,7 +141,22 @@ export function PageRequestItem({ request, onDone }: { request: PageRequestEntry
         {t("pageRequest.title", { requester, page })}
       </h3>
       {!pending ? (
-        <p className="mt-3 text-[13px] text-muted">{state}</p>
+        <>
+          <p className="mt-3 text-[13px] text-muted">{state}</p>
+          {request.stopped && (
+            <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
+              <p className="text-[13px]">{t("pageRequest.stoppedNow")}</p>
+              <Button variant="outline" className={control} disabled={resume.isPending} onClick={() => resume.mutate({ pageId: request.pageId })}>
+                {t("pageRequest.resume")}
+              </Button>
+            </div>
+          )}
+          {resume.isError && (
+            <p role="alert" className="mt-2 text-[13px] text-danger">
+              {refusal(resume.error, t("pageRequest.failed"))}
+            </p>
+          )}
+        </>
       ) : (
         <>
           {request.hidden ? (
@@ -167,7 +184,7 @@ export function PageRequestItem({ request, onDone }: { request: PageRequestEntry
           <div className="mt-3 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
             <Button
               className={control}
-              disabled={!mayApprove || answer.isPending}
+              disabled={!mayApprove || answer.isPending || stop.isPending}
               aria-describedby={why ? `${id}-why` : undefined}
               onClick={() => decide("allow")}
             >
@@ -176,7 +193,7 @@ export function PageRequestItem({ request, onDone }: { request: PageRequestEntry
             <Button
               variant="outline"
               className={control}
-              disabled={!mayDecline || answer.isPending}
+              disabled={!mayDecline || answer.isPending || stop.isPending}
               aria-describedby={why && !mayDecline ? `${id}-why` : undefined}
               onClick={() => decide("deny")}
             >
@@ -187,10 +204,27 @@ export function PageRequestItem({ request, onDone }: { request: PageRequestEntry
                 {t("pageRequest.open")}
               </Link>
             </Button>
+            <Button
+              variant="ghost"
+              className={control}
+              disabled={stop.isPending || answer.isPending}
+              aria-describedby={`${id}-stop`}
+              onClick={() => stop.mutate({ questionId: request.id })}
+            >
+              {t("pageRequest.stop")}
+            </Button>
           </div>
+          <p id={`${id}-stop`} className="sr-only">
+            {t("pageRequest.stopWhat")}
+          </p>
           {why && (
             <p id={`${id}-why`} className="mt-2 text-[13px] text-muted">
               {why}
+            </p>
+          )}
+          {stop.isError && (
+            <p role="alert" className="mt-2 text-[13px] text-danger">
+              {refusal(stop.error, t("pageRequest.failed"))}
             </p>
           )}
           {answer.isError && !answeredFirst(answer.error) && (

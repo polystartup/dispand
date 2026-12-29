@@ -2045,6 +2045,13 @@
       "when": 1798490151944,
       "tag": "0333_settle_calls",
       "breakpoints": true
+    },
+    {
+      "idx": 292,
+      "version": "7",
+      "when": 1798500919786,
+      "tag": "0334_page_request_stops",
+      "breakpoints": true
     }
   ]
 }

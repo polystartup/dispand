@@ -99,6 +99,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // A setup card counts the conversation's waiting Questions; a page's request changes rows, which another request's card reads.
   "questions.answer": ["questions", "runs.conversations", "tools.setupReadiness", "rows"],
   "questions.answerTogether": ["questions", "runs.conversations", "tools.setupReadiness"],
+  "questions.stopPageRequests": ["questions"],
+  "questions.resumePageRequests": ["questions"],
   "questions.consent": ["questions", "runs.conversations"],
   "questions.letGoOn": ["questions", "runs"],
   "questions.stopJobLimit": ["questions", "runs"],

@@ -478,6 +478,24 @@ const pageRequests = memberProcedure.input(z.object({ status: z.enum(["pending",
   return requestsFor(context.db, tableCaller(context), inbox(context.db, context.actorId, context.access.workspaceId), input.status, MAX_DONE);
 });
 
+/** The addressee of a page's request takes no more requests from its page: those waiting on them are withdrawn (`pages/requests.ts`). */
+const stopPageRequests = memberProcedure
+  .use(notJob)
+  .input(z.object({ questionId: z.string() }))
+  .handler(async ({ input, context }) => {
+    const { stopRequests } = await import("../pages/requests.ts");
+    return stopRequests(context, input.questionId);
+  });
+
+/** Takes requests from a page again, after `stopPageRequests`. */
+const resumePageRequests = memberProcedure
+  .use(notJob)
+  .input(z.object({ pageId: z.string() }))
+  .handler(async ({ input, context }) => {
+    const { resumeRequests } = await import("../pages/requests.ts");
+    await resumeRequests(context, input.pageId);
+  });
+
 /** The caller's setups that wait for them, one per conversation: no Question, so none is listed as one or sent as a push. */
 const setups = memberProcedure.use(notJob).handler(({ context }) => setupsWaiting(context, context.actorId, context.access));
 
@@ -781,6 +799,8 @@ export const questions = {
   list,
   notices,
   pageRequests,
+  stopPageRequests,
+  resumePageRequests,
   setups,
   stuck,
   away,

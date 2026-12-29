@@ -1009,6 +1009,10 @@
     }
   },
   "pageRequest": {
+    "stop": "Stop requests from this page",
+    "stopWhat": "Withdraws what this page asks of you, and it can’t ask you again until you take its requests again.",
+    "stoppedNow": "You don’t take requests from this page.",
+    "resume": "Take requests again",
     "loadFailed": "What pages asked of you couldn’t be loaded. Reload the page to try again.",
     "tag": "Approval",
     "label": "{{requester}} asks for an approval from the page {{page}}",
@@ -1038,7 +1042,7 @@
     "decline": "Decline",
     "open": "Open page",
     "failed": "Your answer wasn’t saved. Try again.",
-    "said": { "approved": "Approved.", "declined": "Declined." },
+    "said": { "approved": "Approved.", "declined": "Declined.", "stopped": "Stopped. {{page}} can’t ask you again." },
     "state": { "approved": "Approved.", "declined": "Declined.", "withdrawn": "Withdrawn." }
   },
   "inbox": {

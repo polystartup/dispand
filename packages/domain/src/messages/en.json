@@ -1065,6 +1065,8 @@
     "requestPageChanged": "The page changed since it asked. Ask again from the page.",
     "requestApproverCant": "You can't make this change yourself, so you can't approve it.",
     "requestReceiverCant": "{{receiver}} can't make this change, so can't approve it.",
+    "requestAlreadyStopped": "You already don't take requests from this page.",
+    "requestStopped": "{{receiver}} doesn't take requests from this page.",
     "requestTooManyRows": "A request deletes at most {{count}} rows."
   },
   "git": {

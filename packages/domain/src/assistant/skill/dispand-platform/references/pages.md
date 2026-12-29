@@ -283,7 +283,7 @@ ids of the people `workspace_teams` lists, or ask the person whom to name.
 approve `yes`, a call of a change the power names (`rows_create`, `rows_update` or `rows_delete`, with the input it takes);
 `no`, if given, is made when they decline, as "Declined" in a status field. `note`, at most 300 characters, shows quoted under
 the card Dispand writes from the calls. It answers `{ id }`. It goes through only on the person's click in the page, as
-`jobs_stop`, and is refused when the person asked can't approve, can't make that change, or when 10 of the person's requests
+`jobs_stop`, and is refused when the person asked can't approve, can't make that change, stopped requests from the page, or when 10 of the person's requests
 already wait on the page (50 in all). `approvals_withdraw` with `{ id }` withdraws one of theirs that waits, on a click too.
 `approvals_mine` with `{}` lists the person's own requests from the page, newest first: `id`, `to`, `toName`, `state`
 (`waiting`, `unanswerable`, `approved`, `declined`, `withdrawn`), `askedAt`, `answeredAt`. `unanswerable` waits on someone

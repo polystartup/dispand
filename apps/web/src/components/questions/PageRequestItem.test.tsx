@@ -34,6 +34,7 @@ const request = (over: Partial<Request> = {}): Request =>
     no: null,
     note: "Taxi to the airport.",
     declineChanges: false,
+    stopped: false,
     hidden: false,
     ...over,
   }) as Request;
@@ -153,4 +154,23 @@ test("PageRequestItem › a hidden request whose no changes something can't be a
   expect(document.getElementById(decline.getAttribute("aria-describedby")!)?.textContent).toBe(
     "You can’t open what either answer would change, so you can’t answer it. Ask for a change of the page.",
   );
+});
+
+test("PageRequestItem › its addressee stops requests from the page, and takes them again from its Done card", async () => {
+  fake.rows.get.mockResolvedValue(row(askedAt) as never);
+  fake.tables.get.mockResolvedValue(table as never);
+  fake.questions.stopPageRequests.mockResolvedValue({ pageId: "pag_expenses" });
+  fake.questions.resumePageRequests.mockResolvedValue(undefined as never);
+  const onDone = vi.fn();
+  const { unmount } = render(ui(request(), onDone));
+  const stop = screen.getByRole("button", { name: "Stop requests from this page" });
+  expect(document.getElementById(stop.getAttribute("aria-describedby")!)?.textContent).toMatch(/can’t ask you again/);
+  await userEvent.click(stop);
+  expect(fake.questions.stopPageRequests).toHaveBeenCalledWith({ questionId: "q_req" }, expect.anything());
+  expect(onDone).toHaveBeenCalledWith("Stopped. Expenses can’t ask you again.");
+  unmount();
+  render(ui(request({ status: "expired", stopped: true })));
+  expect(screen.getByText("You don’t take requests from this page.")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Take requests again" }));
+  expect(fake.questions.resumePageRequests).toHaveBeenCalledWith({ pageId: "pag_expenses" }, expect.anything());
 });

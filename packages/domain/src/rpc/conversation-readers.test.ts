@@ -104,7 +104,7 @@ const OTHERS: Record<string, string[]> = {
 const CHANGES = new Set(
   [
     "create update save delete add remove set rename restore revert accept move write start try stop share unshare install uninstall sync refresh sendChat",
-    "setChatSelection steerQueued editQueued removeQueued interruptChat acknowledge answer answerTogether setConsent mute letGoOn stopJobLimit subscribe unsubscribe",
+    "setChatSelection steerQueued editQueued removeQueued interruptChat acknowledge answer answerTogether setConsent mute letGoOn stopJobLimit stopPageRequests resumePageRequests subscribe unsubscribe",
     "revoke refreshClis installUpdate stopWaiting startEnrollment endSubscription setPinned setLimit setToolPermission setToolLimits setNativePlugins removeCliRule ensureAssistant draft",
     "setFile removeFile setUp resetOverride addServer resolveConflict applyTableChange approveNative setAutoUpdate setReleaseNotes setScheduleEnabled saveLayout setPrimitive setManagersOnly reorder",
     "retype editFiles upload hold authorize installFromCatalog addFromCatalog fillSettings tickSetupStep postponeSetup sendSetupStep setPollable setActionEnabled connect disconnectMine removeAllowedAgent shareMine deleteMine invite acceptInvitation",

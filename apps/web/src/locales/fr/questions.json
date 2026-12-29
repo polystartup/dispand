@@ -1009,6 +1009,10 @@
     }
   },
   "pageRequest": {
+    "stop": "Arrêter les demandes de cette page",
+    "stopWhat": "Retire ce que cette page vous demande, et elle ne peut plus rien vous demander tant que vous ne reprenez pas ses demandes.",
+    "stoppedNow": "Vous ne prenez plus de demandes de cette page.",
+    "resume": "Reprendre les demandes",
     "loadFailed": "Les demandes des pages n’ont pas pu être chargées. Rechargez la page pour réessayer.",
     "tag": "Approbation",
     "label": "{{requester}} demande une approbation depuis la page {{page}}",
@@ -1038,7 +1042,7 @@
     "decline": "Refuser",
     "open": "Ouvrir la page",
     "failed": "Votre réponse n’a pas été enregistrée. Réessayez.",
-    "said": { "approved": "Approuvé.", "declined": "Refusé." },
+    "said": { "approved": "Approuvé.", "declined": "Refusé.", "stopped": "Arrêté. {{page}} ne peut plus vous demander." },
     "state": { "approved": "Approuvé.", "declined": "Refusé.", "withdrawn": "Retiré." }
   },
   "inbox": {
