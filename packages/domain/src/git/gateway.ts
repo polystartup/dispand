@@ -269,7 +269,7 @@ function capped(body: ReadableStream<Uint8Array>, max: number): ReadableStream<U
 
 /**
  * `body`, cut once it passes `max` bytes or `signal` aborts, whether or not its reader is reading; `done` is told the bytes it
- * gave and whether it was cut, once, however it ends.
+ * gave and whether it was cut, once, however it ends; a body that ends whole closes once `done` has run.
  */
 function counted(
   body: ReadableStream<Uint8Array>,
@@ -279,17 +279,17 @@ function counted(
   const reader = body.getReader();
   let bytes = 0;
   let ended = false;
-  const end = (cut: boolean) => {
+  const end = async (cut: boolean) => {
     if (ended) return;
     ended = true;
-    void done(bytes, cut);
+    await done(bytes, cut);
   };
   return new ReadableStream<Uint8Array>({
     start(controller) {
       signal.addEventListener(
         "abort",
         () => {
-          end(true);
+          void end(true);
           reader.cancel().catch(() => undefined);
           try {
             controller.error(new Error("fetch ended"));
@@ -304,12 +304,13 @@ function counted(
       try {
         const { done: last, value } = await reader.read();
         if (last) {
-          end(false);
+          // Given back before git reads the end: its next request reserves from what is left once this one's refund is in.
+          await end(false);
           controller.close();
           return;
         }
         if (bytes + value.byteLength > max) {
-          end(true);
+          void end(true);
           await reader.cancel();
           controller.error(new Error("fetch limit"));
           return;
@@ -317,12 +318,12 @@ function counted(
         bytes += value.byteLength;
         controller.enqueue(value);
       } catch (err) {
-        end(true);
+        void end(true);
         controller.error(err);
       }
     },
     async cancel() {
-      end(true);
+      void end(true);
       await reader.cancel();
     },
   });
