@@ -12,6 +12,7 @@ test("a click on an answer's link as its turn ends lands on the link", async ({ 
   const own = await rpc<{ id: string }>(page, "pages/create", { title: "A folding chat" });
   let agentId: string | undefined;
   let end = () => {};
+  let pressed = () => {};
   try {
     const harness = await rpc<{ id: string }>(page, "harnesses/create", {
       type: "cloud",
@@ -36,9 +37,19 @@ test("a click on an answer's link as its turn ends lands on the link", async ({ 
       () => ({ text: "Looking.", call: { name: "lookup", args: { what: "spending" } } }),
       () => ({ text: "See [Spending](/settings/spending).", hold }),
     );
+    // The conversation's cost answers only once the link is pressed, as when its calls' record comes late: it then shows
+    // under the answer as the turn ends, while the press lasts.
+    const press = new Promise<void>((resolve) => (pressed = resolve));
+    await page.route("**/api/rpc/spending/job", async (route) => {
+      await press;
+      await route.continue();
+    });
     await page.goto(`/p/${own.id}`);
     const chat = page.getByRole("region", { name: "Folding chat" });
-    await chat.getByRole("textbox", { name: "Message", exact: true }).fill("Where is spending?");
+    // Long enough that the thread scrolls: following what the turn's end adds would move the answer.
+    await chat
+      .getByRole("textbox", { name: "Message", exact: true })
+      .fill(["Where is spending?", ...Array.from({ length: 30 }, (_, i) => `Line ${i + 1}.`)].join("\n"));
     await chat.getByRole("button", { name: "Send", exact: true }).click();
 
     // Pressed while the agent still works, released once its work has folded: the click is the link's.
@@ -51,8 +62,10 @@ test("a click on an answer's link as its turn ends lands on the link", async ({ 
     const before = (await link.boundingBox())!;
     await page.mouse.move(before.x + before.width / 2, before.y + before.height / 2);
     await page.mouse.down();
+    pressed();
     end();
     await expect(chat.getByRole("button", { name: /^Worked for/ })).toBeVisible();
+    await expect(chat.getByText(/^This conversation:/)).toBeVisible();
     const after = (await link.boundingBox())!;
     await page.mouse.up();
     await expect(page).toHaveURL(/\/settings\/spending$/);
@@ -60,6 +73,7 @@ test("a click on an answer's link as its turn ends lands on the link", async ({ 
   } finally {
     // A turn still held would keep the model's server from closing.
     end();
+    pressed();
     if (agentId) await rpc(page, "agents/delete", { id: agentId }).catch(() => {});
     await rpc(page, "pages/delete", { id: own.id }).catch(() => {});
     await model.close();
