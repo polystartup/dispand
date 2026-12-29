@@ -884,7 +884,9 @@ const update = memberProcedure
       // What the save loses goes with it, as the person was told: a later save or tick brings none of it back.
       if (drops) await dropLost(tx, context, previous, config, enabled);
       const relisted = relists(previous.config, config);
-      const refiltered = canonicalJson(filterFieldsOf(previous.config).toSorted()) !== canonicalJson(filterFieldsOf(config).toSorted());
+      const refiltered =
+        canonicalJson(filterFieldsOf(previous.config).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))) !==
+        canonicalJson(filterFieldsOf(config).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
       let gone = 0;
       if (leaves) {
         gone = takesItems(previous.kind) ? await countWaiting(tx, previous) : 0;

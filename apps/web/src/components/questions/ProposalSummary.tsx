@@ -523,7 +523,14 @@ function filterFieldsOf(config: unknown): string[] {
 function changesFilters(item: { tool: string; input: unknown; before?: Record<string, unknown> }): boolean {
   const config = (item.input as { config?: unknown } | null)?.config;
   if (!item.tool.startsWith("triggers_") || config === undefined) return false;
-  return filterFieldsOf(config).toSorted().join() !== filterFieldsOf(item.before?.config).toSorted().join();
+  return (
+    filterFieldsOf(config)
+      .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .join() !==
+    filterFieldsOf(item.before?.config)
+      .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+      .join()
+  );
 }
 
 /** The fields agents may filter on, as made or as changed: listing one is the consent, since an agent can learn its value by trying values. */
@@ -532,7 +539,7 @@ function FilterFieldsChange({ input, before }: { input: Record<string, unknown>;
   if (input.config === undefined) return null;
   const fields = filterFieldsOf(input.config);
   const were = filterFieldsOf(before?.config);
-  if (fields.toSorted().join() === were.toSorted().join()) return null;
+  if (fields.toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join() === were.toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)).join()) return null;
   const added = fields.filter((field) => !were.includes(field));
   const removed = were.filter((field) => !fields.includes(field));
   const consent = added.length > 0 && (
@@ -584,8 +591,11 @@ function startsSays({ input, before }: Pick<Item, "input" | "before">): boolean 
     kind === "webhook" &&
     (!before ||
       eventsOf(given.config ?? before.config)
-        .toSorted()
-        .join() !== eventsOf(before.config).toSorted().join())
+        .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+        .join() !==
+        eventsOf(before.config)
+          .toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))
+          .join())
   )
     return true;
   return given.enabled === true;
