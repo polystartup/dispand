@@ -10,7 +10,7 @@ import { lockRun } from "../engine/step-rows.ts";
 import { runBound, type QuestionRow } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { meter } from "../telemetry/index.ts";
-import { mayKnow, uncertainCalls } from "./effects.ts";
+import { mayKnow, OWNER_AWAY, uncertainCalls } from "./effects.ts";
 
 // Settling a call whose outcome is unknown (`tool_effects`, `uncertain`): the agent checks the service and says what came of it
 // (`settle_call`), or a person is asked: in a Question apart from the run for an agent's call (no session waits on it, the agent
@@ -72,9 +72,11 @@ export async function askForAgent(db: Db, effectId: string): Promise<{ askedFor:
 
 /**
  * Why the same call isn't made again (`startEffect`'s `blocked`): what the agent can do about it, or who settles it for an agent
- * that has no `settle_call` (`askedFor`).
+ * that has no `settle_call` (`askedFor`). `reader`: whom the call now stands for (`mayKnow`): of one they may not know of, only
+ * that it is refused.
  */
-export function refusalText(row: EffectRow, askedFor?: "person" | "nobody"): string {
+export function refusalText(row: EffectRow, askedFor?: "person" | "nobody", reader: string | null = null): string {
+  if (!mayKnow(row, reader)) return "Not called: this same call may already have been made, and it isn't settled yet. Go on without it, or end.";
   if (row.state === "calling") return `Not called: this same call is under way (id ${row.id}); its answer comes back to the call that made it.`;
   if (row.state === "declined" || askedFor === "nobody")
     return `Not called: a person chose not to make this same call again, or nobody could be asked (id ${row.id}). Go on without it, or end.`;
@@ -265,8 +267,8 @@ export async function settleCall(db: Db, runId: string, id: string, outcome: "ha
       .from(toolEffects)
       .where(and(eq(toolEffects.id, id), eq(toolEffects.runId, runId)))
       .for("update");
-    // The agent stands for a private account's person while its Job isn't shared, then for nobody (`mayKnow`).
-    const agent = row?.ownUserId && !(await sharedSince(tx, runId)) ? row.ownUserId : null;
+    // The agent stands for a private account's person while they are here and its Job isn't shared, else for nobody (`mayKnow`).
+    const agent = row?.ownUserId && row.ownUserId !== OWNER_AWAY && !(await sharedSince(tx, runId)) ? row.ownUserId : null;
     if (!row || !mayKnow(row, agent)) return { text: `No call of this Job has the id "${id}".`, changed: false };
     if (row.state === "calling") return { text: "That call is still under way: its result comes back to you.", changed: false };
     // A Tool step's waits for its person's answer, which alone moves that step on.

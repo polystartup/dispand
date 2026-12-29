@@ -12,6 +12,7 @@ import { UNANSWERED } from "./errors.ts";
 import { askAboutEffect, cutCallId, cutCallText, OPTIONS, settleFromAnswer } from "./effect-settling.ts";
 import { questionView } from "../engine/views.ts";
 import { InstalledTools, reopenCalls } from "./executor.ts";
+import { OWNER_AWAY } from "./effects.ts";
 import { sealState } from "./oauth-store.ts";
 import { targetMark } from "./store.ts";
 import { createSecretBox } from "../secrets.ts";
@@ -494,6 +495,10 @@ test("a private account's call shows to, is asked of and is settled by its perso
   await s.context.db.update(runs).set({ conversationId: s.runId, sharedAt: new Date(), ownerId: "usr_bea" }).where(eq(runs.id, s.runId));
   const page = async (context: typeof s.context) => JSON.stringify(await call(router.runs.get, { runId: s.runId }, { context }));
   expect(await page(bea)).not.toContain(id);
+  // The same call asked of its agent now, with the tool's shared account: refused, saying nothing of hers.
+  const refused = await s.send();
+  expect(refused.ok).toBe(false);
+  expect(said(refused)).not.toContain(id);
   const abort = new AbortController();
   const stream = (await call(router.runs.stream, { runId: s.runId }, { context: bea, signal: abort.signal })) as AsyncGenerator<{ type: string }>;
   try {
@@ -518,4 +523,9 @@ test("a private account's call shows to, is asked of and is settled by its perso
   expect(await page(s.context)).toContain(id);
   await s.answer(id, OPTIONS.happened);
   expect(await s.effect(id)).toMatchObject({ state: "happened", settledBy: ada });
+  // With its person away (an import, until they accept), its agent stands for nobody, shared or not.
+  await s.context.db.update(runs).set({ sharedAt: null }).where(eq(runs.id, s.runId));
+  const away = (await s.send({ ...ARGS, subject: "Other" })).uncertain!;
+  await s.context.db.update(toolEffects).set({ ownUserId: OWNER_AWAY }).where(eq(toolEffects.id, away));
+  expect(await s.settle(away, "didNotHappen")).toEqual({ ok: false, error: `No call of this Job has the id "${away}".` });
 });

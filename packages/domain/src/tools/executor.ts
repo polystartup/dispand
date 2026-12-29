@@ -325,7 +325,7 @@ export class InstalledTools {
             ? await askForAgent(this.db, started.blocked.id).catch((err: unknown) => void logError("tool effect not asked", err, { ref: started.blocked.id }))
             : null;
         if (asked && !started.blocked.questionId) this.asked(asked.workspaceId);
-        return { ok: false, error: refusalText(started.blocked, asked?.askedFor), signIn };
+        return { ok: false, error: refusalText(started.blocked, asked?.askedFor, chosen.mine?.userId ?? null), signIn };
       }
       // Its step waits for its person again (`ToolCalls.waitFor`), who says what came of the call it repeats.
       if (started && "changed" in started)
