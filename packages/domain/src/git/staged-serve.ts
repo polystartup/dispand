@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Readable, Transform } from "node:stream";
+import { pipeline, Readable, Transform } from "node:stream";
 import { createGunzip } from "node:zlib";
 import { and, eq } from "drizzle-orm";
 import { stagedPushes as staged } from "../db/schema.ts";
@@ -93,11 +93,13 @@ export async function stagedAnswer(
         oldSha: push.oldSha,
         base: push.base,
         newSha: push.newSha,
-        pack: () => o.files.read(push.runId, push.id),
+        // Given up once the request ends: a read that outlasts it holds no slot, and its late answer builds nothing.
+        pack: () => untilAborted(o.files.read(push.runId, push.id), o.signal),
       },
     });
   } catch (err) {
     gone();
+    if (o.signal.aborted) return new Response(null, { status: 499 });
     throw err;
   }
   if (typeof repo !== "string" || o.signal.aborted) {
@@ -106,7 +108,10 @@ export async function stagedAnswer(
   }
   const advertise = o.endpoint === "info/refs";
   const child = streamingGit(root, ["upload-pack", "--stateless-rpc", ...(advertise ? ["--advertise-refs"] : []), repo]);
+  let input: Readable | undefined;
+  // Git, and what feeds it the request: stopping one stops the other, never leaving the request's reader held.
   const stop = () => {
+    input?.destroy();
     try {
       if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
     } catch {
@@ -116,13 +121,13 @@ export async function stagedAnswer(
   o.signal.addEventListener("abort", stop, { once: true });
   child.once("close", () => {
     o.signal.removeEventListener("abort", stop);
+    input?.destroy();
     gone();
   });
   child.on("error", gone);
-  child.stdin.on("error", stop);
   if (advertise || !o.body) child.stdin.end();
   else {
-    const body = Readable.fromWeb(o.body as never).on("error", stop);
+    input = Readable.fromWeb(o.body as never);
     // The negotiation's limit holds for what git reads, once inflated, not only for what came on the wire.
     let size = 0;
     const within = new Transform({
@@ -130,8 +135,9 @@ export async function stagedAnswer(
         size += chunk.length;
         done(size > GIT_LIMITS.requestBytes ? new Error("request too large") : null, chunk);
       },
-    }).on("error", stop);
-    (o.gzip ? body.pipe(createGunzip()).on("error", stop) : body).pipe(within).pipe(child.stdin);
+    });
+    // Any stage failing destroys them all, and git with them.
+    pipeline([input, ...(o.gzip ? [createGunzip()] : []), within, child.stdin], (err) => err && stop());
   }
   // Read as the check's clone reads it (`counted` in `gateway.ts`): git waits rather than the server holding its answer.
   const header = Buffer.from(`${pkt("# service=git-upload-pack\n")}0000`);
@@ -147,4 +153,14 @@ export async function stagedAnswer(
   out.on("error", stop);
   const type = advertise ? "application/x-git-upload-pack-advertisement" : "application/x-git-upload-pack-result";
   return new Response(Readable.toWeb(out) as ReadableStream<Uint8Array>, { status: 200, headers: { "content-type": type } });
+}
+
+/** `work`, or a rejection once `signal` aborts, whichever comes first. */
+function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(new Error("aborted"));
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(new Error("aborted"));
+    signal.addEventListener("abort", stop, { once: true });
+    work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
+  });
 }

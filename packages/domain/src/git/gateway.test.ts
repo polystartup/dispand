@@ -494,7 +494,11 @@ test("a check of a branch its Job pushed reads the push Dispand keeps, not the h
     .update(runs)
     .set({ proof: [check("main")] })
     .where(eq(runs.id, s.runId));
-  expect((await gitAsync(s.work, "-c", auth, "ls-remote", "--exit-code", remote, "refs/heads/dispand/hello")).ok).toBe(false);
+  const hostMain = git(join(s.upstream.root, "acme", "api.git"), "rev-parse", "refs/heads/main").out.trim();
+  const fallback = await gitAsync(s.work, "-c", auth, "ls-remote", remote);
+  expect(fallback.ok).toBe(true);
+  expect(fallback.out).toContain(`${hostMain}\trefs/heads/main`);
+  expect(fallback.out).not.toContain("refs/heads/dispand/hello");
 });
 
 test("checkout_repository checks what it opens, at most ten a Job, and isn't sent to the tool's server", async () => {

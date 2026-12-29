@@ -75,9 +75,14 @@ test("a staged push is served as the host would serve its branch: advertised at 
 
 test("a negotiation past its limit once inflated is cut, never read whole by git", async () => {
   const s = setup();
-  const served = await s.answer({ endpoint: "git-upload-pack", body: gzipSync(Buffer.alloc(17 * 1024 * 1024)), gzip: true });
-  const body = await served.arrayBuffer().catch(() => new ArrayBuffer(0));
-  expect(Buffer.from(body).includes("PACK")).toBe(false);
+  // A valid negotiation, which git would answer with a pack: a want, then haves past 16 MiB, then done.
+  const negotiation = (haves: number) => Buffer.from(`${pkt(`want ${s.newSha}\n`)}0000${pkt(`have ${"0".repeat(40)}\n`).repeat(haves)}${pkt("done\n")}`);
+  const pack = async (body: Buffer) => {
+    const served = await s.answer({ endpoint: "git-upload-pack", body: gzipSync(body), gzip: true });
+    return Buffer.from(await served.arrayBuffer().catch(() => new ArrayBuffer(0))).includes("PACK");
+  };
+  expect(await pack(negotiation(1000))).toBe(true);
+  expect(await pack(negotiation(360_000))).toBe(false);
 });
 
 test("what the host no longer lets the tool read, a pack that is gone, a busy install or an ended request serve nothing", async () => {
@@ -94,4 +99,12 @@ test("what the host no longer lets the tool read, a pack that is gone, a busy in
   release();
   expect((await Promise.all(both)).map((r) => r.status)).toEqual([502, 502]);
   expect((await s.answer({ signal: AbortSignal.abort() })).status).toBe(499);
+  // A pack read that outlasts its request is given up: its slot is free again at once.
+  const never = { read: () => new Promise<null>(() => undefined) } as unknown as FileStore;
+  const stops = [new AbortController(), new AbortController()];
+  const stalled = stops.map((c) => s.answer({ files: never, signal: c.signal }));
+  await new Promise((r) => setTimeout(r, 50));
+  for (const c of stops) c.abort();
+  expect((await Promise.all(stalled)).map((r) => r.status)).toEqual([499, 499]);
+  expect((await s.answer()).status).toBe(200);
 });
