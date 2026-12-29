@@ -37,7 +37,7 @@ import { connectionTarget, sameTool, serverName, targetMark, toolMark } from "./
 import { recordAccount } from "../workspace/private-reads.ts";
 import { type Effect, settleEffect, startEffect } from "./effects.ts";
 import { askForAgent, refusalText } from "./effect-settling.ts";
-import { ALWAYS_ASKS, isServed, PUBLISH_BRANCH, QUEUE_MERGE } from "../git/actions.ts";
+import { alwaysAsks, isServed, PUBLISH_BRANCH, QUEUE_MERGE } from "../git/actions.ts";
 import { queueMerge } from "../git/merge.ts";
 import { openRepository } from "../git/open.ts";
 import { GITHUB, type GitPlaces, publishBranch } from "../git/publish.ts";
@@ -253,8 +253,7 @@ export class InstalledTools {
       const floor = githubFloor(current.catalogId, action, args);
       if (floor) return { ok: false, error: stored(floor, { name: tool.name }) };
       // A person approved this very call, or it doesn't go: a Tool step, a poll or a remembered answer never makes it.
-      if (!approved && ALWAYS_ASKS.includes(action) && isServed(current.catalogId, action))
-        return { ok: false, error: stored("tools.call.asksEveryTime", { name: tool.name, action }) };
+      if (!approved && alwaysAsks(current.catalogId, action)) return { ok: false, error: stored("tools.call.asksEveryTime", { name: tool.name, action }) };
       if (tool.kind !== "http") return { ok: false, error: stored("tools.call.onRunner", { name: tool.name }) };
       // What was meant for one server, or one account, is never sent to another, nor to the one the tool just left.
       if (!sameTool(this.secrets, current, tool)) return { ok: false, error: stored("tools.changed") };

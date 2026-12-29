@@ -34,7 +34,7 @@ const NEVER = "Never when…";
 /** A control of the first rule of a list, by its name. */
 const first = (what: string, list: string) => `${what} rule ${1}, ${list}`;
 
-function mount(limits: Partial<ActionLimits> | null = {}, permission: "ask" | "run" | "off" = "ask") {
+function mount(limits: Partial<ActionLimits> | null = {}, permission: "ask" | "run" | "off" = "ask", alwaysAsks = false) {
   const last30Days = { asked: 0, allowed: 0, declined: 0, people: 0, ran: 0 };
   const client = createQueryClient();
   const outer = vi.fn((e: React.SyntheticEvent) => e.preventDefault());
@@ -43,7 +43,17 @@ function mount(limits: Partial<ActionLimits> | null = {}, permission: "ask" | "r
       <form onSubmit={outer}>
         <ToolAsk
           tool="Bank"
-          actions={[{ name: "pay", description: "", readOnly: false, permission, last30Days, limits: given && { ...none, ...given } }]}
+          actions={[
+            {
+              name: "pay",
+              description: "",
+              readOnly: false,
+              permission,
+              last30Days,
+              limits: given && { ...none, ...given },
+              ...(alwaysAsks ? { alwaysAsks: true as const } : {}),
+            },
+          ]}
           onChange={() => {}}
           limited={{ agentId: "agent_1", toolId: "tool_1" }}
         />
@@ -155,4 +165,14 @@ test("ended, the old rules are listed to read, and set again from nothing", asyn
   expect(screen.getByText("Never when to ends with @example.com")).toBeTruthy();
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(screen.queryByRole("spinbutton")).toBeNull();
+});
+
+test("an action that always asks offers no “run when”: only what refuses a call, and a save drops any older one", async () => {
+  fake.agents.setToolLimits.mockResolvedValue({ ok: true });
+  const { user } = mount({ runWhen: [SMALL], neverWhen: [THEIRS] }, "ask", true);
+  await user.click(screen.getByText("2 limits"));
+  expect(screen.queryByRole("group", { name: RUN })).toBeNull();
+  expect(screen.getByText("Always asks: only “Never when…” applies.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Save limits" }));
+  expect(fake.agents.setToolLimits.mock.calls[0]![0]).toMatchObject({ runWhen: [], neverWhen: [THEIRS] });
 });

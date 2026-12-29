@@ -30,6 +30,7 @@
     "ownerNeedsPassword": "This person's account has no password, so they can't own the organization."
   },
   "agent": {
+    "alwaysAsks": "{{action}} asks a person before every call: it can't run without asking, nor within a limit.",
     "assistant": {
       "name": "Stem"
     },

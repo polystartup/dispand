@@ -103,3 +103,6 @@ export const isServed = (catalogId: string | null, action: string) => servedActi
 export function withServed<T extends { name: string }>(catalogId: string | null, listed: T[]): (T | ToolAction)[] {
   return [...listed, ...servedActions(catalogId).filter((a) => !listed.some((l) => l.name === a.name))];
 }
+
+/** Whether `action` of a tool of `catalogId` asks a person before every call (`ALWAYS_ASKS`): nothing offers it Run, "run when" or a poll. */
+export const alwaysAsks = (catalogId: string | null, action: string) => ALWAYS_ASKS.includes(action) && isServed(catalogId, action);

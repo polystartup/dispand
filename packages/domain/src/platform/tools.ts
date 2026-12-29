@@ -96,6 +96,7 @@ import { ID } from "@dispand/runner-protocol";
 import { FIX_TOOLS, NotesProposeInput } from "../plugins/notes-input.ts";
 import { NOTES_PROPOSE_NAME } from "../engine/job-def.ts";
 import { WAIT_DESCRIPTION, WaitInput, waitTool } from "./jobs-wait.ts";
+import { alwaysAsks } from "../git/actions.ts";
 
 // Which of Dispand's procedures a Job's session gets as tools. By declaration, never by
 // omission: a procedure is a tool only when it is listed here under a bundle, every other one is
@@ -379,18 +380,19 @@ async function copiedAgentNow(app: PlatformApp, job: JobIdentity, input: unknown
     skills.map((s) => s.id),
   );
   const ids = [...new Set([...tools.toolIds, ...required, ...tools.unasked.map((u) => u.toolId)])];
-  const names = new Map(
-    ids.length
-      ? (await app.db.select({ id: toolsTable.id, name: toolsTable.name }).from(toolsTable).where(inArray(toolsTable.id, ids))).map((t) => [t.id, t.name])
-      : [],
-  );
+  const rows = ids.length
+    ? await app.db.select({ id: toolsTable.id, name: toolsTable.name, catalogId: toolsTable.catalogId }).from(toolsTable).where(inArray(toolsTable.id, ids))
+    : [];
+  const names = new Map(rows.map((t) => [t.id, t.name]));
   const actionName = (u: (typeof tools.unasked)[number]) => `${names.get(u.toolId) ?? u.toolId} › ${u.action}`;
-  const unasked = tools.unasked
+  // One that asks before every call (`ALWAYS_ASKS`) never runs unasked, whatever the copy inherits: not said to.
+  const runs = tools.unasked.filter((u) => !alwaysAsks(rows.find((t) => t.id === u.toolId)?.catalogId ?? null, u.action));
+  const unasked = runs
     .filter((u) => !u.conditional)
     .map(actionName)
     .sort((a, b) => a.localeCompare(b));
   // One that runs unasked when its arguments match, with the rules that say when: the approver reads what the copy inherits.
-  const unaskedWhen = tools.unasked
+  const unaskedWhen = runs
     .filter((u) => u.conditional)
     .map((u) => ({ name: actionName(u), runWhen: u.runWhen, neverWhen: u.neverWhen }))
     .sort((a, b) => a.name.localeCompare(b.name));

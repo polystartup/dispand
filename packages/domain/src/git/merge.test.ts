@@ -3,7 +3,7 @@ import { call } from "@orpc/server";
 import { createServer } from "node:http";
 import { eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { publishedBranches, runners, runs, toolEffects, tools } from "../db/schema.ts";
+import { agentToolDecisions, publishedBranches, runners, runs, toolEffects, tools } from "../db/schema.ts";
 import { judgeCall, toolingOf } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, launchedStep, ownerContext, runnerWithClis } from "../runners/test-support.ts";
@@ -178,7 +178,33 @@ test("checks count the required ones, or all reported when none is required; a r
 
 test("queue_merge always asks: never unasked by a permission, a limit's run-when or a remembered answer, and refused unapproved", async () => {
   const s = await setup();
-  await call(router.agents.setToolPermission, { agentId: s.agentId, toolId: s.toolId, action: QUEUE_MERGE, permission: "run" }, { context: s.context });
+  // Nothing offers it Run or "run when": the procedures refuse both, and the agent's tools say it always asks.
+  const set = (permission: "run" | "ask") =>
+    call(router.agents.setToolPermission, { agentId: s.agentId, toolId: s.toolId, action: QUEUE_MERGE, permission }, { context: s.context });
+  await expect(set("run")).rejects.toThrow("asks a person before every call");
+  await set("ask");
+  const listed = await call(router.agents.toolAsk, { id: s.agentId }, { context: s.context });
+  const action = listed.find((t) => t.toolId === s.toolId)!.actions.find((a) => a.name === QUEUE_MERGE)!;
+  expect(action).toMatchObject({ permission: "ask", alwaysAsks: true });
+  const limits = (runWhen: unknown[]) =>
+    call(
+      router.agents.setToolLimits,
+      { agentId: s.agentId, toolId: s.toolId, action: QUEUE_MERGE, schema: action.limits!.schema, runWhen, neverWhen: [] } as never,
+      { context: s.context },
+    );
+  await expect(limits([{ argument: "repository", operator: "oneOf", value: ["acme/api"] }])).rejects.toThrow("asks a person before every call");
+  // Nor a poll.
+  expect((await call(router.tools.pollable, { id: s.toolId }, { context: s.context }))?.map((a) => a.name)).not.toContain(QUEUE_MERGE);
+  // A Run written some other way (an older archive, a copy) is still never unasked.
+  await s.context.db
+    .insert(agentToolDecisions)
+    .values({ agentId: s.agentId, toolId: s.toolId, action: QUEUE_MERGE, decision: "run" })
+    .onConflictDoUpdate({ target: [agentToolDecisions.agentId, agentToolDecisions.toolId, agentToolDecisions.action], set: { decision: "run" } });
+  expect(
+    (await call(router.agents.toolAsk, { id: s.agentId }, { context: s.context }))
+      .find((t) => t.toolId === s.toolId)!
+      .actions.find((a) => a.name === QUEUE_MERGE),
+  ).toMatchObject({ permission: "ask" });
   const [run] = await s.context.db.select().from(runs).where(eq(runs.id, s.runId));
   const remembered = { allow: [{ kind: "tool" as const, agentId: s.agentId, toolId: s.toolId, action: QUEUE_MERGE, target: "github" }], deny: [] };
   const tooling = await toolingOf(s.context.db, { ...run!, remembered }, s.agentId);

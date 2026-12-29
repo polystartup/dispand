@@ -172,6 +172,7 @@
     "runWhen": "Exécuter sans demander quand…",
     "neverWhen": "Jamais quand…",
     "whenAsk": "S’applique quand l’action demande avant usage.",
+    "alwaysAsks": "Demande toujours : seul « Jamais quand… » s’applique.",
     "add": "Ajouter",
     "addTo": "Ajouter à « {{list}} »",
     "argument": "Argument de la règle {{n}}, {{list}}",
