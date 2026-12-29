@@ -36,6 +36,7 @@ function People() {
   // The names a manager renames, listed by the role: anyone else makes no call only a manager may.
   const managed = useQuery({ ...orpc.workspace.managed.queryOptions({ gcTime: 0 }), enabled: owner || current?.role === "manager" });
   const listed = managed.data?.find((m) => m.workspaceId === current?.workspaceId);
+  const here = current && { organizationId: current.organizationId, workspaceId: current.workspaceId };
   // The organization's owner invites to several of its workspaces at once, when it has several.
   const owned = owner ? workspaces.filter((w) => w.organizationId === current.organizationId) : [];
   const router = useRouter();
@@ -58,7 +59,7 @@ function People() {
         </p>
       )}
       {/* A later read that fails takes nothing away: an open invitation dialog may hold a link that is shown once. */}
-      {!current ? (
+      {!current || !here ? (
         <p>{t("people.unavailable")}</p>
       ) : managed.isLoadingError ? (
         <p role="alert">{t("people.loadFailed")}</p>
@@ -67,17 +68,16 @@ function People() {
       ) : (
         <>
           {listed && <Names workspaceName={listed.workspaceName} organizationName={listed.organizationName} owner={owner} />}
-          {directory ? (
-            <WorkspacePeople
+          {/* The teams stay mounted as Invite and remove people comes or goes: an open team dialog keeps its changes. */}
+          {directory && <Directory key={current.workspaceId} scope={here} owner={owner} />}
+          <TeamsSection scope={here} {...teams} />
+          {directory && (
+            <WorkspaceInvitations
               key={current.workspaceId}
-              scope={{ organizationId: current.organizationId, workspaceId: current.workspaceId }}
+              scope={here}
               names={{ workspaceName: listed?.workspaceName ?? current.name, organizationName: listed?.organizationName }}
-              teams={teams}
-              owner={owner}
               choices={owned.length > 1 ? owned.map(({ workspaceId, name }) => ({ workspaceId, name })) : undefined}
             />
-          ) : (
-            <TeamsSection scope={{ organizationId: current.organizationId, workspaceId: current.workspaceId }} {...teams} />
           )}
         </>
       )}
@@ -104,28 +104,6 @@ function OwnerSections({
       <DataRetention />
       <MoveWorkspace key={workspace.workspaceId} workspace={workspace} onLoad={() => void navigate({ to: "/settings/people/load" })} />
       <DeleteWorkspace />
-    </>
-  );
-}
-
-function WorkspacePeople({
-  scope,
-  names,
-  teams,
-  owner,
-  choices,
-}: {
-  scope: Scope;
-  names: { workspaceName: string; organizationName?: string };
-  teams: { manager: boolean; viewerId?: string };
-  owner: boolean;
-  choices?: { workspaceId: string; name: string }[];
-}) {
-  return (
-    <>
-      <Directory scope={scope} owner={owner} />
-      <TeamsSection scope={scope} {...teams} />
-      <WorkspaceInvitations scope={scope} names={names} choices={choices} />
     </>
   );
 }
