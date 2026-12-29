@@ -347,6 +347,8 @@ const ELSEWHERE: Record<string, string> = {
   "plugins/notes-input.ts MAX_VALUE": "A fix Stem drafts from a plugin's release notes: a proposal's item, not in the setup",
   "plugins/release-notes-job.ts MAX_SHOWN": "What Stem's Job is shown of each text it may fix",
   "runners/grants.ts MAX_FOLLOW": "How far a run is followed back to the Job that started it, as it runs",
+  "jobs/context.ts MAX_CONTEXT_BYTES": "The bytes a Job takes from its person in all: its transcript keeps every message, as it keeps any",
+  "jobs/context.ts MAX_CONTEXT": "The messages a Job takes from its person: its transcript keeps every one, as it keeps any message",
   "jobs/check-proof.ts MAX_CHECK_RUNS": "The checks the engine starts for one Job: its proof keeps every one as it went, those that couldn't run too",
   "agents/procedures.ts MAX_INSTRUCTIONS":
     "An agent's instructions and additional instructions together: the record checks them as the product does (`tooLong`)",

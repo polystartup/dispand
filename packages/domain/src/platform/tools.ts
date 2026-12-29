@@ -1945,6 +1945,7 @@ export const NOT_TOOLS: string[] = [
   "workflows.setScheduleEnabled",
   "runs.start",
   "runs.sendChat",
+  "runs.addContext",
   "runs.setChatSelection",
   "runs.steerQueued",
   "runs.editQueued",

@@ -16,6 +16,7 @@ import { RunUncertain } from "../components/runs/RunUncertain.tsx";
 import { RunFiles } from "../components/runs/RunFiles.tsx";
 import { RunProof } from "../components/runs/RunProof.tsx";
 import { RunSteps } from "../components/runs/RunSteps.tsx";
+import { RunContext } from "../components/runs/RunContext.tsx";
 import { RunBrowser } from "../components/chat/BrowserLive.tsx";
 import { StopRun } from "../components/runs/StopRun.tsx";
 import { isCaseRun, isTrial, TrialBanner } from "../components/runs/RunTrial.tsx";
@@ -91,6 +92,19 @@ function Standing(p: Readonly<{ run: Run; waitsForRunner?: string | undefined; s
 }
 
 /** One run as it goes: each step's model, transcript, instructions, outputs, error and questions, to debug it. Someone else's is read-only, and says whose it is. */
+/** The agent to continue a Job with in a new conversation once it has ended, while the reader can open it here (`agents.list`). */
+function continueWith(run: Run, access: { conversation: unknown }, agents: readonly { id: string }[] | undefined) {
+  return run.finishedAt &&
+    !run.contentRemovedAt &&
+    run.source === "agent" &&
+    !access.conversation &&
+    run.agentId &&
+    agents?.some((a) => a.id === run.agentId) &&
+    !run.deletedAgentName
+    ? run.agentId
+    : null;
+}
+
 function RunPage() {
   const { t } = useTranslation("runs");
   const stored = useStored();
@@ -198,11 +212,12 @@ function RunPage() {
             {t(conversation.canContinue ? "page.continue" : "page.open")}
           </Link>
         )}
-        {!canManage && !access.conversation && (
+        {!canManage && !access.conversation && !access.takesContext && (
           <p role="status" className="mt-3 text-[14px] text-muted">
             {t("page.theirs", { name: access.startedBy ?? t("formerMember") })}
           </p>
         )}
+        <RunContext runId={run.id} continueIn={continueWith(run, access, agents.data)} access={access} />
         <Standing run={run} waitsForRunner={access.waitsForRunner} spending={spending.data} manages={manages} />
         {/* A manager stops a colleague's Job from a tab on its own workspace, as `runs.stop` checks: their own, from any. */}
         {access.canStop && (canManage || current?.workspaceId === access.workspaceId) && (

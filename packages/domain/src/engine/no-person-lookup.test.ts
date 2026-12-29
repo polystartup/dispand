@@ -78,7 +78,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "workflows/procedures.ts",
     "access",
-    "return { workspaceId: place.workspaceId, managersOnly: run.managersOnly, canManage: run.ownerId === context.ownerId, canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id), canContinueWait: await mayContinueWait(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id), startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, rerun: await rerunLinks(context, run, may), conversation: await sharingOf(context.db, run, context.ownerId), ...(consultPlan ? { consultPlan } : {}), ...(waitsForRunner === null ? {} : { waitsForRunner }), ...(narrowed ? { narrowed } : {}), };",
+    'return { workspaceId: place.workspaceId, managersOnly: run.managersOnly, canManage: run.ownerId === context.ownerId, canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id), canContinueWait: await mayContinueWait(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id), takesContext: open, canAddContext: !context.job && run.ownerId === context.ownerId && open, onSubscription: open && (run.ownerId === context.ownerId || manages(context, role)) && (await onOwnSubscription(context.db, run)), unreadContext: run.finishedAt && run.source === "agent" && run.conversationId === null && !context.job ? await unreadContext(context.db, run.id, context.ownerId) : [], startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, rerun: await rerunLinks(context, run, may), conversation: await sharingOf(context.db, run, context.ownerId), ...(consultPlan ? { consultPlan } : {}), ...(waitsForRunner === null ? {} : { waitsForRunner }), ...(narrowed ? { narrowed } : {}), };',
     1,
     "caller",
   ],
@@ -92,6 +92,17 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ],
   // The run's own person continues it past their own plan limit: nobody else may.
   ["engine/budget-holds.ts", "BudgetHolds.continuePastPlanLimit", "if (!run || run.ownerId !== userId || !byHand(run)) return null;", 1, "caller"],
+  // Context is added to a Job by its own person alone (`runs.addContext`).
+  ["engine/engine.ts", "Engine.addContext", "if (run?.ownerId !== userId || !takesContext(run)) return null;", 1, "identity"],
+  // Whether a Job runs on its person's own subscription: its steps placed on their enrollment, never a lookup of their rows.
+  ["jobs/context.ts", "onOwnSubscription", "if (!run.ownerId) return false;", 1, "identity"],
+  [
+    "jobs/context.ts",
+    "onOwnSubscription",
+    "const [own] = await db .select({ id: stepRuns.id }) .from(stepRuns) .where(and(eq(stepRuns.runId, run.id), sql`${stepRuns.placement}->>'kind' = 'personal'`, sql`${stepRuns.placement}->>'actorId' = ${run.ownerId}`)) .limit(1);",
+    1,
+    "identity",
+  ],
   // The name of the run's person, on its page.
   [
     "workflows/procedures.ts",

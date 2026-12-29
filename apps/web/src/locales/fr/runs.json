@@ -320,5 +320,21 @@
     "markedFailed": "Marqué en échec, {{when}}",
     "correcting": "Correction (essai {{n}} sur {{of}})",
     "early": "L’agent a lancé cette vérification lui-même pendant son travail. Elle ne compte pas : seule compte celle qui suit sa fin."
+  },
+  "context": {
+    "label": "Ajouter du contexte à ce Job",
+    "hint": "Son agent le lit à son prochain tour. Cela ne répond à aucune Approbation et ne lève aucune mise en attente, aucun budget ni aucun arrêt.",
+    "send": "Envoyer",
+    "sent": "Envoyé. L’agent le lit à son prochain tour.",
+    "failed": "Impossible de l’envoyer. Réessayez.",
+    "theirs": "Ce Job s’exécute pour {{name}} : vous pouvez le lire, mais pas y ajouter de contexte.",
+    "theirsSubscription": "Ce Job s’exécute sur l’abonnement de {{name}} : vous pouvez le lire, mais pas y ajouter de contexte.",
+    "itsPerson": "quelqu’un d’autre",
+    "continue": "Continuer dans une conversation",
+    "unread_one": "Non lu : le Job s’est terminé avant",
+    "unread_other": "Non lus : le Job s’est terminé avant ({{count}} messages)",
+    "notFit_one": "L’un d’eux est trop long pour le premier message de la conversation : copiez-le depuis la liste ci-dessus.",
+    "notFit_other": "{{count}} d’entre eux sont trop longs pour le premier message de la conversation : copiez-les depuis la liste ci-dessus.",
+    "continueDraft": "À propos de ce Job ({{link}}) : "
   }
 }

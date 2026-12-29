@@ -98,7 +98,7 @@ const DETAIL: Record<string, Kind[]> = {
     enrollmentId: ["enrollments"],
     setupStepId: ["setupSteps"],
   },
-  ...{ rerunOfJobId: ["jobs"], writerJobId: ["jobs"], noteId: ["notes"], attachmentId: ["files"] },
+  ...{ rerunOfJobId: ["jobs"], writerJobId: ["jobs"], noteId: ["notes"], messageId: ["messages"], attachmentId: ["files"] },
   ...{ elementId: ["agents", "tools", "triggers", "tables", "skills"], to: ["people"], from: ["people"] },
   ...{ addedUserIds: ["people"], removedUserIds: ["people"] },
 };

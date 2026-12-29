@@ -103,7 +103,7 @@ const OTHERS: Record<string, string[]> = {
 /** The last words of those that change something: who may use one on a run is in `run-controls.test.ts`. */
 const CHANGES = new Set(
   [
-    "create update save delete add remove set rename restore revert accept move write start try stop share unshare install uninstall sync refresh sendChat",
+    "create update save delete add remove set rename restore revert accept move write start try stop share unshare install uninstall sync refresh sendChat addContext",
     "setChatSelection steerQueued editQueued removeQueued interruptChat acknowledge answer answerTogether setConsent mute letGoOn stopJobLimit stopPageRequests resumePageRequests subscribe unsubscribe",
     "revoke refreshClis installUpdate stopWaiting startEnrollment endSubscription setPinned setLimit setToolPermission setToolLimits setNativePlugins removeCliRule ensureAssistant draft",
     "setFile removeFile setUp resetOverride addServer resolveConflict applyTableChange approveNative setAutoUpdate setReleaseNotes setScheduleEnabled saveLayout setPrimitive setManagersOnly reorder",

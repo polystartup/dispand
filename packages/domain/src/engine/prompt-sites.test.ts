@@ -34,6 +34,7 @@ type Kind = "rendered" | "answers" | "own" | "guidance" | "carried" | "none";
 const CLASSIFIED: Record<string, [Kind, number, string]> = {
   "engine/engine.ts#Engine.createJob": ["own", 1, "the snapshot's system prompt: the agent's instructions"],
   "engine/chats.ts#Chats.chatInput": ["own", 1, "the person's own message, stored to send"],
+  "engine/engine.ts#Engine.addContext": ["own", 1, "the message of the person a Job runs for, stored to send at its next turn"],
   "engine/chats.ts#Chats.steer": ["own", 1, "the person's own queued message, stored to steer with"],
   "engine/chats.ts#Chats.sendQueued": ["own", 1, "the person's own queued messages, stored to go with a wake"],
   "engine/may-have-run.ts#noteMayHaveRun": ["own", 1, "the platform's fixed text that an answer may already have run, shown in the transcript"],

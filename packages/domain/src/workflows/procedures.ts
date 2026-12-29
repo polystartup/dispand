@@ -28,6 +28,7 @@ import {
 } from "../db/schema.ts";
 import { agentPrint, agentUpdated as updatedIn, keepPrint } from "../engine/agent-print.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
+import { jobStepOpen, onOwnSubscription, takesContext, unreadContext } from "../jobs/context.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { movedOf } from "../engine/moved.ts";
@@ -62,6 +63,7 @@ import { type InitialContext, inStreamScope, untilRefused, memberProcedure, sign
 import { prepared } from "../db/prepared.ts";
 import { inScope } from "../db/scope.ts";
 import { authorize, hasRole, placeOfRun, type Role } from "../workspace/authorize.ts";
+import { refuseOrganization } from "../workspace/gate.ts";
 import { refuseNaming, refuseWorkflow, shownDef } from "../data/managers-only.ts";
 import { hiddenTables, tableCaller } from "../data/table-access.ts";
 import { loadTableSchemas } from "../data/tables.ts";
@@ -662,6 +664,22 @@ const start = memberProcedure.input(z.object({ workflowId: z.string(), chatSelec
   return { runId, ...(chat?.sessionId ? { chatSessionId: chat.sessionId } : {}) };
 });
 
+/**
+ * Adds a person's words to a running or waiting Job that runs for them (`takesContext`): kept in its record as theirs, its agent
+ * reads them at its next turn. Their own alone: anyone else is refused as for a run not there. It never answers an Approval,
+ * nor lifts a hold, a budget, a checkpoint, a wait or a stop (`Engine.addContext`).
+ */
+const addContext = memberProcedure
+  .use(notJob)
+  .input(z.object({ runId: z.string(), text: ChatText }))
+  .handler(async ({ input, context }) => {
+    await requireOwnedRun(asReader(context), input.runId);
+    // The Job's own organization, whichever workspace the request names: one its install refuses takes nothing.
+    const place = await placeOfRun(context.db, input.runId);
+    if (place) refuseOrganization(context.db, place.organizationId);
+    return context.engine.addContext(input.runId, context.actorId, input.text).catch(engineError);
+  });
+
 const setChatSelection = memberProcedure
   .use(notJob)
   .input(z.object({ runId: z.string(), chatSelection: ChatSelection }))
@@ -831,12 +849,21 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
     const consultPlan = await consultPlanHold(context.db, run);
     const waitsForRunner = run.finishedAt ? null : await awaitedRunner(context.db, context.hub, run.id);
     const narrowed = await jobNarrowed(context.db, run.id);
+    // Whether context may be added to it (`runs.addContext`), by its person alone; whether it goes on their own subscription,
+    // which the page says to anyone else as why they can't.
+    const open = takesContext(run) && (await jobStepOpen(context.db, run.id));
     return {
       workspaceId: place.workspaceId,
       managersOnly: run.managersOnly,
       canManage: run.ownerId === context.ownerId,
       canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id),
       canContinueWait: await mayContinueWait(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id),
+      takesContext: open,
+      canAddContext: !context.job && run.ownerId === context.ownerId && open,
+      // Named use of a person's subscription is theirs and their managers' to know: anyone else reads the general line.
+      onSubscription: open && (run.ownerId === context.ownerId || manages(context, role)) && (await onOwnSubscription(context.db, run)),
+      unreadContext:
+        run.finishedAt && run.source === "agent" && run.conversationId === null && !context.job ? await unreadContext(context.db, run.id, context.ownerId) : [],
       startedBy: starter?.name ?? null,
       acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null,
       canAcknowledge: may && !!failure?.open,
@@ -1218,6 +1245,7 @@ export const runs = {
   instructions,
   start,
   sendChat,
+  addContext,
   setChatSelection,
   steerQueued,
   editQueued,

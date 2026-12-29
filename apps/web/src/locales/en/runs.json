@@ -320,5 +320,21 @@
     "markedFailed": "Marked failed, {{when}}",
     "correcting": "Correcting (try {{n}} of {{of}})",
     "early": "The agent ran this check itself while it worked. It doesn't count: the check after it finishes does."
+  },
+  "context": {
+    "label": "Add context for this Job",
+    "hint": "Its agent reads it at its next turn. It answers no Approval and lifts no hold, budget or stop.",
+    "send": "Send",
+    "sent": "Sent. The agent reads it at its next turn.",
+    "failed": "Couldn’t send it. Try again.",
+    "theirs": "Only {{name}} can add to this Job: it runs for them.",
+    "theirsSubscription": "Only {{name}} can add to this Job: it runs on their subscription.",
+    "itsPerson": "the person it runs for",
+    "continue": "Continue in a conversation",
+    "unread_one": "Not read: the Job ended first",
+    "unread_other": "Not read: the Job ended first ({{count}} messages)",
+    "notFit_one": "One of them is too long for the new conversation's first message: copy it from the list above.",
+    "notFit_other": "{{count}} of them are too long for the new conversation's first message: copy them from the list above.",
+    "continueDraft": "About this Job ({{link}}): "
   }
 }

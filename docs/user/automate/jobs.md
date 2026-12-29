@@ -123,6 +123,21 @@ While it waits, the Job holds no session of its harness and no place in its queu
 
 The Audit records each wait, its end (with who ended it) and each deadline change, by ids only.
 
+## Add context to a Job
+
+While a Job that runs for you is running or waiting, its page has **Add context for this Job**: write what the agent should know and select **Send**. A Job runs for you when you started it, or when its trigger or schedule is yours.
+
+- The agent reads it at its next turn. A Job waiting with `jobs_wait` keeps waiting: the agent reads your words once the wait ends (use **Go on now** to end it sooner).
+- It answers no Approval or Question, and lifts no hold, budget, checkpoint or stop: a held Job reads it when it goes on.
+- It stays in the Job's record as your message, and the workspace's [Audit](../workspace/audit.md) records that you added to it, never your words.
+- A Job takes up to 19 of your messages, and 1 MB of text in all. To say more, use **Continue in a conversation** once it ends.
+
+Anyone else who can read the Job sees it live and reads why they can't add to it: "Only Maya can add to this Job: it runs for them.", or, for a manager, "...: it runs on their subscription." when it spends that person's own plan. A conversation takes messages in its own chat instead. You can also open a running Job from the sidebar: choose its agent in the menu above your conversations (see [Getting around](../get-started/navigation.md#conversations)).
+
+Once a Job ended, **Continue in a conversation** opens a new chat with its agent, its message started with a link to the Job. Nothing starts until you send it.
+
+If the Job ended before its agent took a message of yours, its page lists that message under **Not read: the Job ended first**, and **Continue in a conversation** puts it in the new chat's message after the link, so you don't type it again. A message the Job received during its agent's last reply, but stopped before taking, can still count as read and not appear there.
+
 ## Stop a Job
 
 - **Stop response**, in the chat, interrupts the agent's current turn. The conversation stays open, and the Job goes on.

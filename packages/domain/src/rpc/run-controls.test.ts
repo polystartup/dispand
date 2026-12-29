@@ -71,6 +71,7 @@ const AUDIT = ["audit.list", "audit.download"];
 /** Acts on the run, or on what a person has in it: its person's alone. */
 const STARTERS = [
   "runs.sendChat",
+  "runs.addContext",
   "runs.setChatSelection",
   "runs.steerQueued",
   "runs.editQueued",
@@ -360,6 +361,7 @@ test("run controls › only its person sends in a chat, changes its model or its
     ["runs.steerQueued", { runId, queuedId: "queued" }],
     ["runs.removeQueued", { runId, queuedId: "queued" }],
     ["runs.sendChat", { runId, text: "And this" }],
+    ["runs.addContext", { runId, text: "And this" }],
     ["runs.interruptChat", { runId, turnId: "turn" }],
     ["jobs.continuePastPlanLimit", { runId }],
     ["jobs.continueOnSubscription", { runId }],
@@ -496,6 +498,7 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
     ["runs.steerQueued", { runId, queuedId: "flow_queued" }],
     ["runs.removeQueued", { runId, queuedId: "flow_queued" }],
     ["runs.sendChat", { runId, text: "And this" }],
+    ["runs.addContext", { runId, text: "And this" }],
     ["runs.interruptChat", { runId, turnId: "turn" }],
     ["jobs.continuePastPlanLimit", { runId }],
     ["jobs.continueOnSubscription", { runId }],
