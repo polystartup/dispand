@@ -7,6 +7,7 @@ import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, Dia
 import { Input } from "@/components/ui/input";
 import { SaveButton } from "@/components/ui/save";
 import { api, orpc } from "../../lib/api.ts";
+import { useCan } from "../../lib/can.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
 import { selectClass } from "../data/NewFieldPopover.tsx";
@@ -14,7 +15,6 @@ import { Empty, FormField, List, Section } from "./parts.tsx";
 
 const GROUPS = ["jobs", "rows", "audit", "usage"] as const;
 type Group = (typeof GROUPS)[number];
-const MANAGER_GROUPS: readonly Group[] = ["audit", "usage"];
 const DAYS = [30, 90, 365] as const;
 const API_PAGE = "https://github.com/polystartup/dispand/blob/main/docs/user/reference/api.md";
 
@@ -174,7 +174,8 @@ function NewToken() {
   const { t } = useTranslation("settings");
   const queryClient = useQueryClient();
   const { current } = useWorkspaces();
-  const manager = current?.role === "owner" || current?.role === "manager";
+  // A group that takes a permission is chosen only by who holds it (`GROUP_PERMISSION`).
+  const held: Record<Group, boolean> = { jobs: true, rows: true, audit: useCan("audit"), usage: useCan("budgets") };
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [days, setDays] = useState<(typeof DAYS)[number]>(90);
@@ -273,7 +274,7 @@ function NewToken() {
             </FormField>
             <fieldset className="space-y-1.5">
               <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("accessTokens.reads")}</legend>
-              {GROUPS.filter((g) => manager || !MANAGER_GROUPS.includes(g)).map((g) => (
+              {GROUPS.filter((g) => held[g]).map((g) => (
                 <label key={g} className="flex items-center gap-2 text-[14px]">
                   <input
                     type="checkbox"

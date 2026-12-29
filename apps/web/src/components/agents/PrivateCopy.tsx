@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { Input } from "@/components/ui/input";
 import { SaveButton } from "@/components/ui/save";
 import { orpc } from "../../lib/api.ts";
-import { useWorkspaces } from "../../lib/workspace.tsx";
+import { useCan } from "../../lib/can.ts";
 import { FormField } from "../settings/parts.tsx";
 
 const MAX_NAME = 100;
@@ -23,8 +23,9 @@ export function PrivateCopy({ agent, unsaved = false }: { agent: { id: string; n
   const navigate = useNavigate();
   const make = useMutation(orpc.agents.privateCopy.mutationOptions());
   // Its native plugins stay behind, unless a manager, who grants them, makes the copy.
-  const member = useWorkspaces().current?.role === "member";
-  const native = useQuery({ ...orpc.agents.nativePlugins.queryOptions({ input: { agentId: agent.id } }), enabled: open && member });
+  // A copy keeps native plugins only for who installs plugins (`copyAgent`).
+  const dropsNative = !useCan("plugins");
+  const native = useQuery({ ...orpc.agents.nativePlugins.queryOptions({ input: { agentId: agent.id } }), enabled: open && dropsNative });
   const limits = useQuery({ ...orpc.spending.agent.queryOptions({ input: { agentId: agent.id } }), enabled: open });
   if (agent.builtIn === "assistant") return null;
   const onOpenChange = (next: boolean) => {

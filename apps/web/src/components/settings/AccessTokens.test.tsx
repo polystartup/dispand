@@ -10,11 +10,11 @@ import { createI18n } from "../../lib/i18n.ts";
 import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
-const role = vi.hoisted(() => ({ current: "member" as "member" | "manager" | "reader" }));
+const role = vi.hoisted(() => ({ current: "member" as "member" | "manager" | "reader", extra: [] as string[] }));
 vi.mock("../../lib/workspace.tsx", () => ({
   useWorkspaces: () => ({
     workspaces: [],
-    current: { organizationId: "o", workspaceId: "w", name: "Operations", role: role.current, permissions: permissionsAt(role.current) },
+    current: { organizationId: "o", workspaceId: "w", name: "Operations", role: role.current, permissions: [...permissionsAt(role.current), ...role.extra] },
   }),
 }));
 const { fake } = await import("../../test/fake-api.ts");
@@ -31,6 +31,7 @@ afterEach(() => {
   cleanup();
   vi.resetAllMocks();
   role.current = "member";
+  role.extra = [];
 });
 
 function mount() {
@@ -161,7 +162,7 @@ test("a failed list says to reload", async () => {
   expect((await screen.findByRole("alert")).textContent).toBe("Access tokens couldn't load. Reload the page.");
 });
 
-test("the dialog offers Audit and Usage to a manager only, shows the workspace, and wants a name and one group", async () => {
+test("the dialog offers Audit and Usage to whoever holds Audit and Budgets, shows the workspace, and wants a name and one group", async () => {
   fake.accessTokens.list.mockResolvedValue({ mine: [], others: [] });
   role.current = "manager";
   mount();
@@ -185,6 +186,16 @@ test("the dialog offers Audit and Usage to a manager only, shows the workspace, 
       .getAllByRole("checkbox")
       .map((c) => (c as HTMLInputElement).name),
   ).toEqual(["jobs", "rows"]);
+  cleanup();
+  role.extra = ["audit"];
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "New token" }));
+  dialog = await screen.findByRole("dialog");
+  expect(
+    within(dialog)
+      .getAllByRole("checkbox")
+      .map((c) => (c as HTMLInputElement).name),
+  ).toEqual(["jobs", "rows", "audit"]);
 });
 
 test("a failed make keeps the fields; a made token shows once and is gone after Done, the list read again", async () => {

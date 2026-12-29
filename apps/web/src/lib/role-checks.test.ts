@@ -16,26 +16,23 @@ const ROLE_CHECK = /\brole\s*[!=]==\s*"(?:owner|manager|member)"|"(?:owner|manag
 
 /** Each file's role checks: how many, and why each is about the role. */
 const LEFT: Record<string, [count: number, reason: string]> = {
-  "components/agents/NewAgentStart.tsx": [1, "agents.duplicate keeps native plugins by the copier's role"],
-  "components/agents/PrivateCopy.tsx": [1, "agents.privateCopy keeps native plugins by the copier's role"],
-  "components/chat/SetupPart.tsx": [2, "one flag for steps of several kinds (models, runners, tools, drafts), still the role's"],
-  "components/dashboard/BuiltPage.tsx": [1, "a page's manager powers are checked by the role"],
-  "components/dashboard/PageVersions.tsx": [1, "restoring a page with manager powers is checked by the role"],
-  "components/questions/ProposalSummary.tsx": [1, "a proposal's manager items are approved by the role"],
-  "components/settings/AccessTokens.tsx": [2, "accessTokens.create gives the manager groups by the role"],
+  "components/chat/SetupPart.tsx": [2, "one flag for steps of several kinds (models, runners, tools, drafts), whose procedures are being changed in other PRs"],
+  "components/dashboard/BuiltPage.tsx": [1, "a page's manager powers: the procedure is being changed in another PR"],
+  "components/dashboard/PageVersions.tsx": [1, "restoring a page with manager powers: the procedure is being changed in another PR"],
+  "components/questions/ProposalSummary.tsx": [1, "a proposal's manager items: the procedure is being changed in another PR"],
   "components/settings/JobRights.tsx": [1, "tables only managers open: the manager role until tables take access lists"],
   "components/settings/OrganizationPeople.tsx": [3, "someone's role shown, and the owner's own row"],
-  "components/settings/ToolSheet.tsx": [3, "a tool's accounts and its refresh are shown by the role, as the server decides them"],
+  "components/settings/ToolSheet.tsx": [3, "a tool's accounts and its refresh, as the server shows them: the procedure is being changed in another PR"],
   "components/shell/HeldNotice.tsx": [1, "releasing a held workspace is the organization's owner's"],
-  "components/shell/WorkspaceSearch.tsx": [1, "people are found by the role, as search.resources decides"],
+  "components/shell/WorkspaceSearch.tsx": [1, "people found open the people page, whose directory is being changed in another PR"],
   "lib/roles.ts": [2, "the role helper itself"],
   "lib/workspace.tsx": [1, "a table only managers open is refused to a former manager: only their role says why"],
   "routes/_app.settings.data.$tableId.tsx": [1, "tables only managers open: the manager role until tables take access lists"],
   "routes/_app.settings.harnesses.index.tsx": [1, "the files limit is the organization's owner's"],
   "routes/_app.settings.people.tsx": [8, "the owner's sections, someone's role shown, and the directory managers read by the role"],
   "routes/_app.settings.people_.load.tsx": [1, "loading a copy is the organization's owner's"],
-  "routes/_app.settings.tools.tsx": [1, "a tool's private accounts are listed by the role, as the server decides"],
-  "routes/_app.settings.workflows.runs.$runId.tsx": [1, "a Job's steps: Take over is checked by the role"],
+  "routes/_app.settings.tools.tsx": [1, "a tool's private accounts, as the server lists them: the procedure is being changed in another PR"],
+  "routes/_app.settings.workflows.runs.$runId.tsx": [1, "a Job's steps: Take over's procedure is being changed in another PR"],
 };
 
 test("role checks › each one left in the app is listed with why it is about the role", () => {
