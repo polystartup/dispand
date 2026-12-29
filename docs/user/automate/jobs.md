@@ -136,7 +136,7 @@ Anyone else who can read the Job sees it live and reads why they can't add to it
 
 Once a Job ended, **Continue in a conversation** opens a new chat with its agent, its message started with a link to the Job. Nothing starts until you send it.
 
-If the Job ended before its agent took a message of yours, its page lists that message under **Not read: the Job ended first**, and **Continue in a conversation** puts it in the new chat's message after the link, so you don't type it again.
+If the Job ended before its agent took a message of yours, its page lists that message under **Not read: the Job ended first**, and **Continue in a conversation** puts it in the new chat's message after the link, so you don't type it again. A message the Job received during its agent's last reply, but stopped before taking, can still count as read and not appear there.
 
 ## Stop a Job
 
