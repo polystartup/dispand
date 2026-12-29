@@ -177,7 +177,7 @@ describe("escalation uses", () => {
     const abort = new AbortController();
     onTestFinished(() => abort.abort());
     const stream = await call(router.questions.stream, undefined, { context: s.context, signal: abort.signal });
-    expect((await stream.next()).value).toEqual({ count: 0 });
+    expect((await stream.next()).value).toEqual({ count: 0, permissions: expect.any(Array) });
     expect(await s.row(third)).toMatchObject({ status: "answered" });
     expect(await call(router.questions.list, { status: "pending" }, { context: s.context })).toEqual([]);
   });

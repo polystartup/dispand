@@ -1,8 +1,8 @@
 import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import { SYSTEM } from "../db/scope.ts";
-import { session } from "../db/schema.ts";
-import { jobIdentity, ownerContext, recordScopes } from "../runners/test-support.ts";
+import { PERMISSIONS, session, teamPermissions } from "../db/schema.ts";
+import { jobIdentity, ownerContext, personContext, recordScopes } from "../runners/test-support.ts";
 import { router } from "./router.ts";
 
 // A stream's body runs in whoever calls `next()`: here the test itself, with no scope. On the
@@ -35,10 +35,28 @@ test("questions.stream counts in scope, from a caller with none", { tags: ["pgli
   const { owner, context, expectScoped } = await guarded();
   const abort = new AbortController();
   const stream = await call(router.questions.stream, undefined, { context, signal: abort.signal });
-  expect((await stream.next()).value).toEqual({ count: 0 });
+  expect((await stream.next()).value).toEqual({ count: 0, permissions: [...PERMISSIONS] });
   owner.engine.questionChanged(owner.workspaceId);
-  expect((await stream.next()).value).toEqual({ count: 0 });
+  expect((await stream.next()).value).toEqual({ count: 0, permissions: expect.any(Array) });
   expectScoped();
+  abort.abort();
+  await stream.return?.(undefined);
+});
+
+test("questions.stream says again what the person may do once a team of theirs changes, read in the workspace's scope", { tags: ["pglite-only"] }, async () => {
+  const owner = await ownerContext();
+  const ben = await personContext(owner, "ben", "member");
+  const team = await call(router.workspace.createTeam, { name: "Finance", people: ["ben"] }, { context: owner });
+  const recorder = await recordScopes(owner.db);
+  const abort = new AbortController();
+  const stream = await call(router.questions.stream, undefined, { context: { ...ben, db: recorder.db }, signal: abort.signal });
+  expect((await stream.next()).value).toEqual({ count: 0, permissions: [] });
+  await owner.db.insert(teamPermissions).values({ teamId: team.id, permission: "plugins" });
+  owner.engine.questionChanged(owner.workspaceId);
+  expect((await stream.next()).value).toEqual({ count: 0, permissions: ["plugins"] });
+  const teamReads = recorder.statements.filter((st) => st.sql.includes('"team_permissions"'));
+  expect(teamReads.length).toBeGreaterThan(0);
+  for (const { scope } of teamReads) expect(scope).toEqual({ userId: "ben", organizationId: owner.organizationId, workspaceId: owner.workspaceId });
   abort.abort();
   await stream.return?.(undefined);
 });

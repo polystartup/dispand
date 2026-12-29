@@ -174,17 +174,17 @@ test("a Job that fails wakes its person's bell with no question changing, and so
   onTestFinished(() => abort.abort());
   const mine = await call(router.questions.stream, undefined, { context: s.context, signal: abort.signal });
   const theirs = await call(router.questions.stream, undefined, { context: s.mia, signal: abort.signal });
-  expect((await mine.next()).value).toEqual({ count: 0 });
-  expect((await theirs.next()).value).toEqual({ count: 0 });
+  expect((await mine.next()).value).toEqual({ count: 0, permissions: expect.any(Array) });
+  expect((await theirs.next()).value).toEqual({ count: 0, permissions: expect.any(Array) });
   const heard = theirs.next();
   let theirsHeard = false;
   void heard.then(() => (theirsHeard = true));
 
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: s.context });
   await s.fail(runId);
-  expect((await mine.next()).value).toEqual({ count: 1 });
+  expect((await mine.next()).value).toEqual({ count: 1, permissions: expect.any(Array) });
   await s.acknowledge(s.context, runId);
-  expect((await mine.next()).value).toEqual({ count: 0 });
+  expect((await mine.next()).value).toEqual({ count: 0, permissions: expect.any(Array) });
   await new Promise((resolve) => setTimeout(resolve, 200));
   expect(theirsHeard).toBe(false);
 });
@@ -207,10 +207,10 @@ test("reopening a failed chat tells its person's every tab at once: the bell cou
   const abort = new AbortController();
   onTestFinished(() => abort.abort());
   const stream = await call(router.questions.stream, undefined, { context: s.context, signal: abort.signal });
-  expect((await stream.next()).value).toEqual({ count: 1 });
+  expect((await stream.next()).value).toEqual({ count: 1, permissions: expect.any(Array) });
   // Reopened, unacknowledged: no question changes, yet the bell hears it and counts the failure no more.
   await s.context.engine.sendChat(runId, "Try again.", undefined, [], true);
-  expect((await stream.next()).value).toEqual({ count: 0 });
+  expect((await stream.next()).value).toEqual({ count: 0, permissions: expect.any(Array) });
   expect(await s.failures(s.context)).toEqual([]);
 });
 
@@ -236,7 +236,7 @@ test("an aborted bell stream stops hearing at once, even left at a yield", async
   const s = await setup();
   const abort = new AbortController();
   const stream = await call(router.questions.stream, undefined, { context: s.context, signal: abort.signal });
-  expect((await stream.next()).value).toEqual({ count: 0 });
+  expect((await stream.next()).value).toEqual({ count: 0, permissions: expect.any(Array) });
   expect(s.context.engine.questionChanges.size).toBe(2);
   abort.abort();
   expect(s.context.engine.questionChanges.size).toBe(0);

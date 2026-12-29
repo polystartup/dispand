@@ -807,11 +807,11 @@ test("what Dispand checks itself puts the setup in the Inbox as the card says, a
   const stop = new AbortController();
   onTestFinished(() => stop.abort());
   const counts = await call(router.questions.stream, undefined, { context: bob, signal: stop.signal });
-  expect((await counts.next()).value).toEqual({ count: 0 });
+  expect((await counts.next()).value).toEqual({ count: 0, permissions: expect.any(Array) });
   const role = (to: "manager" | "member") => w.context.db.update(workspaceMembers).set({ role: to }).where(eq(workspaceMembers.userId, bob.ownerId));
   await role("manager");
   bob.engine.attentionChanged(w.context.workspaceId, bob.ownerId);
-  expect((await counts.next()).value).toEqual({ count: 1 });
+  expect((await counts.next()).value).toEqual({ count: 1, permissions: expect.any(Array) });
   await role("member");
   await w.context.db.update(runs).set({ ownerId: w.context.ownerId }).where(eq(runs.id, runId));
   expect(await inInbox(w.context, runId)).toBe(true);

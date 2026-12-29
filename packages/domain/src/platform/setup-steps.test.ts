@@ -332,15 +332,15 @@ test("the bell counts again by itself as a setup changes, for its person alone",
   onTestFinished(() => stop.abort());
   const counts = await call(router.questions.stream, undefined, { context: w.context, signal: stop.signal });
   const next = async () => (await counts.next()).value;
-  expect(await next()).toEqual({ count: 0 });
+  expect(await next()).toEqual({ count: 0, permissions: expect.any(Array) });
   const [step] = await w.ask([SENDER]);
-  expect(await next()).toEqual({ count: 1 });
+  expect(await next()).toEqual({ count: 1, permissions: expect.any(Array) });
   await call(router.tools.postponeSetup, { runId: w.runId }, { context: w.context });
-  expect(await next()).toEqual({ count: 0 });
+  expect(await next()).toEqual({ count: 0, permissions: expect.any(Array) });
   await w.ask([{ title: "Verify the domain" }]);
-  expect(await next()).toEqual({ count: 1 });
+  expect(await next()).toEqual({ count: 1, permissions: expect.any(Array) });
   await w.tick(step!.id);
-  expect(await next()).toEqual({ count: 1 });
+  expect(await next()).toEqual({ count: 1, permissions: expect.any(Array) });
   // No push is sent for it, nor any other member's bell read again.
   expect(changed).not.toHaveBeenCalled();
 });
