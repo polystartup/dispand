@@ -1,4 +1,4 @@
-import type { Answer, Grant, HoldReason } from "@dispand/runner-protocol";
+import type { Answer, CheckRanMessage, CheckRunMessage, Grant, HoldReason } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { stepRuns, type MessageFile } from "../db/schema.ts";
@@ -28,6 +28,10 @@ export class RoutingAdapter implements HarnessAdapter {
   // Called at once, not after a read: the engine calls it in its session's write turn (`Delivery.inTurn`).
   start(harness: Harness, start: StartParams, grant?: Grant, renumber?: Renumber): Promise<string | boolean | null> {
     return isCloud(harness) ? this.cloud.start(harness, start) : this.cli.start(harness, start, grant, renumber);
+  }
+
+  runCheck(runnerId: string, msg: CheckRunMessage): Promise<CheckRanMessage> {
+    return this.cli.runCheck ? this.cli.runCheck(runnerId, msg) : Promise.reject(new Error("no runner adapter"));
   }
 
   runnerOnline(runnerId: string): boolean {

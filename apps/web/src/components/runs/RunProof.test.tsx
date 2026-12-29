@@ -44,3 +44,30 @@ test("Dispand's checks first, passed or not, then the agent's words as its own; 
   );
   expect(screen.queryByRole("region", { name: "Proof" })).toBeNull();
 });
+
+test("a runner's check: running, passed, failed with what it wrote, out of time, or the runner's reason it didn't run", async () => {
+  const check = { kind: "check" as const, requestId: "req_1", runnerId: "rn_1", repository: "https://github.com/a/b", branch: "main", startedAt: at };
+  const sha = "0123456789abcdef0123456789abcdef01234567";
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RunProof
+        proof={[
+          { ...check, sha: null, passed: null, at: null },
+          { ...check, sha, passed: true, exitCode: 0, at },
+          { ...check, sha, passed: false, exitCode: 1, output: "1 test failed", at },
+          { ...check, sha, passed: false, timedOut: true, at },
+          { ...check, sha: null, passed: null, error: "The check couldn't run: the runner is stopping.", at },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  const items = within(screen.getByRole("region", { name: "Proof" })).getAllByRole("listitem");
+  expect(items.map((i) => i.firstChild?.textContent)).toEqual([
+    "Checking main…",
+    "The check passes on commit 0123456 of main",
+    "The check fails on commit 0123456 of main (exit code 1)",
+    "The check ran out of time on commit 0123456 of main",
+    "The check couldn't run: the runner is stopping.",
+  ]);
+  expect(within(items[2]!).getByText("1 test failed").closest("details")).toBeTruthy();
+});

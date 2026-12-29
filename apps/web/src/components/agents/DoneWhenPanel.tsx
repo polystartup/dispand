@@ -2,14 +2,20 @@ import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { Filter } from "@dispand/domain/data/query";
 import { qualifiedName } from "@dispand/domain/plugins/names";
+import { Input } from "@/components/ui/input";
 import { useStored } from "@/lib/message";
 import { orpc } from "../../lib/api.ts";
 import { selectClass } from "../data/NewFieldPopover.tsx";
 import { FilterRows } from "../data/ViewBar.tsx";
 import { FormField } from "../settings/parts.tsx";
 
-/** A trigger's check on what each Job leaves behind: a table it adds or changes a row in, and what the row that started it says. */
-export type DoneWhen = { wroteIn?: string; rowMeets?: Filter[] };
+/** A command run on the branch's latest commit, on the runner the Job used (`PassesCheck` on the server). */
+export type Passes = { command: string; repository: string; branch: string; minutes?: number };
+/**
+ * A trigger's check on what each Job leaves behind: a table it adds or changes a row in, what the row that started it
+ * says, and a command that passes on a commit.
+ */
+export type DoneWhen = { wroteIn?: string; rowMeets?: Filter[]; passes?: Passes };
 
 /** The most conditions on the row (`MAX_CONDITIONS` on the server). */
 const MAX_CONDITIONS = 5;
@@ -18,7 +24,21 @@ const MAX_CONDITIONS = 5;
 export function doneWhenOf(check: DoneWhen | null, rowTableId: string | null): DoneWhen | null {
   const wroteIn = check?.wroteIn || undefined;
   const rowMeets = rowTableId && check?.rowMeets?.length ? check.rowMeets : undefined;
-  return wroteIn || rowMeets ? { ...(wroteIn ? { wroteIn } : {}), ...(rowMeets ? { rowMeets } : {}) } : null;
+  const p = check?.passes;
+  const passes =
+    p && p.command.trim() && p.repository.trim() && p.branch.trim()
+      ? {
+          ...{ command: p.command.trim(), repository: p.repository.trim(), branch: p.branch.trim() },
+          ...(p.minutes !== undefined ? { minutes: p.minutes } : {}),
+        }
+      : undefined;
+  return wroteIn || rowMeets || passes ? { ...(wroteIn ? { wroteIn } : {}), ...(rowMeets ? { rowMeets } : {}), ...(passes ? { passes } : {}) } : null;
+}
+
+/** A command part with some of its command, repository and branch set, but not all: never saved as none (`data-unsaved`). */
+function passesIncomplete(p: Passes | undefined): boolean {
+  const set = p ? [p.command, p.repository, p.branch].map((x) => x.trim() !== "") : [];
+  return set.some(Boolean) && !set.every(Boolean);
 }
 
 /**
@@ -81,12 +101,61 @@ export function DoneWhenPanel({
             </div>
           </fieldset>
         )}
+        <PassesFields value={value?.passes} onChange={(passes) => onChange({ ...value, passes })} />
       </div>
       {problem && (
         <p role="alert" className="mt-2 text-[13px] text-danger">
           {t("doneWhen.broken", { reason: stored(problem) })}
         </p>
       )}
+    </fieldset>
+  );
+}
+
+/** The command part's text fields, with an example of each: not words to translate. */
+const PASSES_FIELDS = [
+  ["command", "npm test"],
+  ["repository", "https://github.com/owner/repository"],
+  ["branch", "main"],
+] as const;
+
+/** The command part: kept as typed until a command, repository and branch are all set (`doneWhenOf`). */
+function PassesFields({ value, onChange }: { value: Passes | undefined; onChange: (value: Passes | undefined) => void }) {
+  const { t } = useTranslation("agents");
+  const p = value ?? { command: "", repository: "", branch: "" };
+  const set = (patch: Partial<Passes>) => onChange({ ...p, ...patch });
+  const text = (key: (typeof PASSES_FIELDS)[number][0], placeholder: string) => (
+    <FormField key={key} label={t(`doneWhen.passes.${key}`)} htmlFor={`trigger-done-${key}`}>
+      <Input
+        id={`trigger-done-${key}`}
+        maxLength={{ command: 2000, repository: 300, branch: 200 }[key]}
+        value={p[key] ?? ""}
+        placeholder={placeholder}
+        spellCheck={false}
+        onChange={(e) => set({ [key]: e.target.value })}
+      />
+    </FormField>
+  );
+  return (
+    <fieldset aria-describedby="trigger-done-passes-hint" data-unsaved={passesIncomplete(value) ? "passes" : undefined}>
+      <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("doneWhen.passes.legend")}</legend>
+      <p id="trigger-done-passes-hint" className="mb-2 text-[12px] text-faint">
+        {t("doneWhen.passes.hint")}
+      </p>
+      <div className="grid gap-2">
+        {PASSES_FIELDS.map(([key, placeholder]) => text(key, placeholder))}
+        <FormField label={t("doneWhen.passes.minutes")} htmlFor="trigger-done-minutes">
+          <Input
+            id="trigger-done-minutes"
+            type="number"
+            min={1}
+            max={120}
+            placeholder="20"
+            value={p.minutes ?? ""}
+            onChange={(e) => set({ minutes: e.target.value === "" ? undefined : Number(e.target.value) })}
+          />
+        </FormField>
+      </div>
     </fieldset>
   );
 }

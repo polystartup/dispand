@@ -4,6 +4,8 @@ import {
   atLeast,
   GRANT_ENDED,
   type Answer,
+  type CheckRanMessage,
+  type CheckRunMessage,
   type HarnessEvent,
   JOB_FILES_PATH,
   JOB_SERVER_NAME,
@@ -20,6 +22,7 @@ import {
   type SessionStart,
 } from "@dispand/runner-protocol";
 import { BypassRefused, type ClaudeDeps, startClaudeSession } from "./claude.ts";
+import { CHECK_BUSY, CHECK_NO_SANDBOX, CHECK_NOT_STARTED, CHECK_STOPPING, MAX_CHECKS, runCheck } from "./check.ts";
 import { asRun } from "./native-permissions.ts";
 import { realOf } from "./boundary.ts";
 import { type CodexDeps, startCodexSession } from "./codex/session.ts";
@@ -74,6 +77,7 @@ type SessionMessage = Exclude<
       | "session.narrow"
       | "browser.watch"
       | "files.send"
+      | "check.run"
       | "plugin.request"
       | "models.request"
       | "commands.request"
@@ -439,6 +443,7 @@ export class Sessions {
   async shutdown(): Promise<void> {
     this.shuttingDown = true;
     this.closing.abort();
+    for (const stop of this.checkStops) stop.abort();
     // The live CLIs first: a start still preparing reads the shutdown right before it would go live, so it never adds
     // one after this, and whatever it waits on (a file, a plugin, a worker) never holds them past the shutdown's window.
     const all = [...this.live.values()];
@@ -491,6 +496,7 @@ export class Sessions {
   stopAll(message: string): void {
     this.stops += 1;
     this.stopMessage = message;
+    for (const stop of this.checkStops) stop.abort();
     for (const [id, session] of this.live) {
       // Each is stopped, even after one whose end couldn't be recorded (a full disk): its CLI is stopped all the same.
       try {
@@ -820,6 +826,48 @@ export class Sessions {
         error = `The runner couldn't hand over the file: ${err instanceof AttachmentsRefused ? err.message : "it couldn't be read or sent"}.`;
       }
     return { type: "files.sent", requestId: msg.requestId, ...(error ? { error } : {}) };
+  }
+
+  /** Each running check's stop: a shutdown, a revocation or any `stopAll` ends them, as it ends sessions. */
+  private readonly checkStops = new Set<AbortController>();
+
+  /**
+   * Runs a "Done when" check on a public repository's commit (`check.run`, protocol 66, `check.ts`): refused while the
+   * runner drains or stops, as a start is. No run folder is involved. Only on a runner with a sandbox, `MAX_CHECKS` at once. Never
+   * rejects: what fails on the way (a full disk, a file where a folder was) is a check that couldn't run.
+   */
+  async runCheck(msg: CheckRunMessage): Promise<CheckRanMessage> {
+    const refused = (error: string): CheckRanMessage => ({ type: "check.ran", requestId: msg.requestId, durationMs: 0, error });
+    if (this.refusing) return refused(CHECK_STOPPING);
+    // Only in a worker of its own under gVisor, as a runner tool's: a plain install, or runc, doesn't run a Job's commit.
+    if (this.options.sandbox?.runtime !== "runsc") return refused(CHECK_NO_SANDBOX);
+    if (this.checkStops.size >= MAX_CHECKS) return refused(CHECK_BUSY);
+    try {
+      return await this.checkIn(msg);
+    } catch {
+      return refused(CHECK_NOT_STARTED);
+    }
+  }
+
+  private async checkIn(msg: CheckRunMessage): Promise<CheckRanMessage> {
+    const root = realOf(this.config.roots[0]!);
+    // A stop ends it, as it ends a session: answered, and its worker or process gone before the runner is.
+    const stop = new AbortController();
+    if (this.refusing) stop.abort();
+    this.checkStops.add(stop);
+    const named = `check ${msg.requestId}`;
+    const running = runCheck(msg, { root, signal: stop.signal, sandbox: this.options.sandbox!, remove: (worker) => removed(worker, named) });
+    const settled = running.then(
+      () => undefined,
+      () => undefined,
+    );
+    this.inFlight.add(settled);
+    try {
+      return await running;
+    } finally {
+      this.checkStops.delete(stop);
+      this.inFlight.delete(settled);
+    }
   }
 
   /** Fetches a plugin's server, checked against this machine's record, ready to start. */

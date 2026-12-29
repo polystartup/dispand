@@ -51,6 +51,8 @@ export const METRICS = {
   "dispand.runner.session_narrows": ["dispand.result"],
   // A file a runner handed back from a session's run folder (`files.send`): ok, refused or failed.
   "dispand.runner.file_sends": ["dispand.result"],
+  // A "Done when" check a runner ran on a commit (`runners/hub.ts`): passed, failed, refused (it couldn't run) or lost.
+  "dispand.runner.checks": ["dispand.result"],
   "dispand.rpc.duration": ["rpc.method", "dispand.result"],
   // A call to the read API (`api/gate.ts`), by the read group it needs and what the gate said: let in (`ok`, whatever the read then found), `unauthorized`, `forbidden` or `limited`.
   "dispand.api.calls": ["dispand.api.group", "dispand.result"],

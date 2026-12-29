@@ -73,7 +73,9 @@
   `job.started` with the harness and runner) and `resume` (`job.started`, `status: resumed`),
   `syncWaiting` (`job.waiting`, once per change of the run into `waiting`) and `finishRun`
   (`job.finished`, or `job.failed` with `reason` `stopped`, `stopped-checkpoint`, `stopped-left`,
-  `stopped-move`, `consult-revoked` or `failed`, threaded from `stopIn`, never the error's words); the
+  `stopped-move`, `consult-revoked` or `failed`, threaded from `stopIn`, never the error's words; a Job
+  with a runner check adds how it ended, `check` `passed`, `failed`, `timed_out`, `not_run`, `lost`, `cut`,
+  `stopped` or `running`, and its `runnerId`, so a check that ran on past a stop shows); the
   scheduler's firings that end with no Job for good (`job.skipped`, on the trigger, with the fire
   status; `deferred` and `stopped` write nothing, but a Take next row stopped by a declined chain: `firing` `take`,
   `reason` `stopped`, with the change's id, the Job whose checkpoint it was as its Job and the Job whose write it was

@@ -830,7 +830,28 @@ export type WouldHave = { kind: "change"; items: { tool: string; action?: string
 export type JobProof =
   | { kind: "wrote"; tableId: string; passed: boolean; at: string }
   | { kind: "row"; version?: number | null; passed: boolean; at: string }
-  | { kind: "claim"; text: string; at: string };
+  | { kind: "claim"; text: string; at: string }
+  | JobCheckProof;
+/**
+ * A runner's check on the Job's commit (`engine/runner-check.ts`), by its request: `passed` null while it runs (`at` null)
+ * or when it couldn't run (`error`, nobody's failure). `output`, the end of what it wrote, is content.
+ */
+export type JobCheckProof = {
+  kind: "check";
+  requestId: string;
+  /** Null when the Job ran on none. */
+  runnerId: string | null;
+  repository: string;
+  branch: string;
+  sha: string | null;
+  passed: boolean | null;
+  exitCode?: number;
+  timedOut?: boolean;
+  error?: string;
+  output?: string;
+  startedAt: string;
+  at: string | null;
+};
 export const STEP_STATUSES = ["pending", "running", "waiting", "succeeded", "failed", "skipped"] as const;
 export type StepStatus = (typeof STEP_STATUSES)[number];
 export const TURN_STATUSES = ["unknown", "idle", "running"] as const;

@@ -130,10 +130,19 @@ function checkInstructions(config: TriggerConfig, instructions: string) {
 /**
  * A trigger's check (`engine/done-when.ts`) fits its kind and its workspace: never a chat's; the row that started the
  * Job only on a Table change of rows that aren't deleted, its conditions fitting their fields; a table of the
- * workspace the agent may change, or every Job would fail it.
+ * workspace the agent may change, or every Job would fail it; a check command only for an agent on a runner, whose Job
+ * leaves a run folder there.
  */
 async function checkDoneWhen(db: Db | Tx, agent: Awaited<ReturnType<typeof requireAgent>>, config: TriggerConfig, check: DoneWhen) {
   if (config.kind === "manual" && config.placement === "chat") throw new ORPCError("BAD_REQUEST", message("triggers.invalid.doneWhenChat"));
+  if (check.passes) {
+    const [harness] = await db
+      .select({ runnerId: harnesses.runnerId })
+      .from(agents)
+      .innerJoin(harnesses, eq(harnesses.id, agents.harnessId))
+      .where(eq(agents.id, agent.id));
+    if (!harness?.runnerId) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.doneWhenRunner"));
+  }
   if (check.rowMeets) {
     if (config.kind !== "primitive" || config.tableId === JOB || config.operations.includes("deleted"))
       throw new ORPCError("BAD_REQUEST", message("triggers.invalid.doneWhenRow"));
@@ -155,6 +164,16 @@ async function checkDoneWhen(db: Db | Tx, agent: Awaited<ReturnType<typeof requi
     // One only managers open is no part of "all": the agent writes in it only named.
     if (!agent.bundles.includes("data") || !inScope(agent.dataTables, table)) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.doneWhenTable"));
   }
+}
+
+/**
+ * A check command is a person's, set on the trigger's sheet: never one a Job (an approved proposal, a drafted setup) or a
+ * plugin sets or changes, which would choose what proves its own work or run its own command on a runner.
+ */
+function checkPassesBy(context: Pick<Admitted, "access"> & { job?: unknown; pluginRecord?: unknown }, before: DoneWhen | null, after: DoneWhen | null) {
+  // A manager's, as a harness's permissions are: on a plain install it runs as the runner's user, past what they set.
+  if ((context.pluginRecord || !managing(context)) && canonicalJson(before?.passes ?? null) !== canonicalJson(after?.passes ?? null))
+    throw new ORPCError("BAD_REQUEST", message("triggers.invalid.doneWhenByJob"));
 }
 
 /**
@@ -718,6 +737,7 @@ const create = memberProcedure
       await refuseNaming(tx, context, triggerTables(config, input.doneWhen), "data.table.managersOnlyTrigger");
       await checkConfig(tx, agent, config);
       if (input.doneWhen) await checkDoneWhen(tx, agent, config, input.doneWhen);
+      checkPassesBy(context, null, input.doneWhen ?? null);
       checkInstructions(config, instructions);
       // Its maker's (a Job's: its item's approver), on the workspace's key when no person approved it.
       const { ownerId, workspaceKey } = await ownershipAfter(tx, context, null, { workspaceKey: input.workspaceKey });
@@ -843,6 +863,7 @@ const update = memberProcedure
       checkInstructions(config, input.instructions ?? previous.instructions);
       const doneWhen = input.doneWhen === undefined ? previous.doneWhen : input.doneWhen;
       const kept = input.doneWhen === undefined || canonicalJson(input.doneWhen) === canonicalJson(previous.doneWhen);
+      checkPassesBy(context, previous.doneWhen, doneWhen);
       // Checked when it or the config it applies to changes: one a deletion broke since is kept, and skipped (`done-when.ts`).
       // Kept as it was, only what the config bears on is checked again: a table deleted since doesn't refuse a new schedule.
       if (doneWhen && (!kept || canonicalJson(config) !== canonicalJson(previous.config)))

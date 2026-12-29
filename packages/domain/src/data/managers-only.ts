@@ -72,9 +72,14 @@ export const triggerTables = (config: TriggerConfig, doneWhen: DoneWhen | null |
 /** A trigger's check as its reader sees it: a table they may not open is `HIDDEN_TABLE`, and conditions on the watched one's fields left out. */
 export function shownDoneWhen(doneWhen: DoneWhen | null, config: TriggerConfig, hidden: Set<string>): DoneWhen | null {
   if (!doneWhen) return null;
-  const { wroteIn, rowMeets } = doneWhen;
+  const { wroteIn, rowMeets, passes } = doneWhen;
   const closed = config.kind === "primitive" && hidden.has(config.tableId);
-  return { ...(wroteIn ? { wroteIn: hidden.has(wroteIn) ? HIDDEN_TABLE : wroteIn } : {}), ...(rowMeets && !closed ? { rowMeets } : {}) };
+  // A check command names no table: shown to whoever reads the trigger.
+  return {
+    ...(wroteIn ? { wroteIn: hidden.has(wroteIn) ? HIDDEN_TABLE : wroteIn } : {}),
+    ...(rowMeets && !closed ? { rowMeets } : {}),
+    ...(passes ? { passes } : {}),
+  };
 }
 
 /** Refuses a workflow's change from `now` (none for a new one) to `next` (none for a deletion) that reaches a table the saver may not open. */

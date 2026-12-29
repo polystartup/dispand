@@ -1,4 +1,4 @@
-import type { HarnessEvent, RunnerToServer, ServerToRunner } from "@dispand/runner-protocol";
+import { CHECK_REFUSALS, type HarnessEvent, type RunnerToServer, type ServerToRunner } from "@dispand/runner-protocol";
 
 /**
  * The supervisor image names its worker image by digest (`DISPAND_WORKER_IMAGE`, set in
@@ -13,6 +13,7 @@ export function workerImage(env: NodeJS.ProcessEnv = process.env): string | unde
 }
 
 export const SANDBOX_PENDING = "this runner image starts no session, CLI or tool until its sandbox is available";
+export const CHECK_SANDBOX_PENDING = CHECK_REFUSALS.sandboxPending;
 export const NO_NATIVE_INSTALL = "this runner installs no plugin on its machine: each session loads its agent's plugins";
 
 /**
@@ -27,6 +28,8 @@ const LAUNCHES = {
   "session.start": true,
   "tool.discover": true,
   "tool.call": true,
+  // A check's worker, or its process on the bare install.
+  "check.run": true,
   "session.permissions": false,
   "session.send": false,
   // Writes a file into a running session's folder, as `session.send` does: it starts nothing.
@@ -46,7 +49,10 @@ const LAUNCHES = {
   "runner.hold": false,
 } as const satisfies Record<ServerToRunner["type"], boolean>;
 
-type Reply = Extract<RunnerToServer, { type: "clis.replied" | "tool.discovered" | "tool.called" | "plugin.replied" | "models.replied" | "commands.replied" }>;
+type Reply = Extract<
+  RunnerToServer,
+  { type: "clis.replied" | "tool.discovered" | "tool.called" | "plugin.replied" | "models.replied" | "commands.replied" | "check.ran" }
+>;
 type Refusal = { reply: Reply } | { sessionId: string; event: HarnessEvent };
 
 /**
@@ -71,6 +77,8 @@ export function refuseLaunch(msg: ServerToRunner): Refusal | undefined {
       return { reply: { type: "tool.discovered", requestId: msg.requestId, error } };
     case "tool.call":
       return { reply: { type: "tool.called", requestId: msg.requestId, error } };
+    case "check.run":
+      return { reply: { type: "check.ran", requestId: msg.requestId, durationMs: 0, error: CHECK_SANDBOX_PENDING } };
     default:
       throw new Error(`no refusal for ${msg.type}`);
   }

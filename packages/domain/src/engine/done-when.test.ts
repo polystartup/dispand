@@ -1,15 +1,19 @@
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, events, rows, runs } from "../db/schema.ts";
+import { CHECK_REFUSALS, STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
+import { audit, events, type JobCheckProof, rows, runners, runs, stepRuns } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, launchedStep, ownerContext, runnerWithClis } from "../runners/test-support.ts";
+import { asCli, launchedStep, ownerContext, personContext, refusing, runnerWithClis } from "../runners/test-support.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { MAX_CLAIMS } from "../jobs/proof.ts";
+import { atWork } from "../workspace/at-work.ts";
 import { IMPORT, ROW_WRITES } from "./done-when.ts";
+import { CHECK_LOST, CHECK_NOT_IN_TRIAL, CHECK_STOPPED, RERUN_MS } from "./runner-check.ts";
 import { Engine } from "./engine.ts";
+import { CLOUD_SOURCE } from "./harness.ts";
 import { Scheduler } from "./scheduler.ts";
 import { FakeAdapter } from "./test-support.ts";
 
@@ -27,7 +31,8 @@ async function setup() {
   ];
   const status = await call(router.fields.create, { tableId: invoices.id, name: "Status", type: "single-select", choices }, { context });
   await call(router.tables.setPrimitive, { id: invoices.id, primitive: true }, { context });
-  const engine = new Engine(context.db, new FakeAdapter());
+  const adapter = new FakeAdapter(["runCheck"]);
+  const engine = new Engine(context.db, adapter);
   onTestFinished(() => engine.stop());
   const scheduler = new Scheduler(context.db, engine);
   let seq = 0;
@@ -36,9 +41,9 @@ async function setup() {
   const start = async (triggerId: string) => (await call(router.jobs.start, { triggerId }, { context })).runId;
   const job = (runId: string) => ({ runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId: clerk.id });
   // The Job's agent says it is done: what would be a success.
-  const end = async (runId: string) => {
+  const end = async (runId: string, wait = true) => {
     await engine.onHarnessEvent((await launchedStep(context.db, runId)).sessionId, { type: "result", text: "Done." }, { runnerId, seq: ++seq });
-    await vi.waitFor(async () => expect((await runOf(runId)).status).not.toBe("running"));
+    if (wait) await vi.waitFor(async () => expect((await runOf(runId)).status).not.toBe("running"));
   };
   const runOf = async (runId: string) => (await context.db.select().from(runs).where(eq(runs.id, runId)))[0]!;
   // The row whose change started a Job.
@@ -46,7 +51,7 @@ async function setup() {
     const { eventId } = (await runOf(runId)).trigger as { eventId: string };
     return (await context.db.select({ rowId: events.rowId }).from(events).where(eq(events.id, eventId)))[0]!.rowId;
   };
-  return { context, clerk, reminders, invoices, status, scheduler, trigger, start, job, end, runOf, rowOf };
+  return { context, runnerId, clerk, reminders, invoices, status, scheduler, trigger, start, job, end, runOf, rowOf, adapter, harness, engine };
 }
 
 test("a Job that added no row to the table its check names is failed, with why; one that did succeeds; each keeps its own check", async () => {
@@ -196,4 +201,190 @@ test("an agent's reports are kept on its Job as claims, after none of its checks
     .from(audit)
     .where(and(eq(audit.jobId, runId), eq(audit.action, "platform.call"), eq(audit.result, "ok")));
   expect(row!.details).toEqual({ tool: "report_proof" });
+});
+
+const passes = { command: "pnpm test", repository: "https://github.com/acme/shop", branch: "fix/login", minutes: 20 };
+
+test("a Job whose trigger asks for a check is checked by its runner on the branch's pushed commit, then ends as the check says", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes });
+  expect(go.doneWhen).toEqual({ passes });
+
+  const good = await s.start(go.id);
+  const { runnerId } = await launchedStep(s.context.db, good);
+  await s.end(good);
+  expect(s.adapter.checks).toEqual([[runnerId, { type: "check.run", requestId: expect.any(String), ...passes, timeoutMs: 20 * 60_000 }]]);
+  expect(await s.runOf(good)).toMatchObject({
+    status: "succeeded",
+    proof: [{ kind: "check", runnerId, repository: passes.repository, branch: passes.branch, sha: "a".repeat(40), passed: true, exitCode: 0, output: "ok" }],
+  });
+  // Its last Audit row says how its check ended, and on which runner: never its words.
+  const ended = async (runId: string) =>
+    (
+      await s.context.db
+        .select()
+        .from(audit)
+        .where(and(eq(audit.jobId, runId), inArray(audit.action, ["job.finished", "job.failed"])))
+    )[0]?.details;
+  expect(await ended(good)).toEqual({ check: "passed", runnerId });
+
+  // A failure, a time limit and a check that couldn't run each fail the Job, with why.
+  const failing = [
+    [{ sha: "b".repeat(40), exitCode: 1, output: "1 failed", durationMs: 9 }, stored("engine.fail.doneWhen.checkFailed", { sha: "bbbbbbb", code: 1 })],
+    [{ sha: "c".repeat(40), timedOut: true, durationMs: 9 }, stored("engine.fail.doneWhen.checkTimedOut", { minutes: 20, sha: "ccccccc" })],
+    [{ error: CHECK_REFUSALS.branch, durationMs: 0 }, stored("engine.fail.doneWhen.checkCouldntRun", { reason: CHECK_REFUSALS.branch })],
+    // A runner's own words are kept as none of its refusals: they would outlive the content period.
+    [{ error: "secret words of the runner's", durationMs: 0 }, stored("engine.fail.doneWhen.checkCouldntRun", { reason: CHECK_REFUSALS.notStarted })],
+  ] as const;
+  for (const [reply, error] of failing) {
+    s.adapter.checkReply = async () => reply;
+    const runId = await s.start(go.id);
+    await s.end(runId);
+    expect(await s.runOf(runId)).toMatchObject({ status: "failed", error, proof: [{ kind: "check", at: expect.any(String) }] });
+  }
+
+  // No answer from the runner: nobody's failure, and the Job is told so.
+  s.adapter.online = false;
+  const lost = await s.start(go.id);
+  s.adapter.online = true;
+  await launchedStep(s.context.db, lost);
+  s.adapter.online = false;
+  await s.end(lost);
+  expect(await s.runOf(lost)).toMatchObject({ status: "failed", error: stored("engine.fail.doneWhen.checkCouldntRun", { reason: CHECK_LOST }) });
+
+  // Stopped while it checks: its check ends with it, and the runner's late reply changes nothing.
+  s.adapter.online = true;
+  let reply!: () => void;
+  s.adapter.checkReply = () => new Promise((resolve) => (reply = () => resolve({ sha: "a".repeat(40), exitCode: 0, durationMs: 1 })));
+  const stopped = await s.start(go.id);
+  await s.end(stopped, false);
+  await vi.waitFor(async () => expect((await s.runOf(stopped)).proof).toMatchObject([{ kind: "check", at: null }]));
+  await s.engine.stopRun(stopped);
+  reply();
+  await vi.waitFor(async () =>
+    expect(await s.runOf(stopped)).toMatchObject({ status: "failed", proof: [{ kind: "check", error: CHECK_STOPPED, passed: null }] }),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect((await s.runOf(stopped)).proof).toMatchObject([{ error: CHECK_STOPPED, sha: null }]);
+  expect(await ended(stopped)).toMatchObject({ reason: "stopped", check: "stopped", runnerId });
+});
+
+test("a Job whose last step ran in a cloud session has no runner for its check, and fails as not run", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes });
+  const runId = await s.start(go.id);
+  const { sessionId } = await launchedStep(s.context.db, runId);
+  await s.context.db.update(stepRuns).set({ runnerId: CLOUD_SOURCE }).where(eq(stepRuns.runId, runId));
+  await s.engine.onHarnessEvent(sessionId, { type: "result", text: "Done." }, { runnerId: CLOUD_SOURCE, seq: 1 });
+  await vi.waitFor(async () => expect((await s.runOf(runId)).status).not.toBe("running"));
+  expect(s.adapter.checks).toEqual([]);
+  expect(await s.runOf(runId)).toMatchObject({
+    status: "failed",
+    proof: [{ kind: "check", runnerId: null, error: expect.stringMatching(/ran on no runner/) }],
+  });
+});
+
+test("a check its runner's drain cut runs again once the runner is back, as no try: the Job ends as the new one says", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes });
+  let first = true;
+  s.adapter.checkReply = async () => {
+    if (!first) return { sha: "a".repeat(40), exitCode: 0, output: "ok", durationMs: 1 };
+    first = false;
+    return { error: CHECK_REFUSALS.stopping, durationMs: 0 };
+  };
+  const runId = await s.start(go.id);
+  await s.end(runId, false);
+  await vi.waitFor(async () => expect((await s.runOf(runId)).proof).toMatchObject([{ kind: "check", error: CHECK_REFUSALS.stopping }]));
+  expect((await s.runOf(runId)).status).toBe("running");
+  // Its runner had time to come back (a restart's recovery looks again too).
+  const [cut] = (await s.runOf(runId)).proof as JobCheckProof[];
+  await s.context.db
+    .update(runs)
+    .set({ proof: [{ ...cut!, at: new Date(Date.now() - RERUN_MS - 1000).toISOString() }] })
+    .where(eq(runs.id, runId));
+  await s.engine.recover();
+  await vi.waitFor(async () => expect((await s.runOf(runId)).status).toBe("succeeded"));
+  expect((await s.runOf(runId)).proof).toMatchObject([{ error: CHECK_REFUSALS.stopping }, { passed: true, exitCode: 0 }]);
+  expect(s.adapter.checks).toHaveLength(2);
+});
+
+test("a Job whose organization the install refuses starts no check until the refusal ends", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes });
+  const runId = await s.start(go.id);
+  const lift = refusing(s.context.db, s.context.organizationId, { key: "organization.refused", link: "/elsewhere" });
+  await s.end(runId, false);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  expect(s.adapter.checks).toEqual([]);
+  expect(await s.runOf(runId)).toMatchObject({ status: "running", proof: null });
+  lift();
+  await s.engine.recover();
+  await vi.waitFor(async () => expect((await s.runOf(runId)).status).toBe("succeeded"));
+  expect(s.adapter.checks).toHaveLength(1);
+});
+
+test("a Job whose runner may still run its check is at work for a hold, stopped or not; one its runner answered isn't", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes });
+  const working = async () => (await atWork(s.context.db, s.context.workspaceId, new Date())).flatMap((w) => (w.kind === "job" ? [w.runId] : []));
+  let reply!: () => void;
+  s.adapter.checkReply = () => new Promise((resolve) => (reply = () => resolve({ sha: "a".repeat(40), exitCode: 0, durationMs: 1 })));
+  const checking = await s.start(go.id);
+  await s.end(checking, false);
+  await vi.waitFor(async () => expect((await s.runOf(checking)).proof).toMatchObject([{ kind: "check", at: null }]));
+  expect(await working()).toContain(checking);
+  // Stopped, its check ends here; the runner may run it on to its time limit.
+  await s.engine.stopRun(checking);
+  expect(await working()).toContain(checking);
+  reply();
+  s.adapter.checkReply = async () => ({ sha: "a".repeat(40), exitCode: 0, durationMs: 1 });
+  const answered = await s.start(go.id);
+  await s.end(answered);
+  expect(await working()).not.toContain(answered);
+});
+
+test("a trial of a trigger runs no check: nobody started a Job to run the branch's code, and it fails as not run", async () => {
+  const s = await setup();
+  // A trial runs steered: on a runner that starts steered sessions.
+  await s.context.db.update(runners).set({ protocolVersion: STEERED_START_PROTOCOL }).where(eq(runners.id, s.runnerId));
+  const weekly = await s.trigger({ kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" }, { passes });
+  const tried = await s.engine.startFromInput(weekly.id, s.context.ownerId, { kind: "schedule", scheduledFor: new Date().toISOString() }, { trial: true });
+  await s.end(tried);
+  expect(s.adapter.checks).toEqual([]);
+  expect(await s.runOf(tried)).toMatchObject({
+    status: "failed",
+    error: stored("engine.fail.doneWhen.checkCouldntRun", { reason: CHECK_NOT_IN_TRIAL }),
+    proof: [{ kind: "check", runnerId: null, sha: null, passed: null, error: CHECK_NOT_IN_TRIAL }],
+  });
+});
+
+test("a check command is a manager's, for an agent on a runner: never one a member or a Job sets", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { wroteIn: s.reminders.id });
+  const runId = await s.start(go.id);
+  const asJob = { ...s.context, job: s.job(runId) };
+  await expect(call(router.triggers.update, { id: go.id, doneWhen: { wroteIn: s.reminders.id, passes } }, { context: asJob })).rejects.toMatchObject({
+    data: { key: "triggers.invalid.doneWhenByJob" },
+  });
+  // A member may make a trigger, but not one whose check runs a command: that is a manager's, as a harness's permissions are.
+  const member = await personContext(s.context, "pat", "member");
+  const button0 = { kind: "manual" as const, placement: "button" as const };
+  await expect(
+    call(router.triggers.create, { agentId: s.clerk.id, name: "Mine", instructions: "Work.", config: button0, doneWhen: { passes } }, { context: member }),
+  ).rejects.toMatchObject({ data: { key: "triggers.invalid.doneWhenByJob" } });
+  // An agent on Dispand's cloud has no runner to check on.
+  const cloud = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "Claude API", kind: "anthropic", apiKey: "sk-ant-test", model: "claude-opus-5-5", systemPrompt: "" },
+    { context: s.context },
+  );
+  const remote = await call(router.agents.create, { name: "Remote", harnessId: cloud.id, systemPrompt: "", bundles: [] }, { context: s.context });
+  const button = { kind: "manual" as const, placement: "button" as const };
+  await expect(
+    call(router.triggers.create, { agentId: remote.id, name: "Go", instructions: "", config: button, doneWhen: { passes } }, { context: s.context }),
+  ).rejects.toMatchObject({ data: { key: "triggers.invalid.doneWhenRunner" } });
+  // A manager sets it; a Job keeping it as it is may still save the trigger.
+  await call(router.triggers.update, { id: go.id, doneWhen: { wroteIn: s.reminders.id, passes } }, { context: s.context });
+  expect(await call(router.triggers.update, { id: go.id, name: "Go on" }, { context: asJob })).toMatchObject({ name: "Go on", doneWhen: { passes } });
 });

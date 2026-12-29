@@ -566,16 +566,15 @@ async function run(args: string[]) {
         );
         return;
       }
-      if (msg.type === "plugin.request") {
-        void plugins.request(msg.operation).then((report) => conn.reply({ type: "plugin.replied", requestId: msg.requestId, report }));
-        return;
-      }
+      if (msg.type === "plugin.request")
+        return void plugins.request(msg.operation).then((report) => conn.reply({ type: "plugin.replied", requestId: msg.requestId, report }));
       if (msg.type === "tool.discover") return discover(msg.requestId, msg.tool);
       if (msg.type === "tool.call") return call(msg.requestId, msg.tool, msg.action, msg.arguments);
       if (msg.type === "files.fetch") return void sessions.fetchFiles(msg).then((reply) => conn.reply(reply));
       if (msg.type === "session.narrow") return conn.reply(sessions.narrow(msg));
       if (msg.type === "files.send") return void sessions.handBackFile(msg).then((reply) => conn.reply(reply));
       if (msg.type === "browser.watch") return watches.watch(msg.sessionId, msg.seconds);
+      if (msg.type === "check.run") return void sessions.runCheck(msg).then((reply) => conn.reply(reply));
       // In order per session (`Sessions.handle`): one session's slow start holds up no other.
       sessions.receive(msg).catch((err: unknown) => console.error("dispand-runner:", err));
     },

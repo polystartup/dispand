@@ -1,3 +1,4 @@
+import { CHECK_MINUTES, CheckBranch, CheckCommand, CheckRepository } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { Filter } from "../data/query.ts";
 import type { MessageKey } from "../messages/index.ts";
@@ -208,16 +209,34 @@ export const Concurrency = z.enum(["parallel", "one-at-a-time"]);
 export const RateCap = z.number().int().min(1).max(1000);
 
 /**
+ * A command a manager set, run by the Job's runner on its branch's commit as the Job ends (`engine/runner-check.ts`): the
+ * commit the Job pushed to that public repository's branch, cloned anonymously, and its time limit in minutes.
+ */
+export const PassesCheck = z
+  .object({
+    command: CheckCommand,
+    repository: CheckRepository,
+    branch: CheckBranch,
+    minutes: z.int().min(CHECK_MINUTES.min).max(CHECK_MINUTES.max).default(CHECK_MINUTES.default),
+  })
+  .strict();
+export type PassesCheck = z.infer<typeof PassesCheck>;
+
+/**
  * What must hold when a Job of the trigger ends (`engine/done-when.ts`): its own Audit rows say it added or changed a
- * row of `wroteIn`, and the row that started it (a Table change's) meets `rowMeets`. A Job that ends without it is failed.
+ * row of `wroteIn`, the row that started it (a Table change's) meets `rowMeets`, and its runner's check on its commit
+ * passes (`passes`). A Job that ends without it is failed.
  */
 export const DoneWhen = z
   .object({
     wroteIn: z.string().max(100).optional(),
     rowMeets: z.array(Filter).min(1).max(MAX_CONDITIONS).optional(),
+    passes: PassesCheck.optional(),
   })
   .strict()
-  .refine((d) => d.wroteIn !== undefined || d.rowMeets !== undefined, { error: "triggers.invalid.doneWhenEmpty" satisfies MessageKey });
+  .refine((d) => d.wroteIn !== undefined || d.rowMeets !== undefined || d.passes !== undefined, {
+    error: "triggers.invalid.doneWhenEmpty" satisfies MessageKey,
+  });
 export type DoneWhen = z.infer<typeof DoneWhen>;
 
 export const TriggerFields = z.object({

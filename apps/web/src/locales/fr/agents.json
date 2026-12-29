@@ -466,7 +466,8 @@
       "eventCount": "50 événements au plus.",
       "unsaved": {
         "signature": "Le secret de signature n’est pas enregistré : choisissez Enregistrer le secret, ou effacez-le.",
-        "budget": "Les limites de dépenses ne sont pas appliquées : choisissez Appliquer les limites de dépenses, ou remettez-les comme avant."
+        "budget": "Les limites de dépenses ne sont pas appliquées : choisissez Appliquer les limites de dépenses, ou remettez-les comme avant.",
+        "passes": "Renseignez la commande, le dépôt et la branche de la commande de « Terminé quand », ou videz les trois."
       }
     },
     "overridden": {
@@ -637,7 +638,15 @@
     "deletedTable": "Une table supprimée",
     "row": "La ligne qui l’a lancé",
     "addCondition": "Ajouter une vérification sur la ligne",
-    "broken": "Cette vérification est ignorée tant que vous ne la corrigez pas. {{reason}}"
+    "broken": "Cette vérification est ignorée tant que vous ne la corrigez pas. {{reason}}",
+    "passes": {
+      "legend": "Une commande réussit sur la branche",
+      "hint": "Lancée sur le runner du Job, sur le dernier commit de la branche, cloné depuis le dépôt sans aucun secret de l’espace de travail. Le dépôt doit être public, le Job doit pousser son travail sur cette branche et l’agent doit tourner sur une image de runner. Un essai ne lance aucune vérification.",
+      "command": "Commande",
+      "repository": "Dépôt",
+      "branch": "Branche",
+      "minutes": "Durée maximale, en minutes"
+    }
   },
   "escalations": {
     "title": "Peut solliciter",

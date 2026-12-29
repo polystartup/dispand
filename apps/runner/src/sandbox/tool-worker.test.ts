@@ -195,3 +195,17 @@ test("a tool's worker gets a public-only route with no model key: one never open
   await expect(sandbox.toolWorker(IMAGE, join(stateDir, "s"))).rejects.toThrow("no worker starts");
   expect((await calls()).some((c) => c.startsWith("run ") && c.includes(IMAGE))).toBe(false);
 });
+
+test("a check's worker keeps nothing on the host's disk: its folder a bounded tmpfs, no transcripts, no log", async () => {
+  const { sandbox, stateDir } = await setup();
+  const work = join(stateDir, "checks", "c1");
+  await mkdir(work, { recursive: true });
+  const worker = await sandbox.worker(work, join(work, ".cli"), [], { model: false, publicOnly: true, scratch: "2g" });
+  const { args } = worker.command(["sh", "-c", "true"], work, {});
+  expect(after(args, "--log-driver")).toEqual(["none"]);
+  expect(after(args, "--mount").filter((m) => m.startsWith("type=bind"))).toEqual([]);
+  // Executable: a check runs the repository's own scripts there.
+  expect(after(args, "--tmpfs")).toContain(`${work}:rw,exec,nosuid,nodev,size=2g,mode=1777`);
+  expect(existsSync(join(work, ".cli"))).toBe(false);
+  await worker.remove();
+});

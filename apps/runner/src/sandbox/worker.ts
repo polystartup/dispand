@@ -260,6 +260,13 @@ export function addressOn(docker: string, name: string, none: boolean): { read()
 /** What `Sandbox.worker` takes besides its folders. */
 type WorkerOptions = {
   model?: boolean;
+  /** The public internet only, as a tool's worker: a worker that runs a Job's commit (a check, `check.ts`). */
+  publicOnly?: boolean;
+  /**
+   * `workspace` a tmpfs of this size, for a worker that runs a Job's commit with no session (a check, `check.ts`): nothing
+   * it writes reaches the host's disk, no transcripts are kept, and Docker keeps no log of it.
+   */
+  scratch?: string;
   /** The session's: refusals while it is held, and a report for each call its forwarder sends on the runner's key. */
   meter?: Meter;
   /**
@@ -304,12 +311,8 @@ export class Sandbox {
    * A worker for one session: `workspace` is its run folder, `cliHome` its transcripts' folder.
    * `relay`: a personal worker, whose only route is that relay (no proxy, none of the runner's keys).
    */
-  async worker(
-    workspace: string,
-    cliHome: string,
-    readOnly: string[] = [],
-    { model = true, relay, plugins = [], outbox, marketplace, requirements, meter, tool, ownApp, commands, isCommandWorker = false, ...o }: WorkerOptions = {},
-  ): Promise<Worker> {
+  async worker(workspace: string, cliHome: string, readOnly: string[] = [], options: WorkerOptions = {}): Promise<Worker> {
+    const { model = true, relay, plugins = [], outbox, marketplace, requirements, meter, tool, ownApp, commands, isCommandWorker = false, ...o } = options;
     if (relay && this.options.network) throw new Error("a personal worker needs its own route to its relay");
     if (commands && !relay) throw new Error("only a personal worker gets a command worker");
     const bare = tool !== undefined || isCommandWorker;
@@ -317,12 +320,15 @@ export class Sandbox {
     // only each CLI's transcripts are kept, in the conversation's storage.
     const { claude: claudeConfigDir, codex: codexHome } = CLI_HOMES;
     const transcripts = { claude: join(cliHome, "claude-projects"), codex: join(cliHome, "codex-sessions") };
-    if (!bare) await Promise.all(Object.values(transcripts).map((dir) => mkdir(dir, { recursive: true, mode: 0o700 })));
-    const claudeCode = bare ? [] : await this.claudeCode();
+    // A check's worker (`check.ts`): the public internet only, and `scratch` its only storage.
+    const { publicOnly = false, scratch } = options;
+    const kept = !bare && !scratch;
+    if (kept) await Promise.all(Object.values(transcripts).map((dir) => mkdir(dir, { recursive: true, mode: 0o700 })));
+    const claudeCode = kept ? await this.claudeCode() : [];
     // A symlink anywhere on these paths would mount another folder: each must be its own real path.
     for (const dir of [
       workspace,
-      ...(bare ? [] : [transcripts.claude, transcripts.codex]),
+      ...(kept ? [transcripts.claude, transcripts.codex] : []),
       ...readOnly,
       ...plugins.map((p) => p.dir),
       ...(outbox ? [outbox] : []),
@@ -359,9 +365,9 @@ export class Sandbox {
           owner,
           keys: model && !relay && !tool ? (this.options.keys ?? {}) : {},
           hostAddresses: this.hostAddresses(),
-          // A tool's worker reaches the public internet only; a Job's session, its git through the route to its server.
-          ...(tool ? { publicOnly: true, ...(ownApp ? { ownApp } : {}) } : {}),
-          ...(!tool && o.git ? { git: gitRoute(o.git) } : {}),
+          // A tool's or a check's worker reaches the public internet only; a Job's session, its git through the route to its server.
+          ...(tool || publicOnly ? { publicOnly: true, ...(ownApp ? { ownApp } : {}) } : {}),
+          ...(!tool && !publicOnly && o.git ? { git: gitRoute(o.git) } : {}),
           ...(relay ? { relay } : meter ? { meter } : {}),
           ...(o.narrowing ? { narrowing: o.narrowing } : {}),
           ...(this.options.origins ? { origins: this.options.origins } : {}),
@@ -427,7 +433,7 @@ export class Sandbox {
         "--network",
         this.options.network ?? name,
         ...limitFlags(tool ? { ...this.options.limits, memory: TOOL_LIMITS.memory, pids: TOOL_LIMITS.pids, tmpfs: TOOL_LIMITS.tmpfs } : this.options.limits),
-        ...this.ownFlags(tool, argv, workspace, isCommandWorker ? undefined : transcripts, hostState),
+        ...(scratch ? scratchFlags(workspace, scratch) : this.ownFlags(tool, argv, workspace, isCommandWorker ? undefined : transcripts, hostState)),
         ...readOnly.flatMap((dir) => ["--mount", `${this.mount(dir, hostState)},readonly`]),
         // A plugin's outbox, writable: a folder the supervisor made, so the server can't put a link where it is.
         ...(outbox ? ["--mount", this.mount(outbox, hostState)] : []),
@@ -773,6 +779,12 @@ const NO_PROXY_ENV = Object.fromEntries(
     [k.toLowerCase(), ""],
   ]),
 );
+
+/**
+ * A check's worker's folder (`WorkerOptions.scratch`): a tmpfs of `size`, with Docker keeping no log. `exec`: a tmpfs is
+ * noexec unless it says, and a check runs the repository's own scripts (`./gradlew`).
+ */
+const scratchFlags = (workspace: string, size: string) => ["--tmpfs", `${workspace}:rw,exec,nosuid,nodev,size=${size},mode=1777`, "--log-driver", "none"];
 
 /** The docker client's own settings, from the supervisor's environment: which daemon, which config. */
 function dockerEnv(): Record<string, string> {

@@ -4,6 +4,8 @@ import {
   NATIVE_VIEW_PROTOCOL,
   parseRule,
   type Answer,
+  type CheckRanMessage,
+  type CheckRunMessage,
   type Grant,
   type HarnessEvent,
   type HoldReason,
@@ -302,6 +304,10 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
 
   async runnerDraining(runnerId: string): Promise<boolean> {
     return (await this.hub.draining(runnerId)) !== null;
+  }
+
+  runCheck(runnerId: string, msg: CheckRunMessage): Promise<CheckRanMessage> {
+    return this.hub.runCheck(runnerId, msg);
   }
 
   /** Writes a numbered chat message or answer (in its session's turn, `Delivery.inTurn`): true once it is on the runner's connection. */

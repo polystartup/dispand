@@ -1,3 +1,4 @@
+import { CHECK_REFUSALS } from "@dispand/runner-protocol";
 import { ORPCError } from "@orpc/server";
 import { and, eq, exists, gt, inArray, isNotNull, isNull, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
@@ -27,6 +28,7 @@ import {
   workspaces,
 } from "../db/schema.ts";
 import { CLOUD_SOURCE } from "../engine/harness.ts";
+import { CHECK_LOST, CHECK_OPEN_MS, CHECK_STOPPED } from "../engine/runner-check.ts";
 import { ACTIVE_STEP } from "../engine/step-status.ts";
 import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import { message } from "../messages/index.ts";
@@ -180,6 +182,21 @@ export async function atWork(db: Db | Tx, workspaceId: string, now: Date): Promi
         sql`jsonb_path_exists(${proposals.items}, '$[*] ? (!exists(@.usedAt))')`,
       ),
     );
+  /**
+   * The Jobs whose runner may still run their check (`runner-check.ts`): one with no reply yet, or one the server ended
+   * without the runner's (stopped, lost), for as long as a check can last.
+   */
+  const checking = db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(
+      and(
+        eq(runs.workspaceId, workspaceId),
+        sql`exists (select 1 from jsonb_array_elements(coalesce(${runs.proof}, '[]'::jsonb)) p where p->>'kind' = 'check'
+          and (p->>'at' is null or p->>'error' in (${CHECK_STOPPED}, ${CHECK_LOST}, ${CHECK_REFUSALS.cut}))
+          and (p->>'startedAt')::timestamptz > ${since(now, CHECK_OPEN_MS).toISOString()}::timestamptz)`,
+      ),
+    );
   const jobs = await db
     .selectDistinct({ runId: runs.id, conversationId: runs.conversationId, agentName: jobAgentNameSql(), workflowName: workflows.name })
     .from(runs)
@@ -189,11 +206,12 @@ export async function atWork(db: Db | Tx, workspaceId: string, now: Date): Promi
       and(
         eq(runs.workspaceId, workspaceId),
         // From what is open, never from every Job there was: the hold's lock is held meanwhile. Of a run over too, a branch may go on.
-        inArray(runs.id, unionAll(db.select({ id: stepRuns.runId }).from(stepRuns).where(inArray(stepRuns.status, ACTIVE_STEP)), calling, fixing)),
+        inArray(runs.id, unionAll(db.select({ id: stepRuns.runId }).from(stepRuns).where(inArray(stepRuns.status, ACTIVE_STEP)), calling, fixing, checking)),
         or(
           exists(sql`(select 1 from ${stepRuns} where ${eq(stepRuns.runId, runs.id)} and ${stepAtWork(now)})`),
           inArray(runs.id, calling),
           inArray(runs.id, fixing),
+          inArray(runs.id, checking),
         ),
       ),
     )

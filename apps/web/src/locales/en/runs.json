@@ -308,6 +308,13 @@
     "claim": "The agent says: {{text}}",
     "claimHint": "The agent's own words. Dispand didn't check this.",
     "checked": "Checked",
-    "notChecked": "Not checked"
+    "notChecked": "Not checked",
+    "checkPassed": "The check passes on commit {{sha}} of {{branch}}",
+    "checkFailed": "The check fails on commit {{sha}} of {{branch}} (exit code {{code}})",
+    "checkTimedOut": "The check ran out of time on commit {{sha}} of {{branch}}",
+    "checking": "Checking {{branch}}…",
+    "checkStarted": "Started {{when}}",
+    "checkOutput": "What the check wrote",
+    "checkingWord": "Checking…"
   }
 }

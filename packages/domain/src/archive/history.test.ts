@@ -8,6 +8,7 @@ import { pipeline } from "node:stream/promises";
 import { isDeepStrictEqual } from "node:util";
 import { expect, onTestFinished, test } from "vitest";
 import { AUDIT_ACTIONS } from "../audit/model.ts";
+import { SETUP } from "./setup.ts";
 import { type EntryReader, type EntryWriter, type MemoryArchive, memoryArchive } from "./entries.ts";
 import { fileEntry, HISTORY_KINDS, type HistoryKind, marksOf, MAX_RECORD_CHARACTERS, recordsEntry } from "./format.ts";
 import { HISTORY, type HistoryRecord } from "./history.ts";
@@ -508,6 +509,12 @@ test("the reader's memory doesn't grow with what the history says, only by its i
   const large = await held(12_000);
   // 100 MB more of text; ten thousand more ids take under a megabyte.
   expect((large - small) / 1024 / 1024).toBeLessThan(8);
+});
+
+test("a Done when written before its command reads as one with none, on a trigger and on a Job", () => {
+  const before = { wroteInId: null, rowMeets: [{ fieldId: null, op: "empty", value: null }] };
+  expect(HISTORY.jobs.out.shape.doneWhen.parse(before)).toEqual({ ...before, passes: null });
+  expect(SETUP.triggers.out.shape.doneWhen.parse({ wroteIn: null, rowMeets: before.rowMeets })).toMatchObject({ passes: null });
 });
 
 test("a Job written before its proof reads as one with none", () => {

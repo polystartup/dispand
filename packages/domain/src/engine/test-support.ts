@@ -1,7 +1,7 @@
 // Test support: one fake harness for the domain's tests. Each member takes its type from
 // `HarnessAdapter` and records into fields typed by hand, so a member added there, removed, or
 // given other parameters or results fails here.
-import type { Answer, Grant, HoldReason } from "@dispand/runner-protocol";
+import type { Answer, CheckRanMessage, CheckRunMessage, Grant, HoldReason } from "@dispand/runner-protocol";
 import { eq, getTableColumns, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { runs, stepRuns, type MessageFile } from "../db/schema.ts";
@@ -28,6 +28,7 @@ type Written = {
   decide: (source: string, connection: string, sessionId: string) => void;
   runnerOnline: (runnerId: string) => boolean;
   runnerDraining: (runnerId: string) => Promise<boolean>;
+  runCheck: (runnerId: string, msg: CheckRunMessage) => Promise<CheckRanMessage>;
   interrupt: (sessionId: string, turnId: string) => Promise<InterruptOutcome>;
   stop: (sessionId: string, source: string) => Promise<boolean>;
   holdSession: (sessionId: string, source: string, reason: HoldReason) => Promise<boolean>;
@@ -52,6 +53,7 @@ export const writtenFor: { [K in keyof Members | keyof Written]: K extends keyof
   decide: true,
   runnerOnline: true,
   runnerDraining: true,
+  runCheck: true,
 };
 
 /**
@@ -126,6 +128,16 @@ export class FakeAdapter implements HarnessAdapter {
   declare runnerOnline?: Members["runnerOnline"];
   declare runnerDraining?: Members["runnerDraining"];
   declare decide?: Members["decide"];
+  declare runCheck?: Members["runCheck"];
+  /** Each check asked for, with its runner. */
+  checks: [string, CheckRunMessage][] = [];
+  /** What a check answers (`runCheck`): passed on a fixed commit unless a test says; thrown while offline. */
+  checkReply: (msg: CheckRunMessage) => Promise<Omit<CheckRanMessage, "type" | "requestId">> = async () => ({
+    sha: "a".repeat(40),
+    exitCode: 0,
+    output: "ok",
+    durationMs: 5,
+  });
 
   /** `has`: the optional members this fake has, none by default. */
   constructor(has: Optional[] = []) {
@@ -154,6 +166,11 @@ export class FakeAdapter implements HarnessAdapter {
       // Its runners are connected as long as it is.
       runnerOnline: () => this.online,
       runnerDraining: async (runnerId) => this.draining.has(runnerId),
+      runCheck: async (runnerId, msg) => {
+        this.checks.push([runnerId, msg]);
+        if (!this.online) throw new Error("offline");
+        return { type: "check.ran", requestId: msg.requestId, ...(await this.checkReply(msg)) };
+      },
     };
     for (const member of has) Object.assign(this, { [member]: optional[member] });
   }

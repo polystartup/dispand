@@ -1,7 +1,7 @@
 import { eq, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../db/client.ts";
-import { type JobProof, runs } from "../db/schema.ts";
+import { type JobCheckProof, type JobProof, runs } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { lockRun } from "../engine/step-rows.ts";
 import { errorKind } from "../log.ts";
@@ -29,12 +29,22 @@ export async function addProof(tx: Tx, runId: string, items: JobProof[]) {
     .where(eq(runs.id, runId));
 }
 
+/** Replaces the run's check of `requestId` with `item`, in `tx`, which holds the run's lock (`lockRun`). */
+export async function setCheck(tx: Tx, runId: string, requestId: string, item: JobCheckProof) {
+  const [run] = await tx.select({ proof: runs.proof }).from(runs).where(eq(runs.id, runId));
+  const proof = (run?.proof ?? []).map((p) => (p.kind === "check" && p.requestId === requestId ? item : p));
+  await tx.update(runs).set({ proof }).where(eq(runs.id, runId));
+}
+
 /**
  * A list's word for a Job's proof: `checked` when the server checked something and all of it passed, `notChecked` when
  * its agent only says so, else none (a failed check fails the Job, which its status says).
  */
-export function proofWord(proof: JobProof[] | null): "checked" | "notChecked" | null {
-  const checks = (proof ?? []).filter((p) => p.kind !== "claim");
+export function proofWord(proof: JobProof[] | null): "checked" | "notChecked" | "checking" | null {
+  if (proof?.some((p) => p.kind === "check" && p.at === null)) return "checking";
+  // Only the last runner check counts: an earlier one was cut and ran again.
+  const last = proof?.findLast((p) => p.kind === "check");
+  const checks = (proof ?? []).filter((p): p is Exclude<JobProof, { kind: "claim" }> => p.kind !== "claim" && (p.kind !== "check" || p === last));
   if (checks.length) return checks.every((p) => p.passed) ? "checked" : null;
   return proof?.length ? "notChecked" : null;
 }

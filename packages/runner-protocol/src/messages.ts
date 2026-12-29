@@ -4,6 +4,7 @@ import { Answer, HarnessEvent, HoldReason, InputNumber, OutputField } from "./ha
 import { BrowserFrameMessage, BrowserWatchMessage } from "./browser.ts";
 import { RunnerDiskMessage } from "./disk.ts";
 import { RunnerDrainingMessage, RunnerHoldMessage } from "./drain.ts";
+import { CheckRanMessage, CheckRunMessage } from "./checks.ts";
 import { PluginOperation, PluginReport } from "./plugins.ts";
 import { MAX_RESULT_FILES } from "./files.ts";
 import { isAttachmentPath, isMemoryPath } from "./paths.ts";
@@ -53,12 +54,12 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every change to
  * the messages; the hub turns away runners older than `OLDEST_PROTOCOL_VERSION`.
  */
-export const PROTOCOL_VERSION = 65;
+export const PROTOCOL_VERSION = 66;
 /**
  * The oldest runner the hub still takes: every message the server sends is one it parses and honors,
  * and what it sends lacks only fields the server can do without (48 added a call's `args`, 49 a command's
  * `enabled`, 50 a usage report's `calls`, 51 the runner's `plan.limits`; 52 pairs through browser approval, `/runner/pair` and
- * `/runner/pair-collect`, which an already paired runner never calls; 53 a personal subscription's `plan.limits`, which the server sends nothing for; 56 `marksReadOnly`, whose marks from an older runner the server drops; 58 `files.fetch`, sent only to a runner on 58 or later, `FILES_FETCH_PROTOCOL`; 59 `files.send`, likewise, `FILES_SEND_PROTOCOL`; 60 changes no message, `SANDBOX_IMAGE_PROTOCOL`; 61 the runner's `runner.disk`; 63 a stopping runner's `runner.draining`, and `runner.hold`, sent only to a runner on 63 or later, `DRAIN_PROTOCOL`; 64 `browser.watch`, likewise from 64, `BROWSER_WATCH_PROTOCOL`; 65 relays a session's Git to the server, `GIT_RELAY_PROTOCOL`, and narrows a session once its Job holds private code, `session.narrow`, sent only to a runner on 65 or later). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
+ * `/runner/pair-collect`, which an already paired runner never calls; 53 a personal subscription's `plan.limits`, which the server sends nothing for; 56 `marksReadOnly`, whose marks from an older runner the server drops; 58 `files.fetch`, sent only to a runner on 58 or later, `FILES_FETCH_PROTOCOL`; 59 `files.send`, likewise, `FILES_SEND_PROTOCOL`; 60 changes no message, `SANDBOX_IMAGE_PROTOCOL`; 61 the runner's `runner.disk`; 63 a stopping runner's `runner.draining`, and `runner.hold`, sent only to a runner on 63 or later, `DRAIN_PROTOCOL`; 64 `browser.watch`, likewise from 64, `BROWSER_WATCH_PROTOCOL`; 65 relays a session's Git to the server, `GIT_RELAY_PROTOCOL`, and narrows a session once its Job holds private code, `session.narrow`, sent only to a runner on 65 or later; 66 `check.run`, sent only to a runner on 66 or later, `CHECK_PROTOCOL`). A change an older runner can't parse or honor raises it to `PROTOCOL_VERSION`.
  */
 export const OLDEST_PROTOCOL_VERSION = 47;
 /** Whether the hub takes a runner that connects with protocol `version`. */
@@ -111,7 +112,7 @@ export const STEERED_START_PROTOCOL = 46;
  * test until this is set again, so whoever makes one bumps `PROTOCOL_VERSION`, and decides here
  * whether `OLDEST_PROTOCOL_VERSION` goes up with it (a runner before it can't parse or honor the change).
  */
-export const PROTOCOL_DIGEST = "sha256:1dc5301afcc3829f0a94ada358dcda16b6c5beb9e750f38edf32b27f8cdc5053";
+export const PROTOCOL_DIGEST = "sha256:e9cd53e8381fcd56168e5ddfb7f3823017e56fd10befec7fb089d98a3ee9c7e7";
 
 /** A message that isn't valid JSON or doesn't match the protocol. */
 export class ProtocolError extends Error {
@@ -464,6 +465,7 @@ export const ServerToRunner = z.discriminatedUnion("type", [
   SessionNarrowMessage,
   RunnerHoldMessage,
   BrowserWatchMessage,
+  CheckRunMessage,
   ...SubscriptionServerToRunner,
 ]);
 export type ServerToRunner = z.infer<typeof ServerToRunner>;
@@ -515,6 +517,7 @@ export const RunnerToServer = z.discriminatedUnion("type", [
   RunnerDiskMessage,
   RunnerDrainingMessage,
   BrowserFrameMessage,
+  CheckRanMessage,
   ...SubscriptionRunnerToServer,
 ]);
 export type RunnerToServer = z.infer<typeof RunnerToServer>;

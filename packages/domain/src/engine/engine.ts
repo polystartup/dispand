@@ -65,6 +65,7 @@ import {
   type AgentSnapshot,
   type AnsweredBy,
   type JobCause,
+  type JobCheckProof,
   type RootKind,
   type RunTrigger,
   type TurnStatus,
@@ -116,6 +117,7 @@ import { reEnroll } from "./re-enroll.ts";
 import { SessionResumes } from "./session-resumes.ts";
 import { SessionStarts } from "./session-starts.ts";
 import { ToolCalls } from "./tool-calls.ts";
+import { checkOutcome, RunnerChecks } from "./runner-check.ts";
 import { checkpointOf, newRoot, pause, refusedRun, rootGoing } from "./roots.ts";
 import { recordInteraction } from "./interactions.ts";
 import { recordJobEvent } from "./jobs-events.ts";
@@ -374,6 +376,7 @@ export class Engine {
   private readonly personal: PersonalGrants;
   /** A run's Tool step calls under way. */
   private readonly tools: ToolCalls;
+  private readonly checks: RunnerChecks;
   /** A run's chat: the owner's messages, sent or queued while it is busy, its queue's dispatch, and its turns. */
   private readonly chats: Chats;
   /** A run's questions: escalations checked at use and moved on, and answers recorded and sent. */
@@ -439,6 +442,15 @@ export class Engine {
         runTx: (runId, work) => this.runTx(runId, work),
         publish: (out) => this.publish(out),
         syncWaiting: (tx, stepId, runId, out) => this.syncWaiting(tx, stepId, runId, out),
+      },
+    );
+    this.checks = new RunnerChecks(
+      { db, adapter, keep },
+      {
+        advance: (runId) => this.advance(runId),
+        runTx: (runId, work) => this.runTx(runId, work),
+        publish: (out) => this.publish(out),
+        refused: (tx, runId) => refusedRun(tx, runId, this.refused),
       },
     );
     this.chats = new Chats(
@@ -1209,6 +1221,7 @@ export class Engine {
       .where(and(eq(stepRuns.runId, runId), inArray(stepRuns.status, OPEN_STEP)));
     const error = reason === "stopped-move" ? STOPPED_BY_MOVE : STOPPED;
     for (const step of open) await this.fail(tx, step, error, out, reason);
+    await this.checks.stopped(tx, runId);
     // A run with no step open (between two steps) is closed here.
     await this.finishRun(tx, runId, "failed", error, out, reason);
     return open;
@@ -3302,6 +3315,8 @@ export class Engine {
         if (i > 0 && !ACTIVE_RUN.includes((await this.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]!.status)) return;
         const out: Out[] = [];
         if (action.type === "finish") {
+          // A Job that ended well waits for its runner's check on its commit, if its trigger asks for one (`runner-check.ts`).
+          if (action.status === "succeeded" && (await this.checks.waits(runId))) return;
           await this.runTx(runId, (tx) => this.finishRun(tx, runId, action.status, null, out));
           this.publish(out);
           return;
@@ -3626,7 +3641,7 @@ export class Engine {
     if (status === "succeeded") {
       // Only while it runs, as its end below: a run ended already keeps its proof as it was.
       const [run] = await tx
-        .select({ id: runs.id, workspaceId: runs.workspaceId, trigger: runs.trigger })
+        .select({ id: runs.id, workspaceId: runs.workspaceId, trigger: runs.trigger, proof: runs.proof })
         .from(runs)
         .where(and(eq(runs.id, runId), inArray(runs.status, ACTIVE_RUN)));
       const checked = run && (await checkResult(tx, run));
@@ -3652,6 +3667,8 @@ export class Engine {
         .record(row.finishedAt!.getTime() - row.createdAt.getTime(), attributes);
       if (row.source === "agent") {
         await recordJobEvent(tx, row, status === "succeeded" ? "finished" : "failed");
+        // Its runner check, run or not, and by which runner, in its last Audit row: it may have run on past a stop.
+        const check = row.proof?.findLast((p): p is JobCheckProof => p.kind === "check");
         await inJobTrace(row, () =>
           recordAudit(tx, {
             workspaceId: row.workspaceId,
@@ -3662,7 +3679,12 @@ export class Engine {
             action: status === "succeeded" ? "job.finished" : "job.failed",
             resource: { type: "job", id: row.id },
             result: status === "succeeded" ? "ok" : "failed",
-            ...(status === "failed" ? { details: { reason: stop ?? (stoppedByHand({ error }) ? "stopped" : "failed") } } : {}),
+            ...((status === "failed" || check) && {
+              details: {
+                ...(status === "failed" ? { reason: stop ?? (stoppedByHand({ error }) ? "stopped" : "failed") } : {}),
+                ...(check ? { check: checkOutcome(check), ...(check.runnerId ? { runnerId: check.runnerId } : {}) } : {}),
+              },
+            }),
           }),
         );
         if (status === "failed") await retryPollItem(tx, row);

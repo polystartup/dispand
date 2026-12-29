@@ -5,6 +5,9 @@ import type { StartParams } from "../engine/harness.ts";
 import type { HistoryRecord } from "../archive/history.ts";
 import type { SetupRecord } from "../archive/setup.ts";
 import { CLOUD_KINDS } from "../harnesses/model.ts";
+import { CHECK_REFUSALS } from "@dispand/runner-protocol";
+import { CHECK_LOST, CHECK_NO_RUNNER, CHECK_NOT_IN_TRIAL, CHECK_STOPPED } from "../engine/runner-check.ts";
+import { newId } from "../ids.ts";
 import { INTERACTION, JOB, type DoneWhen, type TriggerConfig } from "../triggers/model.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { takeOf } from "../archive/product.ts";
@@ -24,11 +27,20 @@ const flag = <K extends string>(key: K, on: boolean) => (on ? { [key]: true as c
 
 type Conditions = { fieldId: string | null; op: string; value: unknown }[] | null;
 const conditionsOf = (conditions: Conditions) => conditions?.map(({ fieldId, op, value }) => ({ fieldId: fieldId ?? GONE, op, ...kept({ value }) }));
-export const checkOf = (check: SetupRecord<"triggers">["doneWhen"]): DoneWhen | null =>
-  check && (kept({ wroteIn: check.wroteIn && (check.wroteIn.tableId ?? GONE), rowMeets: conditionsOf(check.rowMeets) }) as DoneWhen);
+/**
+ * A trigger's check as it is restored: never its command, which no manager of this workspace set (`checkPassesBy`); a
+ * check that was only a command is none.
+ */
+export function checkOf(check: SetupRecord<"triggers">["doneWhen"]): DoneWhen | null {
+  const left = check && kept({ wroteIn: check.wroteIn && (check.wroteIn.tableId ?? GONE), rowMeets: conditionsOf(check.rowMeets) });
+  return left && Object.keys(left).length > 0 ? (left as DoneWhen) : null;
+}
 /** The check of a Job, which names its table without an object around it. */
-const jobCheckOf = (check: HistoryRecord<"jobs">["doneWhen"]): DoneWhen | null =>
-  check && (kept({ wroteIn: check.wroteInId, rowMeets: conditionsOf(check.rowMeets) }) as DoneWhen);
+const jobCheckOf = (check: HistoryRecord<"jobs">["doneWhen"]): DoneWhen | null => {
+  // Never its command, as for a trigger (`checkOf`): a Job still going would run it. What was checked stays, in its proof.
+  const left = check && kept({ wroteIn: check.wroteInId, rowMeets: conditionsOf(check.rowMeets) });
+  return left && Object.keys(left).length > 0 ? (left as DoneWhen) : null;
+};
 
 export function configOf(config: SetupRecord<"triggers">["config"]): TriggerConfig {
   if (config.kind === "job") return { kind: "primitive", tableId: JOB, operations: config.operations };
@@ -165,11 +177,41 @@ export const wouldHaveOf = (w: HistoryRecord<"jobs">["wouldHave"]): db.WouldHave
  * A row's version is its workspace's own: one checked before the move names none here, but a deleted row stays so. A
  * Job whose content was removed keeps no claim, as retention would have left it.
  */
+/** A check its workspace's export caught running, or that may have run on past its Job (`proofOf`). */
+export const CHECK_INTERRUPTED = "The check didn't finish before its workspace was moved.";
+/** The errors an imported check keeps as they were: an archive's other words are none of them. */
+const KEPT_ERRORS = new Set<string>([...Object.values(CHECK_REFUSALS), CHECK_NO_RUNNER, CHECK_NOT_IN_TRIAL, CHECK_INTERRUPTED]);
+/**
+ * An imported check's error: a check still running, lost or stopped there runs nothing here, so it ends as interrupted (and a
+ * hold doesn't wait for it, `workspace/at-work.ts`); words that are none of the fixed ones are its failure to start.
+ */
+const importedError = (open: boolean, error: string | null) =>
+  open || error === CHECK_LOST || error === CHECK_STOPPED || error === CHECK_REFUSALS.cut
+    ? CHECK_INTERRUPTED
+    : error === null || KEPT_ERRORS.has(error)
+      ? error
+      : CHECK_REFUSALS.notStarted;
 export const proofOf = (p: HistoryRecord<"jobs">["proof"], contentRemoved: boolean): db.JobProof[] | null =>
   p &&
   p.flatMap((i): db.JobProof[] => {
     if (i.kind === "row") return [{ kind: i.kind, passed: i.passed, at: i.at, ...(i.gone ? { version: null } : {}) }];
     if (i.kind === "claim") return contentRemoved ? [] : [{ ...i, text: words(i.text) }];
+    if (i.kind === "check") {
+      const { exitCode, timedOut, error, output, ...check } = i;
+      // A new request's id: the runner's answer to the old one never comes here. One still running when it was exported
+      // never ends here: it ends as interrupted, with no result.
+      const open = check.at === null;
+      return [
+        {
+          ...check,
+          requestId: newId("req"),
+          ...(open ? { passed: null, sha: null, at: check.startedAt } : {}),
+          ...kept({ exitCode, error: importedError(open, error) }),
+          ...flag("timedOut", timedOut),
+          ...(output !== null && !contentRemoved ? { output: words(output) } : {}),
+        },
+      ];
+    }
     return [i];
   });
 export const caseInputOf = (i: HistoryRecord<"cases">["input"]): db.CaseInput =>

@@ -466,7 +466,8 @@
       "eventCount": "At most 50 events.",
       "unsaved": {
         "signature": "The signing secret isn't saved: choose Save secret, or clear it.",
-        "budget": "The spending limits aren't applied: choose Apply spending limits, or put them back."
+        "budget": "The spending limits aren't applied: choose Apply spending limits, or put them back.",
+        "passes": "Fill in the command, the repository and the branch of Done when's command, or clear all three."
       }
     },
     "overridden": {
@@ -637,7 +638,15 @@
     "deletedTable": "A deleted table",
     "row": "The row that started it",
     "addCondition": "Add a check on the row",
-    "broken": "This check is skipped until you fix it. {{reason}}"
+    "broken": "This check is skipped until you fix it. {{reason}}",
+    "passes": {
+      "legend": "A command passes on the branch",
+      "hint": "Run on the runner the Job used, on the latest commit of the branch, cloned from the repository with no secret of the workspace. The repository must be public, the Job must push its work to that branch, and the agent must run on a runner image. A trial runs no check.",
+      "command": "Command",
+      "repository": "Repository",
+      "branch": "Branch",
+      "minutes": "Time limit, in minutes"
+    }
   },
   "escalations": {
     "title": "May escalate",

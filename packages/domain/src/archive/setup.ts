@@ -69,6 +69,7 @@ import {
   MAX_FILTER_FIELDS,
   FILTER_FIELD,
   MAX_POLL_ARGUMENTS,
+  PassesCheck,
   PollContinuation,
   ROW_OPERATIONS,
   TriggerConfig,
@@ -518,8 +519,11 @@ const Check = only({
   /** Null in it once the table is gone, which no Job writes in. */
   wroteIn: only({ tableId: Id("tables").nullable() }).nullable(),
   rowMeets: Conditions,
+  /** A runner's check on the Job's commit, as its sheet saved it. */
+  // Absent from archives written before it.
+  passes: PassesCheck.nullable().default(null),
 })
-  .refine((d) => d.wroteIn !== null || d.rowMeets !== null, { path: ["wroteIn"] })
+  .refine((d) => d.wroteIn !== null || d.rowMeets !== null || d.passes !== null, { path: ["wroteIn"] })
   .nullable();
 const [Manual, Schedule, Primitive, Poll] = TriggerConfig.options;
 const FilterFields = z.array(z.string().max(MAX_FILTER_FIELD).regex(FILTER_FIELD)).max(MAX_FILTER_FIELDS).optional();

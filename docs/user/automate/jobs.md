@@ -84,10 +84,10 @@ When your [retention](../workspace/retention.md) settings remove a Job's content
 
 A Job's page shows a **Proof** block when there is something to show:
 
-- **Checked by Dispand**: each check of its trigger's **Done when**, made by Dispand as the Job ended, passed or not, with its time. See [Triggers](triggers.md).
+- **Checked by Dispand**: each check of its trigger's **Done when**, made by Dispand as the Job ended, passed or not, with its time. A command's check names the commit it ran on and its exit code, and **What the check wrote** shows the end of its output; while it runs it says **Checking** *branch*… See [Triggers](triggers.md).
 - **The agent says: …**: what the agent reports it checked (the tests it ran, their result), in muted text. These are the agent's own words: Dispand didn't check them, and they never make a Job succeed.
 
-The Job lists say **Checked** for a Job whose checks all passed, and **Not checked** for one that has only the agent's words. Once retention removes a Job's content, its checks stay and the agent's words go.
+The Job lists say **Checked** for a Job whose checks all passed, **Checking…** while a command's check runs, and **Not checked** for one that has only the agent's words. Once retention removes a Job's content, its checks stay and the agent's words and a command's output go.
 
 A Job started by **Try it** on a trigger is tagged **Trial** in every list, and its page opens with a banner saying it is a trial and that what you approve happens for real. See [Triggers](triggers.md).
 

@@ -54,7 +54,8 @@ Status: Prototype
     when Status becomes Approved. A change that doesn't meet them starts nothing and leaves no trace.
   - A trigger may say what each Job must leave behind (**Done when**): a row it added or changed in a named table, read
     from the Job's own Audit rows, and for a Table change, conditions on the row that started it, read when the Job
-    ends. The server checks it, never a model. A Job that ends well without it is failed with its own message; a check
+    ends, and a command that must pass on a public repository's branch, set only by a manager and run by the Job's runner on a
+    fresh copy of the branch's latest commit, with no secret, within its time limit. The server checks it, never a model. A Job that ends well without it is failed with its own message; a check
     whose table or field was deleted is skipped and the sheet says so. A Job keeps the check it started with.
   - A person can **try** a saved schedule, poll or table change, on or off: one Job starts now for them, as the trigger
     would start it (a poll's on an item a read finds now, a table change's on a recorded change it watches and whose row
