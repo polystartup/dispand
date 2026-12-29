@@ -1,13 +1,14 @@
 import { call, ORPCError } from "@orpc/server";
 import { and, eq, inArray, not } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, events, fields, rows as rowsTable, runs, tables, triggers } from "../db/schema.ts";
+import { audit, events, fields, type Permission, rows as rowsTable, runs, tables, teamPermissions, teams, triggers } from "../db/schema.ts";
+import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 import { PLATFORM_TOOLS } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
 import { failingAudit, ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 import { PAGE_ACTS } from "./acts.ts";
 import { buildPage } from "./build.ts";
-import { changes, manager, PAGE_POWERS, type PagePower, type Powers, reads } from "./powers.ts";
+import { changes, manager, PAGE_POWERS, type PagePower, permissionOf, type Powers, reads } from "./powers.ts";
 import { PAGE_READS } from "./reads.ts";
 import { START_CALLS } from "./use.ts";
 
@@ -80,6 +81,47 @@ test("a power with a call only a manager may make uses manager rights, and the o
     "installPlugins",
     "invitePeople",
   ]);
+});
+
+test("a page's powers follow the person's permissions: each call of a power is refused to a manager whose team lacks its permission", async () => {
+  const s = await setup();
+  const PERMISSION_OF: Partial<Record<PagePower, Permission>> = {
+    stopAnyJobs: "budgets",
+    readAudit: "audit",
+    deleteAgents: "oversee",
+    changeAgents: "settings",
+    setBudgets: "budgets",
+    setPrices: "budgets",
+    removePeople: "people",
+    changeTeams: "teams",
+    changeToolPermissions: "settings",
+    managePlugins: "plugins",
+    installPlugins: "plugins",
+    invitePeople: "people",
+  };
+  const all = Object.keys(PAGE_POWERS) as PagePower[];
+  expect(Object.fromEntries(all.flatMap((power) => (permissionOf(power) ? [[power, permissionOf(power)]] : [])))).toEqual(PERMISSION_OF);
+  const value = (power: PagePower): Powers[PagePower] =>
+    power === "installPlugins"
+      ? { plugins: [{ marketplaceId: "mkt_x", entryName: "x", reviewed: "r", skills: ["s"] }] }
+      : power === "invitePeople"
+        ? { people: [{ email: "new@example.com", role: "member" }] }
+        : true;
+  await s.owner.db.delete(teams).where(eq(teams.workspaceId, s.owner.workspaceId));
+  await ensureBuiltinTeams(s.owner.db, s.owner.workspaceId);
+  const [managers] = await s.owner.db
+    .select({ id: teams.id })
+    .from(teams)
+    .where(and(eq(teams.workspaceId, s.owner.workspaceId), eq(teams.builtin, "managers")));
+  const mia = await personContext(s.owner, "mia", "manager");
+  for (const [power, permission] of Object.entries(PERMISSION_OF) as [PagePower, Permission][]) {
+    const id = await s.page({ [power]: value(power) });
+    const without = and(eq(teamPermissions.teamId, managers!.id), eq(teamPermissions.permission, permission));
+    await s.owner.db.delete(teamPermissions).where(without);
+    for (const name of PAGE_POWERS[power].calls)
+      await expect(s.use(id, name, {}, mia), `${power} › ${name}`).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.managersOnly" } });
+    await s.owner.db.insert(teamPermissions).values({ teamId: managers!.id, permission });
+  }
 });
 
 test("a page reads the tables it declares for any member, and answers nothing of another", async () => {

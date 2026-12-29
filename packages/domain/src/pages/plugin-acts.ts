@@ -11,7 +11,7 @@ import { findPlugin } from "../plugins/common.ts";
 import { readDigest } from "../plugins/scans.ts";
 import { notesWait } from "../plugins/readings.ts";
 import { Choices, removalReview } from "../plugins/uninstall-procedures.ts";
-import { manages } from "../workspace/authorize.ts";
+import { can } from "../workspace/permissions.ts";
 import type { ActPage, PageAct } from "./acts.ts";
 import type { Powers } from "./powers.ts";
 import type { PageRead } from "./reads.ts";
@@ -83,13 +83,13 @@ const pluginRemoval: PageRead = {
   },
 };
 
-/** The page's Audit row as the last statement of the procedure's transaction, while its opener manages the workspace. */
+/** The page's Audit row as the last statement of the procedure's transaction, while its opener holds the power's permission. */
 const asOpener =
   (context: Parameters<PageAct["act"]>[0], page: Pick<ActPage, "hold" | "ok">, check: (tx: Tx, id: string) => Promise<Record<string, string | number>>) =>
   async (tx: Tx, id: string) => {
     await page.hold(tx);
-    // The procedures admit a manager by the role they read first: whoever has the page open still manages the workspace, read with the write's locks held.
-    if (!(await manages(tx, context.access.workspaceId, context.actorId))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
+    // The procedures admit a manager by the role they read first: whoever has the page open still holds the power's permission, read with the write's locks held.
+    if (!(await can(tx, context.access.workspaceId, context.actorId, "plugins"))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
     await page.ok(tx, null, await check(tx, id));
   };
 

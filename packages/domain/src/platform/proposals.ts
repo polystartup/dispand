@@ -36,6 +36,8 @@ import {
   type NotesDraft,
   type AccountShown,
   type ProposalItem,
+  type Permission,
+  PERMISSIONS,
 } from "../db/schema.ts";
 import { assistantGuard } from "../agents/builtin.ts";
 import { addresseeOf } from "../engine/addressee.ts";
@@ -75,6 +77,7 @@ import { readableRun } from "../workspace/access.ts";
 import { canRead, manages, placeOfRun } from "../workspace/authorize.ts";
 import { notHeld } from "../workspace/gate.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
+import { holdsAll } from "../workspace/permissions.ts";
 import { identities, isConversation, leaveOut, type LeftOut, managerStepTitle } from "./manager-items.ts";
 import type { BuildInput } from "../pages/build.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
@@ -470,19 +473,24 @@ async function unapprovable(db: Db, job: JobIdentity): Promise<string> {
   return `Only a person who manages the workspace can approve this, and an approval you ask for goes to someone who doesn't. Tell them who can: ${(await managerNames(db, job.runId)).join(", ")}. One of them makes the change themselves, or asks an agent for it in a chat of their own.`;
 }
 
-/** The people who manage the workspace a run is in, now: whom to ask for what only they may approve. */
-export async function managersOf(db: Db | Tx, runId: string): Promise<{ userId: string; name: string }[]> {
+/**
+ * The people of the workspace a run is in who hold every one of `needs` now (every permission when left out: today's managers
+ * and owner): whom to ask for what only they may approve. Each person's permissions read once.
+ */
+export async function managersOf(db: Db | Tx, runId: string, needs: readonly Permission[] = PERMISSIONS): Promise<{ userId: string; name: string }[]> {
   const place = (await placeOfRun(db, runId))!;
-  const managing = await workspacePeopleRows(
+  const people = await workspacePeopleRows(
     db,
     place,
-    and(isNull(user.archivedAt), or(eq(organizationMembers.role, "owner"), eq(workspaceMembers.role, "manager"))),
+    and(isNull(user.archivedAt), or(eq(organizationMembers.role, "owner"), inArray(workspaceMembers.role, ["manager", "member"]))),
   );
-  return managing.map((p) => ({ userId: p.userId, name: p.name }));
+  const holding = await Promise.all(people.map((p) => holdsAll(db, place.workspaceId, p.userId, needs)));
+  return people.filter((_, i) => holding[i]).map((p) => ({ userId: p.userId, name: p.name }));
 }
 
 /** Their names, for a refusal to say. */
-export const managerNames = async (db: Db | Tx, runId: string): Promise<string[]> => (await managersOf(db, runId)).map((p) => p.name);
+export const managerNames = async (db: Db | Tx, runId: string, needs?: readonly Permission[]): Promise<string[]> =>
+  (await managersOf(db, runId, needs)).map((p) => p.name);
 
 const everyString = (value: unknown, ok: (s: string) => boolean): boolean =>
   typeof value === "string"

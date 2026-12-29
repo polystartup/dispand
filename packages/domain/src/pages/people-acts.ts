@@ -3,7 +3,8 @@ import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../db/client.ts";
 import { teams, user } from "../db/schema.ts";
-import { canRead, manages } from "../workspace/authorize.ts";
+import { canRead } from "../workspace/authorize.ts";
+import { can } from "../workspace/permissions.ts";
 import { message } from "../messages/index.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 import { teamPeople } from "../workspace/teams.ts";
@@ -73,9 +74,10 @@ async function through(
   let saved: string | undefined;
   const pageAct = async (tx: Tx, id: string) => {
     await page.hold(tx);
-    // Read with the write's locks held: whoever has the page open still manages the workspace. One leaving gives up rights,
-    // and by then its removal took the membership `manages` reads.
-    if (id !== context.actorId && !(await manages(tx, context.access.workspaceId, context.actorId)))
+    // Read with the write's locks held: whoever has the page open still holds the power's permission. One leaving gives up rights,
+    // and by then its removal took the membership the permission is read from.
+    const needs = path[1] === "removePerson" ? "people" : "teams";
+    if (id !== context.actorId && !(await can(tx, context.access.workspaceId, context.actorId, needs)))
       throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
     await page.ok(tx, null, details(id));
     saved = id;

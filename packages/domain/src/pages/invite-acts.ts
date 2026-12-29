@@ -5,7 +5,8 @@ import { z } from "zod";
 import type { Tx } from "../db/client.ts";
 import { user, workspaceInvitations } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
-import { canRead, manages } from "../workspace/authorize.ts";
+import { canRead } from "../workspace/authorize.ts";
+import { can } from "../workspace/permissions.ts";
 import type { ActPage, PageAct } from "./acts.ts";
 import type { Powers } from "./powers.ts";
 import type { PageRead } from "./reads.ts";
@@ -53,11 +54,11 @@ const invitationsStatus: PageRead = {
   },
 };
 
-/** The page's Audit row as the last statement of the procedure's transaction, while its opener manages the workspace. */
+/** The page's Audit row as the last statement of the procedure's transaction, while its opener holds the power's permission. */
 const asOpener = (context: Parameters<PageAct["act"]>[0], page: Pick<ActPage, "hold" | "ok">) => async (tx: Tx) => {
   await page.hold(tx);
-  // Read with the write's locks held: whoever has the page open still manages the workspace.
-  if (!(await manages(tx, context.access.workspaceId, context.actorId))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
+  // Read with the write's locks held: whoever has the page open still holds the power's permission.
+  if (!(await can(tx, context.access.workspaceId, context.actorId, "people"))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
   await page.ok(tx, null);
 };
 

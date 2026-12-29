@@ -1,15 +1,16 @@
 import { and, eq, isNull, max, or, type SQL } from "drizzle-orm";
 import { TURN_LIMIT } from "../cloud/builtins.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, audit, proposals, runs, stepRuns, triggers, user, workspaces } from "../db/schema.ts";
+import { agents, audit, type Permission, PERMISSIONS, proposals, runs, stepRuns, triggers, user, workspaces } from "../db/schema.ts";
 import type { QuestionRow, StoredQuestion } from "../engine/views.ts";
 import { type Message, say } from "../messages/index.ts";
 import { PLUGIN_UPDATE } from "../plugins/conflicts.ts";
 import { type OwnershipAsk, ownerAlone } from "../runners/grants.ts";
 import { openAgent, openTrigger } from "../triggers/access.ts";
 import { readableRun } from "../workspace/access.ts";
-import { authorize, hasRole, manages } from "../workspace/authorize.ts";
-import { managerPage, type Powers } from "../pages/powers.ts";
+import { authorize, hasRole } from "../workspace/authorize.ts";
+import { holdsAll } from "../workspace/permissions.ts";
+import { pagePermissions, type Powers } from "../pages/powers.ts";
 
 // An item passed to a colleague, or taken over by a manager (`QuestionFlow.reassign`): which ones may move, and who may
 // have one. `mayReceive` is the one check on the receiver: when the item moves, and at each later use of it
@@ -21,24 +22,33 @@ export const takeOverAfter = { ms: 24 * 60 * 60 * 1000 };
 /** What `mayReceive` reads of an item. */
 export type Received = Pick<QuestionRow, "runId" | "proposalId"> & Pick<StoredQuestion, "payload">;
 
-/** Whether only a person who manages the workspace may approve it: a proposal holding a manager-only item (`PlatformTool.manager`), or a plugin update (`plugins.resolveConflict`). */
-export async function managerOnly(tx: Db | Tx, q: Pick<Received, "proposalId" | "payload">): Promise<boolean> {
-  if (q.payload.kind === "permission" && q.payload.toolName === PLUGIN_UPDATE) return true;
-  if (!q.proposalId) return false;
+/**
+ * The permissions only whoever holds them all may approve it with: a page's its powers use (`pagePermissions`), and every
+ * permission for an item only a manager may make (`PlatformTool.manager`) or a plugin update (`plugins.resolveConflict`). None: anyone it may go to.
+ */
+export async function approvalPermissions(tx: Db | Tx, q: Pick<Received, "proposalId" | "payload">): Promise<Permission[]> {
+  if (q.payload.kind === "permission" && q.payload.toolName === PLUGIN_UPDATE) return [...PERMISSIONS];
+  if (!q.proposalId) return [];
   const [asked] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, q.proposalId));
+  return itemsPermissions(asked?.items ?? []);
+}
+
+/** The permissions these proposal items need of their approver, each once. */
+export async function itemsPermissions(items: readonly { tool: string; input?: unknown }[]): Promise<Permission[]> {
   // Loaded here, not imported: they import the router's procedures, which import the questions'.
   const { ALL_TOOLS } = await import("../platform/call.ts");
-  const tools = new Set(ALL_TOOLS.filter((t) => t.manager).map((t) => t.name));
-  // A page that uses manager rights, too (`pages/powers.ts`).
-  return !!asked?.items.some(
-    (item) => tools.has(item.tool) || (item.tool === "pages_build" && managerPage(((item.input ?? {}) as { powers?: Powers }).powers ?? {})),
-  );
+  const needs = items.flatMap((item) => {
+    if (item.tool === "pages_build") return pagePermissions(((item.input ?? {}) as { powers?: Powers }).powers ?? {});
+    const tool = ALL_TOOLS.find((t) => t.name === item.tool);
+    return tool?.manager ? PERMISSIONS : [];
+  });
+  return [...new Set(needs)];
 }
 
 /**
  * Whether `userId` may have the item passed to them, or keep it, read live: a member of its run's workspace (never one who
  * only reads), who may read that run and open its agent and its trigger as they are now, someone's private one being theirs
- * alone, and who manages the workspace when only a manager may approve it (`managerOnly`).
+ * alone, and who holds every permission it needs of its approver (`approvalPermissions`).
  */
 export async function mayReceive(tx: Db | Tx, userId: string, q: Received): Promise<boolean> {
   const reader = { db: tx, ownerId: userId };
@@ -50,7 +60,7 @@ export async function mayReceive(tx: Db | Tx, userId: string, q: Received): Prom
     .leftJoin(triggers, eq(triggers.id, runs.triggerId))
     .where(and(eq(runs.id, q.runId), readableRun(reader), or(isNull(agents.id), openAgent(reader)), or(isNull(triggers.id), openTrigger(reader))));
   if (!run || !(await authorize(tx, userId, run.organizationId, run.workspaceId))) return false;
-  return !(await managerOnly(tx, q)) || manages(tx, run.workspaceId, userId);
+  return holdsAll(tx, run.workspaceId, userId, await approvalPermissions(tx, q));
 }
 
 /** Whether only the person asked may approve it: a proposal putting their schedule on their own subscription (`ownerAlone`), as `runsOnShown` read it for the card. */
