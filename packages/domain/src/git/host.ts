@@ -27,17 +27,32 @@ export async function hostTips(remote: string, authorization: string, signal: Ab
   }
 }
 
-/** The body whole, or null past `max` bytes. */
-export async function readAtMost(message: Request | Response, max: number): Promise<Uint8Array | null> {
+/** The body whole, or null past `max` bytes; throws once `signal` aborts, the body cancelled. */
+export async function readAtMost(message: Request | Response, max: number, signal?: AbortSignal): Promise<Uint8Array | null> {
   if (!message.body) return new Uint8Array();
+  const reader = message.body.getReader();
+  // Cancelled, a pending read ends at once: a body that stalls doesn't hold its reader.
+  const stop = () => void reader.cancel().catch(() => undefined);
+  signal?.addEventListener("abort", stop, { once: true });
   const chunks: Uint8Array[] = [];
   let size = 0;
-  for await (const chunk of message.body as unknown as AsyncIterable<Uint8Array>) {
-    size += chunk.byteLength;
-    if (size > max) return null;
-    chunks.push(chunk);
+  try {
+    for (;;) {
+      signal?.throwIfAborted();
+      const { done, value } = await reader.read();
+      signal?.throwIfAborted();
+      if (done) return Buffer.concat(chunks, size);
+      size += value.byteLength;
+      if (size > max) {
+        stop();
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    signal?.removeEventListener("abort", stop);
+    if (signal?.aborted) stop();
   }
-  return Buffer.concat(chunks, size);
 }
 
 /**

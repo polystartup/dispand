@@ -23,13 +23,15 @@ export const PUSH_LIMITS = {
   /** What the card lists, then "and N more". */
   summaryCommits: 200,
   summaryFiles: 1000,
+  /** A push's body, to arrive whole: read before it takes a slot. */
+  uploadMs: 5 * 60 * 1000,
   /** Everything one staging may take. */
   timeoutMs: 5 * 60 * 1000,
   /** What its git may write on disk: the host's tips, the pack, the kept pack. */
   diskBytes: 1024 * 1024 * 1024,
 };
 
-/** Stagings and publications at once, for the install: each runs git on up to 100 MiB, and holds its pack. */
+/** Stagings and publications at once, for the install: each runs git on up to 100 MiB, and holds its pack (read before, `uploadMs`). */
 const GIT_AT_ONCE = 2;
 let busy = 0;
 

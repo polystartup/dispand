@@ -816,3 +816,41 @@ test("a push is staged on the server, not sent to the host: one branch from its 
     result: { isError: true, text: expect.stringContaining("credential changed") },
   });
 });
+
+test("a push whose body never ends takes no staging slot, and is cut at its own deadline", async () => {
+  const s = await setup();
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  const dir = join(s.work, "mine");
+  const remote = `${s.url}/git/job/github.com/acme/api.git`;
+  const auth = `http.extraHeader=Authorization: Bearer ${s.token}`;
+  expect((await gitAsync(s.work, "-c", auth, "clone", "-q", remote, dir)).ok).toBe(true);
+  writeFileSync(join(dir, "README.md"), "hello from the agent\n");
+  git(dir, "-c", "user.name=Agent", "-c", "user.email=agent@example.com", "commit", "-qam", "Say hello");
+  const was = PUSH_LIMITS.uploadMs;
+  PUSH_LIMITS.uploadMs = 3000;
+  onTestFinished(() => void (PUSH_LIMITS.uploadMs = was));
+  // As many stalled uploads as the install has slots, each read by the gateway before the real push starts.
+  const app = { ...s.context, gitHosts: { "github.com": s.upstream.url }, gitApi: s.api.url };
+  const reading: Promise<void>[] = [];
+  const stalled = [1, 2].map(() => {
+    let read!: () => void;
+    reading.push(new Promise<void>((resolve) => (read = resolve)));
+    const body = new ReadableStream<Uint8Array>({ pull: () => (read(), new Promise<void>(() => undefined)) }, { highWaterMark: 0 });
+    return handleGitGateway(
+      new Request("http://gateway/git/job/github.com/acme/api.git/git-receive-pack", {
+        method: "POST",
+        headers: { authorization: `Bearer ${s.token}`, "content-type": "application/x-git-receive-pack-request" },
+        body,
+        duplex: "half",
+      }),
+      app,
+    );
+  });
+  await Promise.all(reading);
+  const pushed = await gitAsync(dir, "-c", auth, "push", "origin", "HEAD:refs/heads/dispand/hello");
+  expect(pushed.out).toContain("(staged: call publish_branch)");
+  for (const answer of await Promise.all(stalled)) {
+    expect(answer.status).toBe(408);
+    expect(await answer.text()).toContain("didn't arrive");
+  }
+});

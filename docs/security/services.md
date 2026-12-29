@@ -52,7 +52,8 @@
   once a runner confirmed it (`job_narrowings.confirmed`). The hosts are a fixed list the server sends, not a setting.
   A `git push` to it is **staged, never sent on** (`git/push.ts`): its discovery lists the host's branches as the
   tool's credential reads them; the push must name one branch (`refs/heads/*`, not the default one, no delete), from
-  the branch's real tip on the host, never a tip the push claims. The server's own git (`git/stage.ts`, run as
+  the branch's real tip on the host, never a tip the push claims. Its body arrives whole, within 5 minutes, before the push
+  takes one of the install's two slots for git (stagings and publications at once), so a slow upload holds none. The server's own git (`git/stage.ts`, run as
   `plugins/git.ts` runs it, the credential in its environment) fetches that tip one commit deep (and the commits a push builds on past it, sixteen at most, as another branch it grew from: only branch tips the host advertises, never a commit it serves by its id alone), completes the thin
   pack against it and checks it (`index-pack --fix-thin --fsck-objects`), refuses objects it can't account for, a
   push that isn't a fast-forward, more than 1,000 commits, a pack over 100 MiB or a file over 100 MiB, and reads the
