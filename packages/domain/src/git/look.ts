@@ -49,7 +49,7 @@ async function listedPullRequest(
     const query = new URLSearchParams({ state: "all", head: `${repo.owner}:${head}`, base });
     // To GitHub's own API (or a test's), with the repository's checked names: a Semgrep SSRF false positive.
     // nosemgrep
-    const answer = await fetch(`${api}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/pulls?${query}`, {
+    const answer = await fetch(`${api}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/pulls?${query.toString()}`, {
       headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "dispand" },
       redirect: "manual",
       signal: AbortSignal.timeout(LOOK_MS),

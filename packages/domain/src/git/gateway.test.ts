@@ -1166,7 +1166,7 @@ test("a lost answer is looked for on GitHub: what it proves settles the call, an
       .where(and(eq(stagedPushes.runId, s.runId), eq(stagedPushes.branch, branch)));
     return row!;
   };
-  const listed = (head: string) => `/repos/acme/api/pulls?${new URLSearchParams({ state: "all", head: `acme:${head}`, base: "main" })}`;
+  const listed = (head: string) => `/repos/acme/api/pulls?${new URLSearchParams({ state: "all", head: `acme:${head}`, base: "main" }).toString()}`;
   const now = () => new Date().toISOString();
   // GitHub's list for a branch, given the commit it was staged at.
   const lists = new Map<string, (sha: string) => unknown[]>();
