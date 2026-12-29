@@ -224,7 +224,7 @@ export async function stagePush(input: StageInput): Promise<Staged | { refused: 
       };
     // Grown from another branch than the default: the card names it, and flags the CI configuration it carries from it,
     // which would run on the new branch though no commit of the push changed it.
-    if (!input.tip && base && input.defaultTip && base !== input.defaultTip) {
+    if ((!input.tip || replaced) && base && input.defaultTip && base !== input.defaultTip) {
       summary.from = input.advertised.find((a) => a.sha === base)?.branch ?? base;
       const carried = (await git(["diff-tree", "-r", "-z", "--name-only", "--no-renames", input.defaultTip, base], repo)).toString("utf8").split("\0");
       for (const path of carried.filter((path) => isCiConfig(path)))
@@ -254,8 +254,8 @@ const RAW = /^:[0-7]{6} [0-7]{6} [0-9a-f]{40,64} [0-9a-f]{40,64} [A-Z][0-9]{0,3}
 const UNREAD = "The push's changed files couldn't all be read for the card: nothing was staged.";
 
 /**
- * Each file's changes between two commits, as a rebase keeps them: without line numbers or the hunks' headings, and without
- * blob ids but for a binary file, whose diff shows no content, so its new content's id stands for it.
+ * Each file's changes between two commits, as a rebase keeps them: without blob ids but for a binary file, whose diff shows
+ * no content, so its new content's id stands for it.
  */
 async function changesByFile(git: Git, repo: string, [from, to]: [string, string]): Promise<Map<string, string>> {
   const out = (await git(["diff", "--no-color", "--no-ext-diff", "--no-renames", "--no-textconv", "--full-index", "-U3", from, to], repo)).toString("latin1");
@@ -266,7 +266,9 @@ async function changesByFile(git: Git, repo: string, [from, to]: [string, string
     files.set(
       head!,
       lines
-        .map((l) => (l.startsWith("index ") ? (binary ? l.slice(l.indexOf("..")) : null) : l.startsWith("@@") ? "@@" : l))
+        // A hunk keeps its line numbers: the same edit at another place of a file is another change. Moved by a change of the base
+        // above it, it reads as changed too, which only asks to read it again.
+        .map((l) => (l.startsWith("index ") ? (binary ? l.slice(l.indexOf("..")) : null) : l))
         .filter((l) => l !== null)
         .join("\n"),
     );

@@ -394,3 +394,28 @@ test("a branch replaced by a rewritten push counts from the tip it merges into, 
     refused: "The push isn't a fast-forward of the branch: fetch it, rebase onto it and push again.",
   });
 });
+
+test("the same edit made at another place of a file isn't the same change", async () => {
+  const s = setup();
+  const block = "same\n".repeat(3);
+  git(s.work, ["checkout", "-qb", "dispand/twice"]);
+  const file = (first: string, second: string) => `${block}${first}\n${block}${"x\n".repeat(10)}${block}${second}\n${block}`;
+  s.commit("Blocks", { "twice.txt": file("foo", "foo") });
+  git(s.work, ["push", "-q", "origin", "HEAD:main"]);
+  git(s.work, ["fetch", "-q", "origin"]);
+  const main = sha(s.work, "origin/main");
+  s.commit("Edit", { "twice.txt": file("bar", "foo") });
+  const published = sha(s.work, "HEAD");
+  git(s.work, ["push", "-q", "origin", "HEAD:refs/heads/dispand/twice"]);
+  git(s.work, ["reset", "-q", "--hard", main]);
+  s.commit("Edit", { "twice.txt": file("foo", "bar") });
+  const head = sha(s.work, "HEAD");
+  const staged = await s.stage({
+    tip: published,
+    newSha: head,
+    pack: s.thinPack(head, [main, published]),
+    replacing: { onto: "main", ontoTip: main, oldBase: main, oldCommits: 1 },
+  });
+  if ("refused" in staged) throw new Error(staged.refused);
+  expect(staged.summary.replaces!.differs).toEqual(["twice.txt"]);
+});
