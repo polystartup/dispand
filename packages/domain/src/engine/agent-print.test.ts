@@ -108,7 +108,7 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
   skillPackageTools: {},
 };
 /** The other tables with a row for an agent: what it did, keeps or may spend, and whose sign-ins it may use. */
-const NOT_OF_IT = ["cases", "memories", "pageVersions", "questions", "runs", "spendingLimits", "toolSignInAgents"];
+const NOT_OF_IT = ["cases", "memories", "pageVersions", "publishedBranches", "questions", "runs", "spendingLimits", "toolSignInAgents"];
 
 test("everything an agent is made of is in the hash, or says why not", async () => {
   const text = printOf(await testDb(), "agent_1").toSQL().sql;

@@ -7,6 +7,7 @@ import type { ToolResult } from "../tools/mcp.ts";
 import type { Work } from "../tools/sign-in-for.ts";
 import { repositoryKey } from "./open.ts";
 import { hostTips } from "./host.ts";
+import { recordPublished, recordPullRequest } from "./published.ts";
 import { inGitSlot, publishPack } from "./stage.ts";
 
 // `publish_branch` (`git/actions.ts`): a call that ran, approved or allowed as any action, sends what the Job's push staged
@@ -114,13 +115,15 @@ async function send(
   });
   if ("refused" in sent) return { ...refusal(sent.refused), ...(sent.lost ? { unanswered: true as const } : {}) };
   // Landed: what was staged is done with.
-  await deps.db.delete(stagedPushes).where(eq(stagedPushes.id, staged.id));
+  await recordPublished(deps.db, staged);
   await deps.files.delete(staged.runId, staged.id);
   const n = staged.summary.commitCount;
   const pushed = `Pushed ${n} commit${n === 1 ? "" : "s"} to ${branch} of ${repo.owner}/${repo.name}: https://github.com/${repo.owner}/${repo.name}/tree/${branch}`;
   if (!pr) return { text: `${pushed}.`, isError: false };
   if (signal.aborted) return { text: `${pushed}; the call was stopped before the pull request opened.`, isError: true };
-  return publishedText(pushed, await openPullRequest(places.api, token, repo, { head: branch, ...pr }, signal));
+  const opened = await openPullRequest(places.api, token, repo, { head: branch, ...pr }, signal);
+  if ("number" in opened) await recordPullRequest(deps.db, staged, opened.number);
+  return publishedText(pushed, opened);
 }
 
 /** What the agent is told once the branch landed: the pull request, or why not; one whose answer was lost is uncertain, never failed. */

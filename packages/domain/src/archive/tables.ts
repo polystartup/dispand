@@ -95,6 +95,7 @@ export const TABLES: Record<string, Place[]> = {
   job_narrowings: stays("A running Job that holds private code, for its sessions' network: nothing runs while a workspace moves, and a Job's ended"),
   job_repositories: stays("What a running Job opened for its Git gateway: nothing runs while a workspace moves, and a Job's ended"),
   staged_pushes: stays("A running Job's push waiting for publish_branch: nothing runs while a workspace moves, and a Job's ended"),
+  published_branches: stays("Which branches Dispand published with a tool: on the new install, an agent publishes a branch of its own again"),
   memories: [
     { to: "setup", as: ["memories"], which: "Shared: the workspace's, a table's or an agent's" },
     { to: "history", as: ["privateMemories"], which: "A person's private memory" },

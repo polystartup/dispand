@@ -1408,6 +1408,44 @@ export const stagedPushes = pgTable(
   (t) => [uniqueIndex("staged_pushes_branch").on(t.runId, t.repository, t.branch), index("staged_pushes_tool_idx").on(t.toolId)],
 );
 
+/**
+ * A branch Dispand published (`git/publish.ts`): the commit it last pushed there, the agent whose Job did, and the pull request
+ * it opened from it. Kept past that Job: a later Job of the same agent may update the branch, only while it is still at `sha`.
+ */
+export const publishedBranches = pgTable(
+  "published_branches",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    /** The tool whose credential pushed it. */
+    toolId: text("tool_id")
+      .notNull()
+      .references(() => tools.id, { onDelete: "cascade" }),
+    /** `owner/name` as the gateway keys it (`job_repositories`). */
+    repository: text("repository").notNull(),
+    /** Without `refs/heads/`. */
+    branch: text("branch").notNull(),
+    /** The agent whose Job last published it; null for a Job of no agent. */
+    agentId: text("agent_id").references(() => agents.id, { onDelete: "cascade" }),
+    /** That Job, while its record lasts. */
+    runId: text("run_id").references(() => runs.id, { onDelete: "set null" }),
+    /** The commit Dispand last pushed to it. */
+    sha: text("sha").notNull(),
+    /** The pull request Dispand opened from it, by number. */
+    pullRequest: integer("pull_request"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("published_branches_branch").on(t.toolId, t.repository, t.branch),
+    index("published_branches_workspace_idx").on(t.workspaceId),
+    index("published_branches_agent_idx").on(t.agentId),
+    index("published_branches_run_idx").on(t.runId),
+  ],
+);
+
 export const SCHEDULE_FIRE_STATUSES = ["started", "skipped-overlap", "refused"] as const;
 export type ScheduleFireStatus = (typeof SCHEDULE_FIRE_STATUSES)[number];
 export const TRIGGER_KINDS = ["manual", "schedule", "primitive", "poll", "webhook"] as const;

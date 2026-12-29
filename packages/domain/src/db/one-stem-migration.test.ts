@@ -581,6 +581,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "plugin_readings": 0,
       "polls": -5,
       "proposals": -1,
+      "published_branches": 0,
       "push_failure_deliveries": 0,
       "questions": -3,
       "runner_pair_requests": 0,

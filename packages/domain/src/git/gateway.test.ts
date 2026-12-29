@@ -19,6 +19,7 @@ import {
   questions,
   runners,
   runs,
+  publishedBranches,
   stagedPushes,
   stepRuns,
   toolEffects,
@@ -746,6 +747,21 @@ test("a push is staged on the server, not sent to the host: one branch from its 
     },
   ]);
   expect(await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId))).toEqual([]);
+  // The branch is recorded as Dispand's: the commit it pushed, the agent whose Job did, the pull request it opened.
+  const published = () =>
+    s.context.db
+      .select({
+        toolId: publishedBranches.toolId,
+        repository: publishedBranches.repository,
+        branch: publishedBranches.branch,
+        agentId: publishedBranches.agentId,
+        runId: publishedBranches.runId,
+        sha: publishedBranches.sha,
+        pullRequest: publishedBranches.pullRequest,
+      })
+      .from(publishedBranches);
+  const record = { toolId: s.toolId, repository: "acme/api", branch: "dispand/hello", agentId: s.agentId, runId: s.runId, sha: head, pullRequest: 7 };
+  expect(await published()).toEqual([record]);
   // Recorded as any call that changes something (`tool_effects`): one whose answer was lost would be uncertain, never redone unasked.
   const effects = await s.context.db.select().from(toolEffects).where(eq(toolEffects.runId, s.runId));
   expect(effects.filter((e) => e.action === "publish_branch").map((e) => e.state)).toContain("done");
@@ -769,6 +785,8 @@ test("a push is staged on the server, not sent to the host: one branch from its 
   git(moved, "push", "-q", "origin", "dispand/hello");
   const theirs = onHost("refs/heads/dispand/hello");
   const [third] = await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId));
+  // Pushed by someone else on the host: the record still names what Dispand pushed.
+  expect(await published()).toEqual([record]);
   // Only the staging the call names, as approved; and only the name that is written to.
   expect(third!.id).not.toBe(rows[0]!.id);
   expect(await s.publish({ repository: "acme/api.git", branch: "dispand/hello", staged: third!.id })).toMatchObject({ result: { isError: true } });
