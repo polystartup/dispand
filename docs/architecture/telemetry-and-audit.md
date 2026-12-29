@@ -75,7 +75,9 @@
   (`job.finished`, or `job.failed` with `reason` `stopped`, `stopped-checkpoint`, `stopped-left`,
   `stopped-move`, `consult-revoked` or `failed`, threaded from `stopIn`, never the error's words); the
   scheduler's firings that end with no Job for good (`job.skipped`, on the trigger, with the fire
-  status; `deferred` and `stopped` write nothing); `recordInteraction`, in the transaction of the
+  status; `deferred` and `stopped` write nothing, but a Take next row stopped by a declined chain: `firing` `take`,
+  `reason` `stopped`, with the change's id, the Job whose checkpoint it was as its Job and the Job whose write it was
+  as `writerJobId`: a Job reads it only if it may read both); `recordInteraction`, in the transaction of the
   question it records (`question.asked`, `question.answered`, `question.expired`, on the question,
   with its kind and, for an answer, the decision as a kind and who answered: a person or an
   agent's Job, the actor), so a checkpoint's Approval and a consult are Questions' rows too;

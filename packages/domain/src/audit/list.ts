@@ -73,6 +73,7 @@ export function readableRows(readable: SQL): SQL {
     may(sql`case when ${audit.resourceType} = 'job' then ${audit.resourceId} end`),
     may(sql`${audit.details}->>'consultedJobId'`),
     may(sql`${audit.details}->>'rerunOfJobId'`),
+    may(sql`${audit.details}->>'writerJobId'`),
   )!;
 }
 
@@ -123,6 +124,10 @@ function openAgents(reader: TriggerReader): SQL {
   return and(
     open(sql`${audit.actorAgentId}`),
     open(sql`(select ${runs.agentId} from ${runs} where ${runs.id} = ${audit.jobId})`),
+    // A declined Take next row's writer (`job.skipped`): its agent's, as the row's own Job; once that Job, or the agent of an
+    // agent's Job (a workflow's run has none), is gone, whether it was private can't be read, so no one reads the row.
+    open(sql`(select ${runs.agentId} from ${runs} where ${runs.id} = ${audit.details}->>'writerJobId')`),
+    sql`(${audit.details}->>'writerJobId' is null or exists (select 1 from ${runs} where ${runs.id} = ${audit.details}->>'writerJobId' and (${runs.agentId} is not null or ${runs.source} <> 'agent')))`,
     open(sql`case when ${audit.resourceType} = 'agent' then ${audit.resourceId} end`),
     open(sql`${audit.details}->>'agentId'`),
   )!;

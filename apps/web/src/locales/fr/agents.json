@@ -1031,6 +1031,7 @@
     "done": "Fait",
     "failed": "Son dernier Job a échoué",
     "stopped": "Son dernier Job a été arrêté",
+    "declined": "Arrêtée : un point de contrôle a refusé le travail qui l'a modifiée",
     "empty": "Aucune ligne n’attend.",
     "loading": "Chargement de la liste…",
     "idle_one": "Capacité libre : {{count}} place",

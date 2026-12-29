@@ -139,6 +139,7 @@ export class Checkpoints {
       await pausedGauge(tx);
       return { goOn: rootId };
     }
+    await tx.update(roots).set({ declinedJobId: q.runId }).where(eq(roots.id, rootId));
     return { stopped: await this.stopRoot(tx, root, audited) };
   }
 

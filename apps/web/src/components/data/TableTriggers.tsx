@@ -114,7 +114,7 @@ export function TableTriggers({
                     <span className={tr.enabled ? "text-fg" : "font-medium"}>{t(tr.enabled ? "triggers.on" : "triggers.off")}</span>
                   </span>
                   {tr.config.kind === "primitive" && <StartsWhen config={tr.config} table={tableName} fields={fields} />}
-                  {tr.config.kind === "primitive" && tr.config.take && <WorkList triggerId={tr.id} tableId={tableId} fields={fields} />}
+                  {tr.config.kind === "primitive" && tr.config.take && <WorkList triggerId={tr.id} />}
                   {why && <span className="text-[13px] text-danger">{why}</span>}
                   {job && (
                     <span className="inline-flex flex-wrap items-center gap-x-2 text-[13px] text-muted">

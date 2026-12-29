@@ -147,6 +147,8 @@ const RootRecord = only({
   countedFrom: Count32,
   state: z.enum(ROOT_STATES),
   dontAsk: z.boolean(),
+  /** Stopped by a declined checkpoint: the Job it was asked on; gone from the copy, a gone one, so its stop is told to nobody. */
+  declinedJobId: Job.nullable().optional(),
   createdAt: Time,
 });
 
@@ -1167,6 +1169,7 @@ const DETAIL_IDS = {
   enrollmentId: Named("enrollments").optional(),
   setupStepId: Named("setupSteps").optional(),
   rerunOfJobId: Job.optional(),
+  writerJobId: Job.optional(),
   noteId: Named("notes").optional(),
   attachmentId: Named("files").optional(),
   elementId: Named("agents", "tools", "triggers", "tables", "skills").optional(),

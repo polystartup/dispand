@@ -70,7 +70,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     "plugin.upstream.doneWhen.rowMeets[].fieldId": "fields",
   },
   items: { triggerId: "triggers", jobId: "jobs" },
-  takes: { triggerId: "triggers", tableId: "tables", rowId: "rows", eventId: ["events", "changes"], jobId: "jobs" },
+  takes: { triggerId: "triggers", tableId: "tables", rowId: "rows", eventId: ["events", "changes"], jobId: "jobs", declinedJobId: "jobs" },
   changes: {
     ownerId: "people",
     tableId: "tables",
@@ -138,6 +138,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
   roots: {
     ownerId: "people",
     jobId: "jobs",
+    declinedJobId: "jobs",
   },
   jobs: {
     ownerId: "people",
@@ -451,6 +452,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     "details.enrollmentId": "enrollments",
     "details.setupStepId": "setupSteps",
     "details.rerunOfJobId": "jobs",
+    "details.writerJobId": "jobs",
     "details.noteId": "notes",
     "details.attachmentId": "files",
     "details.elementId": ["agents", "tools", "triggers", "tables", "skills"],

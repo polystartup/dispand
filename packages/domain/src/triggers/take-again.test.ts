@@ -54,6 +54,11 @@ test("Take again puts a failed row back on the list, waiting from now, recorded 
   expect(await stateOf(s, row.id)).toBe("waiting");
   const [recorded] = await s.context.db.select().from(audit).where(eq(audit.action, "trigger.takenAgain"));
   expect(recorded).toMatchObject({ resourceType: "trigger", resourceId: s.trigger.id, details: { items: 1 } });
+  // Failed again, then deleted: refused, and left as it ended.
+  await s.context.db.update(takeRows).set({ state: "failed" }).where(eq(takeRows.rowId, row.id));
+  await call(router.rows.delete, { ids: [row.id] }, { context: s.context });
+  await expect(call(router.triggers.takeAgain, { id: s.trigger.id, rowId: row.id }, { context: s.context })).rejects.toMatchObject({ code: "CONFLICT" });
+  expect(await stateOf(s, row.id)).toBe("failed");
 });
 
 test("a row whose Job is managers-only is taken again by a manager, and refused to a member as a row not ended is", async () => {

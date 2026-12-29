@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { eventFires, events, harnesses, roots, rows as rowsTable, runs, takeDecisions, takeRows, triggers } from "../db/schema.ts";
+import { agents, audit, eventFires, events, harnesses, roots, rows as rowsTable, runs, takeDecisions, takeRows, triggers } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
 import { wouldDrop } from "../triggers/procedures.ts";
@@ -15,6 +15,7 @@ import { Scheduler } from "./scheduler.ts";
 import { hourRoom } from "./kept-input.ts";
 import { before, bestCandidate, listState, takeOn, takeWaiting, type Task } from "./take-next.ts";
 import { FakeAdapter } from "./test-support.ts";
+import { callPlatformTool } from "../platform/call.ts";
 
 /** Leads (primitive: Name, Status as New/Old, Priority as a number), an agent with `data` on it and `places` places, a scheduler. */
 async function setup(places = 1) {
@@ -92,7 +93,8 @@ async function setup(places = 1) {
       processedAt: opts.processed === false ? null : new Date(),
     });
   };
-  return { context, harness, agent, leads, name, status, priority, scheduler, engine, list, create, update, namesOf, stateOf, end, jobWrite };
+  const workList = (id: string, as: typeof context) => call(router.triggers.workList, { id }, { context: as });
+  return { context, harness, agent, leads, name, status, priority, scheduler, engine, list, create, update, namesOf, stateOf, end, jobWrite, workList };
 }
 
 test("one place: the highest priority goes first, then the longest waiting at equal priority, each once the place frees", async () => {
@@ -278,6 +280,11 @@ test("a Job's write to another done row of its list doesn't put it back once ret
   expect(await s.namesOf(await s.scheduler.tick())).toEqual(["First"]);
 });
 
+/** A chain's checkpoint asked on `jobId` and declined, as `settleRoot` leaves it. */
+async function declineAt(s: Awaited<ReturnType<typeof setup>>, rootId: string, jobId: string) {
+  await s.context.db.update(roots).set({ state: "stopped", declinedJobId: jobId }).where(eq(roots.id, rootId));
+}
+
 /** A Job of the list's own agent that the list didn't take (a button's, say), as retention would leave its write: its run gone. */
 async function ownJobWrite(s: Awaited<ReturnType<typeof setup>>, rowId: string, values: Record<string, unknown>) {
   const run = newId("run");
@@ -308,6 +315,10 @@ test("a dropped row stays dropped when its agent's other Job writes it and reten
   const lead = await s.create("Lead", 1);
   expect(await s.scheduler.tick()).toEqual([]);
   expect(await call(router.triggers.dropWaiting, { id: trigger.id, expected: 1 }, { context: s.context })).toEqual({ items: 1 });
+  // Dropped by hand, it isn't shown as a checkpoint's decline, nor taken again.
+  const list = await call(router.triggers.workList, { id: trigger.id }, { context: s.context });
+  expect(list.on && list.ended).toEqual([]);
+  await expect(call(router.triggers.takeAgain, { id: trigger.id, rowId: lead.id }, { context: s.context })).rejects.toThrow();
   await ownJobWrite(s, lead.id, { [s.priority.id]: 3 });
   await call(router.triggers.release, { id: trigger.id }, { context: s.context });
   expect(await s.scheduler.tick()).toEqual([]);
@@ -455,7 +466,8 @@ test("a row a declined chain put on the list makes no Job and says stopped; take
   // Each change: both creations start a Job, each under the root of its change.
   expect(await s.scheduler.tick()).toHaveLength(2);
   const [event] = await s.context.db.select().from(events).where(eq(events.rowId, declined.id));
-  await s.context.db.update(roots).set({ state: "stopped" }).where(eq(roots.id, event!.rootId!));
+  const [chainJob] = await s.context.db.select({ id: runs.id }).from(runs).where(eq(runs.rootId, event!.rootId!));
+  await declineAt(s, event!.rootId!, chainJob!.id);
   await call(
     router.triggers.update,
     { id: trigger.id, config: { kind: "primitive", tableId: s.leads.id, operations: ["created", "updated"], take: {} } },
@@ -474,9 +486,37 @@ test("a row a declined chain put on the list makes no Job and says stopped; take
   const taken = await s.scheduler.tick();
   expect(await s.namesOf(taken)).toEqual(["Fine"]);
   expect(await s.stateOf(trigger.id, declined.id)).toBe("stopped");
+  // The list shows it stopped, though it made no Job, and the Audit says why, by the change.
+  const list = await call(router.triggers.workList, { id: trigger.id }, { context: s.context });
+  expect(list.on && list.ended.find((r) => r.rowId === declined.id)).toMatchObject({ state: "stopped", takenAt: null });
+  expect(list.on && list.labels[declined.id]).toBe("Declined");
+  const skips = await s.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.action, "job.skipped"), eq(audit.resourceId, trigger.id)));
+  expect(skips.map((a) => a.details)).toEqual([expect.objectContaining({ firing: "take", reason: "stopped", eventId: event!.id, tableId: s.leads.id })]);
+  // A reader who may not read a Job of the declined change's chain isn't told the row was declined: it isn't listed, and
+  // Take again refuses it as a row not ended. One who may read it is told.
+  const member = await personContext(s.context, "member", "member");
+  const told = await call(router.triggers.workList, { id: trigger.id }, { context: member });
+  expect(told.on && told.ended.find((r) => r.rowId === declined.id)).toMatchObject({ state: "stopped", takenAt: null });
+  await s.context.db.update(runs).set({ managersOnly: true }).where(eq(runs.rootId, event!.rootId!));
+  const kept = await call(router.triggers.workList, { id: trigger.id }, { context: member });
+  expect(kept.on && kept.ended.find((r) => r.rowId === declined.id)).toBeUndefined();
+  await expect(call(router.triggers.takeAgain, { id: trigger.id, rowId: declined.id }, { context: member })).rejects.toMatchObject({ code: "CONFLICT" });
+  await s.context.db.update(runs).set({ managersOnly: false }).where(eq(runs.rootId, event!.rootId!));
+  // Someone may take it again, as any row the list shows ended.
+  expect(await call(router.triggers.takeAgain, { id: trigger.id, rowId: declined.id }, { context: s.context })).toEqual({ ok: true });
+  expect(await s.stateOf(trigger.id, declined.id)).toBe("waiting");
   // The fire of the change it took again now names its new Job, started now: the cap counts it.
   const fires = await s.context.db.select().from(eventFires).where(eq(eventFires.triggerId, trigger.id));
   expect(fires.find((f) => f.runId === taken[0])?.startedAt?.getTime()).toBeGreaterThan(Date.now() - 60_000);
+  // Dropped by hand once back, it is a drop like any: not shown as declined, nor taken again.
+  await call(router.triggers.hold, { id: trigger.id }, { context: s.context });
+  await call(router.triggers.dropWaiting, { id: trigger.id, expected: 1 }, { context: s.context });
+  const dropped = await call(router.triggers.workList, { id: trigger.id }, { context: s.context });
+  expect(dropped.on && dropped.ended.find((r) => r.rowId === declined.id)).toBeUndefined();
+  await call(router.triggers.release, { id: trigger.id }, { context: s.context });
 });
 
 test("a single-choice priority: the choice listed first goes first", async () => {
@@ -638,14 +678,198 @@ test("a value a declined chain wrote is still in the row after a person's later 
   const other = await call(router.agents.create, { name: "Writer", harnessId: s.harness.id, systemPrompt: "", bundles: ["data"] }, { context: s.context });
   await s.context.db.update(runs).set({ agentId: other.id }).where(eq(runs.id, first!.id));
   await s.jobWrite(first!.id, row.id, { [s.priority.id]: 9 }, { rootId: first!.rootId });
-  await s.context.db.update(roots).set({ state: "stopped" }).where(eq(roots.id, first!.rootId!));
+  await declineAt(s, first!.rootId!, first!.id);
   // A person's edit of the name: its own chain goes, but the declined priority is still in the row.
   await s.update(row.id, { [s.name.id]: "Lead, renamed" });
   expect(await s.scheduler.tick()).toEqual([]);
   expect(await s.stateOf(trigger.id, row.id)).toBe("stopped");
-  // The person sets the priority: no declined value is left, the row goes.
+  // Its decision names the declined Job's change, not the person's: the list shows it as that Job is, and the Audit row is that Job's.
+  const [written] = await s.context.db
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.rowId, row.id), eq(events.actorRunId, first!.id)));
+  const [entry] = await s.context.db.select({ eventId: takeRows.eventId }).from(takeRows).where(eq(takeRows.rowId, row.id));
+  expect(entry!.eventId).toBe(written!.id);
+  const list = await call(router.triggers.workList, { id: trigger.id }, { context: s.context });
+  expect(list.on && list.ended.find((r) => r.rowId === row.id)).toMatchObject({ state: "stopped", takenAt: null });
+  const [skip] = await s.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.action, "job.skipped"), eq(audit.resourceId, trigger.id)));
+  expect(skip).toMatchObject({ jobId: first!.id, details: expect.objectContaining({ eventId: written!.id }) });
+  // The person sets the priority: no declined value is left, the row goes, and the list no longer says it was declined.
   await s.update(row.id, { [s.priority.id]: 2 });
+  const back = await call(router.triggers.workList, { id: trigger.id }, { context: s.context });
+  expect(back.on && back.ended.find((r) => r.rowId === row.id)).toBeUndefined();
   expect(await s.scheduler.tick()).toHaveLength(1);
+});
+
+test("a declined row stays declined through its agent's own edit; deleted since, it is neither shown nor taken again", async () => {
+  const s = await setup(1);
+  const trigger = await s.list();
+  const row = await s.create("Lead", 1);
+  await s.scheduler.tick();
+  const [first] = await s.context.db.select({ id: runs.id, rootId: runs.rootId }).from(runs).where(eq(runs.triggerId, trigger.id));
+  await s.end(first!.id);
+  const other = await call(router.agents.create, { name: "Writer", harnessId: s.harness.id, systemPrompt: "", bundles: ["data"] }, { context: s.context });
+  await s.context.db.update(runs).set({ agentId: other.id }).where(eq(runs.id, first!.id));
+  await s.jobWrite(first!.id, row.id, { [s.priority.id]: 9 }, { rootId: first!.rootId });
+  await declineAt(s, first!.rootId!, first!.id);
+  expect(await s.scheduler.tick()).toEqual([]);
+  const shown = await call(router.triggers.workList, { id: trigger.id }, { context: s.context });
+  expect(shown.on && shown.ended.find((r) => r.rowId === row.id)).toMatchObject({ state: "stopped", takenAt: null });
+  // The list's own agent edits another field: the row doesn't wait again, so it still says declined.
+  await ownJobWrite(s, row.id, { [s.name.id]: "Lead, noted" });
+  const still = await call(router.triggers.workList, { id: trigger.id }, { context: s.context });
+  expect(still.on && still.ended.find((r) => r.rowId === row.id)).toMatchObject({ state: "stopped", takenAt: null });
+  await call(router.rows.delete, { ids: [row.id] }, { context: s.context });
+  const gone = await call(router.triggers.workList, { id: trigger.id }, { context: s.context });
+  expect(gone.on && gone.ended.find((r) => r.rowId === row.id)).toBeUndefined();
+  await expect(call(router.triggers.takeAgain, { id: trigger.id, rowId: row.id }, { context: s.context })).rejects.toMatchObject({ code: "CONFLICT" });
+});
+
+/** The `job.skipped` rows of the Audit as a configure Job a manager started reads them (`audit_list`). */
+async function skippedAsJob(s: Awaited<ReturnType<typeof setup>>) {
+  const configurer = await call(
+    router.agents.create,
+    { name: "Admin", harnessId: s.harness.id, systemPrompt: "", bundles: ["configure", "data"] },
+    { context: s.context },
+  );
+  const button = await call(
+    router.triggers.create,
+    { agentId: configurer.id, name: "Review", instructions: "Review.", config: { kind: "manual", placement: "button" } },
+    { context: s.context },
+  );
+  const job = await s.engine.startJob(button.id, s.context.ownerId);
+  const identity = { runId: job, ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, agentId: configurer.id };
+  const skipped = async () => JSON.stringify(await callPlatformTool({ ...s.context, engine: s.engine }, identity, "audit_list", { action: "job.skipped" }));
+  return Object.assign(skipped, { job });
+}
+
+test("a decline whose checkpoint was a private Job's is told only to who may read that Job, in the list and the Audit, and to nobody once it is gone", async () => {
+  const s = await setup(1);
+  const trigger = await s.list();
+  const row = await s.create("Lead", 1);
+  await s.scheduler.tick();
+  const [first] = await s.context.db.select({ id: runs.id, rootId: runs.rootId }).from(runs).where(eq(runs.triggerId, trigger.id));
+  await s.end(first!.id);
+  // A workspace Job of another agent writes the row; a managers-only Job on the same chain reaches its checkpoint, declined.
+  const other = await call(router.agents.create, { name: "Writer", harnessId: s.harness.id, systemPrompt: "", bundles: ["data"] }, { context: s.context });
+  await s.context.db.update(runs).set({ agentId: other.id }).where(eq(runs.id, first!.id));
+  await s.jobWrite(first!.id, row.id, { [s.priority.id]: 9 }, { rootId: first!.rootId });
+  const hidden = newId("run");
+  await s.context.db.insert(runs).values({
+    ...{ id: hidden, workspaceId: s.context.workspaceId, ownerId: s.context.ownerId, rootId: first!.rootId },
+    ...{ source: "agent" as const, agentId: other.id, version: 1, status: "failed" as const, managersOnly: true },
+  });
+  await declineAt(s, first!.rootId!, hidden);
+  expect(await s.scheduler.tick()).toEqual([]);
+  const ended = (list: Awaited<ReturnType<typeof s.workList>>) => list.on && list.ended.find((r) => r.rowId === row.id);
+  // A manager may read the private Job: told. A member may not, though they may read the workspace Job: not told.
+  expect(ended(await s.workList(trigger.id, s.context))).toMatchObject({ state: "stopped", takenAt: null });
+  const member = await personContext(s.context, "member", "member");
+  expect(ended(await s.workList(trigger.id, member))).toBeUndefined();
+  await expect(call(router.triggers.takeAgain, { id: trigger.id, rowId: row.id }, { context: member })).rejects.toMatchObject({ code: "CONFLICT" });
+  // A configure Job a manager started reads the Audit as it may read Jobs: the skipped firing's row is the private Job's.
+  const skipped = await skippedAsJob(s);
+  expect(await skipped()).not.toContain(trigger.id);
+  await s.context.db.update(runs).set({ managersOnly: false }).where(eq(runs.id, hidden));
+  expect(await skipped()).toContain(trigger.id);
+  expect(ended(await s.workList(trigger.id, member))).toMatchObject({ state: "stopped" });
+  // That Job deleted, as retention does: nobody is told, a manager neither, whatever Jobs of the chain are left.
+  await s.context.db.delete(runs).where(eq(runs.id, hidden));
+  expect(ended(await s.workList(trigger.id, s.context))).toBeUndefined();
+  expect(await skipped()).not.toContain(trigger.id);
+});
+
+test("a decline whose checkpoint's Job was deleted before the list read it is told to nobody, and its Audit row to no Job", async () => {
+  const s = await setup(1);
+  const trigger = await s.list();
+  const row = await s.create("Lead", 1);
+  await s.scheduler.tick();
+  const [first] = await s.context.db.select({ id: runs.id, rootId: runs.rootId }).from(runs).where(eq(runs.triggerId, trigger.id));
+  await s.end(first!.id);
+  const other = await call(router.agents.create, { name: "Writer", harnessId: s.harness.id, systemPrompt: "", bundles: ["data"] }, { context: s.context });
+  await s.context.db.update(runs).set({ agentId: other.id }).where(eq(runs.id, first!.id));
+  await s.jobWrite(first!.id, row.id, { [s.priority.id]: 9 }, { rootId: first!.rootId });
+  const hidden = newId("run");
+  await s.context.db.insert(runs).values({
+    ...{ id: hidden, workspaceId: s.context.workspaceId, ownerId: s.context.ownerId, rootId: first!.rootId },
+    ...{ source: "agent" as const, agentId: other.id, version: 1, status: "failed" as const, managersOnly: true },
+  });
+  await declineAt(s, first!.rootId!, hidden);
+  // Deleted, with its Approval, before any pick: the stop still names it, so the rest of the chain tells nothing.
+  await s.context.db.delete(runs).where(eq(runs.id, hidden));
+  expect(await s.scheduler.tick()).toEqual([]);
+  expect(await s.stateOf(trigger.id, row.id)).toBe("stopped");
+  const list = await s.workList(trigger.id, s.context);
+  expect(list.on && list.ended.find((r) => r.rowId === row.id)).toBeUndefined();
+  const [skip] = await s.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.action, "job.skipped"), eq(audit.resourceId, trigger.id)));
+  expect(skip).toMatchObject({ jobId: hidden });
+});
+
+test("a decline is told only to who may read the Job whose write it was too, in the list and the Audit; with no checkpoint Job kept, to nobody, its Audit row to no Job", async () => {
+  const s = await setup(1);
+  const trigger = await s.list();
+  const row = await s.create("Lead", 1);
+  await s.scheduler.tick();
+  const [first] = await s.context.db.select({ id: runs.id, rootId: runs.rootId }).from(runs).where(eq(runs.triggerId, trigger.id));
+  await s.end(first!.id);
+  // A managers-only Job writes the row; a workspace Job of the same chain reaches the checkpoint, declined.
+  const other = await call(router.agents.create, { name: "Writer", harnessId: s.harness.id, systemPrompt: "", bundles: ["data"] }, { context: s.context });
+  await s.context.db.update(runs).set({ agentId: other.id, managersOnly: true }).where(eq(runs.id, first!.id));
+  await s.jobWrite(first!.id, row.id, { [s.priority.id]: 9 }, { rootId: first!.rootId });
+  const open = newId("run");
+  await s.context.db.insert(runs).values({
+    ...{ id: open, workspaceId: s.context.workspaceId, ownerId: s.context.ownerId, rootId: first!.rootId },
+    ...{ source: "agent" as const, agentId: s.agent.id, version: 1, status: "failed" as const },
+  });
+  await declineAt(s, first!.rootId!, open);
+  expect(await s.scheduler.tick()).toEqual([]);
+  const ended = (list: Awaited<ReturnType<typeof s.workList>>) => list.on && list.ended.find((r) => r.rowId === row.id);
+  const member = await personContext(s.context, "member", "member");
+  expect(ended(await s.workList(trigger.id, member))).toBeUndefined();
+  await expect(call(router.triggers.takeAgain, { id: trigger.id, rowId: row.id }, { context: member })).rejects.toMatchObject({ code: "CONFLICT" });
+  expect(ended(await s.workList(trigger.id, s.context))).toMatchObject({ state: "stopped", takenAt: null });
+  // The Audit as the list: a Job that may read the checkpoint's Job but not the writer's reads no row, then reads it.
+  const skipped = await skippedAsJob(s);
+  expect(await skipped()).not.toContain(trigger.id);
+  await s.context.db.update(runs).set({ managersOnly: false }).where(eq(runs.id, first!.id));
+  expect(await skipped()).toContain(trigger.id);
+  // The writer's agent made private to its owner: another manager's Audit has no row naming its Job.
+  const manager = await personContext(s.context, "manager", "manager");
+  const managerSkips = async () =>
+    (await call(router.audit.list, { action: "job.skipped" }, { context: manager })).rows.filter((r) => r.resourceId === trigger.id).length;
+  expect(await managerSkips()).toBe(1);
+  await s.context.db.update(agents).set({ access: "private" }).where(eq(agents.id, other.id));
+  expect(await managerSkips()).toBe(0);
+  await s.context.db.update(agents).set({ access: "workspace" }).where(eq(agents.id, other.id));
+  await s.context.db.update(runs).set({ managersOnly: true }).where(eq(runs.id, first!.id));
+  await s.end(skipped.job);
+  // A root stopped with no checkpoint Job kept (before it was): stopped all the same, told to nobody, its Audit row naming no Job.
+  await s.context.db.delete(takeRows).where(eq(takeRows.rowId, row.id));
+  await s.context.db.delete(audit).where(eq(audit.action, "job.skipped"));
+  await s.context.db.update(roots).set({ declinedJobId: null }).where(eq(roots.id, first!.rootId!));
+  expect(await s.scheduler.tick()).toEqual([]);
+  expect(await s.stateOf(trigger.id, row.id)).toBe("stopped");
+  expect(ended(await s.workList(trigger.id, s.context))).toBeUndefined();
+  const [skip] = await s.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.action, "job.skipped"), eq(audit.resourceId, trigger.id)));
+  expect(skip!.jobId).toMatch(/^run_/);
+  expect(await s.context.db.select({ id: runs.id }).from(runs).where(eq(runs.id, skip!.jobId!))).toEqual([]);
+  // The writer's agent deleted (its Jobs kept, their agent cleared): whether it was private can't be read, so no one reads the row.
+  expect(await managerSkips()).toBe(1);
+  // A workflow's run has no agent and is no deleted agent's: the row stays read.
+  await s.context.db.update(runs).set({ source: "workflow", agentId: null }).where(eq(runs.id, first!.id));
+  expect(await managerSkips()).toBe(1);
+  await s.context.db.update(runs).set({ source: "agent", agentId: other.id }).where(eq(runs.id, first!.id));
+  await s.context.db.delete(agents).where(eq(agents.id, other.id));
+  expect(await managerSkips()).toBe(0);
 });
 
 test("the best of three lists, two on one priority column, doesn't turn on the order they're read", () => {
@@ -683,7 +907,7 @@ test("a row's latest change declined since it was listed: its values carry decli
   // Another Job's write of the row, its chain declined and its change matched as the decline does (`stopRoot`).
   const other = await call(router.agents.create, { name: "Writer", harnessId: s.harness.id, systemPrompt: "", bundles: ["data"] }, { context: s.context });
   await s.context.db.update(runs).set({ agentId: other.id }).where(eq(runs.id, first!.id));
-  await s.context.db.update(roots).set({ state: "stopped" }).where(eq(roots.id, first!.rootId!));
+  await declineAt(s, first!.rootId!, first!.id);
   await s.update(row.id, { [s.priority.id]: 2 });
   await s.jobWrite(first!.id, row.id, { [s.priority.id]: 3 }, { rootId: first!.rootId });
   expect(await s.scheduler.tick()).toEqual([]);

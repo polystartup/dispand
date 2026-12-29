@@ -61,6 +61,19 @@ test("the list shows waiting rows in the pick's order, the taken one, and why th
   expect(JSON.stringify(after)).not.toMatch(/run_/);
 });
 
+test("each row listed is named by the server as its table names it; a row with nothing in its first field has no name", async () => {
+  const s = await setup();
+  const [low, high, mid] = s.rows;
+  const tableId = (s.trigger.config as { tableId: string }).tableId;
+  const blank = await call(router.rows.create, { tableId, values: {} }, { context: s.context });
+  const list = await call(router.triggers.workList, { id: s.trigger.id }, { context: s.context });
+  if (!list.on) throw new Error("not a list");
+  expect(list.waiting.map((w) => w.rowId)).toContain(blank.id);
+  expect(list.labels).toEqual({ [low!.id]: "Low", [high!.id]: "High", [mid!.id]: "Mid" });
+  // The longest wait of the whole list, as old as its oldest row's.
+  expect(list.oldest?.getTime()).toBe(Math.min(...list.waiting.map((w) => w.waitingSince.getTime())));
+});
+
 test("a row whose Job ended is listed as ended; behind a step queued on the runner the list says other work goes first", async () => {
   const s = await setup();
   const [low, high, mid] = s.rows;

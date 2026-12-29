@@ -1,6 +1,6 @@
 import { and, count, eq, inArray, isNull, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { harnesses, runners, stepRuns, subscriptionEnrollments, tools, type Placement } from "../db/schema.ts";
+import { harnesses, modelPrices, runners, stepRuns, subscriptionEnrollments, tools, type Placement } from "../db/schema.ts";
 import { credentialProblem } from "../engine/problems.ts";
 import type { RunRow, StepRow } from "../engine/views.ts";
 import type { Effort } from "../harnesses/model.ts";
@@ -241,11 +241,19 @@ async function factsOf(
   const bound = await boundTools(db, run.workspaceId, toolIds);
   // Only a Job's (`resolveRule`): a preview is of work started by hand, which somebody waits for.
   const unattended = job === null ? true : job ? await nobodyWaits(db, job) : false;
+  // What each endpoint charges nothing for, by model: a budget holds none of those (`matches`), as at its start (`availableNow`).
+  const ids = rows.map((r) => r.h.id);
+  const priced =
+    held && ids.length
+      ? await db
+          .select({ harnessId: modelPrices.harnessId, model: modelPrices.model })
+          .from(modelPrices)
+          .where(and(inArray(modelPrices.harnessId, ids), eq(modelPrices.free, true)))
+      : [];
   const facts: HarnessFacts[] = [];
   for (const { h, runner } of rows) {
     if (h.type !== "cloud" && (!runner || !h.permissionMode)) continue;
     if (missingOn(bound, h.runnerId).length) continue;
-    if (rule.effort && h.kind === "openai-compatible") continue;
     facts.push({
       id: h.id,
       name: h.name,
@@ -258,7 +266,8 @@ async function factsOf(
       free: free ? await free(h.id) : (await workingOn(db, h.id)) < h.maxWorking,
       // A cloud harness is the workspace's own credential; a CLI's needs its runner's model key for its provider.
       key: !runner || !(await credentialProblem(db, h.kind, runner, { kind: "workspace" })),
-      held: held && !(await chargesNothing(db, h.id, h.model)),
+      held,
+      freeModels: priced.filter((f) => f.harnessId === h.id).map((f) => f.model),
       loginHeld: unattended && !!runner && !!loginHold(runner, h.kind),
       // With a Job's id only (`resolveRule`): neither a preview nor a trigger's gate (`ruleHeld`) reads a plan limit.
       enrollment: runner && enrollments ? await enrollmentOf(db, run, h.kind, runner.id, job) : null,

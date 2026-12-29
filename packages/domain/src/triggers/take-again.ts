@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, eq, exists } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { refuseChange, triggerTables } from "../data/managers-only.ts";
 import { Filter } from "../data/query.ts";
@@ -10,6 +10,7 @@ import { message } from "../messages/index.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
 import { readableRun } from "../workspace/access.ts";
 import { holdTrigger, recordTrigger } from "./procedures.ts";
+import { shownEntry } from "./work-list.ts";
 
 /**
  * Puts a row of a Take next trigger's list whose Job failed or was stopped back on it, waiting from now, without a pretend
@@ -35,18 +36,14 @@ export const takeAgain = memberProcedure
                   eq(takeRows.triggerId, row.id),
                   eq(takeRows.rowId, input.rowId),
                   eq(takeRows.tableId, config.tableId),
-                  exists(
-                    tx
-                      .select({ id: runs.id })
-                      .from(runs)
-                      .where(and(eq(runs.id, takeRows.runId), readableRun({ db: tx, job: context.job, ownerId: context.actorId }))),
-                  ),
+                  // As the work list shows it.
+                  shownEntry(tx, readableRun({ db: tx, job: context.job, ownerId: context.actorId }), row.agentId),
                 ),
               )
           : [];
       if (!shown) throw new ORPCError("CONFLICT", message("triggers.notEnded"));
       // Its Job run again already (`rerunJob`, under this lock too): the row is retried once, never by both.
-      const [again] = await tx.select({ id: runs.id }).from(runs).where(eq(runs.rerunOf, shown.runId!));
+      const [again] = shown.runId ? await tx.select({ id: runs.id }).from(runs).where(eq(runs.rerunOf, shown.runId)) : [];
       if (again) throw new ORPCError("CONFLICT", message("jobs.rerunDone"));
       if (!(await putBack(tx, row.id, input.rowId))) throw new ORPCError("CONFLICT", message("triggers.notEnded"));
       await recordTrigger(tx, context, "trigger.takenAgain", row, { items: 1 });

@@ -286,6 +286,8 @@ export const AuditDetails = z
     consultedJobId: id,
     /** The failed Job a Job runs again (`job.rerun`). */
     rerunOfJobId: id,
+    /** The Job whose write a declined Take next row was (`job.skipped`): a Job reads the row only if it may read that one. */
+    writerJobId: id,
     /** A note a Job left its person (`platform.call` of `notes_leave`, `note.read`). */
     noteId: id,
     /** The Approvals a person answered in one go: the same id on each one's `question.answered`. */

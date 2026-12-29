@@ -26,12 +26,13 @@ import { newId } from "../ids.ts";
 import { errorCode } from "../log.ts";
 import { notHeld } from "../workspace/gate.ts";
 import { tableScope } from "../platform/rights.ts";
-import type { Candidate as Matched, ModelRule } from "../models/match.ts";
+import { type Candidate as Matched, type HarnessFacts, mayMatch, ModelRule } from "../models/match.ts";
 import { availableNow, ruleCandidates } from "../models/resolve.ts";
 import { placementFor, type RunFacts } from "../runners/grants.ts";
 import { spentBudgets, triggerHold } from "../spending/trigger-hold.ts";
 import { meter, spanEvent } from "../telemetry/index.ts";
-import { standing, stands } from "../triggers/access.ts";
+import { recordAudit } from "../audit/record.ts";
+import { recordedName, standing, stands } from "../triggers/access.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import { EngineError, STOPPED } from "./errors.ts";
 import { eventOutputs } from "./job-def.ts";
@@ -81,6 +82,9 @@ const takenNow = sql`(${takeRows.state} = 'taken' and exists (select 1 from ${ru
 const waits = (agentId: string) =>
   sql`(${takeRows.state} = 'waiting' or (not coalesce(${takenNow}, false)
     and exists (select 1 from ${events} e where ${sinceDecision(agentId)})))`;
+
+/** Whether a list's entry's row waits on it now, by the pick's own rule (`waits`): its row joined, as `rowsTable`. */
+export const waitsNow = waits;
 
 /** Since when it waits: put back by hand, since then; otherwise since its first change after its last decision. */
 const waitingSinceOf = (agentId: string) =>
@@ -150,7 +154,7 @@ export async function dropTakeWaiting(tx: Tx, trigger: ListOf, workspaceId: stri
       )
       .onConflictDoUpdate({
         target: [takeRows.triggerId, takeRows.rowId],
-        set: { state: "stopped", version: sql`excluded.version`, waitingSince: sql`now()`, runId: null },
+        set: { state: "stopped", version: sql`excluded.version`, waitingSince: sql`now()`, runId: null, eventId: null, takenAt: null, declinedJobId: null },
         setWhere: sql`not ${takenNow}`,
       })
       .returning({ rowId: takeRows.rowId });
@@ -164,7 +168,15 @@ export async function takeAgain(tx: Tx, triggerId: string, rowId: string): Promi
   const back = await tx
     .update(takeRows)
     .set({ state: "waiting", waitingSince: sql`now()` })
-    .where(and(eq(takeRows.triggerId, triggerId), eq(takeRows.rowId, rowId), inArray(takeRows.state, ["failed", "stopped"])))
+    // A row deleted since is not put back: nothing would take it, and the list would keep offering it.
+    .where(
+      and(
+        eq(takeRows.triggerId, triggerId),
+        eq(takeRows.rowId, rowId),
+        inArray(takeRows.state, ["failed", "stopped"]),
+        sql`exists (select 1 from ${rowsTable} where ${rowsTable.id} = ${takeRows.rowId})`,
+      ),
+    )
     .returning({ rowId: takeRows.rowId });
   return back.length > 0;
 }
@@ -296,6 +308,32 @@ export type Waiting = { rowId: string; waitingSince: Date; rank: number | null }
  * waiting, then the row id. The one ordering the pick and the shown list both read. Null when its conditions no longer
  * fit its table.
  */
+/**
+ * A row whose latest change's chain is paused waits for its Approval, and holds no place in the pick; so does one holding a
+ * value a paused Job wrote: passed over at each pick, it would keep the rows behind it waiting.
+ */
+function unpaused(tableId: string): SQL {
+  return and(
+    sql`coalesce((select r.state from ${events} e left join ${runs} w on w.id = e.actor_run_id
+      join ${roots} r on r.id = coalesce(e.root_id, w.root_id)
+      where e.table_id = ${tableId} and e.row_id = ${rowsTable.id}
+      order by e.row_version desc nulls last, e.created_at desc, e.id desc limit 1), '') <> 'paused'`,
+    sql`not ${carriesChain(tableId, sql`${rowsTable.id}`, "paused")}`,
+  )!;
+}
+
+/** Since when the longest-waiting row of a list's order (`waitingInOrder`) has waited, all its rows counted: none without any. */
+export async function oldestWaiting(db: Db | Tx, trigger: ListOf): Promise<Date | null> {
+  const of = await waitingWhere(db, trigger);
+  if (!of) return null;
+  const [row] = await db
+    .select({ oldest: sql<Date | null>`min(${waitingSinceOf(trigger.agentId)})` })
+    .from(rowsTable)
+    .leftJoin(takeRows, entryOn(trigger.id))
+    .where(and(of.where, unpaused(of.tableId)));
+  return row?.oldest ? new Date(row.oldest) : null;
+}
+
 export async function waitingInOrder(
   tx: Db | Tx,
   trigger: ListOf,
@@ -318,13 +356,7 @@ export async function waitingInOrder(
         of.where,
         // The pick passes over a row with a change still to match; the shown list keeps its place.
         settledOnly ? settled(of.tableId, rowId) : undefined,
-        // A row whose latest change's chain is paused waits for its Approval, and holds no place in the pick; so does one
-        // holding a value a paused Job wrote: passed over at each pick, it would keep the rows behind it waiting.
-        sql`coalesce((select r.state from ${events} e left join ${runs} w on w.id = e.actor_run_id
-          join ${roots} r on r.id = coalesce(e.root_id, w.root_id)
-          where e.table_id = ${of.tableId} and e.row_id = ${rowsTable.id}
-          order by e.row_version desc nulls last, e.created_at desc, e.id desc limit 1), '') <> 'paused'`,
-        sql`not ${carriesChain(of.tableId, rowId, "paused")}`,
+        unpaused(of.tableId),
         skip.length
           ? sql`${rowsTable.id} not in (${sql.join(
               skip.map((id) => sql`${id}`),
@@ -451,7 +483,8 @@ async function placesOf(
     : sql`null`;
   // One row whatever: a harness gone since it was read has no place.
   const result = await tx.execute(sql`
-    select p.*, case when p.queued > 0 then 0 else p."maxWorking" - p.working - p.starting - p.fresh end as free from (select
+    select
+      h.id, h.kind, h.permission_mode as "permissionMode", h.model,
       coalesce(h.max_working, 0) as "maxWorking",
       (select count(*) from ${stepRuns} where ${stepRuns.harnessId} = h.id and ${stepRuns.working})::int as working,
       -- A rule step queued on several harnesses names only its first in harness_id: it waits here too (slots.ts, hand).
@@ -463,19 +496,35 @@ async function placesOf(
           and s.status = 'pending' and not s.working and s.queued_at is null)
         -- A root paused for an Approval doesn't start its step until approved (\`rootGoing\`): it holds no place meanwhile.
         and not exists (select 1 from ${runs} r join ${roots} o on o.id = r.root_id where r.id = t.run_id and o.state <> 'going'))::int as starting,
-      -- A rule Job not placed yet (its step not pinned) may start on any harness of its workspace: it holds a place on each this tick.
-      (select count(distinct s.run_id) from ${stepRuns} s join ${runs} r on r.id = s.run_id where s.run_id in (${made}) and s.harness_id is not null
-        and (s.harness_id = h.id or (s.matched is null and r.snapshot ? 'modelRule' and r.workspace_id = h.workspace_id)))::int as fresh
-    from (select 1) one left join ${harnesses} h on h.id = ${harnessId}) p`);
-  const row = (result as unknown as { rows: Record<"maxWorking" | "working" | "queued" | "starting" | "fresh" | "free", number>[] }).rows[0]!;
-  return {
-    maxWorking: Number(row.maxWorking),
-    working: Number(row.working),
-    queued: Number(row.queued),
-    starting: Number(row.starting),
-    fresh: Number(row.fresh),
-    free: Number(row.free),
-  };
+      -- A Job made this tick for this harness (a workflow's step has no snapshot: fixed).
+      (select count(distinct s.run_id) from ${stepRuns} s join ${runs} r on r.id = s.run_id where s.run_id in (${made}) and s.harness_id = h.id
+        and not (s.matched is null and coalesce(r.snapshot ? 'modelRule', false)))::int as fixed,
+      -- A rule Job not placed yet (its step not pinned) may start on any harness of its workspace its rule could match: the rules, read below.
+      (select coalesce(jsonb_agg(r.snapshot -> 'modelRule'), '[]') from ${runs} r where r.id in (${made}) and r.workspace_id = h.workspace_id
+        and r.snapshot ? 'modelRule' and exists (select 1 from ${stepRuns} s where s.run_id = r.id and s.harness_id is not null and s.matched is null)) as rules
+    from (select 1) one left join ${harnesses} h on h.id = ${harnessId}`);
+  const row = (
+    result as unknown as {
+      rows: (Record<"maxWorking" | "working" | "queued" | "starting" | "fixed", number> & {
+        id: string | null;
+        kind: HarnessFacts["kind"];
+        permissionMode: string | null;
+        model: string | null;
+        rules: unknown[];
+      })[];
+    }
+  ).rows[0]!;
+  const harness = { id: row.id ?? "", kind: row.kind, bypass: row.permissionMode === "bypassPermissions", model: row.model };
+  // shortcut: a rule this server can't read holds a place everywhere, as before it was read; reading it strictly would free a place it may take.
+  // A harness gone has no rules (none of its workspace): nothing is counted.
+  const fresh =
+    Number(row.fixed) +
+    row.rules.filter((r) => {
+      const rule = ModelRule.safeParse(r);
+      return !rule.success || mayMatch(rule.data, harness);
+    }).length;
+  const [maxWorking, working, queued, starting] = [Number(row.maxWorking), Number(row.working), Number(row.queued), Number(row.starting)];
+  return { maxWorking, working, queued, starting, fresh, free: queued > 0 ? 0 : maxWorking - working - starting - fresh };
 }
 
 /** The Job a rule list would make now, as its placement and plan limits read it (`ruleCandidates`, `triggerHold`). */
@@ -697,15 +746,16 @@ async function takeOne(
   const rowId = sql`${task.rowId}`;
   // The row's version before its chain is checked: a decline is recorded at it, so a change made meanwhile (a person
   // replacing the declined values, say) is above it and puts the row back for the next pick to check again.
-  const [checked] = await tx.select({ version: rowsTable.version }).from(rowsTable).where(eq(rowsTable.id, task.rowId));
+  const [checked] = await tx
+    .select({ version: rowsTable.version, workspaceId: tables.workspaceId })
+    .from(rowsTable)
+    .innerJoin(tables, eq(tables.id, rowsTable.tableId))
+    .where(eq(rowsTable.id, task.rowId));
   if (!checked) return "row";
   // Under the trigger's lock, as a claim is (roots, then the trigger): one switched off Take next, off, or to another table
   // since the pick read it gets no decision of the list it was, which would hide the row once it is a list again.
-  const decline = async () => {
-    const [current] = await tx.select().from(triggers).where(eq(triggers.id, trigger.id)).for("no key update", { skipLocked: true });
-    if (!current?.enabled || !takes(current) || current.config.kind !== "primitive" || current.config.tableId !== task.tableId) return;
-    await decide(tx, current, task, { state: "stopped", version: checked.version });
-  };
+  // A row stopped by a declined chain: recorded at its version, and in the Audit as a firing that ends with no Job, by the change.
+  const decline = (eventId: string, rootId: string) => declineRow(tx, trigger.id, task, { ...checked, eventId, rootId });
   // The row's latest change, every one matched (`settled`): its values are the Job's, so its chain is the one checked.
   const [event] = await tx
     .select()
@@ -733,21 +783,22 @@ async function takeOne(
     const root = await lockRoot(tx, rootId, { skipLocked: true });
     if (!root || root.state === "paused") return "row";
     if (root.state === "stopped") {
-      await decline();
+      await decline(event.id, rootId);
       return "row";
     }
   }
   // The Job gets the whole row, so every value in it is checked, not just the latest change's: the root of each Job whose
   // write is still in the row is locked, as the latest change's is, so none pauses or is declined until this transaction
   // ends. One declined stops the row; one paused, or locked by a checkpoint's answer under way, makes it wait.
-  const found = await tx.execute(sql`select distinct d.root_id as id from ${events} d
+  // Each root with its latest change on the row: a declined one stops the row for that change, not the row's latest.
+  const found = await tx.execute(sql`select distinct on (d.root_id) d.root_id as id, d.id as "eventId" from ${events} d
     where d.table_id = ${task.tableId} and d.row_id = ${rowId} and d.actor_run_id is not null and d.root_id is not null
-      and d.root_id <> ${rootId} and ${stillIn} order by d.root_id`);
-  for (const { id } of (found as unknown as { rows: { id: string }[] }).rows) {
+      and d.root_id <> ${rootId} and ${stillIn} order by d.root_id, d.row_version desc`);
+  for (const { id, eventId } of (found as unknown as { rows: { id: string; eventId: string }[] }).rows) {
     const root = await lockRoot(tx, id, { skipLocked: true });
     if (!root || root.state === "paused") return "row";
     if (root.state === "stopped") {
-      await decline();
+      await decline(eventId, id);
       return "row";
     }
   }
@@ -884,12 +935,83 @@ async function pinStep(sp: Tx, runId: string, connection: Connection, rule: Mode
   await sp.update(stepRuns).set({ matched, placement, harnessId: connection.harnessId }).where(eq(stepRuns.id, step.id));
 }
 
+/**
+ * Records a row stopped by a declined chain, and in the Audit as a firing that ends with no Job (`job.skipped`), under its
+ * trigger's lock as a claim is: one switched off Take next, off, to another table or held since the pick read it, or whose
+ * row was dropped, decided or no longer matches its conditions meanwhile, gets no decision.
+ */
+async function declineRow(
+  tx: Tx,
+  triggerId: string,
+  task: Pick<Task, "tableId" | "rowId">,
+  { version, workspaceId, eventId, rootId }: { version: number; workspaceId: string; eventId: string; rootId: string },
+): Promise<void> {
+  const [current] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
+  if (!current?.enabled || !takes(current) || current.heldAt) return;
+  const of = await waitingWhere(tx, current);
+  if (!of || of.tableId !== task.tableId) return;
+  const [waiting] = await tx
+    .select({ id: rowsTable.id })
+    .from(rowsTable)
+    .leftJoin(takeRows, entryOn(current.id))
+    .where(and(eq(rowsTable.id, task.rowId), of.where));
+  if (!waiting) return;
+  const jobId = await checkpointJob(tx, rootId);
+  const [event] = await tx
+    .select({ writerJobId: sql<string | null>`${events.actor}->>'runId'` })
+    .from(events)
+    .where(eq(events.id, eventId));
+  await decide(tx, current, task, { state: "stopped", version, eventId, declinedJobId: jobId }, workspaceId);
+  await declined(tx, current, { workspaceId, tableId: task.tableId, eventId, jobId, writerJobId: event?.writerJobId ?? null });
+}
+
+/** The Job a stopped root's declined checkpoint was asked on (`settleRoot`): none (a root stopped another way), a decline tells nobody. */
+async function checkpointJob(tx: Tx, rootId: string): Promise<string | null> {
+  const [root] = await tx.select({ declinedJobId: roots.declinedJobId }).from(roots).where(eq(roots.id, rootId));
+  return root?.declinedJobId ?? null;
+}
+
+async function declined(
+  tx: Tx,
+  trigger: TriggerRow,
+  {
+    workspaceId,
+    tableId,
+    eventId,
+    jobId,
+    writerJobId,
+  }: { workspaceId: string; tableId: string; eventId: string; jobId: string | null; writerJobId: string | null },
+): Promise<void> {
+  await recordAudit(tx, {
+    workspaceId,
+    // The Job whose checkpoint was declined: a Job reads this row only if it may read that one (`readableRows`). None known
+    // (a root stopped before it was kept), an id of no Job: a person reads the row, no Job does.
+    jobId: jobId ?? newId("run"),
+    ownerId: trigger.ownerId,
+    actor: { type: "agent", agentId: trigger.agentId },
+    action: "job.skipped",
+    resource: { type: "trigger", id: trigger.id },
+    result: "ok",
+    // The Job whose write it was too (`writerJobId`), as the work list does (`shownEntry`): a Job that may not read it reads no row.
+    details: {
+      triggerId: trigger.id,
+      triggerName: recordedName(trigger),
+      agentId: trigger.agentId,
+      tableId,
+      firing: "take",
+      reason: "stopped",
+      eventId,
+      ...(writerJobId ? { writerJobId } : {}),
+    },
+  });
+}
+
 /** Writes the list's decision on a row (its trigger locked, a row taken now left as it is). */
 async function decide(
   tx: Tx,
   trigger: Pick<TriggerRow, "id">,
   task: Pick<Task, "tableId" | "rowId">,
-  decision: { state: "taken" | "stopped"; version: number; eventId?: string; takenAt?: Date },
+  decision: { state: "taken" | "stopped"; version: number; eventId?: string; takenAt?: Date; declinedJobId?: string | null },
   workspaceId?: string,
 ): Promise<void> {
   const ws = workspaceId ?? (await tx.select({ workspaceId: tables.workspaceId }).from(tables).where(eq(tables.id, task.tableId)))[0]?.workspaceId;
@@ -906,6 +1028,7 @@ async function decide(
         eventId: decision.eventId ?? null,
         runId: null,
         takenAt: decision.takenAt ?? null,
+        declinedJobId: decision.declinedJobId ?? null,
       },
       setWhere: sql`not ${takenNow}`,
     });

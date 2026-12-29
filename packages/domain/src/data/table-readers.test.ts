@@ -77,6 +77,7 @@ const CHECKED = [
   "search/resources.ts",
   "triggers/procedures.ts",
   "triggers/take-again.ts",
+  "triggers/work-list.ts",
 ];
 
 const EXCUSED: Record<string, string> = {

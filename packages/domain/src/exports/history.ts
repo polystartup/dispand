@@ -96,7 +96,7 @@ const DETAIL: Record<string, Kind[]> = {
     enrollmentId: ["enrollments"],
     setupStepId: ["setupSteps"],
   },
-  ...{ rerunOfJobId: ["jobs"], noteId: ["notes"], attachmentId: ["files"] },
+  ...{ rerunOfJobId: ["jobs"], writerJobId: ["jobs"], noteId: ["notes"], attachmentId: ["files"] },
   ...{ elementId: ["agents", "tools", "triggers", "tables", "skills"], to: ["people"], from: ["people"] },
   ...{ addedUserIds: ["people"], removedUserIds: ["people"] },
 };
@@ -340,6 +340,7 @@ function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs" | "cases"> {
       id: named("roots", r.id),
       ownerId: its("people", r.ownerId),
       jobId: nameOrNull("jobs", r.runId),
+      declinedJobId: nameOrNull("jobs", r.declinedJobId),
       createdAt: r.createdAt,
     })),
     jobs: each(

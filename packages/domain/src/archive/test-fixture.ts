@@ -505,7 +505,16 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
   takes: [
     {
       ...{ id: "tk1", triggerId: "tr3", tableId: "t1", rowId: "r1", state: "done", version: 7, waitingSince: T(6) },
-      ...{ eventId: "ch1", jobId: "j1", takenAt: T(5) },
+      ...{ eventId: "ch1", jobId: "j1", takenAt: T(5), declinedJobId: null },
+    },
+    // Declined chains' decisions: one by a Job in the copy, one by a Job gone from it.
+    {
+      ...{ id: "tk2", triggerId: "tr1", tableId: "t1", rowId: "r1", state: "stopped", version: 7, waitingSince: T(6) },
+      ...{ eventId: "ch1", jobId: null, takenAt: null, declinedJobId: "j1" },
+    },
+    {
+      ...{ id: "tk3", triggerId: "tr2", tableId: "t1", rowId: "r1", state: "stopped", version: 7, waitingSince: T(6) },
+      ...{ eventId: null, jobId: null, takenAt: null, declinedJobId: "x1" },
     },
   ],
   workflows: [
@@ -949,8 +958,11 @@ const HISTORY: Omit<History, InstallKind> = {
     { id: "v3", workflowId: "w1", version: 1, savedById: "p1", def: setup().workflows[1]!.def, createdAt: T(1) },
   ],
   roots: [
-    { id: "ro1", ownerId: "p2", kind: "chat", jobId: "j1", jobs: 3, countedFrom: 0, state: "going", dontAsk: false, createdAt: T(3) },
-    { id: "ro2", ownerId: null, kind: "event", jobId: "x1", jobs: 100, countedFrom: 0, state: "paused", dontAsk: false, createdAt: T(3) },
+    { id: "ro1", ownerId: "p2", kind: "chat", jobId: "j1", jobs: 3, countedFrom: 0, state: "going", dontAsk: false, declinedJobId: null, createdAt: T(3) },
+    { id: "ro2", ownerId: null, kind: "event", jobId: "x1", jobs: 100, countedFrom: 0, state: "paused", dontAsk: false, declinedJobId: null, createdAt: T(3) },
+    // Stopped by declined checkpoints: one asked on a Job in the copy, one on a Job gone from it.
+    { id: "ro3", ownerId: null, kind: "event", jobId: "j1", jobs: 2, countedFrom: 0, state: "stopped", dontAsk: false, declinedJobId: "j1", createdAt: T(3) },
+    { id: "ro4", ownerId: null, kind: "event", jobId: "x1", jobs: 2, countedFrom: 0, state: "stopped", dontAsk: false, declinedJobId: "x1", createdAt: T(3) },
   ],
   jobs: [
     job("j1", {
@@ -1596,6 +1608,7 @@ const HISTORY: Omit<History, InstallKind> = {
           enrollmentId: "en1",
           setupStepId: "ss1",
           rerunOfJobId: "j12",
+          writerJobId: "j3",
           noteId: "no1",
           attachmentId: "a3",
           elementId: "ag1",

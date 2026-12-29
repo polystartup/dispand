@@ -623,6 +623,8 @@ const TakeRecord = only({
   eventId: z.union([Id("events"), Id("changes")]).nullable(),
   jobId: Id("jobs").nullable(),
   takenAt: Time.nullable(),
+  /** A declined chain's decision: the Job whose checkpoint was declined; gone from the copy, a gone one, so told to nobody. */
+  declinedJobId: Named("jobs").nullable().optional(),
 });
 
 /** A change of a row that triggers still have to see: not `matched` with them yet, or waiting for the Job of some. */

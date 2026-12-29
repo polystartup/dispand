@@ -142,7 +142,7 @@ Any other fits a line. They are split rather than moved to files, as what a page
 | `triggers` | `tr1` | What starts an agent, on or off, with its times, the conditions a row must meet and what each Job must leave behind (`doneWhen`); since when it is on hold, by whom or by its own agent (`heldAt`, `heldById`, `heldByAgent`); and what its event list filtered, by event (`webhookFiltered`) |
 | `items` | `it1` | An item a poll saw, or a webhook's delivery |
 | `changes` | `ch1` | A change of a row that triggers still have to see |
-| `takes` | `tk1` | A Take next trigger's last decision on a row of its table, at the row's version then: a row its Job did is not taken again, wherever the workspace goes on, until it changes |
+| `takes` | `tk1` | A Take next trigger's last decision on a row of its table, at the row's version then: a row its Job did is not taken again, wherever the workspace goes on, until it changes. A decline names the Job it came from (`declinedJobId`); one not in the copy is a gone id, so the decline is shown to nobody |
 | `workflows` | `w1` | Its current version, and its schedule's times |
 | `pages` | `pg1` | A shared page: each approval's code and powers. The latest is the page. An import keeps each approval for exactly that code and those powers, so a move feels like nothing happened, and never widens it: a power this install doesn't know, or a value its rules refuse (`Powers`), refuses the file |
 | `memories` | `me1` | An entry of the workspace's memory, a table's or an agent's |
@@ -215,7 +215,7 @@ transcripts and setup steps, that is the only order there is.
 | `questions` | `qu1` | A question, an Approval, a consult or a notice about spending or a plugin's scan: asked of whom, about what, answered how |
 | `proposals`, `setupSteps`, `conflicts` | `pp1`, `ss1`, `cf1` | What an agent asked to change, with the notes of the setup it was made from (`setupNotes`, a manager's step's `notes`) and the hold each item was proposed over (`overHold`), what it asked its person to do, and a plugin's fields handed to Stem |
 | `releaseNotes` | `rl1` | What Stem found in a newer version of a plugin, once per version: what of the workspace uses what changed in it, and the Job that read it. The fixes it drafted are `proposals` with `notes`, for whom owns what they change |
-| `roots` | `ro1` | A root cause, its Jobs counted so far |
+| `roots` | `ro1` | A root cause, its Jobs counted so far; stopped by a declined checkpoint, the Job it was asked on (`declinedJobId`), a gone id when that Job isn't in the copy |
 | `fires`, `eventFires`, `polls` | `fi1`, `ef1`, `po1` | What a due time, an event or a poll did |
 | `events` | `ev1` | A change of a row that no trigger waits for, a question's or a Job's, with the agent whose Job wrote it (`agentId`, absent in an older archive). One that a trigger waits for is in `changes` |
 | `notes` | `no1` | What an agent told its Job's person without waiting for them, read or not. Once in an e-mail (`emailedAt`), never again |

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type HarnessFacts, matches, ModelRule } from "./match.ts";
+import { type HarnessFacts, matches, mayMatch, ModelRule } from "./match.ts";
 
 // The editor's example workspace: Codex on xyz and Claude Code on studio carry her enrolled subscription (studio is
 // busy), Codex on laptop has no enrollment of hers, and each provider has a cloud harness with a key.
@@ -79,4 +79,35 @@ test("a rule with no tag, or of a version this server doesn't know, is refused",
   expect(ModelRule.safeParse({ v: 1 }).success).toBe(false);
   expect(ModelRule.safeParse({ v: 2, class: ["frontier"] }).success).toBe(false);
   expect(ModelRule.safeParse({ v: 1, class: ["mega"] }).success).toBe(false);
+});
+
+test("a budget holds each model as its endpoint charges for it, not as it charges for the harness's default", () => {
+  // The default is paid and one tagged model is free: a spent budget holds the default, never the free one.
+  const oai = { ...harnesses[3]!, held: true, freeModels: ["gpt-6.1-terra"] };
+  expect(rows({ harness: ["h_oai"] }, [oai])).toEqual([
+    ["h_oai", "gpt-6.2-sol", "workspace", "budget"],
+    ["h_oai", "gpt-6.3-astra", "workspace", "budget"],
+    ["h_oai", "gpt-6.1-terra", "workspace", "ok"],
+    ["h_oai", "gpt-6-luna", "workspace", "budget"],
+  ]);
+  // The default is free and the others paid: only the default goes.
+  expect(rows({ harness: ["h_oai"] }, [{ ...oai, freeModels: ["gpt-6.2-sol"] }]).filter((r) => r[3] === "ok")).toEqual([
+    ["h_oai", "gpt-6.2-sol", "workspace", "ok"],
+  ]);
+});
+
+test("a rule only for subscriptions may run on a CLI alone: an API harness is never one", () => {
+  const any = rule({ class: ["frontier"] });
+  const own = rule({ class: ["frontier"], billing: ["user"] });
+  expect(harnesses.some((h) => h.kind === "openai" && mayMatch(any, h))).toBe(true);
+  expect(harnesses.filter((h) => mayMatch(own, h)).map((h) => h.id)).toEqual(
+    harnesses.filter((h) => (h.kind === "claude-code" || h.kind === "codex") && mayMatch(any, h)).map((h) => h.id),
+  );
+});
+
+test("a rule that names an effort level never runs on an OpenAI-compatible endpoint, named or not", () => {
+  const gw: HarnessFacts = { ...base, id: "h_gw", name: "Gateway", kind: "openai-compatible", key: true, model: "m" };
+  expect(mayMatch(rule({ harness: ["h_gw", "h_oai"] }), gw)).toBe(true);
+  expect(mayMatch(rule({ harness: ["h_gw", "h_oai"], effort: "high" }), gw)).toBe(false);
+  expect(rows({ harness: ["h_gw", "h_oai"], effort: "high" }, [...harnesses, gw]).map((r) => r[0])).not.toContain("h_gw");
 });
