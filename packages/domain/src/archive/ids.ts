@@ -117,7 +117,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     "approvals[].approvedById": "people",
   },
   memories: { ownerId: "people", tableId: "tables", agentId: "agents", "writtenBy.agentId": "agents" },
-  settings: { releaseNotesById: "people" },
+  settings: { releaseNotesById: "people", automationsHeldById: "people" },
   budgets: { agentId: "agents", triggerId: "triggers", setById: "people" },
   prices: { harnessId: "harnesses", setById: "people" },
   decisions: { agentId: "agents", toolId: "tools" },

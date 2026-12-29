@@ -2073,6 +2073,13 @@
       "when": 1798502107335,
       "tag": "0337_declined_job",
       "breakpoints": true
+    },
+    {
+      "idx": 296,
+      "version": "7",
+      "when": 1798505698184,
+      "tag": "0360_automations_hold",
+      "breakpoints": true
     }
   ]
 }

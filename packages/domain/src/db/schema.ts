@@ -164,6 +164,9 @@ export const workspaces = pgTable("workspaces", {
   readyingAt: timestamp("readying_at", { withTimezone: true }),
   // When it was last exported to move (`exports/start.ts`), which is why it is held; null once released.
   exportedAt: timestamp("exported_at", { withTimezone: true }),
+  // Since when its automations are on hold, and who put them there: only work nobody starts waits (`automationsHeld` in `engine/discovery.ts`); null while they aren't.
+  automationsHeldAt: timestamp("automations_held_at", { withTimezone: true }),
+  automationsHeldBy: text("automations_held_by").references(() => user.id, { onDelete: "set null" }),
 });
 
 /** The roles a person is given in a workspace; `reader` ("Read-only") opens tables and built pages and does nothing else (`workspace/authorize.ts`). */
@@ -1338,7 +1341,8 @@ export const triggers = pgTable(
     // What each Job must leave behind (`engine/done-when.ts`); a Job keeps the copy it started with in its run's trigger.
     doneWhen: jsonb("done_when").$type<DoneWhen>(),
     // Set for schedules, with the meaning they have on `schedules`. For a poll: when the next poll
-    // is due, and when its baseline was recorded (null: the next poll is its baseline).
+    // is due, and when its baseline was recorded (null: the next poll is its baseline). For a table
+    // change: when it began watching, by the database's clock (null: before this was kept, so any change).
     nextFireAt: timestamp("next_fire_at", { withTimezone: true }),
     lastCheckedAt: timestamp("last_checked_at", { withTimezone: true }),
     // A poll walking its tool's continuation: where the walk is (null between walks).

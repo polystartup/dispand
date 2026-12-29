@@ -622,6 +622,23 @@ test("on hold, a list's waiting rows are what waits: counted, dropped with an Au
   expect(await s.namesOf(await s.scheduler.tick())).toEqual(["C"]);
 });
 
+test("with every automation of the workspace on hold, a list takes nothing and says held; released, it goes on", async () => {
+  const s = await setup(1);
+  const trigger = await s.list();
+  await s.create("Low", 1);
+  await s.create("High", 3);
+  const first = await s.scheduler.tick();
+  expect(await s.namesOf(first)).toEqual(["High"]);
+  await s.end(first[0]!);
+  await call(router.workspace.holdAutomations, undefined, { context: s.context });
+  expect(await s.scheduler.tick()).toEqual([]);
+  expect(await s.context.db.select({ outcome: takeDecisions.outcome }).from(takeDecisions).where(eq(takeDecisions.triggerId, trigger.id))).toEqual([
+    { outcome: "held" },
+  ]);
+  await call(router.workspace.releaseAutomations, undefined, { context: s.context });
+  expect(await s.namesOf(await s.scheduler.tick())).toEqual(["Low"]);
+});
+
 test("two lists taking one person's change put their Jobs on one chain: stopping it stops both", async () => {
   const s = await setup(2);
   await s.list({ priorityFieldId: s.priority.id }, undefined);

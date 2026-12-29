@@ -15,9 +15,11 @@ import {
   revokeInvitation,
 } from "./invitations.ts";
 import { lifecycle } from "./lifecycle.ts";
+import { automations, automationsHold } from "./automations.ts";
 import { contacts, managed, mine, people, removePerson } from "./people.ts";
 import { reviewSignals } from "../assistant/review.ts";
 import { readying } from "./readying.ts";
+import { triggerReader } from "../triggers/access.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { strictPermissionsOf } from "../agents/tool-ask.ts";
 import { agents, heldDeliveries, organizations, triggers, workspaces, workspaceSettings } from "../db/schema.ts";
@@ -147,7 +149,7 @@ const setStrictPermissions = managerProcedure.input(z.object({ strict: z.boolean
   return { strict };
 });
 
-/** Whether the workspace is held (`workspace/gate.ts`), since which export when it was exported to move, or gets ready to be held (`workspace/readying.ts`): what every page of it says at its top. `late`: how many webhook deliveries its file lacks, which came since. */
+/** Whether the workspace is held (`workspace/gate.ts`), since which export when it was exported to move, or gets ready to be held (`workspace/readying.ts`), and whether its automations are on hold, with what waits: what every page of it says at its top. `late`: how many webhook deliveries its file lacks, which came since. */
 const held = memberProcedure.handler(async ({ context }) => {
   const [row] = await context.db
     .select({ heldAt: workspaces.heldAt, exportedAt: workspaces.exportedAt, readying: sql<boolean>`${readying(workspaces.id)}` })
@@ -163,7 +165,13 @@ const held = memberProcedure.handler(async ({ context }) => {
         .innerJoin(agents, eq(agents.id, triggers.agentId))
         .where(and(eq(agents.workspaceId, context.access.workspaceId), eq(heldDeliveries.exported, false)))
     : [];
-  return { held: !!row?.heldAt, readying: !!row?.readying, exportedAt, late: late?.n ?? 0 };
+  return {
+    held: !!row?.heldAt,
+    readying: !!row?.readying,
+    exportedAt,
+    late: late?.n ?? 0,
+    ...(await automationsHold(context.db, context.access.workspaceId, triggerReader(context), context.now?.())),
+  };
 });
 
 /** What could be better in the workspace (`assistant/review.ts`), its hours read in the workspace's budget time zone. */
@@ -201,5 +209,6 @@ export const workspace = {
   setStrictPermissions,
   review,
   held,
+  ...automations,
   ...lifecycle,
 };

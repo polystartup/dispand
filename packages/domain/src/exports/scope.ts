@@ -174,6 +174,7 @@ export function namedPeople(at: Pick<Source, "workspaceId" | "organizationId">):
       ...from(db.connectorGrants, eq(db.connectorGrants.workspaceId, w), db.connectorGrants.userId),
       ...from(db.subscriptionEnrollments, eq(db.subscriptionEnrollments.workspaceId, w), db.subscriptionEnrollments.userId),
       ...from(db.workspaceSettings, eq(db.workspaceSettings.workspaceId, w), db.workspaceSettings.releaseNotesBy),
+      ...from(db.workspaces, eq(db.workspaces.id, w), db.workspaces.automationsHeldBy),
       ...from(db.personalGrants, eq(db.personalGrants.workspaceId, w), db.personalGrants.actorId),
       ...from(db.heldRecords, and(eq(db.heldRecords.workspaceId, w), eq(db.heldRecords.kind, "person"))!, sql`${db.heldRecords.record} ->> 'userId'`),
     ],

@@ -10,13 +10,14 @@ import { type Admitted, type InitialContext, managerProcedure, memberProcedure, 
 import type { Db, Tx } from "../db/client.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { readableRun, stillReadable } from "../workspace/access.ts";
+import { automationsWait } from "../workspace/automations.ts";
 import { type HeldBy, heldByMark } from "./audit.ts";
 import { jobsPast } from "./past.ts";
 import { alreadyAnswered, claimDecided, topUp as topUpBudget } from "./items.ts";
 import { reconcileJobLimits } from "./job-items.ts";
 import { jobSpending } from "./job.ts";
 import { monthReads } from "./reads.ts";
-import { dropWaiting, MAX_IDS, stillHeld, stoppable, whatWaits } from "./waits.ts";
+import { dropWaiting, MAX_IDS, stillHeld, stoppable, type WhatWaits, whatWaits } from "./waits.ts";
 import { add, agentSpending, ofHiddenAgent, settersOf, triggerSpending } from "./rows.ts";
 import { myUsage, PeriodSubject, periodTotals, readsEveryone, subscriptionShares, UsageRange, workspaceUsage } from "./usage.ts";
 import {
@@ -490,14 +491,25 @@ const heldByOf = (subject: z.infer<typeof WaitsSubject>): Exclude<HeldBy, { scop
   period: "month",
 });
 
-/** What a reached budget holds now, in groups, as the reader may see it (`waits.ts`). */
-const waits = memberProcedure.input(z.object({ subject: WaitsSubject })).handler(async ({ input, context }) => {
-  const { told, known } = await privateTriggers(context);
-  await known(input.subject);
-  (await privateAgentsIn(context)).known(input.subject);
-  const waiting = await whatWaits(context.db, context.access.workspaceId, heldByOf(input.subject), { ...reader(context), manages: managing(context) });
-  return { ...waiting, triggers: told(waiting.triggers), items: told(waiting.items) };
-});
+/**
+ * What a reached budget holds now, in groups, as the reader may see it (`waits.ts`); or, for `automations`, what the
+ * workspace's triggers and schedules have waiting, whatever holds it, with nothing to stop or drop.
+ */
+const waits = memberProcedure
+  .input(z.object({ subject: z.discriminatedUnion("scope", [...WaitsSubject.options, z.object({ scope: z.literal("automations") })]) }))
+  .handler(async ({ input, context }): Promise<WhatWaits> => {
+    const { told, known } = await privateTriggers(context);
+    if (input.subject.scope === "automations") {
+      const waiting = await automationsWait(context.db, context.access.workspaceId, now(context));
+      // A schedule is named by its trigger's id (or its workflow's): told as a trigger's item is.
+      const schedules = told(waiting.schedules.map((s) => ({ ...s, triggerId: s.id }))).map(({ id, name, since }) => ({ id, name, since }));
+      return { started: null, triggers: [], workflowRuns: null, consults: null, otherJobs: 0, items: told(waiting.items), schedules };
+    }
+    await known(input.subject);
+    (await privateAgentsIn(context)).known(input.subject);
+    const waiting = await whatWaits(context.db, context.access.workspaceId, heldByOf(input.subject), { ...reader(context), manages: managing(context) });
+    return { ...waiting, triggers: told(waiting.triggers), items: told(waiting.items) };
+  });
 
 /** `budget.stopped` about `by`'s budget, by `userId`: what it stopped or dropped. */
 const stoppedRow = (workspaceId: string, by: Exclude<HeldBy, { scope: "job" }>, userId: string, details: { jobs: number } | { items: number }): AuditEntry => ({

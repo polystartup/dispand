@@ -138,6 +138,8 @@ export const AUDIT_ACTIONS = [
   "workspace.readyingEnded",
   "workspace.exported",
   "workspace.imported",
+  "workspace.automationsHeld",
+  "workspace.automationsReleased",
   "workspace.strictPermissionsSwitched",
   "workspace.checkpointChanged",
   "workspace.filesLimitChanged",

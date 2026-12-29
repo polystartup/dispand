@@ -571,12 +571,19 @@ export class Writer {
     });
     await this.#all("settings", async (s) => {
       const releaseNotesBy = await this.#by("settings", workspaceId, "releaseNotesById", s.releaseNotesById, null);
-      const { checkpoint, strictPermissions, budgetTimeZone, budgetsSince } = s;
+      const { checkpoint, strictPermissions, budgetTimeZone, budgetsSince, automationsHeldAt } = s;
       await this.#add(schema.workspaceSettings, { workspaceId, checkpoint, strictPermissions, budgetTimeZone, releaseNotesBy });
-      if (budgetsSince)
+      // The automations hold travels: a loaded copy doesn't start what someone deliberately stopped.
+      const held = automationsHeldAt
+        ? {
+            automationsHeldAt: new Date(automationsHeldAt),
+            automationsHeldBy: await this.#by("settings", workspaceId, "automationsHeldById", s.automationsHeldById, null),
+          }
+        : {};
+      if (budgetsSince || automationsHeldAt)
         await tx
           .update(schema.workspaces)
-          .set({ budgetsSince: new Date(budgetsSince) })
+          .set({ ...(budgetsSince ? { budgetsSince: new Date(budgetsSince) } : {}), ...held })
           .where(eq(schema.workspaces.id, workspaceId));
     });
     await this.#all("budgets", async (b) => {

@@ -2011,6 +2011,9 @@ export const NOT_TOOLS: string[] = [
   "organization.importReview",
   "organization.importRun",
   "workspace.held",
+  // Holding every automation of a workspace, and releasing them: its managers' own act.
+  "workspace.holdAutomations",
+  "workspace.releaseAutomations",
   "organization.assign",
   "organization.unassign",
   "organization.invite",

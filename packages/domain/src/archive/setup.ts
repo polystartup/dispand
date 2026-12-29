@@ -837,7 +837,10 @@ const SettingsRecord = only({
   budgetsSince: Time.nullable(),
   /** The manager who set Stem to read plugins' release notes; null: it doesn't. */
   releaseNotesById: Person,
-});
+  /** Since when every automation of the workspace is on hold, and who put it there: a loaded copy stays held. */
+  automationsHeldAt: Time.nullable().default(null),
+  automationsHeldById: Person.default(null),
+}).refine((s) => s.automationsHeldAt !== null || s.automationsHeldById === null, { path: ["automationsHeldAt"] });
 
 /** A budget, or a limit per Job, a person set: an agent's, a trigger's, else the workspace's. */
 const BudgetRecord = only({

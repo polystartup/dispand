@@ -11,13 +11,15 @@ const { fake } = await import("../../test/fake-api.ts");
 const { HeldNotice } = await import("./HeldNotice.tsx");
 const { renderWorkspaceRouter, workspaceA } = await import("../../test/workspace-router.tsx");
 
+const GOING = { held: false, readying: false, exportedAt: null, late: 0, automationsHeldAt: null, automationsHeldBy: null, waiting: null };
+
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
 });
 
 test("a held workspace's page says so at its top, in the page's language; any other's says nothing", async () => {
-  fake.workspace.held.mockResolvedValue({ held: true, readying: false, exportedAt: null, late: 0 });
+  fake.workspace.held.mockResolvedValue({ ...GOING, held: true });
   await renderWorkspaceRouter([workspaceA], "/", HeldNotice);
   expect((await screen.findByRole("status")).textContent).toBe(
     `${workspaceA.name} is being moved. Work starts again in a few minutes. You can read everything, but not change anything.`,
@@ -32,18 +34,18 @@ test("a held workspace's page says so at its top, in the page's language; any ot
     `${workspaceA.name} est en cours de déplacement. Le travail reprend dans quelques minutes. Vous pouvez tout lire, mais rien modifier.`,
   );
   cleanup();
-  fake.workspace.held.mockResolvedValue({ held: false, readying: true, exportedAt: null, late: 0 });
+  fake.workspace.held.mockResolvedValue({ ...GOING, readying: true });
   await renderWorkspaceRouter([workspaceA], "/", HeldNotice);
   expect((await screen.findByRole("status")).textContent).toBe(`${workspaceA.name} is getting ready to be moved. New Jobs wait, and those at work go on.`);
   cleanup();
-  fake.workspace.held.mockClear().mockResolvedValue({ held: false, readying: false, exportedAt: null, late: 0 });
+  fake.workspace.held.mockClear().mockResolvedValue(GOING);
   await renderWorkspaceRouter([workspaceA], "/", HeldNotice);
   await waitFor(() => expect(fake.workspace.held).toHaveBeenCalled());
   expect(screen.queryByRole("status")).toBeNull();
 });
 
 test("a workspace held by an export that was refused is released by its owner too, and by nobody else", async () => {
-  fake.workspace.held.mockResolvedValue({ held: true, readying: false, exportedAt: null, late: 0 });
+  fake.workspace.held.mockResolvedValue({ ...GOING, held: true });
   await renderWorkspaceRouter([{ ...workspaceA, role: "manager" }], "/", HeldNotice);
   await screen.findByRole("status");
   expect(screen.queryByRole("button")).toBeNull();
@@ -65,7 +67,7 @@ test("a workspace held by an export that was refused is released by its owner to
 });
 
 test("a workspace exported to move says since when, and its owner alone releases it, confirmed again", async () => {
-  fake.workspace.held.mockResolvedValue({ held: true, readying: false, exportedAt: new Date("2026-03-04T12:00:00Z"), late: 0 });
+  fake.workspace.held.mockResolvedValue({ ...GOING, held: true, exportedAt: new Date("2026-03-04T12:00:00Z") });
   await renderWorkspaceRouter([{ ...workspaceA, role: "manager" }], "/", HeldNotice);
   expect((await screen.findByRole("status")).textContent).toBe(`${workspaceA.name} was exported to move on Mar 4, 2026. This copy is read-only.`);
   expect(screen.queryByRole("button")).toBeNull();
@@ -80,7 +82,7 @@ test("a workspace exported to move says since when, and its owner alone releases
   const dialog = within(screen.getByRole("dialog", { name: `Release ${workspaceA.name}?` }));
   expect(dialog.getByText("If the copy was already loaded elsewhere, both will run the same triggers and schedules.")).toBeTruthy();
   await user.type(await dialog.findByLabelText("Enter your password to continue"), "her password");
-  fake.workspace.held.mockResolvedValue({ held: false, readying: false, exportedAt: null, late: 0 });
+  fake.workspace.held.mockResolvedValue(GOING);
   await user.click(dialog.getByRole("button", { name: `Release ${workspaceA.name}` }));
   await waitFor(() => expect(screen.queryByRole("status")).toBeNull());
   expect(fake.organization.confirm).toHaveBeenCalledBefore(fake.organization.releaseWorkspace);
@@ -94,7 +96,7 @@ test("a workspace exported to move says how many webhook deliveries arrived afte
     [3, "3 deliveries arrived after the copy was made. They are kept here."],
     [1, "1 delivery arrived after the copy was made. It is kept here."],
   ] as const) {
-    fake.workspace.held.mockResolvedValue({ held: true, readying: false, exportedAt, late });
+    fake.workspace.held.mockResolvedValue({ ...GOING, held: true, exportedAt, late });
     await renderWorkspaceRouter([workspaceA], "/", HeldNotice);
     expect((await screen.findByRole("status")).textContent).toBe(`${exported} ${said}`);
     cleanup();

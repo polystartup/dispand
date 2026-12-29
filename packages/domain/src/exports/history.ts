@@ -582,6 +582,7 @@ function askedWords(h: Ground) {
     if (p.kind === "consult") return { kind: p.kind, agentId: named("agents", p.agentId), question: text(p.question) };
     if (p.notice === "exported") return { kind: p.kind, notice: p.notice, personId: named("people", p.by), at: p.at, purpose: p.purpose };
     if (p.notice === "imported") return { kind: p.kind, notice: p.notice, personId: named("people", p.by), at: p.at };
+    if (p.notice === "automationsHeld") return { kind: p.kind, notice: p.notice, personId: named("people", p.by) };
     if (p.notice === "pluginScan") return { kind: p.kind, notice: p.notice, scan: p.scan, count: p.count, byId: nameOrNull("people", p.by) };
     if (p.notice === "reached")
       return {

@@ -52,6 +52,7 @@ import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
 import {
   type Allowed,
+  automationsHeld,
   claimOrganizations,
   deferredEventFire,
   deferredPollItem,
@@ -730,7 +731,7 @@ export class Scheduler {
   /**
    * Claims due polls. Each is checked before its call against the tool and the agent as they are
    * now (`pollProblem`): one that may not read its action is recorded `skipped`, with why, and
-   * calls nothing.
+   * calls nothing. One that stopped reading (`pollFull`) isn't claimed: it stays due, its cursor and times as they are.
    */
   private async claimPolls(tx: Tx, now: Date, allowed: Allowed): Promise<Claimed[]> {
     const due = await tx
@@ -1076,12 +1077,13 @@ export class Scheduler {
     if (baseline) return finish("baseline", set, [], token);
     const deferred = fresh.filter((i) => i.status === "deferred");
     const runIds = deferred.length ? await this.fireItems(tx, trigger, deferred, now, await this.room(tx, trigger, now)) : [];
-    const [waiting] = trigger.heldAt
-      ? await tx
-          .select({ n: count() })
-          .from(pollItems)
-          .where(and(eq(pollItems.triggerId, trigger.id), deferredPollItem))
-      : [];
+    const [waiting] =
+      trigger.heldAt || (await this.automationsHeldOf(tx, trigger.id))
+        ? await tx
+            .select({ n: count() })
+            .from(pollItems)
+            .where(and(eq(pollItems.triggerId, trigger.id), deferredPollItem))
+        : [];
     return finish("polled", set, runIds, token, (waiting?.n ?? 0) >= MAX_HELD_POLL_ITEMS);
   }
 
@@ -1514,7 +1516,15 @@ export class Scheduler {
     return root && root.state !== "paused" ? { id: root.id, state: root.state } : null;
   }
 
-  /** How many Jobs a primitive or poll trigger may start now: what its rate cap leaves of the last hour, and one at a time, none while one is going. */
+  /** Whether every automation of a trigger's workspace is on hold (`automationsHeld`). */
+  private async automationsHeldOf(tx: Tx, triggerId: string): Promise<boolean> {
+    const [held] = await tx
+      .select({ id: triggers.id })
+      .from(triggers)
+      .where(and(eq(triggers.id, triggerId), automationsHeld));
+    return !!held;
+  }
+
   /** A trigger with items waiting, locked with its agent's claim, and how many it may start now; none if another tick holds either. */
   private async lockWaiting(tx: Tx, triggerId: string, now: Date): Promise<{ trigger: TriggerRow; room: number } | undefined> {
     if (!(await claimAgentOf(tx, triggerId))) return undefined;
@@ -1522,9 +1532,15 @@ export class Scheduler {
     return trigger && { trigger, room: await this.room(tx, trigger, now) };
   }
 
+  /** How many Jobs a primitive or poll trigger may start now: what its rate cap leaves of the last hour, and one at a time, none while one is going. */
   private async room(tx: Tx, trigger: TriggerRow, now: Date): Promise<number> {
     // On hold: what arrives waits for its release, whatever the budgets, and names none (cleared as it was held). Off, it is refused as any off trigger's.
     if (trigger.heldAt && trigger.enabled) return 0;
+    // So with every automation of its workspace, which may be held after a budget named it: no longer.
+    if (trigger.enabled && (await this.automationsHeldOf(tx, trigger.id))) {
+      await markWaiting(tx, trigger, undefined);
+      return 0;
+    }
     // A budget holds its new Jobs: its items and changes wait, as past the rate cap, and name it.
     const hold = await triggerHold(tx, trigger, now);
     // Held and off, it names none either: turned on again before a tick refuses them, no tick would clear it.

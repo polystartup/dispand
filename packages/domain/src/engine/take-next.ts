@@ -36,6 +36,7 @@ import { recordedName, standing, stands } from "../triggers/access.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import { EngineError, STOPPED } from "./errors.ts";
 import { eventOutputs } from "./job-def.ts";
+import { automationsHeld, triggerOnHold } from "./discovery.ts";
 import { hourRoom } from "./kept-input.ts";
 import { newRoot } from "./roots.ts";
 import { markManagersOnly } from "./managers-mark.ts";
@@ -594,7 +595,8 @@ export async function takeOn(
     .where(eq(harnesses.id, harnessId));
   if (!harness) return [];
   const all = await tx
-    .select({ trigger: triggers, rule: agents.modelRule })
+    // On hold itself or with every automation of its workspace (`triggerOnHold`): its list takes nothing.
+    .select({ trigger: triggers, rule: agents.modelRule, held: sql<boolean>`${triggerOnHold}` })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
     .where(
@@ -624,8 +626,8 @@ export async function takeOn(
   const candidates = new Map<string, Candidate>();
   // What this pick decided for each list, for its list to say why its rows wait (`take_decisions`).
   const decided = new Map<string, { outcome: TakeOutcome; until?: Date }>();
-  for (const { trigger, rule } of lists) {
-    if (trigger.heldAt) {
+  for (const { trigger, rule, held } of lists) {
+    if (held) {
       decided.set(trigger.id, { outcome: "held" });
       continue;
     }
@@ -814,7 +816,8 @@ async function takeOne(
   if (!current) return (await tx.select({ id: triggers.id }).from(triggers).where(eq(triggers.id, trigger.id))).length ? "locked" : "trigger";
   if (!current.enabled || !takes(current) || !(await stands(tx, current))) return "trigger";
   // Its room as it is now that it is locked: put on hold, capped or held by a budget since the pick read it, it makes nothing.
-  if (current.heldAt || (await hourRoom(tx, current, now)) <= 0 || (await triggerHold(tx, current, now))) return "trigger";
+  if (current.heldAt || (await automationsHeldOf(tx, current.id)) || (await hourRoom(tx, current, now)) <= 0 || (await triggerHold(tx, current, now)))
+    return "trigger";
   const of = await waitingWhere(tx, current);
   if (!of || of.tableId !== task.tableId) return "trigger";
   // The list's best row as it is now that it is locked: a priority changed, or a row taken by another pick, since it was read.
@@ -1032,4 +1035,13 @@ async function decide(
       },
       setWhere: sql`not ${takenNow}`,
     });
+}
+
+/** Whether every automation of a trigger's workspace is on hold (`automationsHeld`), held since the pick read it. */
+async function automationsHeldOf(tx: Tx, triggerId: string): Promise<boolean> {
+  const [found] = await tx
+    .select({ id: triggers.id })
+    .from(triggers)
+    .where(and(eq(triggers.id, triggerId), automationsHeld));
+  return !!found;
 }

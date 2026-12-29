@@ -118,6 +118,27 @@ export function useChosen() {
   };
 }
 
+/** What an automations hold's notice says: who held them, while they may still open the workspace, a link to Spending, acknowledged or released. */
+function useAutomationsHeldWords() {
+  const { t } = useTranslation("questions");
+  return (entry: NoticeEntry, open: boolean) => {
+    const { name = null, workspace = "" } = entry.heldBy ?? {};
+    return {
+      title: name ? t("notice.automationsHeld.title", { name, workspace }) : t("notice.automationsHeld.titleNobody", { workspace }),
+      text: open ? [t("notice.automationsHeld.text")] : [],
+      lines: [],
+      link: t("notice.openSpending"),
+      act: t("notice.acknowledge"),
+      acted: t("notice.acknowledged"),
+      mute: null,
+      others: [] as string[],
+      still: null,
+      failed: t("notice.acknowledgeFailed"),
+      done: entry.answer?.action === "released" ? t("notice.automationsHeld.released") : t("notice.acknowledged"),
+    };
+  };
+}
+
 /** What a plugin scan's notice says: fixed words, its plugin and who installed it read now, a link to the plugin, acknowledged. */
 function usePluginScanWords() {
   const { t } = useTranslation("questions");
@@ -191,6 +212,7 @@ function useNoticeWords() {
   const othersOf = useOthers();
   const jobLimitOf = useJobLimitWords();
   const pluginScanOf = usePluginScanWords();
+  const automationsHeldOf = useAutomationsHeldWords();
   return (entry: NoticeEntry) => {
     const notice = entry.notice;
     // Once closed, it says what happened, and nothing of what waits now.
@@ -318,6 +340,8 @@ function useNoticeWords() {
           failed: t("notice.acknowledgeFailed"),
           done: t("notice.acknowledged"),
         };
+      case "automationsHeld":
+        return automationsHeldOf(entry, open);
       // The upgrade notice (unnamed here: a web file naming that word is taken for a WebSocket upgrade, `server/upgrade-entries.test.ts`).
       default: {
         const values = { budget: format.money.limit(notice.budgetCents), jobLimit: format.money.limit(notice.jobLimitCents) };

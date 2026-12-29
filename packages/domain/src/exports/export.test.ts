@@ -34,6 +34,8 @@ import { type Exported, withWorkspace as readWorkspace } from "./workspace.ts";
 
 const PASSPHRASE = "a passphrase of the owner's";
 const MARK = "MARKER-do-not-tell";
+/** What the banner says of the automations hold, while there is none. */
+const AUTOMATIONS_ON = { automationsHeldAt: null, automationsHeldBy: null, waiting: null };
 type Owner = Awaited<ReturnType<typeof setUp>>;
 /** The workspace read in its owner's scope, as the product reads it. */
 const withWorkspace = <T>(from: Exported, work: Parameters<typeof readWorkspace<T>>[1]) =>
@@ -536,7 +538,7 @@ test("to move, the workspace is held first and stays so until its owner, confirm
   const read = await opened(await bytesOf((await start(context, "move")).body));
   expect(read).toMatchObject({ ok: true, model: { purpose: "move" } });
   const held = () => call(router.workspace.held, undefined, { context: context.member });
-  expect(await held()).toEqual({ held: true, readying: false, exportedAt: expect.any(Date) as Date, late: 0 });
+  expect(await held()).toEqual({ ...AUTOMATIONS_ON, held: true, readying: false, exportedAt: expect.any(Date) as Date, late: 0 });
   await expect(call(router.tables.create, { name: "Late" }, { context })).rejects.toMatchObject({ data: { key: "workspace.held" } });
   expect((await auditOf(context, "workspace.held")).length).toBe(1);
   // Told once all of it could go in, held by then; it is closed once the workspace takes changes again.
@@ -560,7 +562,7 @@ test("to move, the workspace is held first and stays so until its owner, confirm
   expect((await held()).held).toBe(true);
   await confirmed(context);
   await call(router.organization.releaseWorkspace, { workspaceId }, { context });
-  expect(await held()).toEqual({ held: false, readying: false, exportedAt: null, late: 0 });
+  expect(await held()).toEqual({ ...AUTOMATIONS_ON, held: false, readying: false, exportedAt: null, late: 0 });
   expect((await auditOf(context, "workspace.released")).length).toBe(1);
   await close();
   await call(router.tables.create, { name: "Late" }, { context });
@@ -578,7 +580,7 @@ test("to move while a Job is at work, nothing is held, and nobody is told of a c
     code: "CONFLICT",
     data: { key: "workspace.atWork", atWork: [{ kind: "session", runId, name: "Job agent", runner: "Job runner" }, away] },
   });
-  expect(await call(router.workspace.held, undefined, { context })).toEqual({ held: false, readying: false, exportedAt: null, late: 0 });
+  expect(await call(router.workspace.held, undefined, { context })).toEqual({ ...AUTOMATIONS_ON, held: false, readying: false, exportedAt: null, late: 0 });
   expect(await auditOf(context, "workspace.held")).toEqual([]);
   expect(await auditOf(context, "workspace.exported")).toEqual([]);
   expect(await call(router.questions.notices, { status: "pending" }, { context })).toEqual([]);
@@ -952,7 +954,13 @@ test.skipIf(!onPostgres)(
         },
       };
       await expect((async () => bytesOf((await start({ ...context, files }, "move")).body))()).rejects.toThrow();
-      expect(await call(router.workspace.held, undefined, { context })).toEqual({ held: heldAgain, readying: false, exportedAt: null, late: 0 });
+      expect(await call(router.workspace.held, undefined, { context })).toEqual({
+        ...AUTOMATIONS_ON,
+        held: heldAgain,
+        readying: false,
+        exportedAt: null,
+        late: 0,
+      });
       expect(await auditOf(context, "workspace.exported")).toEqual([]);
       expect(await call(router.questions.notices, { status: "pending" }, { context })).toEqual([]);
     }

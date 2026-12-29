@@ -226,6 +226,24 @@
     the triggers for an insert and an update, and the refresh token it holds still works after. Ending one always passes, a delete or an update that only revokes it or takes its browser session away: revoking an app and signing out work at once. Its grant's row follows after the release.
   - A tool's sign-in gets 403 and can be finished later.
   - Every page of it says so at its top, and that it gets ready (`HeldNotice`, which asks `workspace.held` every 30 seconds).
+- **Automations hold** (`workspace/automations.ts`): a manager puts what starts by itself on hold, for as long as they
+  want (`workspace.holdAutomations`, `workspace.releaseAutomations`; `workspaces.automations_held_at`, `automations_held_by`).
+  Never a Job or an agent's tool. Each writes its Audit row, once however often it is asked.
+  - Each trigger of the workspace counts as on hold itself (`automationsHeld`, `triggerOnHold` in `engine/discovery.ts`), so it meets
+    the trigger hold's checks: a schedule isn't due, deferred items and changes aren't claimed, `Scheduler.room` is 0. A workflow's
+    schedule and a table change aren't claimed either (`automationsNotHeld`, in `scheduleWithin` and `eventWithin`): they stay due. The
+    slots and the engine don't ask, so chats, people's Jobs, consults and running Jobs go on, and nothing people change is refused.
+  - Polls are still read: one that asks for recent items only would miss some after days. What they find is recorded and waits. A
+    trigger with 1,000 items waiting (`MAX_HELD_POLL_ITEMS`) isn't claimed, nor its walk continued (`pollFull`): its cursor and its times
+    stay, and it reads on from there once released.
+  - A webhook trigger keeps its usual 100 deliveries waiting.
+  - Released, the next tick's claims take what waited, as after a trigger's hold. `released_at` stays as it is: its re-drain treats what
+    ran meanwhile as cut by a restart, and here nothing was. The two holds are apart: neither's release ends the other, and holding or
+    releasing automations is refused while the workspace is held.
+  - What waits, as "See what waits" lists it (`automationsWait`) and the banner counts it, up to 1,000 (`waitingCounted`, as every open
+    page asks; it reads the 1,001 oldest changes at most, matched or not, and says "at least" when it reaches them): deferred items and
+    changes of the triggers that are on, changes not matched yet that one of them watches, and schedules that missed a time, once each.
+    A change is matched on release against the triggers as they are then. A private trigger's name reaches only who may open it.
 - **Place gate** (`engine/places.ts`): a process that embeds Dispand beside others on one
   database passes a `PlaceGate` to `buildApp` (`gate`), and the engine asks it before working on a
   step's place (the runner connection its session is on, its cloud session, its Tool step's call):

@@ -98,7 +98,7 @@ class Places {
     for (const id of ids) {
       const [first, rest] = [id.split(" ")[0]!, id.slice(id.indexOf(" ") + 1)];
       if (at === "jobId") this.job(kind, first, rest);
-      else if (kind === "settings") this.#keyed.set(kind, whose);
+      else if (kind === "settings") this.#keyed.set(`${kind} ${at}`, whose);
       else if (id.includes(" ")) this.#keyed.set(`${kind} ${find(["workflows", "deletedWorkflows", "pages", "harnesses"], first)} ${rest}`, whose);
       else {
         const thing = find(BECAME[kind] ?? kind, id);
@@ -123,7 +123,10 @@ class Places {
     }
     if (this.#keyed.size > 0) {
       const { id, version, workflowId, harnessId, model } = record as Record<string, string | number>;
-      if (kind === "settings") this.#put(record, "releaseNotesById", this.#keyed.get(kind));
+      if (kind === "settings") {
+        this.#put(record, "releaseNotesById", this.#keyed.get("settings releaseNotesById"));
+        this.#put(record, "automationsHeldById", this.#keyed.get("settings automationsHeldById"), record.automationsHeldAt);
+      }
       if (kind === "workflows") this.#put(record, "savedById", this.#keyed.get(`versions ${id} ${version}`));
       if (kind === "versions") this.#put(record, "savedById", this.#keyed.get(`versions ${workflowId} ${version}`));
       if (kind === "prices") this.#put(record, "setById", this.#keyed.get(`prices ${harnessId} ${model}`));
@@ -132,6 +135,7 @@ class Places {
     }
     // One released since is held by nobody.
     if (kind === "triggers" && record.heldAt === null) record.heldById = null;
+    if (kind === "settings" && record.automationsHeldAt === null) record.automationsHeldById = null;
     const list = (kind === "agents" ? record.escalations : kind === "artifacts" ? record.runsForIds : kind === "teams" ? record.memberIds : undefined) as
       string[] | undefined;
     list?.push(...(this.#lists.get(record.id) ?? []).filter((person) => !list.includes(person)));

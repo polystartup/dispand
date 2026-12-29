@@ -1,4 +1,4 @@
-import { and, eq, exists, inArray, isNotNull, isNull, lte, ne, not, notExists, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, isNull, lte, ne, not, notExists, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -40,30 +40,32 @@ import { standing } from "../triggers/access.ts";
 export const ACTIVE_RUN: RunStatus[] = ["running", "waiting"];
 
 export const dueSchedule = (now: Date) => and(eq(schedules.enabled, true), lte(schedules.nextFireAt, now));
+export const deferredEventFire = eq(eventFires.status, "deferred");
+export const deferredPollItem = eq(pollItems.status, "deferred");
+/** A trigger whose workspace's automations are on hold (`workspace/automations.ts`): each of its triggers is, as if on hold itself. */
+export const automationsHeld = sql`exists (select 1 from ${agents} join ${workspaces} on ${workspaces.id} = ${agents.workspaceId}
+  where ${agents.id} = ${triggers.agentId} and ${workspaces.automationsHeldAt} is not null)`;
+/** A trigger on hold: itself, or with every automation of its workspace. */
+export const triggerOnHold = or(isNotNull(triggers.heldAt), automationsHeld)!;
+/** A row's workspace (`of`) whose automations aren't on hold: asked by the claims of what no trigger holds (a workflow's schedule, a table change). */
+export const automationsNotHeld = (of: SQLWrapper): SQL => sql`${of} not in (select h.id from ${workspaces} h where h.automations_held_at is not null)`;
+/** A poll trigger on hold that stopped reading: as many items wait as it may keep meanwhile (`MAX_HELD_POLL_ITEMS`). */
+export const pollFull = sql`(${triggerOnHold} and (select count(*) from (select 1 from ${pollItems}
+  where ${pollItems.triggerId} = ${triggers.id} and ${deferredPollItem} limit ${MAX_HELD_POLL_ITEMS}) waiting) >= ${MAX_HELD_POLL_ITEMS})`;
+/** A trigger due by its time alone, on hold or not. */
+export const dueTriggerTime = (db: Db | Tx, kind: "schedule" | "poll", now: Date) =>
+  and(eq(triggers.kind, kind), eq(triggers.enabled, true), lte(triggers.nextFireAt, now), standing(db));
 /** A schedule on hold isn't due, so it takes no claim; its missed time stays, and it is due at once when released. A poll on hold goes on reading until `MAX_HELD_POLL_ITEMS` wait, then the same. */
 export const dueTrigger = (db: Db | Tx, kind: "schedule" | "poll", now: Date) =>
-  and(
-    eq(triggers.kind, kind),
-    eq(triggers.enabled, true),
-    lte(triggers.nextFireAt, now),
-    standing(db),
-    or(
-      isNull(triggers.heldAt),
-      kind === "poll"
-        ? sql`(select count(*) from ${pollItems} where ${pollItems.triggerId} = ${triggers.id} and ${deferredPollItem}) < ${MAX_HELD_POLL_ITEMS}`
-        : undefined,
-    ),
-  );
+  and(dueTriggerTime(db, kind, now), kind === "poll" ? not(pollFull) : not(triggerOnHold));
 /**
  * A trigger the tick visits for what waits on it: one on hold isn't, so however many are held, none takes the place of one that
  * can start. Off, it is visited all the same, held or not: what waits on it is refused.
  */
-export const triggerNotHeld = or(isNull(triggers.heldAt), eq(triggers.enabled, false));
+export const triggerNotHeld = or(not(triggerOnHold), eq(triggers.enabled, false));
 /** An event's root is paused (or absent: a person's write before its first Job). */
 export const notPaused = or(isNull(roots.state), ne(roots.state, "paused"));
 export const dueEvent = and(isNull(events.processedAt), notPaused);
-export const deferredEventFire = eq(eventFires.status, "deferred");
-export const deferredPollItem = eq(pollItems.status, "deferred");
 
 /**
  * The organizations a tick's claims may take work of: those the install was asked about and allows
@@ -80,13 +82,12 @@ const within = (allowed: Allowed, of: SQL) =>
 const agentWorkspace = sql`(select ${agents.workspaceId} from ${agents} where ${agents.id} = ${triggers.agentId})`;
 const triggerWorkspace = (triggerId: typeof eventFires.triggerId | typeof pollItems.triggerId) =>
   sql`(select ${agents.workspaceId} from ${triggers} join ${agents} on ${agents.id} = ${triggers.agentId} where ${triggers.id} = ${triggerId})`;
-export const scheduleWithin = (allowed: Allowed) =>
-  within(allowed, sql`(select ${workflows.workspaceId} from ${workflows} where ${workflows.id} = ${schedules.workflowId})`);
+const scheduleWorkspace = sql`(select ${workflows.workspaceId} from ${workflows} where ${workflows.id} = ${schedules.workflowId})`;
+export const scheduleWithin = (allowed: Allowed) => and(within(allowed, scheduleWorkspace), automationsNotHeld(scheduleWorkspace));
 export const triggerWithin = (allowed: Allowed) => within(allowed, agentWorkspace);
-export const eventWithin = (allowed: Allowed) => within(allowed, sql`${events.workspaceId}`);
+export const eventWithin = (allowed: Allowed) => and(within(allowed, sql`${events.workspaceId}`), automationsNotHeld(events.workspaceId));
 export const eventFireWithin = (allowed: Allowed) => within(allowed, triggerWorkspace(eventFires.triggerId));
 export const pollItemWithin = (allowed: Allowed) => within(allowed, triggerWorkspace(pollItems.triggerId));
-
 export const pendingChat = eq(chatQueue.state, "pending");
 export const queuedStep = isNotNull(stepRuns.queuedAt);
 export const activeRun = inArray(runs.status, ACTIVE_RUN);
