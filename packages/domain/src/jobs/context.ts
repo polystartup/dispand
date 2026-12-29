@@ -1,12 +1,15 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { messages, type runs, stepRuns } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { OPEN_STEP } from "../engine/step-status.ts";
 
-/** The messages a Job takes from its person in all: past them, they go on in a conversation, and a runner's own bound (20 waiting) is never passed. */
-export const MAX_CONTEXT = 20;
+/**
+ * The messages a Job takes from its person in all: past them, they go on in a conversation. A runner holds 20 for a session at
+ * most, its start's prompt among them while a Codex thread opens: all of these at once still leave it room.
+ */
+export const MAX_CONTEXT = 19;
 /** Their bytes in all, well within a runner's own bound on what waits for a session (4 MiB), whatever reaches it at once. */
 export const MAX_CONTEXT_BYTES = 1024 * 1024;
 
@@ -42,14 +45,26 @@ export async function onOwnSubscription(db: Db | Tx, run: { id: string; ownerId:
 }
 
 /**
- * The reader's own messages a finished Job never passed to its agent (`deliveredAt` unset): its page marks them unread and
- * puts them in the draft of a new conversation, so they aren't typed again. Their own words, to no one else.
+ * The reader's own messages a finished Job's agent never took: never passed to its session (`deliveredAt` unset), or passed
+ * but with nothing its agent wrote after them, as a runner acknowledges what it queues before a turn takes it. Its page marks
+ * them unread and puts them in the draft of a new conversation, so they aren't typed again. Their own words, to no one else.
  */
 export async function unreadContext(db: Db | Tx, runId: string, readerId: string): Promise<string[]> {
+  const [last] = await db
+    .select({ at: sql<number | null>`max(${messages.position})` })
+    .from(messages)
+    .where(and(eq(messages.runId, runId), eq(messages.role, "assistant")));
   const rows = await db
     .select({ text: messages.text })
     .from(messages)
-    .where(and(eq(messages.runId, runId), eq(messages.role, "user"), eq(messages.ownerId, readerId), isNull(messages.deliveredAt)))
+    .where(
+      and(
+        eq(messages.runId, runId),
+        eq(messages.role, "user"),
+        eq(messages.ownerId, readerId),
+        or(isNull(messages.deliveredAt), sql`${messages.position} > ${last?.at ?? 0}`),
+      ),
+    )
     .orderBy(asc(messages.position));
   return rows.map((r) => r.text);
 }

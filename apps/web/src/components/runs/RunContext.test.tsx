@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -90,4 +90,14 @@ test("the draft keeps within one message: what doesn't fit stays on the page to 
   expect(screen.getByText("One of them is too long for the new conversation's first message: copy it from the list above.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Continue in a conversation" }));
   expect(newAssistantConversation).toHaveBeenCalledWith("agent_1", `About this Job (${location.origin}/settings/workflows/runs/run_1):\n\nShort.`);
+});
+
+test("a finished Job of Stem's continues in Stem's own chat, where its draft is taken", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "stem_1", triggerId: "tr_stem" } as never);
+  const user = mount({}, { continueIn: "stem_1" });
+  await waitFor(() => expect(fake.agents.assistant).toHaveBeenCalled());
+  await new Promise((done) => setTimeout(done, 0));
+  await user.click(screen.getByRole("button", { name: "Continue in a conversation" }));
+  expect(newAssistantConversation).toHaveBeenCalledWith(undefined, `About this Job (${location.origin}/settings/workflows/runs/run_1): `);
+  expect(navigate).toHaveBeenCalledWith({ to: "/assistant", search: { run: "new" } });
 });

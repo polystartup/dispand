@@ -1,5 +1,5 @@
 import { useContext, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -89,6 +89,9 @@ function Finished({ runId, continueIn, unread }: Readonly<{ runId: string; conti
   // The app's conversations, where a new one opens (`_app.tsx` holds them).
   const sessions = useContext(ChatSessionsContext);
   const navigate = useNavigate();
+  // Stem's own chat is the default one: no agent named, as `AssistantChat` opens it.
+  const stemId = useQuery(orpc.agents.assistant.queryOptions()).data?.agentId;
+  const target = continueIn === stemId ? undefined : (continueIn ?? undefined);
   const { draft, left } = draftOf(t("context.continueDraft", { link: `${location.origin}/settings/workflows/runs/${runId}` }), unread);
   return (
     <>
@@ -111,8 +114,8 @@ function Finished({ runId, continueIn, unread }: Readonly<{ runId: string; conti
           variant="outline"
           className="mt-3"
           onClick={() => {
-            sessions.newAssistantConversation(continueIn, draft);
-            void navigate({ to: "/assistant", search: { run: NEW_CONVERSATION, agent: continueIn } });
+            sessions.newAssistantConversation(target, draft);
+            void navigate({ to: "/assistant", search: { run: NEW_CONVERSATION, ...(target ? { agent: target } : {}) } });
           }}
         >
           {t("context.continue")}

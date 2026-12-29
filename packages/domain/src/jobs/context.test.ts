@@ -134,6 +134,14 @@ test("a Job that ended before its agent took a message of its person's: its page
   expect(await call(router.runs.access, { runId }, { context: s.as })).toMatchObject({ unreadContext: ["Use the March figures."] });
   const member = { ...(await personContext(s.context, "user_bob", "member")), engine: s.engine };
   expect(await call(router.runs.access, { runId }, { context: member })).toMatchObject({ unreadContext: [] });
+  // Passed to its session, but nothing its agent wrote after it: not taken either.
+  const second = await s.job();
+  await call(router.runs.addContext, { runId: second.runId, text: "Refund it." }, { context: s.as });
+  await s.engine.idle();
+  expect(s.adapter.sent).toContainEqual([second.sessionId, "Refund it."]);
+  await call(router.runs.stop, { runId: second.runId }, { context: s.as });
+  await s.engine.idle();
+  expect(await call(router.runs.access, { runId: second.runId }, { context: s.as })).toMatchObject({ unreadContext: ["Refund it."] });
 });
 
 test("a Job in an organization its install refuses takes no context, whatever workspace the request names", async () => {
