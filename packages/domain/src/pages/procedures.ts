@@ -27,7 +27,7 @@ import { StorableText } from "../text.ts";
 import { ChartConfig, GridConfig, NumberConfig, TableConfig, type WidgetConfig } from "./config.ts";
 import { BREAKPOINTS, fits, GridPos, placeBelow } from "./layout.ts";
 import { use } from "./use.ts";
-import { closesExits, managerPage, tableIdsOf } from "./powers.ts";
+import { closesExits, managerPage, pagePermissions, tableIdsOf } from "./powers.ts";
 import { missingTable, restore, versions } from "./versions.ts";
 import { openAgent, openTrigger, type TriggerReader, triggerReader } from "../triggers/access.ts";
 
@@ -139,7 +139,12 @@ const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({
       id,
       ownerId,
       title,
-      built: { ...version, tableGone, ...(closesExits(powers) ? { closed: true as const } : {}), ...(managerPage(powers) ? { manager: true as const } : {}) },
+      built: {
+        ...version,
+        tableGone,
+        ...(closesExits(powers) ? { closed: true as const } : {}),
+        ...(managerPage(powers) ? { manager: true as const, permissions: pagePermissions(powers) } : {}),
+      },
       widgets: [],
     };
   }

@@ -7,12 +7,12 @@ import { useAskForPage } from "../../lib/ask-agent.ts";
 import { lastOwnInput } from "../../lib/own-inputs.ts";
 import { clickedCall, clickedOnly, type PageCall } from "../../lib/page-calls.ts";
 import { isReadOnlyRefusal } from "../../lib/role-change.ts";
-import { isReader, managesWorkspace } from "../../lib/roles.ts";
-import { useWorkspaces } from "../../lib/workspace.tsx";
+import { isReader } from "../../lib/roles.ts";
+import { type Permission, useWorkspaces } from "../../lib/workspace.tsx";
 import { ArtifactFrame } from "../ArtifactFrame.tsx";
 import { PageVersions } from "./PageVersions.tsx";
 
-type Built = { version: number; code: string; tableGone: boolean; managersOnly?: true };
+type Built = { version: number; code: string; tableGone: boolean; managersOnly?: true; permissions?: Permission[] };
 
 /**
  * A page an agent built, filling the screen under the app's top bar, which holds its menu on a phone: it runs as soon as it is opened, because a person approved this version of it.
@@ -32,7 +32,7 @@ export function BuiltPage({
   const { t } = useTranslation(["dashboard", "common", "chat"]);
   const queryClient = useQueryClient();
   const [failed, setFailed] = useState(false);
-  const role = useWorkspaces().current?.role;
+  const { role, permissions: held = [] } = useWorkspaces().current ?? {};
   const reader = isReader(role);
   // The server refused a reader's write: said above the page, whose code may not show it.
   const [refused, setRefused] = useState(false);
@@ -81,8 +81,8 @@ export function BuiltPage({
       <header ref={header} tabIndex={-1} data-focus-inset className="outline-none md:px-4 md:py-0.5">
         {heading(restored)}
       </header>
-      {/* It informs, never asks: a member opening the same page sees its manager parts refused. */}
-      {managesWorkspace(role) && "manager" in built && (
+      {/* It informs, never asks: someone without these permissions opening the same page sees those parts refused. */}
+      {built.permissions?.some((p) => held.includes(p)) && (
         <p role="note" className="bg-soft px-4 py-2 text-[14px]">
           {t("page.usesManagerRights")}
         </p>

@@ -53,7 +53,7 @@
     "askChange": "Ask for a change",
     "changeDraft": "Change the page “{{title}}”: ",
     "newVersion": "A new version is ready",
-    "usesManagerRights": "This page uses your manager rights.",
+    "usesManagerRights": "This page uses your permissions.",
     "reload": "Reload",
     "versions": "Versions",
     "tableGone": "This page uses a table that was deleted.",
@@ -83,7 +83,7 @@
     "failed": "Could not load the versions. Close this and try again.",
     "useTitle": "Use the version of {{date}}?",
     "useText": "It replaces the page for everyone. The rows in your tables stay as they are.",
-    "managersOnly": "Only someone who manages this workspace can bring back this version: it uses manager rights.",
+    "managersOnly": "Only someone who holds every permission this version uses can bring it back.",
     "useFailed": "Could not use this version. The page may have changed: try again."
   },
   "addTo": {
