@@ -45,8 +45,8 @@ const { fake } = await import("../../test/fake-api.ts");
 
 /** Opens the filter by its current choice and picks another. */
 async function pick(current: string, next: string) {
-  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`${current}$`) }));
-  fireEvent.click(await screen.findByRole("option", { name: new RegExp(`^${next}`) }));
+  fireEvent.click(await screen.findByRole("button", { name: (name) => name.endsWith(current) }));
+  fireEvent.click(await screen.findByRole("option", { name: (name) => name.startsWith(next) }));
 }
 const { SidebarConversations } = await import("./SidebarConversations.tsx");
 
