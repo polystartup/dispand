@@ -6,8 +6,15 @@ import { FormField } from "../settings/parts.tsx";
 
 const FIELD = "trigger-filter-fields";
 
-/** The paths typed, once each. */
-const pathsOf = (text: string): string[] => [...new Set(text.split(/[\s,]+/).filter(Boolean))];
+/** The paths typed, one a line, once each: a space or a comma inside a line is the path's, which the check refuses. */
+const pathsOf = (text: string): string[] => [
+  ...new Set(
+    text
+      .split("\n")
+      .map((p) => p.trim())
+      .filter(Boolean),
+  ),
+];
 
 export type FilterFieldList = ReturnType<typeof useFilterFields>;
 

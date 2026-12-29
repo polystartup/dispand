@@ -1030,7 +1030,7 @@ test("TriggerSheet creates a webhook trigger and shows its URL once, then lists 
   expect(fake.triggers.replaceUrl).toHaveBeenCalledTimes(1);
 });
 
-test("TriggerSheet saves a webhook's fields agents may filter on, and refuses one that isn't a path", async () => {
+test("TriggerSheet saves a webhook's fields agents may filter on, and refuses one that isn't a path: a line with a space is one path, never two", async () => {
   const created = triggerRow({ id: "trigger_w", kind: "webhook", config: { kind: "webhook" }, webhookUrlAt: null, lastDeliveries: [] });
   fake.triggers.create.mockResolvedValue(created);
   fake.triggers.replaceUrl.mockResolvedValue({ path: "/hooks/Jq3bWm0x5wqfQhY1yXnP2rT8kLz4vA6sE9dG7cB0uIo" });
@@ -1039,9 +1039,9 @@ test("TriggerSheet saves a webhook's fields agents may filter on, and refuses on
   await user.click(screen.getByRole("radio", { name: "Webhook" }));
   await user.type(screen.getByLabelText("Instructions"), "Review it.");
   const fields = screen.getByLabelText("Fields agents may filter on");
-  await user.type(fields, "pull/request");
+  await user.type(fields, "pull request");
   await user.click(screen.getByRole("button", { name: "Create trigger" }));
-  expect(await screen.findAllByText(/pull\/request isn.t a field path/)).toBeTruthy();
+  expect(await screen.findAllByText(/pull request isn.t a field path/)).toBeTruthy();
   expect(fake.triggers.create).not.toHaveBeenCalled();
   await user.clear(fields);
   await user.type(fields, "pull_request.number{Enter}action");
