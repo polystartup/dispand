@@ -1099,7 +1099,7 @@ const HISTORY: Omit<History, InstallKind> = {
           ...{ kind: "check", runnerId: "rn1", repository: "https://github.com/acme/shop", branch: "fix/login", sha: "b".repeat(40), passed: false },
           // A check of the branch its Job publishes: the commit it had to find.
           expected: "b".repeat(40),
-          ...{ exitCode: 1, timedOut: false, error: null, output: "1 test failed", startedAt: T(5), at: T(6) },
+          ...{ exitCode: 1, timedOut: false, error: null, output: "1 test failed", startedAt: T(5), at: T(6), github: null },
           // Accepted without proof by its person at the end of its tries, after one more given; the Question it waited on (any of
           // the archive's, for its id's place).
           ...{ corrected: false, retried: false, more: 1, askingId: "qu4", decided: { outcome: "accepted" as const, personId: "p1", at: T(7) } },

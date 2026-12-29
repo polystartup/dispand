@@ -30,9 +30,10 @@ export function RunProof({ proof, correcting }: { proof: Proof[] | undefined; co
   const checkLine = (p: Extract<Proof, { kind: "check" }>) => {
     // A branch its agent chose goes with the Job's content: the line then names the commit alone.
     const of = { sha: p.sha?.slice(0, 7), branch: p.branch, ...(p.branch ? {} : { context: "noBranch" }) };
-    if (p.at === null) return t("proof.checking", of);
-    // Its reason is the runner's own sentence ("The check couldn't run: …").
+    if (p.at === null) return t(p.github ? "proof.githubWaiting" : "proof.checking", of);
+    // Its reason is the runner's own sentence ("The check couldn't run: …"), or the server's for GitHub's checks.
     if (p.error) return p.error;
+    if (p.github) return t(p.passed ? "proof.githubPassed" : "proof.githubFailed", of);
     if (p.timedOut) return t("proof.checkTimedOut", of);
     return t(p.passed ? "proof.checkPassed" : "proof.checkFailed", { ...of, code: p.exitCode });
   };
@@ -61,7 +62,14 @@ export function RunProof({ proof, correcting }: { proof: Proof[] | undefined; co
             <p className={`break-words text-[14px] font-medium ${p.passed || p.at === null ? "" : "text-danger"}`}>{line(p)}</p>
             <p className="text-[13px] text-muted">
               {p.at !== null
-                ? t("proof.byDispand", { when: format.dateTimeSeconds(p.at) })
+                ? t(
+                    p.kind === "check" && p.github?.imported
+                      ? "proof.githubImported"
+                      : p.kind === "check" && p.github && p.passed !== null
+                        ? "proof.byGithub"
+                        : "proof.byDispand",
+                    { when: format.dateTimeSeconds(p.at) },
+                  )
                 : p.kind === "check" && t("proof.checkStarted", { when: format.dateTimeSeconds(p.startedAt) })}
             </p>
             {p.kind === "check" && p.early && <p className="text-[13px] text-muted">{t("proof.early")}</p>}
@@ -69,7 +77,9 @@ export function RunProof({ proof, correcting }: { proof: Proof[] | undefined; co
             {p.kind === "check" && p.decided && <p className="text-[13px] font-medium">{decidedLine(p)}</p>}
             {p.kind === "check" && p.output && (
               <details className="mt-1">
-                <summary className="cursor-pointer text-[13px] text-muted">{t("proof.checkOutput")}</summary>
+                <summary className="cursor-pointer text-[13px] text-muted">
+                  {t(!p.github ? "proof.checkOutput" : p.passed === false ? "proof.githubFailedChecks" : "proof.githubWaitingChecks")}
+                </summary>
                 <pre className="mt-1 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-[var(--line)] p-2 text-[12px]">{p.output}</pre>
               </details>
             )}

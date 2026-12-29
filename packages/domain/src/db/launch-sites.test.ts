@@ -96,6 +96,8 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
     "re-scoped",
   ],
   ["engine/runner-check.ts", "RunnerChecks.wake", "this.shared.keep(inRunScope(this.shared.db, runId, () => this.host.advance(runId)));", 1, "re-scoped"],
+  // GitHub's checks read in the scope of the advance that found them waited for (`waits`, in its run's scope).
+  ["engine/runner-check.ts", "RunnerChecks.waits", "this.shared.keep(this.github(runId, send.github));", 1, "inherits"],
   ["engine/session-resumes.ts", "SessionResumes.retired", "for (const step of rows) this.keep(this.resume(step));", 1, "inherits"],
   ["engine/engine.ts", "Engine.applyEvent", 'if (result.next === "resume") this.keep(this.resumes.resume(result.step, true));', 1, "inherits"],
   ["engine/session-starts.ts", "SessionStarts.dispatch", "this.keep(failed);", 1, "inherits"],

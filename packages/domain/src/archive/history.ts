@@ -315,6 +315,8 @@ const JobRecord = only({
           ...{ askingId: Named("questions").nullable().default(null) },
           // Its agent's own check while it worked (`check_now`): an archive written before them has none.
           early: z.boolean().default(false),
+          // GitHub's checks on its commit, waited for until `until` (`github-checks.ts`): an archive written before them has none.
+          github: z.strictObject({ until: Time }).nullable().default(null),
           decided: z
             .strictObject({ outcome: z.enum(["accepted", "failed"]), personId: Named("people"), at: Time })
             .nullable()

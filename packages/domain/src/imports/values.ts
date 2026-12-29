@@ -8,6 +8,7 @@ import { CLOUD_KINDS } from "../harnesses/model.ts";
 import { CHECK_REFUSALS } from "@dispand/runner-protocol";
 import { CHECK_LOST, CHECK_NO_RUNNER, CHECK_NOT_IN_TRIAL, CHECK_STOPPED } from "../engine/runner-check.ts";
 import { CHECK_MOVED, CHECK_NOT_PUBLISHED, CHECK_STACK } from "../engine/check-branch.ts";
+import { GITHUB_REFUSALS } from "../git/github-checks.ts";
 import { newId } from "../ids.ts";
 import { INTERACTION, JOB, type DoneWhen, type TriggerConfig } from "../triggers/model.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
@@ -183,6 +184,7 @@ export const CHECK_INTERRUPTED = "The check didn't finish before its workspace w
 /** The errors an imported check keeps as they were: an archive's other words are none of them. */
 const KEPT_ERRORS = new Set<string>([
   ...Object.values(CHECK_REFUSALS),
+  ...Object.values(GITHUB_REFUSALS),
   CHECK_NO_RUNNER,
   CHECK_NOT_IN_TRIAL,
   CHECK_INTERRUPTED,
@@ -208,7 +210,7 @@ export const proofOf = (p: HistoryRecord<"jobs">["proof"], contentRemoved: boole
     // What another install says was pushed and GitHub confirmed, this one never saw: kept as the file's word, unconfirmed.
     if (i.kind === "published") return contentRemoved ? [] : [{ ...i, confirmed: false, imported: true }];
     if (i.kind === "check") {
-      const { exitCode, timedOut, error, output, corrected, retried, more, askingId, decided, early, expected, ...check } = i;
+      const { exitCode, timedOut, error, output, corrected, retried, more, askingId, decided, early, expected, github, ...check } = i;
       // A new request's id: the runner's answer to the old one never comes here. One still running when it was exported
       // never ends here: it ends as interrupted, with no result.
       const open = check.at === null;
@@ -226,6 +228,8 @@ export const proofOf = (p: HistoryRecord<"jobs">["proof"], contentRemoved: boole
           ...flag("corrected", corrected),
           ...flag("retried", retried),
           ...flag("early", early),
+          // What another install says GitHub said, which this one never read: kept, never shown as checked by GitHub.
+          ...(github ? { github: { ...github, imported: true as const } } : {}),
           ...(more ? { more } : {}),
           ...(askingId !== null ? { asking: askingId } : {}),
           ...(decided ? { decided: { outcome: decided.outcome, by: decided.personId, at: decided.at } } : {}),

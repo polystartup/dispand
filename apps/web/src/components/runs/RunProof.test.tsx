@@ -123,3 +123,51 @@ test("a branch its Job published shows the commit it sent, and whether GitHub co
   expect(items[1]!.textContent).toContain("Dispand couldn't confirm this commit on GitHub");
   expect(items[2]!.textContent).toContain("From an imported workspace: Dispand didn't see this push");
 });
+
+test("GitHub's checks on the commit: waited for, passed and checked by GitHub, failed with which, or why they weren't read", () => {
+  const sha = "0123456789abcdef0123456789abcdef01234567";
+  const check = {
+    kind: "check" as const,
+    requestId: "req_1",
+    runnerId: null,
+    repository: "https://github.com/a/b",
+    branch: "main",
+    sha,
+    startedAt: at,
+    github: { until: at },
+  };
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RunProof
+        proof={[
+          { ...check, passed: null, at: null },
+          { ...check, passed: true, at },
+          { ...check, passed: false, output: "e2e", at },
+          { ...check, passed: null, error: "GitHub's checks didn't finish within the time the trigger gives them.", output: "ci", at },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  const items = within(screen.getByRole("region", { name: "Proof" })).getAllByRole("listitem");
+  expect(items.map((i) => i.firstChild?.textContent)).toEqual([
+    "Waiting for GitHub's checks on commit 0123456 of main…",
+    "GitHub's checks pass on commit 0123456 of main",
+    "GitHub's checks fail on commit 0123456 of main",
+    "GitHub's checks didn't finish within the time the trigger gives them.",
+  ]);
+  expect(items[1]!.textContent).toContain("Checked by GitHub");
+  expect(within(items[2]!).getByText("The checks that failed")).toBeTruthy();
+  expect(within(items[3]!).getByText("The checks still running or not there yet")).toBeTruthy();
+  // Not read, nobody checked: Dispand says so, not GitHub.
+  expect(items[3]!.textContent).toContain("Checked by Dispand");
+  cleanup();
+  // From an imported workspace: what its file says GitHub said, never as checked by GitHub here.
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RunProof proof={[{ ...check, passed: true, at, github: { until: at, imported: true } }]} />
+    </QueryClientProvider>,
+  );
+  const [imported] = within(screen.getByRole("region", { name: "Proof" })).getAllByRole("listitem");
+  expect(imported!.textContent).toContain("From an imported workspace");
+  expect(imported!.textContent).not.toContain("Checked by GitHub");
+});

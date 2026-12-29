@@ -871,6 +871,7 @@
         "rowUnmet": "Terminé, mais son résultat n’est pas là : la ligne qui l’a lancé ne répond pas à la vérification du déclencheur.",
         "rowGone": "Terminé, mais son résultat n’est pas là : la ligne qui l’a lancé a été supprimée.",
         "checkFailed": "Terminé, mais sa vérification échoue sur le commit {{sha}} (code de sortie {{code}}).",
+        "githubFailed": "Terminé, mais les vérifications de GitHub échouent sur le commit {{sha}}.",
         "checkTimedOut": "Terminé, mais sa vérification a dépassé sa limite de temps ({{minutes}} min) sur le commit {{sha}}.",
         "checkCouldntRun": "Terminé, mais sa vérification ne s’est pas exécutée. {{reason}}"
       },

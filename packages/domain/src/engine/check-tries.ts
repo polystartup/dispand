@@ -8,7 +8,7 @@ import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { meter } from "../telemetry/index.ts";
 import type { PassesCheck } from "../triggers/model.ts";
-import { CHECK_CAPPED, MAX_CHECK_RUNS, MORE_TRIES } from "../jobs/check-proof.ts";
+import { CHECK_CAPPED, checkRuns, MAX_CHECK_RUNS, MORE_TRIES } from "../jobs/check-proof.ts";
 import { can } from "../workspace/permissions.ts";
 import { addresseeOf } from "./addressee.ts";
 import { CHECK_MOVED, CHECK_NOT_PUBLISHED, CHECK_STACK } from "./check-branch.ts";
@@ -46,10 +46,14 @@ const short = (sha: string | null) => (sha ?? "").slice(0, 7) || "unknown";
 /** The correction turn its agent is sent: what failed, the end of its output (content, from the repository), and which try comes. */
 export function correctionText(passes: PassesCheck, check: JobCheckProof, next: number, of: number): string {
   const what = check.timedOut ? `went past its time limit (${passes.minutes} min)` : `failed (exit code ${check.exitCode ?? 0})`;
-  const lines = [`Done when's check \`${passes.command}\` ${what} on commit ${short(check.sha)} of ${check.branch}.`];
+  const lines = [
+    check.github
+      ? `Done when's check \`${passes.command}\` passed on commit ${short(check.sha)} of ${check.branch}, but GitHub's checks on it failed.`
+      : `Done when's check \`${passes.command}\` ${what} on commit ${short(check.sha)} of ${check.branch}.`,
+  ];
   if (check.output) {
     const tag = dataTag();
-    lines.push(`The end of its output:\n${dataBlock(tag, check.output)}\n\n${dataRule(tag)}`);
+    lines.push(`${check.github ? "The checks that failed" : "The end of its output"}:\n${dataBlock(tag, check.output)}\n\n${dataRule(tag)}`);
   }
   // The branch the Job publishes is checked on what it published: a fix only pushed is never checked.
   const publish = passes.published ? ", publish it with publish_branch" : "";
@@ -70,9 +74,13 @@ export async function askAtEnd(
 ): Promise<QuestionRow> {
   // Its person, or past them only someone who sets budgets: who may decide (`settleTries`).
   const addresseeId = await addresseeOf(tx, runId, { decides: true });
-  const [run] = await tx.select({ agent: agents.name }).from(runs).leftJoin(agents, eq(agents.id, runs.agentId)).where(eq(runs.id, runId));
+  const [run] = await tx.select({ agent: agents.name, proof: runs.proof }).from(runs).leftJoin(agents, eq(agents.id, runs.agentId)).where(eq(runs.id, runId));
   const agent = run?.agent ?? "The agent";
-  const result = check.timedOut ? `went past its time limit (${passes.minutes} min)` : `fails (exit code ${check.exitCode ?? 0})`;
+  const result = check.github
+    ? "passes, but GitHub's checks on it fail"
+    : check.timedOut
+      ? `went past its time limit (${passes.minutes} min)`
+      : `fails (exit code ${check.exitCode ?? 0})`;
   // One that couldn't run used no try: the work is done, only its proof is missing. Its reason is one of the fixed sentences.
   const ran = check.passed === false;
   const body = [
@@ -104,7 +112,7 @@ export async function askAtEnd(
             options: [
               ...(ran && more
                 ? [{ label: TRIES_OPTIONS.more, description: `Its agent gets ${MORE_TRIES} more tries to fix it.` }]
-                : ran || noRerun(check.error)
+                : ran || noRerun(check.error) || checkRuns(run?.proof) >= MAX_CHECK_RUNS
                   ? []
                   : [{ label: TRIES_OPTIONS.again, description: "Dispand runs the check once more on the branch's latest commit." }]),
               { label: TRIES_OPTIONS.accepted, description: "The Job succeeds and shows 'Accepted without proof by you'." },
@@ -151,7 +159,9 @@ export async function settleTries(tx: Tx, q: QuestionRow, answer: Answer, by: An
   if (!picked) throw new EngineError("INVALID", message("questions.answer.pickOne"));
   // An imported Job keeps no command (`imports/values.ts`), one that ran on no runner has none to run it, and one at its cap of
   // runs may run no more: nothing can run again, so only accepting or failing it decides.
-  if ((!passes || noRerun(check.error)) && (picked === "more" || picked === "again")) throw new EngineError("INVALID", message("questions.answer.noCheckHere"));
+  // One that couldn't run (GitHub's checks not read, say) after its last allowed run: running it again would only be refused.
+  if ((!passes || noRerun(check.error) || (picked === "again" && checkRuns(run.proof) >= MAX_CHECK_RUNS)) && (picked === "more" || picked === "again"))
+    throw new EngineError("INVALID", message("questions.answer.noCheckHere"));
   await setCheck(
     tx,
     q.runId,

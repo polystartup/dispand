@@ -5,7 +5,7 @@ import { CHECK_INTERRUPTED, checkOf, proofOf } from "./values.ts";
 
 const at = "2026-03-04T08:00:00.000Z";
 /** An archived check's correction loop, none run. */
-const LOOP = { corrected: false, retried: false, more: 0, askingId: null, decided: null, early: false, expected: null };
+const LOOP = { corrected: false, retried: false, more: 0, askingId: null, decided: null, early: false, expected: null, github: null };
 
 test("an imported row check names no version but stays deleted, and a Job whose content was removed keeps no claim", () => {
   const proof = [
@@ -78,4 +78,14 @@ test("an imported check keeps its correction loop and who accepted it without pr
   )!;
   expect(i).toMatchObject({ passed: false, more: 1, corrected: true, decided: { outcome: "accepted", by: "user_ada", at } });
   expect(i).not.toHaveProperty("asking");
+});
+
+test("an imported GitHub check is the file's word: kept, marked imported, never this install's reading", () => {
+  const github = {
+    ...{ kind: "check" as const, runnerId: null, repository: "https://github.com/a/b", branch: "main", sha: "a".repeat(40), passed: true },
+    ...{ exitCode: null, timedOut: false, error: null, output: null, startedAt: at, at },
+    ...LOOP,
+    github: { until: at },
+  };
+  expect(proofOf([github], false)).toEqual([expect.objectContaining({ kind: "check", passed: true, github: { until: at, imported: true } })]);
 });

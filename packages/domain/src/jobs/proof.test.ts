@@ -60,3 +60,13 @@ test("its agent's early checks (check_now) count for nothing: neither its word, 
   // One that found no branch started a worker for it: it counts.
   expect(checkRuns([check("req_5", null, CHECK_REFUSALS.branch)])).toBe(1);
 });
+
+test("GitHub's checks passed give the Job its word; an imported workspace's, which this install never read, don't", () => {
+  const github = { ...check("req_2", true), runnerId: null, github: { until: "2026-03-04T08:00:00.000Z" } };
+  expect(proofWord([check("req_1", true), github])).toBe("checked");
+  expect(proofWord([check("req_1", true), { ...github, github: { ...github.github, imported: true as const } }])).toBeNull();
+  // Its check also waits for GitHub's: its command's pass alone, before GitHub's part starts, isn't checked yet.
+  expect(proofWord([check("req_1", true)], true)).toBe("checking");
+  expect(proofWord([check("req_1", true), github], true)).toBe("checked");
+  expect(proofWord([check("req_1", false)], true)).toBeNull();
+});

@@ -447,7 +447,7 @@ export class Engine {
       },
     );
     this.checks = new RunnerChecks(
-      { db, adapter, keep, secrets },
+      { db, adapter, keep, secrets, stopping: this.stopping.signal },
       {
         advance: (runId) => this.advance(runId),
         runTx: (runId, work) => this.runTx(runId, work),
@@ -3803,8 +3803,11 @@ export class Engine {
         .record(row.finishedAt!.getTime() - row.createdAt.getTime(), attributes);
       if (row.source === "agent") {
         await recordJobEvent(tx, row, status === "succeeded" ? "finished" : "failed");
-        // Its runner check, run or not, and by which runner, in its last Audit row: it may have run on past a stop.
-        const check = endChecks(row.proof).at(-1);
+        // Its runner check, run or not, and by which runner, in its last Audit row: it may have run on past a stop. GitHub's checks
+        // read after it, how they ended too.
+        const checks = endChecks(row.proof);
+        const github = checks.at(-1)?.github ? checks.at(-1) : undefined;
+        const check = github ? checks.at(-2) : checks.at(-1);
         await inJobTrace(row, () =>
           recordAudit(tx, {
             workspaceId: row.workspaceId,
@@ -3815,10 +3818,11 @@ export class Engine {
             action: status === "succeeded" ? "job.finished" : "job.failed",
             resource: { type: "job", id: row.id },
             result: status === "succeeded" ? "ok" : "failed",
-            ...((status === "failed" || check) && {
+            ...((status === "failed" || check || github) && {
               details: {
                 ...(status === "failed" ? { reason: stop ?? (stoppedByHand({ error }) ? "stopped" : "failed") } : {}),
                 ...(check ? { check: checkOutcome(check), ...(check.runnerId ? { runnerId: check.runnerId } : {}) } : {}),
+                ...(github ? { githubCheck: checkOutcome(github) } : {}),
               },
             }),
           }),

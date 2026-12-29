@@ -2,11 +2,12 @@ import { CHECK_MINUTES, CHECK_REFUSALS, type CheckRanMessage, dataBlock, dataRul
 import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
 import { OPEN_STEP } from "./step-status.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { type JobCheckProof, type JobProof, runs, stepRuns } from "../db/schema.ts";
+import { type JobCheckProof, type JobProof, runs, stagedPushes, stepRuns } from "../db/schema.ts";
 import { addProof, setCheck } from "../jobs/proof.ts";
 import { newId } from "../ids.ts";
 import { ACTIVE_RUN } from "./discovery.ts";
-import { logError } from "../log.ts";
+import { errorKind, logError } from "../log.ts";
+import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { inRunScope } from "../db/scope.ts";
 import { CLOUD_SOURCE, type HarnessAdapter } from "./harness.ts";
 import { type Out, questionView, runView } from "./views.ts";
@@ -18,7 +19,10 @@ import type { PassesCheck } from "../triggers/model.ts";
 import { jobLimitOf } from "../spending/reservations.ts";
 import { markSteered } from "./steering.ts";
 import { recordAudit } from "../audit/record.ts";
-import { checkRoute, checkTokenOf } from "../git/check-token.ts";
+import { checkRoute, checkTokenOf, githubRepository } from "../git/check-token.ts";
+import { checksTokenOf } from "../git/credential.ts";
+import { GithubAccessGone, type GithubMemo, GITHUB_REFUSALS, type GithubRead, readGithubChecks } from "../git/github-checks.ts";
+import { GITHUB } from "../git/publish.ts";
 import type { SecretBox } from "../secrets.ts";
 import { CHECK_MOVED, CHECK_STACK, checkTarget } from "./check-branch.ts";
 
@@ -30,6 +34,9 @@ import { CHECK_MOVED, CHECK_STACK, checkTarget } from "./check-branch.ts";
 
 /** What the Job is told when no reply came: offline, gone, timed out, or lost with this server. */
 export const CHECK_LOST = "The check couldn't run: no answer came from its runner.";
+
+/** Its organization refused while GitHub was read: the read stops. */
+class OrganizationRefused extends Error {}
 export { CHECK_CAPPED, CHECK_NO_RUNNER };
 const NO_RUNNER = CHECK_NO_RUNNER;
 /** A trial of the trigger runs no check: nobody started a Job to run the branch's code. */
@@ -76,6 +83,22 @@ const RERUN_FOR_MS = 30 * 60_000;
 /** How long a Job waits before it runs a cut check again: a runner's restart. */
 export const RERUN_MS = 60_000;
 
+const counts = meter("engine");
+const traces = tracer("engine");
+
+/** How often GitHub's checks are read again at most: sooner at first (1, 2, 4, 8 and 16 minutes after they are first waited for). */
+const GITHUB_EVERY_MS = 10 * 60_000;
+/** The longest a read of GitHub's checks lasts (`github`): a hold waits for one under way (`workspace/at-work.ts`). */
+export const GITHUB_READ_MS = 3 * 60_000;
+/** How long before its time GitHub's checks are read a last time. */
+const GITHUB_LAST_MS = 30_000;
+/** The most check names a GitHub check keeps (`output`), each cut at `GITHUB_NAME`. */
+const GITHUB_NAMES = 50;
+// GitHub reads at once on this server, across Jobs: each may hold answers of up to 16 MiB. More wait their turn.
+const GITHUB_AT_ONCE = 8;
+const GITHUB_MEMOS = 1000;
+const GITHUB_NAME = 200;
+
 /** How often a Job whose organization the install refuses looks again before its check starts (`waits`). */
 const REFUSED_RETRY_MS = 60_000;
 
@@ -87,7 +110,7 @@ type Host = {
   runTx<T>(runId: string, work: (tx: Tx) => Promise<T>): Promise<T | undefined>;
   publish(out: Out[]): void;
   /** Whether the install refuses the Job's organization now (`refusedRun`): no check starts for it meanwhile. */
-  refused(tx: Tx, runId: string): Promise<boolean>;
+  refused(tx: Db | Tx, runId: string): Promise<boolean>;
   /** The Job's last step goes on with a correction turn (`Engine.correct`); null when none can take one. */
   correct(tx: Tx, runId: string, text: string, out: Out[]): Promise<CorrectionTurn | null>;
   /** Once committed: its old session stopped, and its turn handed a place. */
@@ -102,9 +125,21 @@ export class RunnerChecks {
   /** Checks this process asked for and waits on; one it didn't (a restart since) gets a wake-up at its deadline. */
   private readonly asked = new Set<string>();
   private readonly woken = new Set<string>();
+  /** GitHub checks this process reads now (`github`): an advance meanwhile doesn't read them again. */
+  private readonly reading = new Set<string>();
+  // What each GitHub check's last read left for its next (`GithubMemo`): forgotten once it ends, read in full after a restart.
+  // One whose Job stops mid-wait is never read again: past `GITHUB_MEMOS` the oldest go, which costs only a full read.
+  private readonly memos = new Map<string, GithubMemo>();
 
   constructor(
-    private readonly shared: { db: Db; adapter: HarnessAdapter; keep: (work: Promise<void>) => void; secrets?: SecretBox | undefined },
+    private readonly shared: {
+      db: Db;
+      adapter: HarnessAdapter;
+      keep: (work: Promise<void>) => void;
+      secrets?: SecretBox | undefined;
+      /** Aborted as the engine stops: a GitHub read stops with it, its wait left open for the next start. */
+      stopping?: AbortSignal;
+    },
     private readonly host: Host,
   ) {}
 
@@ -125,11 +160,19 @@ export class RunnerChecks {
       // Its person's Question still waits, an imported Job's too (which has no command any more): it waits on.
       if (check?.asking && !check.decided) return true;
       if (!passes) return false;
+      // GitHub's checks still waited for: read outside the transaction (`github`).
+      // Its organization refused meanwhile: no read, as no check starts (`refused` below).
+      if (check?.github && check.at === null) return (await this.host.refused(tx, runId)) ? ("refused" as const) : { github: check };
       // Failed, and its agent not yet told: a correction, or its person's Question. Told already, it finished again: a new check.
       if (check?.passed === false && !check.corrected) return this.decide(tx, runId, passes, checks, out);
       // Its correction still runs (another advance read its step before it went on): its next check waits for its finish.
       if (check?.passed === false && !(await this.finishedAgain(tx, runId))) return true;
-      if (check?.passed) return false;
+      if (check?.passed) {
+        // The command passed: GitHub's checks on its commit follow, when the trigger asks for them. Theirs passed, the Job ends.
+        if (!passes.github || check.github) return false;
+        if (await this.host.refused(tx, runId)) return "refused" as const;
+        return this.startGithub(tx, runId, passes, checks, out);
+      }
       // A trial's runs none: nobody started a Job to run the branch's code. Any other that couldn't run: its person decides,
       // once it ran again by itself as long as it may (`RERUN`). One its person had run again: a new check, at once.
       if (check && check.at !== null && check.passed === null && !check.retried) {
@@ -212,6 +255,10 @@ export class RunnerChecks {
     this.host.publish(out);
     if (typeof send === "object" && "turn" in send) {
       await this.host.corrected(send.turn);
+      return true;
+    }
+    if (typeof send === "object" && "github" in send && send.github) {
+      this.shared.keep(this.github(runId, send.github));
       return true;
     }
     if (send === "refused") {
@@ -321,6 +368,155 @@ export class RunnerChecks {
     if (typeof done !== "object") return { ok: false, error: done ?? CHECK_NOW_REFUSALS.over };
     this.sendCheck(runId, done);
     return { ok: true, minutes: done.passes.minutes };
+  }
+
+  /**
+   * GitHub's checks on the commit the command passed on, recorded as waited for until the trigger's `github.minutes` are past.
+   * A commit its runner didn't name can't be read: its person decides, as for any check that couldn't run.
+   */
+  private async startGithub(tx: Tx, runId: string, passes: PassesCheck, checks: JobCheckProof[], out: Out[]) {
+    const passed = checks.at(-1)!;
+    const now = new Date();
+    const item: JobCheckProof = {
+      ...{ kind: "check", requestId: newId("req"), runnerId: null, repository: passed.repository, branch: passed.branch },
+      ...{ sha: passed.sha, passed: null, startedAt: now.toISOString(), at: null },
+      github: { until: new Date(now.getTime() + (passes.github?.minutes ?? 60) * 60_000).toISOString() },
+    };
+    if (!passed.sha) {
+      const none = { ...item, error: GITHUB_REFUSALS.noCommit, at: item.startedAt };
+      await addProof(tx, runId, [none]);
+      return this.decide(tx, runId, passes, [...checks, none], out);
+    }
+    await addProof(tx, runId, [item]);
+    await this.shown(tx, runId, out);
+    return { github: item };
+  }
+
+  /**
+   * Reads GitHub's checks on a GitHub check's commit (`github-checks.ts`), outside any transaction, then records what they say:
+   * passed or failed, it ends and the Job goes on (`waits`); still running, they are read again later, sooner at first, until
+   * its `until`, past which its person decides (`late`). A branch moved past its commit makes it out of date, unless to a push
+   * of this Job's that Dispand keeps and hasn't published yet, which is waited for.
+   */
+  private async github(runId: string, check: JobCheckProof): Promise<void> {
+    const key = `github:${check.requestId}`;
+    if (this.reading.has(check.requestId) || this.woken.has(key)) return;
+    // One past its time reads nothing: it goes to its person at once, slots taken or not.
+    if (this.reading.size >= GITHUB_AT_ONCE && Date.parse(check.github!.until) > Date.now()) return this.wake(runId, key, 30_000);
+    this.reading.add(check.requestId);
+    const memo = this.memos.get(check.requestId) ?? {};
+    this.memos.set(check.requestId, memo);
+    for (const old of this.memos.keys()) if (this.memos.size > GITHUB_MEMOS && old !== check.requestId) this.memos.delete(old);
+    try {
+      const { db, secrets } = this.shared;
+      const repo = githubRepository(check.repository);
+      // shortcut: only a test engine has no secrets: it reads GitHub without a token.
+      // Past its time (a restart since, say): nothing is read, its person decides.
+      const over = Date.parse(check.github!.until) <= Date.now();
+      const access = !repo || over ? null : secrets ? await checksTokenOf({ db, secrets }, runId, repo) : { token: null };
+      const read: GithubRead = over
+        ? { state: "waiting", waiting: [] }
+        : !repo
+          ? { state: "refused", error: GITHUB_REFUSALS.notGithub }
+          : access && "refused" in access
+            ? { state: "refused", error: GITHUB_REFUSALS.noTool }
+            : await inSpan(traces, "check.github", { "dispand.job.id": runId }, errorKind, () =>
+                readGithubChecks(
+                  GITHUB.api,
+                  // Its access read again before each request, as the gateway reads it at each: gone, the read stops there.
+                  async () => {
+                    // Its organization refused meanwhile: no request more, anonymous ones too, as the gateway serves none.
+                    if (await this.host.refused(db, runId)) throw new OrganizationRefused();
+                    if (!access?.token || !secrets) return null;
+                    const now = await checksTokenOf({ db, secrets }, runId, repo);
+                    if ("refused" in now) throw new GithubAccessGone();
+                    // Started with the tool's token, never on without one (the tool deleted, say).
+                    if (!now.token) throw new GithubAccessGone();
+                    return now.token;
+                  },
+                  repo,
+                  { branch: check.branch, sha: check.sha!, memo, last: Date.parse(check.github!.until) - Date.now() <= GITHUB_LAST_MS + 5_000 },
+                  AbortSignal.any([AbortSignal.timeout(GITHUB_READ_MS - 60_000), ...(this.shared.stopping ? [this.shared.stopping] : [])]),
+                ),
+              );
+      counts.counter("dispand.checks.github").add(1, { "dispand.result": over ? "late" : read.state });
+      const fresh = !over && memo.fresh === true;
+      const out: Out[] = [];
+      const next = await this.host.runTx(runId, async (tx) => {
+        const [run] = await tx.select({ proof: runs.proof }).from(runs).where(eq(runs.id, runId));
+        const now = run?.proof?.find((p): p is JobCheckProof => p.kind === "check" && p.requestId === check.requestId);
+        // Ended meanwhile (its Job stopped, another read recorded it): nothing more.
+        if (!now || now.at !== null) return null;
+        const staged = async () =>
+          !!repo &&
+          (await tx.$count(
+            stagedPushes,
+            and(
+              eq(stagedPushes.runId, runId),
+              eq(stagedPushes.repository, repo.key),
+              eq(stagedPushes.branch, check.branch),
+              eq(stagedPushes.newSha, check.sha!),
+            ),
+          )) > 0;
+        const said: GithubRead = read.state === "moved" && (await staged()) ? { state: "waiting", waiting: [] } : read;
+        const left = Date.parse(now.github!.until) - Date.now();
+        // Code points, not halves of one: a name cut mid-character couldn't be stored.
+        const names = (list: string[]) =>
+          list.length
+            ? {
+                output: list
+                  .slice(0, GITHUB_NAMES)
+                  .map((n) => Array.from(n).slice(0, GITHUB_NAME).join(""))
+                  .join("\n"),
+              }
+            : {};
+        if (said.state === "waiting" && left > 0) {
+          // What still runs, kept on it: past its time with no read since (a restart, say), its proof still names them.
+          // Only from what GitHub said: one not answering keeps them; one that said none still running clears them.
+          const waiting = names(said.waiting);
+          if (fresh && waiting.output !== now.output) {
+            const { output: _was, ...rest } = now;
+            await setCheck(tx, runId, check.requestId, { ...rest, ...waiting });
+            await this.shown(tx, runId, out);
+          }
+          // A last read comes `GITHUB_LAST_MS` before its time, then none: one landing after it would count for nothing.
+          const last = left - GITHUB_LAST_MS;
+          return { wait: last > 0 ? Math.min(last, GITHUB_EVERY_MS, Math.max(60_000, Date.now() - Date.parse(check.startedAt))) : left };
+        }
+        // Past its time, what GitHub says now is too late, a pass or a failure alike: its person decides. A refusal is said as one.
+        const at = new Date().toISOString();
+        const late = said.state === "waiting" || (left <= 0 && said.state !== "refused");
+        // What was still running is said only of one that ends still waiting.
+        const { output: _running, ...bare } = now;
+        const ended: JobCheckProof =
+          said.state === "waiting"
+            ? { ...(fresh ? { ...bare, ...names(said.waiting) } : now), error: GITHUB_REFUSALS.late, at }
+            : late
+              ? { ...bare, error: GITHUB_REFUSALS.late, at }
+              : said.state === "passed"
+                ? { ...bare, passed: true, at }
+                : said.state === "failed"
+                  ? { ...bare, passed: false, ...names(said.failed), at }
+                  : { ...bare, error: said.state === "moved" ? GITHUB_REFUSALS.moved : said.error, at };
+        await setCheck(tx, runId, check.requestId, ended);
+        await this.shown(tx, runId, out);
+        return "ended" as const;
+      });
+      this.host.publish(out);
+      if (!next || next === "ended") this.memos.delete(check.requestId);
+      if (next === "ended") await this.host.advance(runId);
+      else if (next) this.wake(runId, key, next.wait);
+    } catch (err) {
+      // Refused during the read: nothing said, looked at again as any refused Job is.
+      if (err instanceof OrganizationRefused) this.wake(runId, key, REFUSED_RETRY_MS);
+      else {
+        // Not recorded (the database, say): read again in a minute.
+        logError("github checks not read", err, { ref: runId });
+        this.wake(runId, key, 60_000);
+      }
+    } finally {
+      this.reading.delete(check.requestId);
+    }
   }
 
   /**

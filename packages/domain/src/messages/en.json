@@ -871,6 +871,7 @@
         "rowUnmet": "Finished, but its result isn't there: the row that started it doesn't meet the trigger's check.",
         "rowGone": "Finished, but its result isn't there: the row that started it was deleted.",
         "checkFailed": "Finished, but its check fails on commit {{sha}} (exit code {{code}}).",
+        "githubFailed": "Finished, but GitHub's checks fail on commit {{sha}}.",
         "checkTimedOut": "Finished, but its check ran past its time limit ({{minutes}} min) on commit {{sha}}.",
         "checkCouldntRun": "Finished, but its check didn't run. {{reason}}"
       },

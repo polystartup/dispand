@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { Filter } from "@dispand/domain/data/query";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { Input } from "@/components/ui/input";
+import { Switch } from "@/components/ui/switch";
 import { useStored } from "@/lib/message";
 import { orpc } from "../../lib/api.ts";
 import { selectClass } from "../data/NewFieldPopover.tsx";
@@ -13,7 +14,15 @@ import { FormField } from "../settings/parts.tsx";
  * A command run on the branch's latest commit, on the runner the Job used (`PassesCheck` on the server): a branch named here, or
  * with `published` the one the Job publishes, on the commit it published.
  */
-export type Passes = { command: string; repository: string; branch?: string; published?: true; minutes?: number; tries?: number };
+export type Passes = {
+  command: string;
+  repository: string;
+  branch?: string;
+  published?: true;
+  minutes?: number;
+  tries?: number;
+  github?: { minutes?: number };
+};
 /**
  * A trigger's check on what each Job leaves behind: a table it adds or changes a row in, what the row that started it
  * says, and a command that passes on a commit.
@@ -35,6 +44,7 @@ export function doneWhenOf(check: DoneWhen | null, rowTableId: string | null): D
           ...{ command: p.command.trim(), repository: p.repository.trim(), ...branch },
           ...(p.minutes !== undefined ? { minutes: p.minutes } : {}),
           ...(p.tries !== undefined ? { tries: p.tries } : {}),
+          ...(p.github ? { github: p.github.minutes !== undefined ? { minutes: p.github.minutes } : {} } : {}),
         }
       : undefined;
   return wroteIn || rowMeets || passes ? { ...(wroteIn ? { wroteIn } : {}), ...(rowMeets ? { rowMeets } : {}), ...(passes ? { passes } : {}) } : null;
@@ -191,6 +201,34 @@ function PassesFields({ value, onChange }: { value: Passes | undefined; onChange
             onChange={(e) => set({ tries: e.target.value === "" ? undefined : Number(e.target.value) })}
           />
         </FormField>
+        <label className="flex items-center gap-2 text-[14px]">
+          <Switch
+            checked={p.github !== undefined}
+            aria-describedby="trigger-done-github-hint"
+            onChange={(e) => {
+              const { github: _github, ...rest } = p;
+              onChange(e.target.checked ? { ...rest, github: {} } : rest);
+            }}
+            className="size-4 accent-[var(--color-accent)]"
+          />
+          {t("doneWhen.passes.github")}
+        </label>
+        <p id="trigger-done-github-hint" className="text-[12px] text-faint">
+          {t("doneWhen.passes.githubHint")}
+        </p>
+        {p.github ? (
+          <FormField label={t("doneWhen.passes.githubMinutes")} htmlFor="trigger-done-github-minutes">
+            <Input
+              id="trigger-done-github-minutes"
+              type="number"
+              min={1}
+              max={240}
+              placeholder="60"
+              value={p.github.minutes ?? ""}
+              onChange={(e) => set({ github: e.target.value === "" ? {} : { minutes: Number(e.target.value) } })}
+            />
+          </FormField>
+        ) : null}
       </div>
     </fieldset>
   );

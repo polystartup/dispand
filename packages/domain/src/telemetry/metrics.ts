@@ -42,6 +42,8 @@ export const METRICS = {
   "dispand.git.looks": ["dispand.result"],
   // A queue_merge call (`git/merge.ts`): queued, merged, refused, retargeted, unread or lost.
   "dispand.git.merges": ["dispand.result"],
+  // A read of GitHub's checks for a Done when check (`engine/runner-check.ts`): passed, failed, waiting, moved, refused, or late (past its time, not read).
+  "dispand.checks.github": ["dispand.result"],
   // A Word or Excel file opened by the reader (`data/office.ts`): ok, not-office, protected, old-format, too-complex or unreadable, and for one sheet no-sheet, too-many-rows or too-many-columns; its kind, when known.
   "dispand.office.read": ["dispand.result", "dispand.office.kind"],
   // A table's file read for search (`data/file-text.ts`): ok, cut, none, unreadable or too-large; text, pdf, word, excel, image or other, `office` when its reader couldn't tell which.

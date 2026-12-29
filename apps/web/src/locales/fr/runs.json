@@ -340,7 +340,17 @@
     "published": "Commit {{sha}} publié sur {{branch}} de {{repository}}",
     "publishedConfirmed": "Poussé {{when}} ; GitHub a confirmé avoir ce commit",
     "publishedImported": "D’un espace importé : Dispand n’a pas vu cet envoi",
-    "publishedUnconfirmed": "Envoyé {{when}} ; Dispand n’a pas pu confirmer ce commit sur GitHub"
+    "publishedUnconfirmed": "Envoyé {{when}} ; Dispand n’a pas pu confirmer ce commit sur GitHub",
+    "githubWaiting": "En attente des vérifications de GitHub sur le commit {{sha}} de {{branch}}…",
+    "githubWaiting_noBranch": "En attente des vérifications de GitHub sur le commit {{sha}}…",
+    "githubPassed": "Les vérifications de GitHub réussissent sur le commit {{sha}} de {{branch}}",
+    "githubPassed_noBranch": "Les vérifications de GitHub réussissent sur le commit {{sha}}",
+    "githubFailed": "Les vérifications de GitHub échouent sur le commit {{sha}} de {{branch}}",
+    "githubFailed_noBranch": "Les vérifications de GitHub échouent sur le commit {{sha}}",
+    "byGithub": "Vérifié par GitHub, lu {{when}}",
+    "githubFailedChecks": "Les vérifications en échec",
+    "githubWaitingChecks": "Les vérifications encore en cours ou pas encore là",
+    "githubImported": "D'un espace importé : lu là-bas, {{when}}, pas par ce Dispand"
   },
   "context": {
     "label": "Ajouter du contexte à ce Job",

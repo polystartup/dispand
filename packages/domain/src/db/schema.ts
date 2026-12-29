@@ -948,6 +948,12 @@ export type JobCheckProof = {
   decided?: { outcome: "accepted" | "failed"; by: string; at: string };
   /** Its agent's own check while it works (`check_now`): it only tells it, and its end goes by none (`jobs/check-proof.ts`). */
   early?: true;
+  /**
+   * GitHub's checks on the commit the command passed on (`passes.github`), read by the server, not a runner (`runnerId` null):
+   * waited for until `until`. `output` names the checks that failed, or that were still running: the repository's words.
+   * `imported`: from an imported workspace, whose file says what GitHub said, which this install never read.
+   */
+  github?: { until: string; imported?: true };
 };
 export const STEP_STATUSES = ["pending", "running", "waiting", "succeeded", "failed", "skipped"] as const;
 export type StepStatus = (typeof STEP_STATUSES)[number];

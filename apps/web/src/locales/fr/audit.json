@@ -364,6 +364,7 @@
     "answeredBy": "Réponse de",
     "outcome": "Résultat",
     "check": "Vérification par le runner",
+    "githubCheck": "Vérifications de GitHub",
     "confirmation": "Demande de confirmation du serveur",
     "personAsked": "Une personne a été consultée",
     "reason": "Raison",
