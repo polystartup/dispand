@@ -861,7 +861,8 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
       takesContext: open,
       canAddContext: !context.job && run.ownerId === context.ownerId && open,
       onSubscription: open && (await onOwnSubscription(context.db, run)),
-      unreadContext: run.finishedAt && !context.job ? await unreadContext(context.db, run.id, context.ownerId) : [],
+      unreadContext:
+        run.finishedAt && run.source === "agent" && run.conversationId === null && !context.job ? await unreadContext(context.db, run.id, context.ownerId) : [],
       startedBy: starter?.name ?? null,
       acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null,
       canAcknowledge: may && !!failure?.open,

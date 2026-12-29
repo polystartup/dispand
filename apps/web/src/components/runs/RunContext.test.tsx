@@ -83,3 +83,11 @@ test("what a finished Job never passed to its agent is marked unread, and goes i
   expect(screen.getByRole("region", { name: "Not read: the Job ended first" })).toBeTruthy();
   expect(screen.queryByRole("button")).toBeNull();
 });
+
+test("the draft keeps within one message: what doesn't fit stays on the page to copy", async () => {
+  const long = "x".repeat(99_990);
+  const user = mount({ unreadContext: [long, "Short."] }, { continueIn: "agent_1" });
+  expect(screen.getByText("One of them is too long for the new conversation's first message: copy it from the list above.")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Continue in a conversation" }));
+  expect(newAssistantConversation).toHaveBeenCalledWith("agent_1", `About this Job (${location.origin}/settings/workflows/runs/run_1):\n\nShort.`);
+});

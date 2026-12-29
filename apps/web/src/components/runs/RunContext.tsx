@@ -7,6 +7,19 @@ import { Textarea } from "@/components/ui/textarea";
 import { orpc } from "../../lib/api.ts";
 import { ChatSessionsContext, NEW_CONVERSATION } from "../../lib/chat-sessions-context.ts";
 
+/** What a conversation's message holds at most (`runs.sendChat`'s `ChatText`): a draft past it couldn't be sent. */
+const MAX_DRAFT = 100_000;
+
+/** The Job's link, then as many of the unread messages, in order, as fit in one message; those left are listed on the page to copy. */
+function draftOf(link: string, unread: string[]): { draft: string; left: number } {
+  let draft = unread.length ? link.trimEnd() : link;
+  let left = 0;
+  for (const text of unread)
+    if (draft.length + 2 + text.length <= MAX_DRAFT) draft += `\n\n${text}`;
+    else left++;
+  return { draft, left };
+}
+
 type Access = { canAddContext: boolean; takesContext: boolean; onSubscription: boolean; unreadContext: string[]; startedBy: string | null };
 
 /**
@@ -76,7 +89,7 @@ function Finished({ runId, continueIn, unread }: Readonly<{ runId: string; conti
   // The app's conversations, where a new one opens (`_app.tsx` holds them).
   const sessions = useContext(ChatSessionsContext);
   const navigate = useNavigate();
-  const link = t("context.continueDraft", { link: `${location.origin}/settings/workflows/runs/${runId}` });
+  const { draft, left } = draftOf(t("context.continueDraft", { link: `${location.origin}/settings/workflows/runs/${runId}` }), unread);
   return (
     <>
       {unread.length > 0 && (
@@ -98,13 +111,14 @@ function Finished({ runId, continueIn, unread }: Readonly<{ runId: string; conti
           variant="outline"
           className="mt-3"
           onClick={() => {
-            sessions.newAssistantConversation(continueIn, unread.length ? [link.trimEnd(), ...unread].join("\n\n") : link);
+            sessions.newAssistantConversation(continueIn, draft);
             void navigate({ to: "/assistant", search: { run: NEW_CONVERSATION, agent: continueIn } });
           }}
         >
           {t("context.continue")}
         </Button>
       )}
+      {continueIn && sessions && left > 0 && <p className="mt-1 text-[13px] text-muted">{t("context.notFit", { count: left })}</p>}
     </>
   );
 }

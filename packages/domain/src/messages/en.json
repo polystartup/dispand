@@ -797,7 +797,7 @@
     "stoppedAtCheckpoint": "Stopped at a checkpoint.",
     "rootNotFound": "This root cause doesn't exist.",
     "runOver": "This run is over.",
-    "contextFull": "This Job takes {{max}} of your messages at most. To say more, use Continue in a conversation once it ends.",
+    "contextFull": "This Job takes {{max}} of your messages at most, and 1 MB of text in all. To say more, use Continue in a conversation once it ends.",
     "chatOver": "The chat is over.",
     "laterAgentGone": "This chat can't go on: a later step uses an agent that no longer exists. Start the workflow again.",
     "chatRemoved": "Retention removed this chat's content: start a new chat.",

@@ -333,6 +333,8 @@
     "continue": "Continue in a conversation",
     "unread_one": "Not read: the Job ended first",
     "unread_other": "Not read: the Job ended first ({{count}} messages)",
+    "notFit_one": "One of them is too long for the new conversation's first message: copy it from the list above.",
+    "notFit_other": "{{count}} of them are too long for the new conversation's first message: copy them from the list above.",
     "continueDraft": "About this Job ({{link}}): "
   }
 }

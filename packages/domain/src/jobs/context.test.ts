@@ -143,3 +143,12 @@ test("a Job in an organization its install refuses takes no context, whatever wo
   expect(await refusal(call(router.runs.addContext, { runId, text: "Still here." }, { context: s.as }))).toBe("FORBIDDEN");
   expect(await s.said(runId)).not.toContainEqual(expect.objectContaining({ text: "Still here." }));
 });
+
+test("a Job takes so many bytes of its person's messages in all, well within what a runner holds for a session", async () => {
+  const s = await setup();
+  const { runId } = await s.job();
+  // Each the longest a message may be, in three-byte characters: 300,000 bytes.
+  const long = "€".repeat(100_000);
+  const add = () => refusal(call(router.runs.addContext, { runId, text: long }, { context: s.as }));
+  expect([await add(), await add(), await add(), await add()]).toEqual([null, null, null, "BAD_REQUEST"]);
+});

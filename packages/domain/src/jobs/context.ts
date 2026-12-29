@@ -7,6 +7,8 @@ import { OPEN_STEP } from "../engine/step-status.ts";
 
 /** The messages a Job takes from its person in all: past them, they go on in a conversation, and a runner's own bound (20 waiting) is never passed. */
 export const MAX_CONTEXT = 20;
+/** Their bytes in all, well within a runner's own bound on what waits for a session (4 MiB), whatever reaches it at once. */
+export const MAX_CONTEXT_BYTES = 1024 * 1024;
 
 type Run = Pick<typeof runs.$inferSelect, "source" | "conversationId" | "status" | "contentRemovedAt">;
 
