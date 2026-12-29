@@ -88,6 +88,10 @@
       "asked": "Agent consulté",
       "ended": "Consultation terminée"
     },
+    "helper": {
+      "started": "Assistant lancé",
+      "ended": "Assistant terminé"
+    },
     "conversation": {
       "setupPostponed": "Mise en place retirée de la boîte de réception",
       "shared": "Conversation partagée avec l’espace de travail",
@@ -317,6 +321,7 @@
     "memoryId": "Mémoire",
     "attachmentId": "Fichier",
     "stagedPushId": "Push en attente",
+    "helperId": "Assistant",
     "replacedPushId": "Push en attente remplacé",
     "setupStepId": "Étape de mise en place",
     "grantId": "Autorisation",
@@ -490,6 +495,7 @@
     "checkpoint": "Points de contrôle",
     "question": "Questions et approbations",
     "consult": "Consultations",
+    "helper": "Assistants",
     "conversation": "Conversations",
     "platform": "Appels d’outils Dispand",
     "tool": "Actions d’outils",

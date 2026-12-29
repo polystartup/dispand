@@ -17,6 +17,7 @@ import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
 import { rootGoing } from "./roots.ts";
 import { owesSteeredStart } from "./steering.ts";
 import { refusedOf, type Refused } from "./slots.ts";
+import { helpersStopped } from "./helpers.ts";
 import { undeliveredMessages } from "./step-rows.ts";
 import { ACTIVE_STEP, holdsSlot } from "./step-status.ts";
 import { noteMayHaveRun, warnedAnswers } from "./may-have-run.ts";
@@ -582,6 +583,8 @@ export class Delivery {
     // An unnumbered session's step before its rows, as `delivered` takes them: a Job's step isn't locked by `turn`.
     if (step.startInput === null) await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.id, step.id)).for("no key update");
     await this.dropSteers(tx, step);
+    // Its helpers went with it: its resume knows nothing of them.
+    await helpersStopped(tx, step);
     // A runner session numbered by its adapter (protocol 43): delivered stays received. Its resume carries
     // again what its start carried and every input numbered after it (`toCarry`).
     if (step.startInput !== null) {

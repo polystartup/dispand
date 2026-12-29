@@ -183,6 +183,8 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ["platform/plan-limit.ts", "applied", "const subscriber = by === job.ownerId ? by : null;", 1, "identity"],
   ["platform/token.ts", "jobOfToken", "if (!run?.agentId || !run.tokenHash || !run.ownerId) return null;", 1, "identity"],
   ["platform/cloud.ts", "jobOfSession", "return row?.agentId && row.ownerId ? { ...row, ownerId: row.ownerId, agentId: row.agentId } : null;", 1, "identity"],
+  // Whom a helper's Audit row names: the run's person, as every row of its Job.
+  ["engine/helpers.ts", "whose", "return { ownerId: run?.ownerId ?? null, trigger };", 1, "identity"],
   [
     "engine/tooling.ts",
     "sessionTooling",

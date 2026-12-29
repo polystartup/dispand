@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { harnesses, modelPrices } from "../db/schema.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
@@ -124,9 +124,22 @@ export async function priceOf(db: Db | Tx, harness: { id: string; kind: CloudKin
     .select()
     .from(modelPrices)
     .where(and(eq(modelPrices.harnessId, harness.id), eq(modelPrices.model, model)));
-  if (!set) return listPrice(harness.kind, model);
+  return set ? managersPrice(set) : listPrice(harness.kind, model);
+}
+
+function managersPrice(set: typeof modelPrices.$inferSelect): Price {
   if (set.free) return { rates: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, free: true };
   return { rates: { input: set.inputMicros!, output: set.outputMicros!, cacheRead: set.cacheReadMicros!, cacheWrite: set.cacheWriteMicros! } };
+}
+
+/** `priceOf` for many models of the harnesses `harnessIds` of `kind`, from one read of their managers' prices. */
+export async function pricesOf(db: Db | Tx, kind: CloudKind, harnessIds: string[]): Promise<(harnessId: string, model: string) => Price> {
+  const set = harnessIds.length ? await db.select().from(modelPrices).where(inArray(modelPrices.harnessId, harnessIds)) : [];
+  const byKey = new Map(set.map((s) => [`${s.harnessId}/${s.model}`, s]));
+  return (harnessId, model) => {
+    const one = byKey.get(`${harnessId}/${model}`);
+    return one ? managersPrice(one) : listPrice(kind, model);
+  };
 }
 
 /** Whether the endpoint of harness `harnessId` doesn't charge for `model` (none: the harness's own), read at use. */

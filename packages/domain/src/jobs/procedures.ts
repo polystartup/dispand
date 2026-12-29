@@ -18,6 +18,7 @@ import { knownTimezone } from "../workflows/schedule.ts";
 import { engineError, requireOwnedRun, runQuestion } from "../workflows/procedures.ts";
 import { jobAgentNameFor } from "./agent-name.ts";
 import { consultsOfJob } from "./consults.ts";
+import { helpersOfJob } from "./helpers.ts";
 import { jobDid } from "./did.ts";
 import { RerunRefused, rerunJob } from "./rerun.ts";
 import { authorize } from "../workspace/authorize.ts";
@@ -206,6 +207,18 @@ const consults = memberProcedure.input(z.object({ runId: z.string() })).handler(
   }),
 );
 
+/** The helpers of a Job, for its page (`helpers.ts`): whoever may read the Job, through the same check as its consults. */
+const helpers = memberProcedure.input(z.object({ runId: z.string() })).handler(({ input, context }) =>
+  stillReadable(asReader(context), input.runId, async () => {
+    const [run] = await context.db
+      .select({ id: runs.id, finishedAt: runs.finishedAt })
+      .from(runs)
+      .where(and(eq(runs.id, input.runId), visibleJobs(context)));
+    if (!run) throw runNotFound();
+    return helpersOfJob(context.db, run);
+  }),
+);
+
 /**
  * A Job as `jobs.list` and `jobs.get` show it: what made it, how it went, never its token or
  * snapshot. A poll item's id is what the tool read (it may be a subject line), so it stays out,
@@ -391,4 +404,4 @@ const continueOnSubscription = memberProcedure
     if (!(await context.engine.continueOnSubscription(input.runId, context.actorId))) throw new ORPCError("CONFLICT", message("jobs.nothingToContinue"));
   });
 
-export const jobs = { start, try: tryTrigger, tryChanges, rerun, def, consults, list, get, did, continuePastPlanLimit, continueOnSubscription };
+export const jobs = { start, try: tryTrigger, tryChanges, rerun, def, consults, helpers, list, get, did, continuePastPlanLimit, continueOnSubscription };

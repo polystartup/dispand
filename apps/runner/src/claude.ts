@@ -66,6 +66,7 @@ import type { SessionTools } from "./sandbox/tools.ts";
 import { nativePermissions, nativeRuleForCall } from "./native-permissions.ts";
 import { failure } from "./failure.ts";
 import { claudeUsage, type usageStore } from "./usage.ts";
+import { claudeHelpers } from "./helpers.ts";
 import { claudeEventLimits, claudePlanLimits } from "./plan-limits.ts";
 
 export { BypassRefused };
@@ -810,6 +811,8 @@ export function claudeOptions(ctx: {
     // Native bypass skips managed MCP checks too: implement command/file bypass in the broker.
     permissionMode: start.permissionMode === "bypassPermissions" ? "default" : start.permissionMode,
     includePartialMessages: true,
+    // Subagents' text, for their helpers' page (`helpers.ts`).
+    forwardSubagentText: true,
     mcpServers: sdkServers,
     // Skill packages only: the runner wrote nothing but plugin.json and skills/ there.
     // Native plugins whole, their MCP servers included (the managed ones are already left out of them).
@@ -954,7 +957,9 @@ function claudeMessages(ctx: {
   const subagentCalls = new Set<string>();
   /** A top-level assistant message started and none of its text went out yet. */
   let messageOpened = false;
+  const helpers = claudeHelpers(emit);
   function read(msg: SDKMessage) {
+    helpers.read(msg);
     if (msg.type === "system" && msg.subtype === "init") {
       ctx.keySource(msg.apiKeySource);
       emit({ type: "cli-session", cliSessionId: msg.session_id });
@@ -974,7 +979,7 @@ function claudeMessages(ctx: {
     } else if (msg.type === "system" && msg.subtype === "session_state_changed" && (msg.state === "running" || msg.state === "requires_action")) {
       turnStarted();
     }
-    // Subagents' own text and tools stay inside the tool that runs them.
+    // Subagents' own text and tools stay inside the tool that runs them: their page reads them as helpers (`helpers.ts`).
     else if (msg.type === "stream_event" && msg.parent_tool_use_id === null) {
       const e = msg.event;
       if (e.type === "message_start") {

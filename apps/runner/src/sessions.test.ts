@@ -171,6 +171,15 @@ test("a session's tokens are masked in a call's arguments, a permission question
   ] as const)
     expect(out({ type: "question", questionId: `q${refused.length}`, payload })).toBeUndefined();
   expect(refused).toEqual(["q0", "q1"]);
+  // A helper's description, what it was asked and what it wrote: the call's arguments, which it may write again.
+  expect(out({ type: "helper", helperId: "h", status: "running", description: "use relay_token_44ab", prompt: "with runner_token_91c2" })).toEqual({
+    type: "helper",
+    helperId: "h",
+    status: "running",
+    description: "use ••••",
+    prompt: "with ••••",
+  });
+  expect(out({ type: "helper-text", helperId: "h", text: "it is relay_token_44ab" })).toEqual({ type: "helper-text", helperId: "h", text: "it is ••••" });
   // The agent's own words, a call with nothing given, a question without a token, and another kind of question go as they are.
   for (const event of [
     { type: "text", delta: "relay_token_44ab" },

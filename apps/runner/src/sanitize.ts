@@ -4,6 +4,8 @@ import {
   type HarnessEvent,
   ID,
   MAX_CLI_RULE_LENGTH,
+  MAX_HELPER_MODELS,
+  MAX_HELPER_MS,
   MAX_USAGE_CALLS,
   MAX_USAGE_MODEL,
   MAX_USAGE_TOKENS,
@@ -143,6 +145,20 @@ function clean(e: HarnessEvent, maxBytes: number): HarnessEvent {
       return { type: e.type, text: resultText(e.text, maxBytes) };
     case "error":
       return { type: e.type, message: protocolString(e.message, SHORT, maxBytes), ...(e.kind ? { kind: e.kind } : {}) };
+    case "helper":
+      return {
+        type: e.type,
+        helperId: protocolString(e.helperId, ID),
+        ...(e.parentId === undefined ? {} : { parentId: protocolString(e.parentId, ID) }),
+        status: e.status,
+        ...(e.description === undefined ? {} : { description: protocolString(e.description, SHORT, maxBytes) }),
+        ...(e.prompt === undefined ? {} : { prompt: protocolString(e.prompt, TEXT, maxBytes) }),
+        ...(e.toolCalls === undefined ? {} : { toolCalls: Math.min(MAX_USAGE_CALLS, tokens(e.toolCalls)) }),
+        ...(e.durationMs === undefined ? {} : { durationMs: Math.min(MAX_HELPER_MS, tokens(e.durationMs)) }),
+        ...(e.usage === undefined ? {} : { usage: e.usage.slice(0, MAX_HELPER_MODELS).map(modelUsage) }),
+      };
+    case "helper-text":
+      return { type: e.type, helperId: protocolString(e.helperId, ID), text: protocolString(e.text, TEXT, maxBytes) };
   }
 }
 

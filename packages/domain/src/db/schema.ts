@@ -1,6 +1,8 @@
 import type { RememberedPermissions, RememberOffer } from "../agents/remember.ts";
 import type {
   Answer,
+  HelperStatus,
+  ModelUsage,
   PlanLimits,
   PlanWindow,
   QuestionPayload,
@@ -1542,6 +1544,39 @@ export const publishedBranches = pgTable(
     index("published_branches_agent_idx").on(t.agentId),
     index("published_branches_run_idx").on(t.runId),
   ],
+);
+
+/** Where a Job's helper is (`HelperStatus`). */
+export const HELPER_STATUSES = ["running", "completed", "failed", "stopped"] as const satisfies readonly HelperStatus[];
+
+// A helper a Job's CLI started inside one of its sessions (Claude Code's `Agent`), as its runner reported it (`engine/helpers.ts`):
+// part of the Job, read by whoever may read the Job (`jobs.helpers`), and removed with its content.
+export const jobHelpers = pgTable(
+  "job_helpers",
+  {
+    id: text("id").primaryKey(),
+    runId: text("run_id")
+      .notNull()
+      .references(() => runs.id, { onDelete: "cascade" }),
+    stepRunId: text("step_run_id")
+      .notNull()
+      .references(() => stepRuns.id, { onDelete: "cascade" }),
+    /** The CLI's id for it, and for the helper that started it: one of the same step's, or none. */
+    key: text("key").notNull(),
+    parentKey: text("parent_key"),
+    status: text("status", { enum: HELPER_STATUSES }).notNull(),
+    description: text("description").notNull().default(""),
+    prompt: text("prompt").notNull().default(""),
+    /** The end of what it wrote (`MAX_HELPER_TEXT`). */
+    text: text("text").notNull().default(""),
+    toolCalls: integer("tool_calls").notNull().default(0),
+    durationMs: integer("duration_ms").notNull().default(0),
+    /** Its own tokens, per model: what its page prices. Its Job's spending already counts them. */
+    usage: jsonb("usage").$type<ModelUsage[]>().notNull().default([]),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (t) => [uniqueIndex("job_helpers_key").on(t.stepRunId, t.key), index("job_helpers_run_idx").on(t.runId), oneOf(t.status, HELPER_STATUSES)],
 );
 
 export const SCHEDULE_FIRE_STATUSES = ["started", "skipped-overlap", "refused"] as const;

@@ -84,6 +84,7 @@ const DETAIL: Record<string, Kind[]> = {
     replaces: [],
     stagedPushId: [],
     replacedPushId: [],
+    helperId: [],
     agentId: ["agents"],
     harnessId: ["harnesses"],
     runnerId: ["runners"],

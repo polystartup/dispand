@@ -156,6 +156,14 @@ export type HoldReason = z.infer<typeof HoldReason>;
  */
 export const InputNumber = z.int().min(1).max(Number.MAX_SAFE_INTEGER);
 
+/** Where a helper is: still going, or how it ended. */
+export const HelperStatus = z.enum(["running", "completed", "failed", "stopped"]);
+export type HelperStatus = z.infer<typeof HelperStatus>;
+/** A helper's time, at most a week. */
+export const MAX_HELPER_MS = 7 * 24 * 3600 * 1000;
+/** The models one helper's usage names at most. */
+export const MAX_HELPER_MODELS = 5;
+
 /** What a harness session reports while it runs. */
 export const HarnessEvent = z.discriminatedUnion("type", [
   // The session took every input numbered up to `n` into its own ordered queue (protocol 43): what makes
@@ -182,6 +190,23 @@ export const HarnessEvent = z.discriminatedUnion("type", [
   // A steered message joined turn `turnId` (`steered`), or went as an ordinary message (`queued`).
   z.object({ type: z.literal("steer-result"), requestId: id().min(1), turnId: id().min(1), outcome: z.enum(["steered", "queued"]) }),
   z.object({ type: z.literal("interrupt-result"), requestId: id().min(1), turnId: id().min(1), outcome: z.enum(["requested", "stale", "failed"]) }),
+  // A helper the session's CLI started inside it (Claude Code's `Agent`, protocol 69), as it goes: its first report has what it
+  // was asked, each later one its counts so far, and the last its end. Its calls go through the session's checks like any other;
+  // `usage` is its own share of the session's usage reports, for its page only, never metered again.
+  z.object({
+    type: z.literal("helper"),
+    helperId: id(),
+    /** The helper that started this one; none when the session's own agent did. */
+    parentId: id().optional(),
+    status: HelperStatus,
+    description: short().optional(),
+    prompt: text().optional(),
+    toolCalls: z.int().min(0).max(MAX_USAGE_CALLS).optional(),
+    durationMs: z.int().min(0).max(MAX_HELPER_MS).optional(),
+    usage: z.array(ModelUsage).max(MAX_HELPER_MODELS).optional(),
+  }),
+  // A piece of what a helper wrote (protocol 69), whole blocks in order.
+  z.object({ type: z.literal("helper-text"), helperId: id(), text: text() }),
   // The process exited (or is absent): its transcript is safe to resume in a new session.
   z.object({ type: z.literal("session-ended") }),
   z.object({ type: z.literal("outputs-accepted"), values: record(text(), 100) }),

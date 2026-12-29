@@ -9,6 +9,7 @@ import { ConversationPerson } from "../components/chat/reader.ts";
 import { RunConsults } from "../components/runs/RunConsults.tsx";
 import { KeepCase } from "../components/cases/KeepCase.tsx";
 import { RunDid } from "../components/runs/RunDid.tsx";
+import { RunHelpers } from "../components/runs/RunHelpers.tsx";
 import { JobSpend, type JobSpending } from "../components/runs/JobSpend.tsx";
 import { RunAgain } from "../components/runs/RunAgain.tsx";
 import { RunFailure } from "../components/runs/RunFailure.tsx";
@@ -105,6 +106,19 @@ function continueWith(run: Run, access: { conversation: unknown }, agents: reado
     : null;
 }
 
+/**
+ * A conversation reached from a list of Jobs goes on, or is read, in the chat as the sidebar's link does.
+ * It follows the run while it is open (continuation changes with the trigger and the steps), and only this run's own row counts.
+ */
+function useConversation(runId: string, enabled: boolean, finished: boolean) {
+  const found = useQuery({
+    ...orpc.runs.conversations.queryOptions({ input: { runId } }),
+    enabled,
+    refetchInterval: (q) => (finished || q.state.error ? false : POLL_MS),
+  }).data?.[0];
+  return found?.id === runId ? found : undefined;
+}
+
 function RunPage() {
   const { t } = useTranslation("runs");
   const stored = useStored();
@@ -152,14 +166,7 @@ function RunPage() {
   const mine = useQuery({ ...orpc.spending.mine.queryOptions({ input: rangeOf("7", spending.data?.timeZone ?? "UTC") }), enabled: onMine });
   const own = onMine ? Object.fromEntries((mine.data?.enrollments ?? []).filter((e) => e.live).map((e) => [e.harness, e.caps])) : undefined;
   useReadOnceFinished(run ? !!run.finishedAt : undefined, spending.refetch);
-  // A conversation reached from a list of Jobs goes on, or is read, in the chat as the sidebar's link does.
-  // It follows the run while it is open (continuation changes with the trigger and the steps), and only this run's own row counts.
-  const found = useQuery({
-    ...orpc.runs.conversations.queryOptions({ input: { runId } }),
-    enabled: !!access,
-    refetchInterval: (q) => (run?.finishedAt || q.state.error ? false : POLL_MS),
-  }).data?.[0];
-  const conversation = found?.id === runId ? found : undefined;
+  const conversation = useConversation(runId, !!access, !!run?.finishedAt);
   const { current } = useWorkspaces();
   const manages = managesWorkspace(current?.role);
 
@@ -245,6 +252,7 @@ function RunPage() {
       {run.source === "agent" && <RunProof proof={run.proof} correcting={run.correcting} />}
       {run.source === "agent" && <RunDid runId={run.id} live={!run.finishedAt} succeeded={run.status === "succeeded"} />}
       {run.source === "agent" && <RunConsults runId={run.id} live={!run.finishedAt} />}
+      {run.source === "agent" && <RunHelpers runId={run.id} live={!run.finishedAt} />}
       {run.source === "agent" && !run.contentRemovedAt && <RunFiles messages={state.messages} />}
       {/* To a colleague its cards and lines speak of its person, as the chat's do: a Job in no conversation is its starter's. */}
       <ConversationPerson.Provider

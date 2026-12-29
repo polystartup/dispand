@@ -23,6 +23,7 @@ const EXCUSED: Record<string, string> = {
   "agents/chat-trigger.ts": OWN,
   "agents/consults.ts": CARRIED,
   "engine/engine.ts": CARRIED,
+  "engine/helpers.ts": CARRIED,
   "engine/poll-retry.ts": CARRIED,
   "engine/source-waits.ts": CARRIED,
   "jobs/procedures.ts": CARRIED,
