@@ -88,6 +88,8 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/jobs/case-runs.ts", RULE],
   ["packages/domain/src/jobs/cases.ts", RULE],
   ["packages/domain/src/jobs/consults.ts", RULE],
+  // Whether a Job runs on its person's own subscription: a yes or no, for its own page (`runs.access`).
+  ["packages/domain/src/jobs/context.ts", COUNTS],
   ["packages/domain/src/jobs/did.ts", COUNTS],
   ["packages/domain/src/jobs/counts.ts", RULE],
   ["packages/domain/src/jobs/failures.ts", RULE],

@@ -127,7 +127,7 @@ The Audit records each wait, its end (with who ended it) and each deadline chang
 
 While a Job that runs for you is running or waiting, its page has **Add context for this Job**: write what the agent should know and select **Send**. A Job runs for you when you started it, or when its trigger or schedule is yours.
 
-- The agent reads it at its next turn. A Job waiting with `jobs_wait` keeps waiting: the agent reads your words once the wait ends (use **Go on now** to end it sooner).
+- The agent reads it at its next turn. A Job waiting with `jobs_wait` keeps waiting: the agent reads your words once the wait ends (use **Go on now** to end it sooner). Once five of your messages wait for it, wait for its next turn to add more.
 - It answers no Approval or Question, and lifts no hold, budget, checkpoint or stop: a held Job reads it when it goes on.
 - It stays in the Job's record as your message, and the workspace's [Audit](../workspace/audit.md) records that you added to it, never your words.
 

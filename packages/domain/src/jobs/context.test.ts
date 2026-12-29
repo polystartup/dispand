@@ -6,6 +6,7 @@ import { Engine } from "../engine/engine.ts";
 import { agentStep, FakeAdapter } from "../engine/test-support.ts";
 import { WAITING_TEXT } from "../engine/waits.ts";
 import { callPlatformTool } from "../platform/call.ts";
+import { MAX_UNREAD_CONTEXT } from "./context.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 
@@ -101,4 +102,18 @@ test("context for a waiting Job doesn't end its wait: its session takes it once 
   expect(s.adapter.starts.length).toBe(starts + 1);
   const resumed = JSON.stringify(s.adapter.starts.at(-1)!.start) + JSON.stringify(s.adapter.sent);
   expect(resumed).toContain("Use the March figures.");
+});
+
+test("a Job takes only so many messages its agent hasn't answered: then its person waits for its next turn", async () => {
+  const s = await setup();
+  const { runId, sessionId } = await s.job();
+  const add = (text: string) => refusal(call(router.runs.addContext, { runId, text }, { context: s.as }));
+  const answers: (string | null)[] = [];
+  for (let i = 0; i <= MAX_UNREAD_CONTEXT; i++) answers.push(await add(`Note ${i}`));
+  expect(answers.at(-1)).toBe("BAD_REQUEST");
+  expect(answers.filter((a) => a === null).length).toBeLessThanOrEqual(MAX_UNREAD_CONTEXT);
+  // Once its agent replied, it takes more.
+  await s.emit(sessionId, { type: "text", delta: "Noted." });
+  await s.engine.idle();
+  expect(await add("One more.")).toBeNull();
 });

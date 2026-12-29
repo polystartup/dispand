@@ -35,7 +35,7 @@ test("the person a running Job runs for adds context to it, told what it does an
   const box = screen.getByRole("textbox", { name: "Add context for this Job" });
   expect(box.getAttribute("aria-describedby")).toBe("run-context-hint");
   expect(screen.getByText(/answers no Approval and lifts no hold, budget or stop/)).toBeTruthy();
-  expect((screen.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Send" }).disabled).toBe(true);
   await user.type(box, "Refund, not replacement.");
   await user.click(screen.getByRole("button", { name: "Send" }));
   expect(fake.runs.addContext.mock.calls[0]![0]).toEqual({ runId: "run_1", text: "Refund, not replacement." });

@@ -28,7 +28,7 @@ import {
 } from "../db/schema.ts";
 import { agentPrint, agentUpdated as updatedIn, keepPrint } from "../engine/agent-print.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
-import { onOwnSubscription, takesContext } from "../jobs/context.ts";
+import { jobStepOpen, onOwnSubscription, takesContext } from "../jobs/context.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { movedOf } from "../engine/moved.ts";
@@ -845,17 +845,18 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
     const consultPlan = await consultPlanHold(context.db, run);
     const waitsForRunner = run.finishedAt ? null : await awaitedRunner(context.db, context.hub, run.id);
     const narrowed = await jobNarrowed(context.db, run.id);
-    // takesContext, canAddContext: whether the reader may add context to it (`runs.addContext`); onSubscription: whether it goes on
-    // its person's own subscription, which the page says to anyone else as why they can't.
+    // Whether context may be added to it (`runs.addContext`), by its person alone; whether it goes on their own subscription,
+    // which the page says to anyone else as why they can't.
+    const open = takesContext(run) && (await jobStepOpen(context.db, run.id));
     return {
       workspaceId: place.workspaceId,
       managersOnly: run.managersOnly,
       canManage: run.ownerId === context.ownerId,
       canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id),
       canContinueWait: await mayContinueWait(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id),
-      takesContext: takesContext(run),
-      canAddContext: !context.job && run.ownerId === context.ownerId && takesContext(run),
-      onSubscription: takesContext(run) && (await onOwnSubscription(context.db, run)),
+      takesContext: open,
+      canAddContext: !context.job && run.ownerId === context.ownerId && open,
+      onSubscription: open && (await onOwnSubscription(context.db, run)),
       startedBy: starter?.name ?? null,
       acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null,
       canAcknowledge: may && !!failure?.open,
