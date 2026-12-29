@@ -41,6 +41,7 @@ import { jobTokenOf } from "../platform/token.ts";
 import { checkTokenOf } from "./check-token.ts";
 import { CHECKOUT_REPOSITORY, PUBLISH_BRANCH } from "./actions.ts";
 import { publishCard } from "./card.ts";
+import { pushLanded } from "./look.ts";
 import { GIT_LIMITS, handleGitGateway } from "./gateway.ts";
 import { NARROWED_NOTE, narrowedHosts, narrowJob, REGISTRY_HOSTS } from "./narrow.ts";
 import { openRepository } from "./open.ts";
@@ -131,6 +132,8 @@ async function githubApi() {
   const answers = new Map<string, unknown>();
   /** The branches whose pull request GitHub refuses. */
   const refuses = new Set<string>();
+  /** The branches whose pull request's opening answer is lost (a 502). */
+  const loses = new Set<string>();
   const server = createServer((req, res) => {
     if (req.method === "GET" && answers.has(req.url ?? ""))
       return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(answers.get(req.url ?? "")));
@@ -147,12 +150,13 @@ async function githubApi() {
       const body = JSON.parse(raw || "null") as { head?: string } | null;
       seen.push({ path: req.url ?? "", authorization: req.headers.authorization ?? "", body });
       if (body?.head && refuses.has(body.head)) return void res.writeHead(422).end("{}");
+      if (body?.head && loses.has(body.head)) return void res.writeHead(502).end();
       res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ number: 7, html_url: "https://github.com/acme/api/pull/7" }));
     });
   });
   const url = await listen(server);
   onTestFinished(() => void server.close());
-  return { url, seen, hidden, answers, refuses };
+  return { url, seen, hidden, answers, refuses, loses };
 }
 
 /** The gateway at a local address, as the app serves it, for a real git to clone from. */
@@ -1140,4 +1144,68 @@ test("a stack is published as one: every branch lands or none does, then its pul
     { branch: "dispand/a", sha: tipA, pullRequest: 7 },
     { branch: "dispand/b", sha: tipB, pullRequest: null },
   ]);
+});
+
+test("a lost answer is looked for on GitHub: what it proves settles the call, anything else leaves it uncertain", async () => {
+  const s = await setup();
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  const dir = join(s.work, "lost");
+  const remote = `${s.url}/git/job/github.com/acme/api.git`;
+  const auth = `http.extraHeader=Authorization: Bearer ${s.token}`;
+  expect((await gitAsync(s.work, "-c", auth, "clone", "-q", remote, dir)).ok).toBe(true);
+  const ident = ["-c", "user.name=Agent", "-c", "user.email=agent@example.com"];
+  const stage = async (branch: string) => {
+    git(dir, "checkout", "-q", "-B", branch, "origin/main");
+    writeFileSync(join(dir, `${branch.replace("/", "-")}.txt`), `${branch}\n`);
+    git(dir, "add", ".");
+    git(dir, ...ident, "commit", "-qm", `Add ${branch}`);
+    expect((await gitAsync(dir, "-c", auth, "push", "origin", `HEAD:refs/heads/${branch}`)).out).toContain("Dispand staged");
+    const [row] = await s.context.db
+      .select()
+      .from(stagedPushes)
+      .where(and(eq(stagedPushes.runId, s.runId), eq(stagedPushes.branch, branch)));
+    return row!;
+  };
+  const listed = (head: string) => `/repos/acme/api/pulls?${new URLSearchParams({ state: "open", head: `acme:${head}`, base: "main" })}`;
+
+  // The pull request's answer is lost, and GitHub lists it: it opened, and the record keeps its number.
+  const found = await stage("dispand/found");
+  s.api.loses.add("dispand/found");
+  s.api.answers.set(listed("dispand/found"), [{ number: 9, html_url: "https://github.com/acme/api/pull/9" }]);
+  expect(await s.publish({ repository: "acme/api", branch: "dispand/found", staged: found.id, pull_request: { base: "main", title: "Found" } })).toMatchObject({
+    result: { isError: false, text: expect.stringContaining("Opened pull request #9: https://github.com/acme/api/pull/9") },
+  });
+  expect(
+    await s.context.db.select({ pullRequest: publishedBranches.pullRequest }).from(publishedBranches).where(eq(publishedBranches.branch, "dispand/found")),
+  ).toEqual([{ pullRequest: 9 }]);
+
+  // GitHub lists none: it didn't open, and the call failed, not uncertain.
+  const none = await stage("dispand/none");
+  s.api.loses.add("dispand/none");
+  s.api.answers.set(listed("dispand/none"), []);
+  const failed = await s.publish({ repository: "acme/api", branch: "dispand/none", staged: none.id, pull_request: { base: "main", title: "None" } });
+  expect(failed).toMatchObject({ result: { isError: true, text: expect.stringContaining("GitHub lists no pull request from it: it wasn't opened.") } });
+  expect("result" in failed && failed.result).not.toHaveProperty("unanswered");
+
+  // GitHub's list can't be read: whether it opened stays unknown, and the call uncertain.
+  const unread = await stage("dispand/unread");
+  s.api.loses.add("dispand/unread");
+  const uncertain = await s.publish({ repository: "acme/api", branch: "dispand/unread", staged: unread.id, pull_request: { base: "main", title: "Unread" } });
+  expect(uncertain).toMatchObject({ result: { isError: true, text: expect.stringContaining("Whether the pull request opened is unknown") } });
+  expect((await s.context.db.select().from(toolEffects).where(eq(toolEffects.runId, s.runId))).map((e) => e.state)).toContain("uncertain");
+
+  // A push: landed only when every branch is at what was pushed, not only when each is still where its lease held it.
+  const hostRemote = `${s.upstream.url}/acme/api.git`;
+  const basic = `Basic ${Buffer.from("x-access-token:ghp_secret123").toString("base64")}`;
+  const at = found.newSha;
+  expect(await pushLanded(hostRemote, basic, [{ branch: "dispand/found", oldSha: null, newSha: at }])).toBe("landed");
+  expect(await pushLanded(hostRemote, basic, [{ branch: "dispand/found", oldSha: at, newSha: "0".repeat(40) }])).toBe("not");
+  expect(await pushLanded(hostRemote, basic, [{ branch: "dispand/later", oldSha: null, newSha: at }])).toBe("not");
+  expect(
+    await pushLanded(hostRemote, basic, [
+      { branch: "dispand/found", oldSha: null, newSha: at },
+      { branch: "dispand/later", oldSha: null, newSha: at },
+    ]),
+  ).toBe("unknown");
+  expect(await pushLanded(`${s.upstream.url}/acme/gone.git`, basic, [{ branch: "dispand/found", oldSha: null, newSha: at }])).toBe("unknown");
 });
