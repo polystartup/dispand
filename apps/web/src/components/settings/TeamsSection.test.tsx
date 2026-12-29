@@ -15,7 +15,13 @@ const ben = { ...ana, userId: "ben", name: "Ben Okafor", email: "ben@example.com
 const cleo = { ...ana, userId: "cleo", name: "Cleo Ng", email: "cleo@example.com" };
 const dan = { ...ana, userId: "dan", name: "Dan Roe", email: "dan@example.com" };
 const eve = { ...ana, userId: "eve", name: "Eve Li", email: "eve@example.com" };
-const finance = { id: "t1", name: "Finance", description: "Pays the bills", permissions: [], people: [ana, ben, cleo, dan, eve].map(({ userId, name }) => ({ userId, name })) };
+const finance = {
+  id: "t1",
+  name: "Finance",
+  description: "Pays the bills",
+  permissions: [],
+  people: [ana, ben, cleo, dan, eve].map(({ userId, name }) => ({ userId, name })),
+};
 const support = { id: "t2", name: "Support", description: "", permissions: [], people: [] };
 
 function open(manager = true) {

@@ -109,6 +109,7 @@ const GATES: Record<string, Gate> = {
   "workspace/system.ts#status": "settings",
   "workspace/teams.ts#createTeam": "teams",
   "workspace/teams.ts#deleteTeam": "teams",
+  "workspace/teams.ts#teamCandidates": "teams",
   "workspace/teams.ts#updateTeam": "teams",
 };
 

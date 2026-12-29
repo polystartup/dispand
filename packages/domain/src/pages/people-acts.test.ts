@@ -166,7 +166,8 @@ test("a page changes no team that holds a permission, nor a built-in team, even 
       approvedBy: owner.ownerId,
     }),
   );
-  const use = (name: string, input: Record<string, unknown>) => call(router.pages.use, { id, version: 1, call: name, input, clicked: true }, { context: owner });
+  const use = (name: string, input: Record<string, unknown>) =>
+    call(router.pages.use, { id, version: 1, call: name, input, clicked: true }, { context: owner });
   const finance = (await use("teams_add", { name: "Finance", people: [] })) as { id: string };
   await call(router.workspace.setTeamPermission, { team: finance.id, permission: "budgets", held: true }, { context: owner });
   const { teams: built } = await call(router.workspace.builtinTeams, undefined, { context: owner });

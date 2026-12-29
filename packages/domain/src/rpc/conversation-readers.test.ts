@@ -91,6 +91,7 @@ const OTHERS: Record<string, string[]> = {
       "workspace.people",
       "workspace.teams",
       "workspace.builtinTeams",
+      "workspace.teamCandidates",
       "workspace.checkpoint",
       "workspace.filesLimit",
       "workspace.strictPermissions",

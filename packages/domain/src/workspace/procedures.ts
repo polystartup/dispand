@@ -30,7 +30,7 @@ import { memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { limitsOf } from "../spending/limits.ts";
 import { can } from "./permissions.ts";
 import { auditedEverywhere } from "./organization.ts";
-import { builtinTeams, createTeam, deleteTeam, setTeamPermission, teams, updateAdmins, updateTeam } from "./teams.ts";
+import { builtinTeams, createTeam, deleteTeam, setTeamPermission, teamCandidates, teams, updateAdmins, updateTeam } from "./teams.ts";
 
 /** The workspace's checkpoint. */
 const checkpoint = memberProcedure.handler(async ({ context }) => ({ checkpoint: await checkpointOf(context.db, context.access.workspaceId) }));
@@ -206,6 +206,7 @@ export const workspace = {
   updateTeam,
   deleteTeam,
   builtinTeams,
+  teamCandidates,
   setTeamPermission,
   updateAdmins,
   checkpoint,

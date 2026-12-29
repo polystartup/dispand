@@ -189,3 +189,22 @@ test("team permissions › a Job, an approved item or what Dispand does by itsel
   expect(await s.held("lea")).toEqual([]);
   expect(await s.db.select().from(teams).where(eq(teams.workspaceId, s.workspaceId))).toEqual([]);
 });
+
+test("team permissions › whoever may manage teams reads whom a team may take, by id and name and whether they read only; anyone else is refused", async () => {
+  const s = await setup();
+  const candidates = (context: Person) => call(router.workspace.teamCandidates, undefined, { context });
+  for (const context of [s.lea, s.rae]) await expect(candidates(context)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  // Members may manage teams, but not invite or remove people: no e-mail, no role.
+  await s.set("members", "teams", true);
+  const read = await candidates(s.lea);
+  expect(read).toEqual([
+    { id: s.owner.ownerId, name: "Ada", readOnly: false },
+    { id: "lea", name: "lea", readOnly: false },
+    { id: "mia", name: "mia", readOnly: false },
+    { id: "rae", name: "rae", readOnly: true },
+    { id: "sam", name: "sam", readOnly: false },
+  ]);
+  expect(JSON.stringify(read)).not.toContain("@");
+  const job = await jobIdentity(s.owner);
+  await expect(candidates({ ...s.owner, job } as never)).rejects.toMatchObject({ code: "FORBIDDEN" });
+});

@@ -243,7 +243,7 @@ const OTHERS: Record<string, string[]> = {
     ...paths("connectedApps", "list disconnect"),
     ...paths("workspace", "invite invitations invitation acceptInvitation registerInvitation registrationPreview revokeInvitation mine managed contacts"),
     ...paths("workspace", "people removePerson checkpoint filesLimit setFilesLimit strictPermissions create rename teams createTeam updateTeam deleteTeam"),
-    ...paths("workspace", "builtinTeams setTeamPermission updateAdmins"),
+    ...paths("workspace", "builtinTeams teamCandidates setTeamPermission updateAdmins"),
     ...paths("organization", "directory workspaceDeletion deleteWorkspace rename assign unassign invite removeMember archiveMember archived"),
     ...paths("organization", "restoreMember transferOwnership retention setRetention"),
     "workspace.invitationEmail",

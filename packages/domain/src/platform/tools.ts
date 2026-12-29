@@ -2036,6 +2036,8 @@ export const NOT_TOOLS: string[] = [
   "workspace.removePerson",
   // What each team may do and who is in Admins: an Admin's own act, never an agent's, nor a proposal's.
   "workspace.builtinTeams",
+  // Whom a team may take, for the person picking: agents read people through workspace_teams.
+  "workspace.teamCandidates",
   "workspace.setTeamPermission",
   "workspace.updateAdmins",
   // The organization's directory and ownership: its owner's only, never a Job's.

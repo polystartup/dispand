@@ -84,6 +84,23 @@ export const teams = memberProcedure.handler(async ({ context }) => {
   }));
 });
 
+/**
+ * Whom a team may take, for its picker: everyone who can open the workspace now, by id and name, never an e-mail or a role,
+ * and whether they read only (in a team, but never an Admin). Anyone who may manage teams, never a Job.
+ */
+export const teamCandidates = permittedTo("teams")
+  .use(notJob)
+  .handler(async ({ context }) => {
+    const { workspaceId } = context.access;
+    const rows = await context.db
+      .select({ id: user.id, name: user.name, role: workspaceMembers.role })
+      .from(user)
+      .leftJoin(workspaceMembers, and(eq(workspaceMembers.userId, user.id), eq(workspaceMembers.workspaceId, workspaceId)))
+      .where(canRead(context.db, user.id, workspaceId))
+      .orderBy(asc(user.name), asc(user.id));
+    return rows.map(({ id, name, role }) => ({ id, name, readOnly: role === "reader" }));
+  });
+
 /** What each of the workspace's teams holds, built-in ones included. */
 const heldBy = (db: Db | Tx, workspaceId: string, teamId?: string) =>
   db
