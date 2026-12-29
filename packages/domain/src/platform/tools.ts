@@ -34,6 +34,7 @@ import {
   workflows as workflowsTable,
   workflowVersions,
   workspaces,
+  type Permission,
 } from "../db/schema.ts";
 import { addresseeOf } from "../engine/addressee.ts";
 import { authorize } from "../workspace/authorize.ts";
@@ -130,11 +131,11 @@ export type PlatformTool = {
    */
   grant?: true;
   /**
-   * Only a person who manages the workspace may make it: its procedure is a `manager` one, or (a spending
-   * change) it checks its approver itself. An Approval of a proposal holding one takes only a managing
-   * answerer (`questions/answer.ts`); a test enumerates the marks against the procedures' middleware.
+   * Only a person who holds this permission may make it: its procedure's gate (`permittedTo`), or (a spending change) what it
+   * checks of its approver itself. An Approval of a proposal holding one takes only an answerer who holds every such permission
+   * (`questions/answer.ts`); a test enumerates them against the procedures' middleware.
    */
-  manager?: true;
+  permission?: Permission;
   /** A grant call that needs no proposal all the same: checked on its parsed input, before it runs. */
   direct?(db: Db, job: JobIdentity, input: unknown): Promise<boolean>;
   /**
@@ -646,7 +647,7 @@ function tool(
   path: string,
   bundle: Bundle,
   description: string,
-  rest: Pick<PlatformTool, "tables" | "filter" | "grant" | "manager" | "direct" | "write" | "shown" | "available" | "spending" | "steers"> &
+  rest: Pick<PlatformTool, "tables" | "filter" | "grant" | "permission" | "direct" | "write" | "shown" | "available" | "spending" | "steers"> &
     Partial<Pick<PlatformTool, "input">>,
 ): PlatformTool {
   // `agents.setToolPermission` is `agents_set_tool_permission`: lower case with `_`, like every tool's name.
@@ -908,7 +909,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "harnesses.setLimit",
     "configure",
     `Sets how many sessions of a harness may work at once: raising it lets agents spend more, lowering it holds back others' work. ${NEEDS_PROPOSAL}`,
-    { tables: none, grant: true, manager: true },
+    { tables: none, grant: true, permission: "harnesses" },
   ),
   tool(
     "workspace.checkpoint",
@@ -920,19 +921,19 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "workspace.setCheckpoint",
     "configure",
     `Sets the workspace's checkpoint: raising it lets agents spend more before a person is asked, lowering it holds back others' work. Give before, the checkpoint now (workspace_checkpoint): the change applies only while it still is. ${NEEDS_PROPOSAL}`,
-    { tables: none, grant: true, manager: true, spending: true, shown: checkpointBefore },
+    { tables: none, grant: true, permission: "budgets", spending: true, shown: checkpointBefore },
   ),
   tool("workspace.teams", "configure", `${TEAMS} Lists them, by name, each with its id, description and people (ids and names).`, { tables: none }),
   tool("workspace.createTeam", "configure", `${TEAMS} Creates one, with people by their ids; it gives them no permission. ${NEEDS_PROPOSAL}`, {
     tables: none,
     grant: true,
-    manager: true,
+    permission: "teams",
   }),
   tool(
     "workspace.updateTeam",
     "configure",
     `${TEAMS} Changes one with no permissions, given by its id (workspace_teams): its name, its description (null clears it), the people to add and those to remove, by their ids. ${NEEDS_PROPOSAL}`,
-    { tables: none, grant: true, manager: true },
+    { tables: none, grant: true, permission: "teams" },
   ),
   tool(
     "workspace.deleteTeam",
@@ -941,7 +942,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     {
       tables: none,
       grant: true,
-      manager: true,
+      permission: "teams",
     },
   ),
   tool(
@@ -1119,18 +1120,18 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "tools.addFromCatalog",
     "configure",
     `Adds a tool from the catalog by its id, with no credentials: the owner enters them, or signs in, on the tool's page afterwards (its signInPath). It starts with the actions its entry declares, so their flags and poll triggers can be set at once. An entry that runs on a runner can't be added this way. ${NEEDS_PROPOSAL}`,
-    { tables: none, grant: true, manager: true, filter: englishStored },
+    { tables: none, grant: true, permission: "tools", filter: englishStored },
   ),
   tool("tools.add", "configure", `Adds a tool: an MCP server reached at a URL, with no credentials (the owner enters those afterwards). ${NEEDS_PROPOSAL}`, {
     tables: none,
     grant: true,
-    manager: true,
+    permission: "tools",
     filter: englishStored,
   }),
   tool("tools.delete", "configure", `Deletes a tool no agent uses, with its saved headers: this can't be undone. ${NEEDS_PROPOSAL}`, {
     tables: none,
     grant: true,
-    manager: true,
+    permission: "tools",
   }),
   tool(
     "agents.delete",
@@ -1176,7 +1177,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "marketplaces.add",
     "configure",
     `Adds a marketplace, where plugins_discover finds plugins: a Git repository (its URL, or GitHub's owner/repo) with a .claude-plugin/marketplace.json or a skills/ folder, or with kind "well-known" a skill site (an https address serving /.well-known/skills/index.json). Nothing is read from it before the owner approves. ${NEEDS_PROPOSAL}`,
-    { tables: none, grant: true, manager: true, shown: marketplaceAddress, steers: "marketplace-add" },
+    { tables: none, grant: true, permission: "plugins", shown: marketplaceAddress, steers: "marketplace-add" },
   ),
   tool(
     "plugins.discover",
@@ -1195,7 +1196,7 @@ export const PLATFORM_TOOLS: PlatformTool[] = [
     "plugins.install",
     "configure",
     `Installs a marketplace entry: its skills, and with setup the definitions picked (tables, agents each on a harness, triggers), made as the plugin's. Give plugins_preview's reviewed token: an entry changed since is refused. Pick skills and setup only: its MCP servers, agent files and native install are the owner's to add. Every tool its agents get starts on Ask. Only an agent on every table installs. ${NEEDS_PROPOSAL}`,
-    { tables: everyTable, grant: true, manager: true, shown: pluginRights, filter: englishSetup },
+    { tables: everyTable, grant: true, permission: "plugins", shown: pluginRights, filter: englishSetup },
   ),
 ];
 

@@ -10,7 +10,8 @@ import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { type Message, say } from "../messages/index.ts";
-import { manages } from "../workspace/authorize.ts";
+import { holdsAll } from "../workspace/permissions.ts";
+import { itemsPermissions } from "../questions/receive.ts";
 import { ALL_TOOLS, applyProposal, type JobIdentity, type PlatformApp, type ToolResult } from "./call.ts";
 import { attachProposal, createProposal, managerNames } from "./proposals.ts";
 import { addSetupCard, sentState } from "./readiness.ts";
@@ -38,8 +39,8 @@ async function stateOf(db: PlatformApp["db"] | Tx, held: ManagerStep, workspaceI
     ? await db.select({ status: proposals.status, questionId: proposals.questionId }).from(proposals).where(eq(proposals.id, held.proposalId))
     : [];
   const state = sentState(held, sent?.status);
-  // Waiting on someone who no longer manages the workspace, who can't approve it: it may go to another.
-  const stranded = state === "waiting" && !(held.to && (await manages(db, workspaceId, held.to)));
+  // Waiting on someone who no longer holds what its items need, who can't approve it: it may go to another.
+  const stranded = state === "waiting" && !(held.to && (await holdsAll(db, workspaceId, held.to, await itemsPermissions(held.items))));
   return { state: stranded ? ("free" as const) : state, questionId: sent?.questionId ?? null, stranded };
 }
 
@@ -72,7 +73,9 @@ export function sendManagerStep(
       await applyManagerStep(app, out.questionId);
       return null;
     }
-    if (!(await manages(app.db, job.workspaceId, to))) return say("tools.managerStep.notManager", { managers: (await managerNames(app.db, runId)).join(", ") });
+    const needs = await itemsPermissions(held.items);
+    if (!(await holdsAll(app.db, job.workspaceId, to, needs)))
+      return say("tools.managerStep.notManager", { managers: (await managerNames(app.db, runId, needs)).join(", ") });
     const items = await resolved(app.db, held);
     if (!items) return say("tools.managerStep.needsSetup");
     const made = await createProposal(

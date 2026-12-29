@@ -33,6 +33,7 @@ import { refusedListing } from "../tools/mcp.ts";
 import { signInsOf } from "../tools/store.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import { CREATES, generatedName, managersOf } from "./proposals.ts";
+import { itemsPermissions } from "../questions/receive.ts";
 
 // Whether what a conversation's applied proposals made can run (`setup_readiness`, the setup
 // card). Read from the workspace's rows and which runners are connected, so the card says the
@@ -89,19 +90,31 @@ async function askedSteps(db: PlatformApp["db"], runIds: string[]): Promise<(Ask
       ? (await db.select({ id: proposals.id, status: proposals.status }).from(proposals).where(inArray(proposals.id, sent))).map((p) => [p.id, p.status])
       : [],
   );
-  const managing = rows.some((r) => r.manager) ? await managersOf(db, rows[0]!.runId) : [];
-  return rows.map(({ manager, ...r }) => ({
-    ...r,
-    manager: manager
-      ? {
-          managers: managing,
-          sentTo:
-            sentState(manager, status.get(manager.proposalId ?? "")) === "waiting" && managing.some((m) => m.userId === manager.to)
-              ? (manager.to ?? null)
-              : null,
-        }
-      : null,
-  }));
+  // Each manager's step offered to whoever holds every permission its items need, read once per set of them.
+  const byNeeds = new Map<string, Promise<{ userId: string; name: string }[]>>();
+  const holders = async (runId: string, items: Parameters<typeof itemsPermissions>[0]) => {
+    const needs = await itemsPermissions(items);
+    const key = `${runId} ${needs.join(",")}`;
+    if (!byNeeds.has(key)) byNeeds.set(key, managersOf(db, runId, needs));
+    return byNeeds.get(key)!;
+  };
+  return Promise.all(
+    rows.map(async ({ manager, ...r }) => {
+      const managing = manager ? await holders(r.runId, manager.items) : [];
+      return {
+        ...r,
+        manager: manager
+          ? {
+              managers: managing,
+              sentTo:
+                sentState(manager, status.get(manager.proposalId ?? "")) === "waiting" && managing.some((m) => m.userId === manager.to)
+                  ? (manager.to ?? null)
+                  : null,
+            }
+          : null,
+      };
+    }),
+  );
 }
 
 const stepRows = (db: PlatformApp["db"], runIds: string[]) =>

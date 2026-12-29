@@ -1,7 +1,7 @@
 import { and, eq, isNull, max, or, type SQL } from "drizzle-orm";
 import { TURN_LIMIT } from "../cloud/builtins.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, audit, type Permission, PERMISSIONS, proposals, runs, stepRuns, triggers, user, workspaces } from "../db/schema.ts";
+import { agents, audit, type Permission, proposals, runs, stepRuns, triggers, user, workspaces } from "../db/schema.ts";
 import type { QuestionRow, StoredQuestion } from "../engine/views.ts";
 import { type Message, say } from "../messages/index.ts";
 import { PLUGIN_UPDATE } from "../plugins/conflicts.ts";
@@ -23,11 +23,11 @@ export const takeOverAfter = { ms: 24 * 60 * 60 * 1000 };
 export type Received = Pick<QuestionRow, "runId" | "proposalId"> & Pick<StoredQuestion, "payload">;
 
 /**
- * The permissions only whoever holds them all may approve it with: a page's its powers use (`pagePermissions`), and every
- * permission for an item only a manager may make (`PlatformTool.manager`) or a plugin update (`plugins.resolveConflict`). None: anyone it may go to.
+ * The permissions only whoever holds them all may approve it with: each item's of a proposal (`PlatformTool.permission`), a page's its
+ * powers use (`pagePermissions`), and a plugin update's (`plugins.resolveConflict`). None: anyone it may go to.
  */
 export async function approvalPermissions(tx: Db | Tx, q: Pick<Received, "proposalId" | "payload">): Promise<Permission[]> {
-  if (q.payload.kind === "permission" && q.payload.toolName === PLUGIN_UPDATE) return [...PERMISSIONS];
+  if (q.payload.kind === "permission" && q.payload.toolName === PLUGIN_UPDATE) return ["plugins"];
   if (!q.proposalId) return [];
   const [asked] = await tx.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, q.proposalId));
   return itemsPermissions(asked?.items ?? []);
@@ -40,7 +40,7 @@ export async function itemsPermissions(items: readonly { tool: string; input?: u
   const needs = items.flatMap((item) => {
     if (item.tool === "pages_build") return pagePermissions(((item.input ?? {}) as { powers?: Powers }).powers ?? {});
     const tool = ALL_TOOLS.find((t) => t.name === item.tool);
-    return tool?.manager ? PERMISSIONS : [];
+    return tool?.permission ?? [];
   });
   return [...new Set(needs)];
 }

@@ -8,7 +8,7 @@ import { router } from "../rpc/router.ts";
 import { failingAudit, ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 import { PAGE_ACTS } from "./acts.ts";
 import { buildPage } from "./build.ts";
-import { changes, manager, PAGE_POWERS, type PagePower, permissionOf, type Powers, reads } from "./powers.ts";
+import { changes, manager, PAGE_POWERS, type PagePower, pagePermissions, permissionOf, type Powers, reads } from "./powers.ts";
 import { PAGE_READS } from "./reads.ts";
 import { START_CALLS } from "./use.ts";
 
@@ -59,8 +59,8 @@ test("every power's calls are the platform's, each given by one power, and only 
 
 test("a power with a call only a manager may make uses manager rights, and the others a member's", () => {
   for (const [power, entry] of Object.entries(PAGE_POWERS) as [PagePower, (typeof PAGE_POWERS)[PagePower]][]) {
-    const managers = entry.calls.filter((name) => PLATFORM_TOOLS.find((t) => t.name === name)?.manager);
-    if (managers.length) expect(manager(power), power).toBe(true);
+    const needs = entry.calls.flatMap((name) => PLATFORM_TOOLS.find((t) => t.name === name)?.permission ?? []);
+    for (const permission of needs) expect([manager(power), permissionOf(power)], power).toEqual([true, permission]);
   }
   // A manager's act of its own: no agent's tool says so.
   expect(manager("stopAnyJobs")).toBe(true);
@@ -81,6 +81,17 @@ test("a power with a call only a manager may make uses manager rights, and the o
     "installPlugins",
     "invitePeople",
   ]);
+});
+
+test("a power's permission is the one every call it makes needs, if any", () => {
+  for (const [power, entry] of Object.entries(PAGE_POWERS) as [PagePower, (typeof PAGE_POWERS)[PagePower]][]) {
+    const needs = entry.calls.flatMap((name) => {
+      const tool = PLATFORM_TOOLS.find((t) => t.name === name);
+      return tool?.permission ?? [];
+    });
+    for (const permission of needs) expect(permissionOf(power), `${power} › ${permission}`).toBe(permission);
+  }
+  expect(pagePermissions({ readAudit: true, setBudgets: true, stopAnyJobs: true }).sort()).toEqual(["audit", "budgets"]);
 });
 
 test("a page's powers follow the person's permissions: each call of a power is refused to a manager whose team lacks its permission", async () => {

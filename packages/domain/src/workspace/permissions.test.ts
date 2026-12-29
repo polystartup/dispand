@@ -6,7 +6,7 @@ import { PERMISSIONS, teamMembers, teamPermissions, teams, workspaceMembers } fr
 import { call } from "@orpc/server";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
-import { can, ensureBuiltinTeams, isAdmin, mayGive, permissionsOf } from "./permissions.ts";
+import { can, ensureBuiltinTeams, isAdmin, mayGive, permissionsOf, permissionsOfEach } from "./permissions.ts";
 
 // Who holds which permission: the organization's owner and Admins all of them, Managers and Members what their built-in
 // team holds (today's rights at first), anyone what their own teams hold, a Read-only person nothing.
@@ -47,6 +47,31 @@ test("permissions › as a workspace starts, its owner and managers hold every p
     expect(await s.held("rae")).toEqual([]);
     expect(await s.held("nobody")).toEqual([]);
   }
+});
+
+test("permissions › read for several people at once, each holds what they hold read alone", async () => {
+  const s = await setup();
+  await s.db.delete(teamPermissions).where(and(eq(teamPermissions.teamId, await s.team("managers")), eq(teamPermissions.permission, "audit")));
+  await s.db.insert(teamPermissions).values({ teamId: await s.team("members"), permission: "tools" });
+  await s.db.insert(teams).values({ id: "team_fin", workspaceId: s.workspaceId, name: "Finance" });
+  await s.db.insert(teamPermissions).values({ teamId: "team_fin", permission: "budgets" });
+  await s.db.insert(teamMembers).values([
+    { teamId: "team_fin", userId: "pat" },
+    { teamId: "team_fin", userId: "rae" },
+    { teamId: await s.team("admins"), userId: "mia" },
+  ]);
+  const people = [
+    { userId: s.ownerId, role: "owner" },
+    { userId: "mia", role: "manager" },
+    { userId: "pat", role: "member" },
+    { userId: "rae", role: "reader" },
+    { userId: "nobody", role: null },
+  ] as const;
+  const each = await permissionsOfEach(s.db, s.workspaceId, people);
+  for (const { userId } of people) expect(each.get(userId), userId).toEqual(await permissionsOf(s.db, s.workspaceId, userId));
+  expect(each.get("pat")).toEqual(PERMISSIONS.filter((p) => p === "budgets" || p === "tools"));
+  expect(each.get("mia")).toEqual([...PERMISSIONS]);
+  expect(each.get("rae")).toEqual([]);
 });
 
 test("permissions › a team gives what it holds, Managers and Members by role; Admins all; a reader nothing", async () => {

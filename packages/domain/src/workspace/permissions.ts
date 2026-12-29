@@ -1,4 +1,4 @@
-import { and, eq, inArray, or } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { BUILTIN_TEAMS, type BuiltinTeam, type Permission, PERMISSIONS, teamMembers, teamPermissions, teams } from "../db/schema.ts";
 import { currentScope, SYSTEM } from "../db/scope.ts";
@@ -87,19 +87,52 @@ export async function holdsAll(db: Db | Tx, workspaceId: string, userId: string 
 export async function permissionsOf(db: Db | Tx, workspaceId: string, userId: string | null | undefined, known?: ReadingRole | null): Promise<Permission[]> {
   if (!userId) return [];
   const role = known === undefined ? await roleIn(db, workspaceId, userId) : known;
-  if (role === "owner") return [...PERMISSIONS];
-  if (!role || role === "reader") return [];
-  inWorkspace(workspaceId);
-  const builtin = role === "manager" ? "managers" : "members";
-  const rows = await db
-    .select({ builtin: teams.builtin, permission: teamPermissions.permission })
-    .from(teams)
-    .leftJoin(teamPermissions, eq(teamPermissions.teamId, teams.id))
-    .where(and(eq(teams.workspaceId, workspaceId), or(eq(teams.builtin, builtin), inArray(teams.id, theirs(db, userId)))));
-  if (rows.some((r) => r.builtin === "admins")) return [...PERMISSIONS];
-  const held = new Set(rows.map((r) => r.permission));
-  if (!rows.some((r) => r.builtin === builtin)) for (const p of STARTING[builtin]) held.add(p);
-  return PERMISSIONS.filter((p) => held.has(p));
+  return (await permissionsOfEach(db, workspaceId, [{ userId, role }])).get(userId)!;
+}
+
+/** Where a role's permissions come from: every one (the owner), its built-in team, or nowhere (Read-only, no role). */
+const sourceOf = (role: ReadingRole | null): "every" | "managers" | "members" | null =>
+  role === "owner" ? "every" : !role || role === "reader" ? null : role === "manager" ? "managers" : "members";
+
+/** `permissionsOf` for several people at once, each by their role as just read, in one query whatever their number. */
+export async function permissionsOfEach(
+  db: Db | Tx,
+  workspaceId: string,
+  people: readonly { userId: string; role: ReadingRole | null }[],
+): Promise<Map<string, Permission[]>> {
+  const sources = people.map((p) => ({ userId: p.userId, source: sourceOf(p.role) }));
+  const counted = sources.flatMap((p) => (p.source === "managers" || p.source === "members" ? [p] : []));
+  const builtins = [...new Set(counted.map((p) => p.source as "managers" | "members"))];
+  if (counted.length) inWorkspace(workspaceId);
+  const rows = counted.length
+    ? await db
+        .select({ builtin: teams.builtin, permission: teamPermissions.permission, member: teamMembers.userId })
+        .from(teams)
+        .leftJoin(teamPermissions, eq(teamPermissions.teamId, teams.id))
+        .leftJoin(
+          teamMembers,
+          and(
+            eq(teamMembers.teamId, teams.id),
+            inArray(
+              teamMembers.userId,
+              counted.map((p) => p.userId),
+            ),
+          ),
+        )
+        // Only the built-in teams of their roles and the teams they are in.
+        .where(and(eq(teams.workspaceId, workspaceId), or(inArray(teams.builtin, builtins), isNotNull(teamMembers.userId))))
+    : [];
+  return new Map(
+    sources.map(({ userId, source }) => {
+      if (source === "every") return [userId, [...PERMISSIONS]];
+      if (!source) return [userId, []];
+      const mine = rows.filter((r) => r.builtin === source || r.member === userId);
+      if (mine.some((r) => r.builtin === "admins")) return [userId, [...PERMISSIONS]];
+      const held = new Set(mine.map((r) => r.permission));
+      if (!mine.some((r) => r.builtin === source)) for (const p of STARTING[source]) held.add(p);
+      return [userId, PERMISSIONS.filter((p) => held.has(p))];
+    }),
+  );
 }
 
 /** What a workspace role gives through its built-in team now: the team's permissions, or what it starts with while it has no row. */
