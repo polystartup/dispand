@@ -427,6 +427,24 @@ test("a runner's check fetches what its Job opened with a token of its own, only
   expect((await s.clone("acme/api", running)).ok).toBe(false);
 });
 
+/** What a runner's check of `branch` clones through the gateway with its own token, as the runner reads it: that commit alone. */
+async function checkedCommit(s: Awaited<ReturnType<typeof setup>>, branch: string, requestId: string): Promise<string> {
+  const check: JobCheckProof = {
+    ...{ kind: "check", requestId, runnerId: s.runnerId, repository: "https://github.com/acme/api", branch },
+    ...{ sha: null, passed: null, startedAt: new Date().toISOString(), at: null },
+  };
+  await s.context.db
+    .update(runs)
+    .set({ proof: [check] })
+    .where(eq(runs.id, s.runId));
+  const copy = join(s.work, `checked-${requestId}`);
+  const auth = `http.extraHeader=Authorization: Bearer ${checkTokenOf(s.context.secrets, s.runId, requestId)}`;
+  const remote = `${s.url}/git/job/github.com/acme/api.git`;
+  const cloned = await gitAsync(s.work, "-c", auth, "clone", "-q", "--depth", "1", "--single-branch", "--no-tags", "--branch", branch, remote, copy);
+  expect(cloned.out).toBe("");
+  return git(copy, "rev-parse", "HEAD").out.trim();
+}
+
 test("a check of a branch its Job pushed reads the push Dispand keeps, not the host's branch, which hasn't got it", async () => {
   const s = await setup();
   expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
@@ -1058,6 +1076,9 @@ test("a branch Dispand published for this agent may be replaced by a rebased pus
     .from(audit)
     .where(and(eq(audit.jobId, s.runId), eq(audit.action, "tool.pushStaged")));
   expect(stagings.map((r) => r.details)).toContainEqual(expect.objectContaining({ stagedPushId: rebased.id, commits: 1, replacesCommits: 1 }));
+  // A check of the branch reads the rebased push Dispand keeps, not what it published, which the host still has.
+  expect(await checkedCommit(s, "dispand/hello", "req_rebased")).toBe(rebased.newSha);
+  expect(onHost("refs/heads/dispand/hello")).toBe(oldTip);
 
   // Changed as well as rebased: the card names the file whose changes differ.
   writeFileSync(join(dir, "README.md"), "hello, rewritten\n");
@@ -1120,6 +1141,9 @@ test("a stack is published as one: every branch lands or none does, then its pul
   expect((await gitAsync(dir, "-c", auth, "push", "origin", "HEAD:refs/heads/dispand/b")).out).toContain("Dispand staged 2 commits");
   const tipB = git(dir, "rev-parse", "HEAD").out.trim();
   const [a, b] = [await staged("dispand/a"), await staged("dispand/b")];
+  // Each branch of the stack is checked on its own staged commit, the upper one on the lower's commits too.
+  expect(await checkedCommit(s, "dispand/a", "req_a")).toBe(tipA);
+  expect(await checkedCommit(s, "dispand/b", "req_b")).toBe(tipB);
   const stack = (prB: Record<string, unknown> = { title: "B" }) => ({
     repository: "acme/api",
     stack: [
