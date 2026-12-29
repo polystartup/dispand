@@ -1637,9 +1637,12 @@ test("a page's approval that asks a built-in team is refused at that team's plac
   expect(PRODUCT.pages.approvals!(page(["team_ops"]), known)?.at ?? "").not.toMatch(/teams/);
 });
 
-test("a team's archive record that gives any team but Managers a permission, or puts someone in a built-in team, is refused", () => {
+test("a team's archive record that gives Admins a permission row, or puts someone in Managers or Members, is refused", () => {
   const team = { builtin: null, memberIds: [], permissions: [] } as unknown as Parameters<NonNullable<typeof PRODUCT.teams.permissions>>[0];
-  expect(PRODUCT.teams.permissions!({ ...team, permissions: ["audit"] }, undefined as never)).toEqual({ at: "permissions" });
-  expect(PRODUCT.teams.members!({ ...team, builtin: "admins", memberIds: ["p2"] }, undefined as never)).toEqual({ at: "memberIds" });
+  expect(PRODUCT.teams.permissions!({ ...team, builtin: "admins", permissions: ["audit"] }, undefined as never)).toEqual({ at: "permissions" });
+  expect(PRODUCT.teams.permissions!({ ...team, permissions: ["audit"] }, undefined as never)).toBeUndefined();
+  for (const builtin of ["managers", "members"] as const)
+    expect(PRODUCT.teams.members!({ ...team, builtin, memberIds: ["p2"] }, undefined as never)).toEqual({ at: "memberIds" });
+  expect(PRODUCT.teams.members!({ ...team, builtin: "admins", memberIds: ["p2"] }, undefined as never)).toBeUndefined();
   expect(PRODUCT.teams.members!({ ...team, memberIds: ["p2"] }, undefined as never)).toBeUndefined();
 });

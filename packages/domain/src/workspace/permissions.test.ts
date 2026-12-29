@@ -126,11 +126,11 @@ test("permissions › workspace.mine gives each workspace the person's permissio
   expect(await mine("rae")).toEqual([[]]);
 });
 
-test("no procedure writes what a team holds: the importer, the setup export and the built-in teams' start alone name it", () => {
+test("what a team holds is named by the importer, the setup export, the built-in teams' start and the Admins' own procedures alone", () => {
   const src = join(import.meta.dirname, "..");
   const naming = readdirSync(src, { recursive: true, encoding: "utf8" })
     .filter((file) => /\.ts$/.test(file) && !/(\.test|test-support|test-fixture)[^/]*\.ts$/.test(file))
     .filter((file) => /\bteamPermissions\b/.test(readFileSync(join(src, file), "utf8")))
     .sort();
-  expect(naming).toEqual(["db/schema.ts", "exports/setup.ts", "imports/write.ts", "workspace/permissions.ts"]);
+  expect(naming).toEqual(["db/schema.ts", "exports/setup.ts", "imports/write.ts", "workspace/permissions.ts", "workspace/teams.ts"]);
 });
