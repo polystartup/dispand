@@ -139,7 +139,8 @@ test("a workspace reads back as written through the encrypted container, with a 
 });
 
 test("an archive written with age 0.3.1 still opens: with its passphrase, and with its move's X25519 key", async () => {
-  // Sealed by this code on age-encryption 0.3.1 (`fixtures/`): a test key, which opens nothing else.
+  // Sealed by this code on age-encryption 0.3.1 (`fixtures/`): a test key, which opens nothing else (a gitleaks false positive).
+  // nosemgrep
   const identity = "AGE-SECRET-KEY-13ZX9C4MWDE9KAAQA6GQSGF2VEAJMDET6HQGN4GSJEF4GS3822ZJSGWRQ9T";
   for (const [name, key] of [
     ["age-0.3.1-passphrase.age", PASSPHRASE],
