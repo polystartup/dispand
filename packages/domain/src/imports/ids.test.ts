@@ -219,6 +219,8 @@ const COLUMNS: Record<string, From> = {
   "runs.proof": from("jobs proof"),
   "cases.input": from("cases input"),
   "conversation_reads.source": from("reads source"),
+  "run_limits.item_id": from("limits item"),
+  "access_grants.item_id": from("grants item"),
   "triggers.config": from("triggers config"),
   "triggers.done_when": from("triggers doneWhen"),
   "triggers.poll_cursor": none(AS_IS),

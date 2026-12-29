@@ -70,6 +70,7 @@ import { INTERACTION, JOB, MAX_CONDITIONS, PassesCheck } from "../triggers/model
 import { AgentStep } from "../workflows/model.ts";
 import { SaveInput } from "../workflows/procedures.ts";
 import {
+  AccessItem,
   type ArchiveField,
   type ArchiveFile,
   type ArchiveRow,
@@ -596,6 +597,9 @@ const ReadRecord = only({
     z.strictObject({ kind: z.literal("ranOn"), runnerId: Named("runners") }),
   ]),
 });
+
+/** An item a run first used while it was restricted: who may read the run must have access to it. One gone still restricts it. */
+const LimitRecord = only({ id: Id("limits"), jobId: Id("jobs"), item: AccessItem, createdAt: Time });
 
 /** A chat's message sent while it was busy, in the order they go. */
 const QueuedRecord = only({
@@ -1346,6 +1350,7 @@ export const HISTORY = {
   messages: MessageRecord,
   artifacts: ArtifactRecord,
   reads: ReadRecord,
+  limits: LimitRecord,
   queued: QueuedRecord,
   sessions: SessionRecord,
   transcript: TranscriptRecord,

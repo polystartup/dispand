@@ -21,9 +21,9 @@ export const ORGANIZATION_HEADER = "dispand-organization";
 export const WORKSPACE_HEADER = "dispand-workspace";
 
 /** What `openable` and `hasRole` join to `workspaces`: the person's membership of its organization, and of it. */
-const inOrganization = (userId: string | Column) =>
+const inOrganization = (userId: string | Column | SQL) =>
   and(eq(organizationMembers.organizationId, workspaces.organizationId), eq(organizationMembers.userId, userId));
-const inWorkspace = (userId: string | Column) => and(eq(workspaceMembers.workspaceId, workspaces.id), eq(workspaceMembers.userId, userId));
+const inWorkspace = (userId: string | Column | SQL) => and(eq(workspaceMembers.workspaceId, workspaces.id), eq(workspaceMembers.userId, userId));
 const notArchived = and(eq(user.id, organizationMembers.userId), isNull(user.archivedAt));
 
 /** The workspaces this person can open, with their organization role and workspace role: none once they are archived. */
@@ -79,12 +79,12 @@ export async function manages(db: Db | Tx, workspaceId: string, userId: string |
  * `authorize` as a condition another statement embeds: true when it would give a role (`roleOf` not null), in the
  * workspace's own organization when none is given. It names ids, times and roles only, so a listing may read it under SYSTEM.
  */
-export function hasRole(db: Db | Tx, userId: string | Column, workspaceId: string | Column | SQL, organizationId?: string) {
+export function hasRole(db: Db | Tx, userId: string | Column | SQL, workspaceId: string | Column | SQL, organizationId?: string) {
   return hasOne(db, userId, workspaceId, ne(workspaceMembers.role, "reader"), organizationId);
 }
 
 /** `authorizeReading` as a condition another statement embeds: `hasRole`, a reader too. Only for what a reader may be in. */
-export function canRead(db: Db | Tx, userId: string | Column, workspaceId: string | Column | SQL) {
+export function canRead(db: Db | Tx, userId: string | Column | SQL, workspaceId: string | Column | SQL) {
   return hasOne(db, userId, workspaceId, isNotNull(workspaceMembers.role));
 }
 
@@ -93,7 +93,7 @@ export const isManager = (db: Db | Tx, userId: string | Column, workspaceId: str
   hasOne(db, userId, workspaceId, eq(workspaceMembers.role, "manager"));
 
 /** Whether the person owns the workspace's organization, or their membership of the workspace is `member`. */
-function hasOne(db: Db | Tx, userId: string | Column, workspaceId: string | Column | SQL, member: SQL, organizationId?: string) {
+function hasOne(db: Db | Tx, userId: string | Column | SQL, workspaceId: string | Column | SQL, member: SQL, organizationId?: string) {
   return exists(
     db
       .select({ one: sql`1` })

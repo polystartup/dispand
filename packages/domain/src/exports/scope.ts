@@ -171,6 +171,7 @@ export function namedPeople(at: Pick<Source, "workspaceId" | "organizationId">):
       ...from(audit, eq(audit.workspaceId, w), ...["userId", "to", "from"].map((key) => sql`${audit.details} ->> ${sql.raw(`'${key}'`)}`)),
       ...from(audit, and(eq(audit.workspaceId, w), eq(audit.resourceType, "user"))!, audit.resourceId),
       ...from(db.memories, eq(db.memories.workspaceId, w), db.memories.ownerId, db.memories.personId),
+      ...from(db.accessGrants, eq(db.accessGrants.workspaceId, w), db.accessGrants.userId),
       ...from(db.connectorGrants, eq(db.connectorGrants.workspaceId, w), db.connectorGrants.userId),
       ...from(db.subscriptionEnrollments, eq(db.subscriptionEnrollments.workspaceId, w), db.subscriptionEnrollments.userId),
       ...from(db.workspaceSettings, eq(db.workspaceSettings.workspaceId, w), db.workspaceSettings.releaseNotesBy),

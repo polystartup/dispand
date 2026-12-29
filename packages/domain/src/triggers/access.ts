@@ -1,13 +1,13 @@
-import { and, type Column, eq, exists, inArray, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, ne, or, type SQL, sql } from "drizzle-orm";
+import { accessible, type Caller } from "../access/check.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, type TriggerAccess, triggers } from "../db/schema.ts";
-import { privatePerson } from "../workspace/access.ts";
 import { hasRole } from "../workspace/authorize.ts";
 
 // Who an agent or a trigger is open to: the one check every procedure, list and tool that tells of one goes through.
 
-/** Who asks: a person, or their Job, with who approved the item it applies, if any. */
-export type TriggerReader = { db: Db | Tx; ownerId: string | Column; job?: { runId: string } | undefined; approvedBy?: string | undefined };
+/** Who asks: a person, or their Job, with who approved the item it applies, if any (`access/check.ts`). */
+export type TriggerReader = Caller;
 
 /** A member procedure's caller, as who asks. */
 export const triggerReader = (c: { db: Db | Tx; actorId: string; job?: { runId: string } | undefined; approvedBy?: string }): TriggerReader => ({
@@ -27,22 +27,11 @@ export const runReader = (db: Db | Tx, run: { id: string; ownerId: string | null
   job: { runId: run.id },
 });
 
-/**
- * Whether `reader` may see, read, change and use the row of an agent or a trigger, as a condition on it: a `workspace` one, whoever may open
- * the workspace; a `private` one, its owner alone. A Job reads its person's private ones only as their own conversation
- * they haven't shared (`privatePerson`): everyone reads what another says. An item it applies there counts as whoever approved it. Any
- * other value is open to nobody.
- */
-function open(of: typeof agents | typeof triggers, { db, ownerId, job, approvedBy }: TriggerReader): SQL {
-  const theirs = job ? sql`${of.ownerId} = (${privatePerson(db, job.runId)})` : sql`${of.ownerId} = ${ownerId}`;
-  return or(eq(of.access, "workspace"), and(eq(of.access, "private"), theirs, job && approvedBy !== undefined ? eq(of.ownerId, approvedBy) : undefined))!;
-}
+/** Whether `reader` may see, read, change, consult and run an agent, as a condition on its row (`accessible`). */
+export const openAgent = (reader: TriggerReader): SQL => accessible("agent", reader, "view");
 
-/** Whether `reader` may see, read, change, consult and run an agent, as a condition on its row (`open`). */
-export const openAgent = (reader: TriggerReader): SQL => open(agents, reader);
-
-/** Whether `reader` may see, read, change and start a trigger, as a condition on its row (`open`): its agent open to them too. */
-export const openTrigger = (reader: TriggerReader): SQL => and(open(triggers, reader), onAgent(reader.db, openAgent(reader)))!;
+/** Whether `reader` may see, read, change and start a trigger, as a condition on its row (`accessible`): its agent open to them too. */
+export const openTrigger = (reader: TriggerReader): SQL => and(accessible("trigger", reader, "view"), onAgent(reader.db, openAgent(reader)))!;
 
 /** Of the row of a trigger, whether its agent meets `condition`. */
 const onAgent = (db: Db | Tx, condition: SQL | undefined) =>

@@ -384,6 +384,9 @@ test("every use of a reader variant and every direct read of workspace_members i
   // Any other code asks `authorize`, `hasRole`, `isManager` or `accessibleWorkspaces`, for which a reader has no role.
   // A new line here: say what a reader gets from it, and class it.
   expect(readerReads()).toEqual([
+    // The shared item check: a reader is capped at View on what they may open, and a list gives only who can open the workspace.
+    "access/check.ts#accessible canRead",
+    "access/check.ts#granted canRead",
     // Who an agent may ask: a reader's row is left out.
     "agents/escalations.ts#memberOf workspaceMembers",
     // The managers a member is told to ask.

@@ -21,6 +21,7 @@ import { ShowInput } from "../artifacts/show.ts";
 import { MAX_FIELDS } from "../data/fields.ts";
 import { Filter } from "../data/query.ts";
 import {
+  ACCESS_LEVELS,
   AGENT_ACCESS,
   AUTHS,
   BUDGET_PERIODS,
@@ -97,6 +98,7 @@ import { TeamFields } from "../workspace/teams.ts";
 import { Checkpoint } from "../engine/roots.ts";
 import { Description as Profile } from "../workspace/profile.ts";
 import {
+  AccessItem,
   Cells,
   FieldRecord,
   FileRecord,
@@ -201,6 +203,19 @@ const TeamRecord = only({
   memberIds: z.array(Id("people")).max(MAX_LISTED),
   createdAt: Time,
   updatedAt: Time,
+});
+
+/** Who may view, edit or manage a Custom item: a person, a team, or everyone who can open the workspace. */
+const GrantRecord = only({
+  id: Id("grants"),
+  item: AccessItem,
+  subject: oneOf("kind", [
+    z.strictObject({ kind: z.literal("person"), personId: Id("people") }),
+    z.strictObject({ kind: z.literal("team"), teamId: Id("teams") }),
+    z.strictObject({ kind: z.literal("everyone") }),
+  ]),
+  level: z.enum(ACCESS_LEVELS),
+  createdAt: Time,
 });
 
 /** The share of each of a plan's windows, by its key (its minutes, and its model's name), at which Dispand starts no new turn on it. */
@@ -987,6 +1002,7 @@ export const SETUP = {
   takes: TakeRecord,
   workflows: WorkflowRecord,
   pages: PageRecord,
+  grants: GrantRecord,
   memories: MemoryRecord,
   settings: SettingsRecord,
   budgets: BudgetRecord,

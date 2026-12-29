@@ -614,6 +614,12 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
       ],
     },
   ],
+  // A Custom item's list, one of each subject.
+  grants: [
+    { id: "gr1", item: { kind: "agent", id: "ag1" }, subject: { kind: "person", personId: "p1" }, level: "manage", createdAt: T(2) },
+    { id: "gr2", item: { kind: "table", id: "t1" }, subject: { kind: "team", teamId: "tm1" }, level: "edit", createdAt: T(2) },
+    { id: "gr3", item: { kind: "agent", id: "ag1" }, subject: { kind: "everyone" }, level: "view", createdAt: T(3) },
+  ],
   memories: (["workspace", "table", "agent"] as const).map((scope, i) => ({
     id: `me${i + 1}`,
     ownerId: "p1",
@@ -1244,6 +1250,11 @@ const HISTORY: Omit<History, InstallKind> = {
     { id: "rd2", conversationId: "j1", source: { kind: "memory" } },
     { id: "rd3", conversationId: "j11", source: { kind: "before" } },
     { id: "rd4", conversationId: "j1", source: { kind: "ranOn", runnerId: "rn1" } },
+  ],
+  // What restricts who may read a run: an item in the copy, and one gone from it.
+  limits: [
+    { id: "lm1", jobId: "j1", item: { kind: "agent", id: "ag1" }, createdAt: T(4) },
+    { id: "lm2", jobId: "j1", item: { kind: "table", id: "x2" }, createdAt: T(4) },
   ],
   queued: [
     {

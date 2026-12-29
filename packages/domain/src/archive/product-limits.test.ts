@@ -125,12 +125,14 @@ const REFUSED: Partial<Record<RecordKind, [id: string, at: string, value: unknow
   pushSubscriptions: ["pb1", "endpoint", "http://push.example.com"],
 };
 /** The kinds nothing validates as they are made, whose records are held to their own schemas alone, and why. */
-const ENGINE: Partial<Record<LaterKind | "takes", string>> = {
+const ENGINE: Partial<Record<LaterKind | "takes" | "grants", string>> = {
   takes: "the decisions of Take next's picker, which alone writes them",
+  grants: "an item's list, whose subject and level are the schema's own",
   roots: "counted as each Job is made",
   cases: "a copy of what its Job was given, with a note its schema holds",
   messages: "streamed, or kept as sent: what a person writes is checked as they send it",
   reads: "kept at each read",
+  limits: "kept at a run's first use of a restricted item",
   transcript: "what a model and its tools answered",
   spending: "totals the ledger adds up",
   calls: "what a provider or a CLI reported",

@@ -144,7 +144,7 @@ test("an archive with none of the setup's entries reads as a workspace without o
 
 const ids = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`);
 /** For each kind: a record, a place whose id then names nothing (none for a kind that names nothing), and a value over a limit. */
-const HOSTILE: Record<SetupKind, { id: string; named?: [at: string, id: string, inMap?: string]; over: [at: string, value: unknown, max: number] }> = {
+const HOSTILE: Record<SetupKind, { id: string; named?: [at: string, id: string, inMap?: string]; over?: [at: string, value: unknown, max: number] }> = {
   people: { id: "p1", over: ["email", "x".repeat(255), 254] },
   invitations: { id: "in1", named: ["inviterId", "p9"], over: ["email", "x".repeat(255), 254] },
   teams: { id: "tm1", named: ["memberIds.0", "p9", "memberIds[]"], over: ["name", "x".repeat(81), 80] },
@@ -170,6 +170,8 @@ const HOSTILE: Record<SetupKind, { id: string; named?: [at: string, id: string, 
     named: ["approvals.0.powers.startAgents.0", "tr9", "approvals[].powers.startAgents[]"],
     over: ["approvals.0.code", "x".repeat(200_001), 200_000],
   },
+  // Its values are ids and words of the format's: none has a limit.
+  grants: { id: "gr1", named: ["subject.personId", "p9"] },
   memories: { id: "me3", named: ["agentId", "ag9"], over: ["body", "x".repeat(8001), 8000] },
   settings: { id: "st1", named: ["releaseNotesById", "p9"], over: ["checkpoint", 100_001, 100_000] },
   budgets: { id: "b3", named: ["triggerId", "tr9"], over: ["cents", 100_000_001, 100_000_000] },
@@ -193,9 +195,10 @@ test("in each kind, an id that names nothing, a value over its limit and a key t
         kind,
       ).toEqual([]);
     // Fields of a change that aren't there are left out, however many.
-    expect(await forged(kind, id, (r) => put(r, over[0], over[1]), kind === "changes"), kind).toEqual([
-      { key: "archive.limit", values: { record: id, at: over[0], max: over[2] } },
-    ]);
+    if (over)
+      expect(await forged(kind, id, (r) => put(r, over[0], over[1]), kind === "changes"), kind).toEqual([
+        { key: "archive.limit", values: { record: id, at: over[0], max: over[2] } },
+      ]);
     expect(await forged(kind, id, (r) => (r.somethingElse = 1)), kind).toEqual([{ key: "archive.unknownKey", values: { record: id, key: "somethingElse" } }]);
   }
 });

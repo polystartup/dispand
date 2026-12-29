@@ -1,0 +1,135 @@
+import { and, eq, sql } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { accessGrants, ACCESS_LEVELS, agents, runs, teamMembers, teams, user, workspaceMembers } from "../db/schema.ts";
+import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
+import { accessible, type Caller } from "./check.ts";
+
+// Who has which level on an item: Workspace gives everyone what its kind gives and its owner the rest, Private its owner
+// alone, Custom its owner and its list. Readers stop at View, and a gone owner's open item is the organization owner's.
+// No kind may be Custom yet (its column's check), so these tests lift that check to try the list.
+
+async function setup() {
+  const owner = await ownerContext();
+  const { db, workspaceId } = owner;
+  for (const [id, role] of [
+    ["pat", "member"],
+    ["sam", "member"],
+    ["rae", "reader"],
+    ["gus", "member"],
+  ] as const)
+    await personContext(owner, id, role);
+  const { harnessId } = await harnessIn(db, workspaceId, owner.ownerId);
+  await db.execute(sql`alter table agents drop constraint if exists agents_access_check`);
+  let n = 0;
+  const agent = async (ownerId: string, access: string) => {
+    const id = `agent_${++n}`;
+    await db.insert(agents).values({ id, workspaceId, ownerId, name: id, harnessId, systemPrompt: "", access: access as never });
+    return id;
+  };
+  let g = 0;
+  const grant = (itemId: string, subject: { userId?: string; teamId?: string; everyone?: boolean }, level: (typeof ACCESS_LEVELS)[number]) =>
+    db.insert(accessGrants).values({ id: `grant_${++g}`, workspaceId, itemType: "agent", itemId, ...subject, level });
+  /** The levels `who` has on `id`. */
+  const levels = async (id: string, who: Omit<Caller, "db">) => {
+    const has: string[] = [];
+    for (const level of ACCESS_LEVELS) {
+      const rows = await db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(and(eq(agents.id, id), accessible("agent", { db, ...who }, level)));
+      if (rows.length) has.push(level);
+    }
+    return has;
+  };
+  const leave = (userId: string) => db.delete(workspaceMembers).where(eq(workspaceMembers.userId, userId));
+  return { ...owner, agent, grant, levels, leave };
+}
+
+const ALL = ["view", "edit", "manage"];
+
+test("access check › a Workspace agent gives everyone edit and its owner manage, a reader view", async () => {
+  const s = await setup();
+  const id = await s.agent("pat", "workspace");
+  expect(await s.levels(id, { ownerId: "pat" })).toEqual(ALL);
+  expect(await s.levels(id, { ownerId: "sam" })).toEqual(["view", "edit"]);
+  expect(await s.levels(id, { ownerId: "rae" })).toEqual(["view"]);
+  expect(await s.levels(id, { ownerId: s.ownerId })).toEqual(["view", "edit"]);
+});
+
+test("access check › a gone owner's open agent is the organization owner's, read when used; a private one stays closed", async () => {
+  const s = await setup();
+  const open = await s.agent("gus", "workspace");
+  const closed = await s.agent("gus", "private");
+  await s.leave("gus");
+  expect(await s.levels(open, { ownerId: s.ownerId })).toEqual(ALL);
+  expect(await s.levels(open, { ownerId: "pat" })).toEqual(["view", "edit"]);
+  // Closed to everyone else; whether its owner may still come in is the workspace's own check, made before this one.
+  for (const ownerId of [s.ownerId, "pat"]) expect(await s.levels(closed, { ownerId })).toEqual([]);
+  // Back in the workspace, it is theirs again.
+  await s.db.insert(workspaceMembers).values({ workspaceId: s.workspaceId, userId: "gus", role: "member" });
+  expect(await s.levels(open, { ownerId: s.ownerId })).toEqual(["view", "edit"]);
+  expect(await s.levels(open, { ownerId: "gus" })).toEqual(ALL);
+});
+
+test("access check › a Private agent is its owner's alone", async () => {
+  const s = await setup();
+  const id = await s.agent("pat", "private");
+  expect(await s.levels(id, { ownerId: "pat" })).toEqual(ALL);
+  for (const ownerId of ["sam", "rae", s.ownerId]) expect(await s.levels(id, { ownerId })).toEqual([]);
+});
+
+test("access check › a Custom agent gives its list's levels, by name, team or everyone, and its owner manage", async () => {
+  const s = await setup();
+  const id = await s.agent("pat", "custom");
+  expect(await s.levels(id, { ownerId: "pat" })).toEqual(ALL);
+  for (const ownerId of ["sam", "rae", "gus", s.ownerId]) expect(await s.levels(id, { ownerId })).toEqual([]);
+
+  await s.grant(id, { userId: "sam" }, "edit");
+  expect(await s.levels(id, { ownerId: "sam" })).toEqual(["view", "edit"]);
+  await s.db.insert(teams).values({ id: "team_ops", workspaceId: s.workspaceId, name: "Ops" });
+  await s.db.insert(teamMembers).values([
+    { teamId: "team_ops", userId: "gus" },
+    { teamId: "team_ops", userId: "rae" },
+  ]);
+  await s.grant(id, { teamId: "team_ops" }, "manage");
+  expect(await s.levels(id, { ownerId: "gus" })).toEqual(ALL);
+  // A reader stops at View, whatever the list says.
+  expect(await s.levels(id, { ownerId: "rae" })).toEqual(["view"]);
+  await s.grant(id, { everyone: true }, "view");
+  expect(await s.levels(id, { ownerId: s.ownerId })).toEqual(["view"]);
+  // Someone who can no longer open the workspace gets nothing from it.
+  await s.leave("gus");
+  expect(await s.levels(id, { ownerId: "gus" })).toEqual([]);
+  await s.db
+    .update(user)
+    .set({ archivedAt: new Date() } as never)
+    .where(eq(user.id, "sam"));
+  expect(await s.levels(id, { ownerId: "sam" })).toEqual([]);
+});
+
+test("access check › a Custom agent whose owner is gone is the organization owner's", async () => {
+  const s = await setup();
+  const id = await s.agent("gus", "custom");
+  expect(await s.levels(id, { ownerId: s.ownerId })).toEqual([]);
+  await s.leave("gus");
+  expect(await s.levels(id, { ownerId: s.ownerId })).toEqual(ALL);
+});
+
+test("access check › a Job has what its person has, read when used", async () => {
+  const s = await setup();
+  const id = await s.agent("pat", "custom");
+  await s.grant(id, { userId: "sam" }, "view");
+  const values = {
+    workspaceId: s.workspaceId,
+    source: "agent" as const,
+    version: 1,
+    agentName: "Writer",
+    status: "running" as const,
+    def: { nodes: [] } as never,
+  };
+  await s.db.insert(runs).values({ id: "run_1", ownerId: "sam", ...values });
+  const job = { ownerId: "sam", job: { runId: "run_1" } };
+  expect(await s.levels(id, job)).toEqual(["view"]);
+  await s.db.update(runs).set({ ownerId: "rae" }).where(eq(runs.id, "run_1"));
+  expect(await s.levels(id, job)).toEqual([]);
+});

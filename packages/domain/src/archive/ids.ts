@@ -1,7 +1,9 @@
 import { oneLine } from "../text.ts";
-import { type Kind, kindOf, refuse } from "./format.ts";
+import { ACCESS_ITEMS, type Kind, kindOf, refuse } from "./format.ts";
 import { LONG } from "./long.ts";
 
+/** What an item of an access list, or of a run's limits, may be. */
+const ITEMS = [...new Set(Object.values(ACCESS_ITEMS).flat())];
 /**
  * Every place of a record that holds an archive id, and the kind of record it names: the reader checks what records name
  * through this table, and a test walks the schemas for a place that is missing here. `[]`: each item of a list. Not here,
@@ -116,6 +118,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     "approvals[].agentId": "agents",
     "approvals[].approvedById": "people",
   },
+  grants: { "item.id": ITEMS, "subject.personId": "people", "subject.teamId": "teams" },
   memories: { ownerId: "people", tableId: "tables", agentId: "agents", "writtenBy.agentId": "agents" },
   settings: { releaseNotesById: "people", automationsHeldById: "people" },
   budgets: { agentId: "agents", triggerId: "triggers", setById: "people" },
@@ -248,6 +251,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     replacesId: "artifacts",
     "runsForIds[]": "people",
   },
+  limits: { jobId: "jobs", "item.id": ITEMS },
   reads: {
     conversationId: "jobs",
     "source.jobId": "jobs",
