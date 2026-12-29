@@ -274,6 +274,17 @@ test("the filter lists Yours, Shared by others, then the agents the person can o
   show();
   expect(await screen.findByRole("link", { name: /Travel receipts/ })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Show conversations of: Yours" })).toBeTruthy();
+  // Nothing of that agent stays on the device.
+  await vi.waitFor(() => expect(localStorage.getItem("dispand.conversations.")).toBeNull());
+});
+
+test("agents that can't be read leave the person's own to show, and the choice kept for later", async () => {
+  localStorage.setItem("dispand.conversations.", "agent:zed");
+  fake.runs.conversations.mockResolvedValue([row]);
+  fake.agents.list.mockRejectedValue(new Error("down"));
+  show();
+  expect(await screen.findByRole("link", { name: /Travel receipts/ })).toBeTruthy();
+  expect(localStorage.getItem("dispand.conversations.")).toBe("agent:zed");
 });
 
 test("past eight agents a search field heads the list, moves through it and says when nothing matches", async () => {
@@ -295,6 +306,11 @@ test("past eight agents a search field heads the list, moves through it and says
   expect(screen.getByRole("status").textContent).toBe("No agent named “supx” that you can open.");
   fireEvent.change(search, { target: { value: "triage" } });
   fireEvent.keyDown(search, { key: "Enter" });
+  // Opened again, the search is cleared and Enter keeps the agent picked.
+  fireEvent.click(await screen.findByRole("button", { name: "Show conversations of: Support triage" }));
+  const again = await screen.findByRole("combobox", { name: "Search agents" });
+  expect(again.getAttribute("aria-activedescendant")).toBe(screen.getByRole("option", { name: "Support triage" }).id);
+  fireEvent.keyDown(again, { key: "Enter" });
   expect(await screen.findByRole("button", { name: "Show conversations of: Support triage" })).toBeTruthy();
 });
 

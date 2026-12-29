@@ -51,14 +51,16 @@ test("a conversation started in the sidebar reaches its Job", async ({ page }) =
   await expect(chat.getByText("A trigger does.")).toBeVisible();
 
   const recent = sidebar.getByRole("region", { name: "Conversations" });
-  const personal = recent.getByRole("button", { name: "Yours", exact: true });
-  await expect(personal).toHaveAttribute("aria-expanded", "true");
-  await personal.click();
-  await expect(personal).toHaveAttribute("aria-expanded", "false");
-  // Nobody shared one: no group for it.
-  await expect(recent.getByRole("button", { name: "Shared by others", exact: true })).toHaveCount(0);
-  await personal.click();
-  await expect(personal).toHaveAttribute("aria-expanded", "true");
+  // The menu above the list shows the person's own; nobody shared one with the workspace.
+  await recent.getByRole("button", { name: "Show conversations of: Yours", exact: true }).click();
+  const whose = page.getByRole("listbox", { name: "Show conversations of" });
+  await expect(whose.getByRole("option", { name: "Yours", exact: true })).toHaveAttribute("aria-selected", "true");
+  await whose.getByRole("option", { name: "Shared by others", exact: true }).click();
+  await expect(recent.getByText("No one has shared a conversation with the workspace.")).toBeVisible();
+  await expect(recent.getByRole("link", { name: /What fires a Job\?/ })).toHaveCount(0);
+  await recent.getByRole("button", { name: "Show conversations of: Shared by others", exact: true }).click();
+  await whose.getByRole("option", { name: "Yours", exact: true }).click();
+  await expect(recent.getByRole("link", { name: /What fires a Job\?/ })).toBeVisible();
 
   // A new conversation starts empty, and is listed above the first.
   await page.getByRole("main").getByRole("button", { name: "New conversation", exact: true }).click();

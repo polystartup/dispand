@@ -112,12 +112,8 @@ export function ConversationFilter({
         setOpen(next);
         if (!next) return;
         setQuery("");
-        setActive(
-          Math.max(
-            0,
-            options.findIndex((o) => o.value === value),
-          ),
-        );
+        // From the whole list, as the search is cleared.
+        setActive(Math.max(0, ["personal", "workspace", ...sorted.map((a) => `agent:${a.id}`)].indexOf(value)));
       }}
     >
       <PopoverTrigger asChild>

@@ -85,8 +85,11 @@ export function RunPaused({ paused, children }: { paused: "checkpoint" | "step" 
 /** How long a loaded page of finished runs, after the first, is shown before a refetch reads it again. */
 const OLDER_PAGE_MS = 60_000;
 
-/** The runs `filter` keeps, newest first, a page at a time (`LoadMore`), read again while one is still going. */
-export function useRunPages(filter: Omit<NonNullable<Parameters<typeof api.runs.list>[0]>, "cursor">) {
+/**
+ * The runs `filter` keeps, newest first, a page at a time (`LoadMore`), read again while one is still going. With `visible`
+ * (a list that may be off screen), read again only while it is on screen, and then every half minute too, for runs that started and ended between two reads.
+ */
+export function useRunPages(filter: Omit<NonNullable<Parameters<typeof api.runs.list>[0]>, "cursor">, options?: { visible: boolean }) {
   const client = useQueryClient();
   const input = (cursor: string | undefined) => ({ ...filter, ...(cursor ? { cursor } : {}) });
   const pages = useInfiniteQuery({
@@ -108,7 +111,11 @@ export function useRunPages(filter: Omit<NonNullable<Parameters<typeof api.runs.
         retry: false,
       }),
     // Follows the runs still going.
-    refetchInterval: (q) => (q.state.data?.pages.some((page) => page.some((r: Run) => !r.finishedAt)) ? 5000 : false),
+    refetchInterval: (q) => {
+      if (options?.visible === false) return false;
+      if (q.state.data?.pages.some((page) => page.some((r: Run) => !r.finishedAt))) return 5000;
+      return options ? 30_000 : false;
+    },
   });
   // A page that fails to load more keeps the pages already shown, and its button to try again, unless it was refused.
   return { pages, error: pages.isFetchNextPageError ? null : pages.error, data: pages.data?.pages.flat() };

@@ -209,7 +209,14 @@ export function forgetRun(client: QueryClient, runId: string) {
     // The data alone: one that failed still says so.
     if (rows) list.setState({ ...list.state, data: rows.filter((row) => row.id !== runId) });
   }
-  void invalidatePaths(client, ["runs.conversations"]);
+  // An agent's list in the sidebar (`runs.list`), a page or pages of it, the same.
+  for (const list of client.getQueryCache().findAll({ queryKey: [["runs", "list"]] })) {
+    const data = list.state.data as { id: string }[] | { pages: { id: string }[][] } | undefined;
+    const kept = (rows: { id: string }[]) => rows.filter((row) => row.id !== runId);
+    if (Array.isArray(data)) list.setState({ ...list.state, data: kept(data) });
+    else if (data?.pages) list.setState({ ...list.state, data: { ...data, pages: data.pages.map(kept) } });
+  }
+  void invalidatePaths(client, ["runs.conversations", "runs.list"]);
 }
 
 /**

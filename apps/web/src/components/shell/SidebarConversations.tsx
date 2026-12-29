@@ -122,12 +122,17 @@ function Audience({ rows, today, onNavigate, more }: Readonly<{ rows: Conversati
  * Whose conversations the sidebar shows, as the person last chose it on this device: their own (the default), those others
  * share, or one agent's work, of those they may open. An agent they can no longer open, or deleted, falls back to their own.
  */
-function useFilter(workspaceId: string, agents: { id: string }[] | undefined) {
+function useFilter(workspaceId: string, agents: { id: string }[] | undefined, failed: boolean) {
   const [chosen, setChosen] = useState<{ workspaceId: string; filter: ConversationFilterValue }>(() => ({ workspaceId, filter: savedFilter(workspaceId) }));
   // Another workspace: its own choice.
   const filter = chosen.workspaceId === workspaceId ? chosen.filter : savedFilter(workspaceId);
   const agentId = filter.startsWith("agent:") ? filter.slice("agent:".length) : null;
-  const gone = !!agentId && !!agents && !agents.some((a) => a.id === agentId);
+  // Unread agents leave the person's own to show, and the choice kept; an agent no longer theirs to open is forgotten too.
+  const gone = !!agentId && (failed || (!!agents && !agents.some((a) => a.id === agentId)));
+  const forgotten = gone && !failed;
+  useEffect(() => {
+    if (forgotten) saveFilter(workspaceId, "personal");
+  }, [forgotten, workspaceId]);
   return {
     filter: gone ? ("personal" as const) : filter,
     agentId: gone ? null : agentId,
@@ -152,7 +157,7 @@ export function SidebarConversations({ onNavigate }: { onNavigate: () => void })
   const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: visible });
   // The agents at work: their running and waiting runs the person may open, one page of them.
   const atWork = useQuery({ ...orpc.runs.list.queryOptions({ input: { underWay: true } }), enabled: visible, refetchInterval: 30_000 });
-  const { filter, agentId, choose } = useFilter(workspaceId, agents.data);
+  const { filter, agentId, choose } = useFilter(workspaceId, agents.data, agents.isError);
   const [shown, setShown] = useState(PAGE);
   const [shownOthers, setShownOthers] = useState(PAGE);
   // One past those shown says whether there are more.

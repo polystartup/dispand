@@ -75,7 +75,7 @@ export function AgentActivity({ agent, visible, onNavigate }: Readonly<{ agent: 
     refetchInterval: (q) => (q.state.data?.length ? 5000 : 30_000),
     select: (rows) => ({ rows, today: new Date().toDateString() }),
   });
-  const recent = useRunPages({ agentId: agent.id });
+  const recent = useRunPages({ agentId: agent.id }, { visible });
   const names = new Map(useQuery(orpc.triggers.list.queryOptions({ input: { agentId: agent.id } })).data?.map((tr) => [tr.id, tr.name]));
   const [shown, setShown] = useState(PAGE);
   // What starts or ends shows among the ended ones at once.
@@ -84,6 +84,7 @@ export function AgentActivity({ agent, visible, onNavigate }: Readonly<{ agent: 
     if (ids !== undefined) void recent.pages.refetch();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read again when the work under way changes, not on each render
   }, [ids]);
+  // shortcut: one page (50) of the work under way; page it too if an agent ever has more at once.
   const rows = underWay.data?.rows ?? [];
   const running = rows.filter((r) => r.status === "running" && !r.queued);
   const waiting = rows.filter((r) => !running.includes(r));
@@ -121,7 +122,8 @@ export function AgentActivity({ agent, visible, onNavigate }: Readonly<{ agent: 
         <>
           {!!running.length && <Group label={t("history.agent.running")}>{running.map(row)}</Group>}
           {!!waiting.length && <Group label={t("history.agent.waiting")}>{waiting.map(row)}</Group>}
-          {!!ended.length && (
+          {/* A first page all under way still leads to the ended ones past it. */}
+          {(!!ended.length || recent.pages.hasNextPage) && (
             <Group label={t("history.agent.recent")}>
               {ended.slice(0, shown).map(row)}
               {(ended.length > shown || recent.pages.hasNextPage) && (
