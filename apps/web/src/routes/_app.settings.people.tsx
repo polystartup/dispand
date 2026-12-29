@@ -30,12 +30,14 @@ function People() {
   // Only the tab's workspace: another one the person manages is managed from its own tab.
   const { current, workspaces, applyRoles } = useWorkspaces();
   const teams = { manager: useCan("teams"), viewerId: useRouteContext({ from: "__root__", select: (context) => context.auth.user?.id }) };
-  // A member sees the teams alone: the page makes no call only a manager may.
-  const member = current?.role === "member";
-  const managed = useQuery({ ...orpc.workspace.managed.queryOptions({ gcTime: 0 }), enabled: !member });
-  const scope = managed.data?.find((m) => m.workspaceId === current?.workspaceId);
+  // Who holds Invite and remove people, by role or through a team, sees the directory and the invitations.
+  const directory = useCan("people");
+  const owner = current?.role === "owner";
+  // The names a manager renames, listed by the role: anyone else makes no call only a manager may.
+  const managed = useQuery({ ...orpc.workspace.managed.queryOptions({ gcTime: 0 }), enabled: owner || current?.role === "manager" });
+  const listed = managed.data?.find((m) => m.workspaceId === current?.workspaceId);
   // The organization's owner invites to several of its workspaces at once, when it has several.
-  const owned = current?.role === "owner" ? workspaces.filter((w) => w.organizationId === current.organizationId) : [];
+  const owned = owner ? workspaces.filter((w) => w.organizationId === current.organizationId) : [];
   const router = useRouter();
   const [newOwner, setNewOwner] = useState<string>();
   // The root's guard holds the person's roles: read again, as their ownership is gone.
@@ -56,28 +58,31 @@ function People() {
         </p>
       )}
       {/* A later read that fails takes nothing away: an open invitation dialog may hold a link that is shown once. */}
-      {member ? (
-        <TeamsSection scope={{ organizationId: current.organizationId, workspaceId: current.workspaceId }} {...teams} />
+      {!current ? (
+        <p>{t("people.unavailable")}</p>
       ) : managed.isLoadingError ? (
         <p role="alert">{t("people.loadFailed")}</p>
-      ) : !managed.data ? (
+      ) : managed.isLoading ? (
         <p role="status">{t("loading")}</p>
-      ) : scope ? (
-        <>
-          <Names workspaceName={scope.workspaceName} organizationName={scope.organizationName} owner={current?.role === "owner"} />
-          <WorkspacePeople
-            key={scope.workspaceId}
-            scope={scope}
-            teams={teams}
-            owner={current?.role === "owner"}
-            choices={owned.length > 1 ? owned.map(({ workspaceId, name }) => ({ workspaceId, name })) : undefined}
-          />
-        </>
       ) : (
-        <p>{t("people.unavailable")}</p>
+        <>
+          {listed && <Names workspaceName={listed.workspaceName} organizationName={listed.organizationName} owner={owner} />}
+          {directory ? (
+            <WorkspacePeople
+              key={current.workspaceId}
+              scope={{ organizationId: current.organizationId, workspaceId: current.workspaceId }}
+              names={{ workspaceName: listed?.workspaceName ?? current.name, organizationName: listed?.organizationName }}
+              teams={teams}
+              owner={owner}
+              choices={owned.length > 1 ? owned.map(({ workspaceId, name }) => ({ workspaceId, name })) : undefined}
+            />
+          ) : (
+            <TeamsSection scope={{ organizationId: current.organizationId, workspaceId: current.workspaceId }} {...teams} />
+          )}
+        </>
       )}
       {/* The people the organization deleted, and its data retention: its owner's only. */}
-      {current?.role === "owner" && <OwnerSections key={current.organizationId} workspace={current} onTransferred={transferred} />}
+      {owner && <OwnerSections key={current.organizationId} workspace={current} onTransferred={transferred} />}
     </>
   );
 }
@@ -104,22 +109,23 @@ function OwnerSections({
 }
 
 function WorkspacePeople({
-  scope: workspace,
+  scope,
+  names,
   teams,
   owner,
   choices,
 }: {
-  scope: Awaited<ReturnType<typeof api.workspace.managed>>[number];
+  scope: Scope;
+  names: { workspaceName: string; organizationName?: string };
   teams: { manager: boolean; viewerId?: string };
   owner: boolean;
   choices?: { workspaceId: string; name: string }[];
 }) {
-  const scope = { workspaceId: workspace.workspaceId, organizationId: workspace.organizationId };
   return (
     <>
       <Directory scope={scope} owner={owner} />
       <TeamsSection scope={scope} {...teams} />
-      <WorkspaceInvitations scope={scope} names={workspace} choices={choices} />
+      <WorkspaceInvitations scope={scope} names={names} choices={choices} />
     </>
   );
 }

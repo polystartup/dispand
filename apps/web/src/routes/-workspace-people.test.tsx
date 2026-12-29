@@ -7,6 +7,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, expect, test, vi } from "vitest";
 import { permissionsAt } from "../test/permissions.ts";
+import type { Permission } from "../lib/workspace.tsx";
 
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
@@ -46,10 +47,10 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-type Workspace = { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" | "reader" };
+type Workspace = { organizationId: string; workspaceId: string; name: string; role: "owner" | "manager" | "member" | "reader"; permissions?: Permission[] };
 
 /** The workspaces as the server lists them: each with what its role holds. */
-const withPermissions = (workspaces: Workspace[]) => workspaces.map((w) => ({ ...w, permissions: permissionsAt(w.role) }));
+const withPermissions = (workspaces: Workspace[]) => workspaces.map((w) => ({ ...w, permissions: w.permissions ?? permissionsAt(w.role) }));
 
 /** Has the open page's root read the person's workspaces again, as `router.invalidate()` does. */
 let readRoles: (workspaces: Workspace[]) => void;
@@ -126,15 +127,27 @@ test("removing a member confirms the identity and refreshes access; ownership is
   expect(screen.queryByRole("button", { name: /Ada/ })).toBeNull();
 });
 
-test.each([{ scopes: [] }, { scopes: [{ ...managedScope, workspaceId: "other" }] }])(
-  "requires the tab's workspace to be one the person manages",
-  async ({ scopes }) => {
-    workspace.managed.mockResolvedValue(scopes);
-    open();
-    expect(await screen.findByText("People is unavailable in this workspace.")).toBeTruthy();
-    expect(workspace.people).not.toHaveBeenCalled();
-  },
-);
+test("a member who holds Invite and remove people through a team sees the directory and the invitations, by the workspace's name", async () => {
+  workspace.people.mockResolvedValue([owner, member]);
+  open([{ ...scope, name: "Engineering", role: "member", permissions: ["people"] }]);
+  expect(await screen.findByText("sam@example.com")).toBeTruthy();
+  expect(workspace.people.mock.calls[0]?.[0]).toEqual(scope);
+  expect(workspace.invitations.mock.calls[0]?.[0]).toEqual(scope);
+  await userEvent.click(screen.getByRole("button", { name: "Invite person" }));
+  expect(screen.getByRole("dialog").textContent).toContain("Invite someone to Engineering. A new link");
+  // The names a manager renames are a manager's: a member's page doesn't ask for them.
+  expect(workspace.managed).not.toHaveBeenCalled();
+  expect(screen.queryByRole("heading", { name: "Names" })).toBeNull();
+});
+
+test("a manager whose teams no longer give Invite and remove people sees the teams, not the directory", async () => {
+  workspace.managed.mockResolvedValue([managedScope]);
+  open([{ ...scope, name: "Engineering", role: "manager", permissions: ["teams"] }]);
+  expect(await screen.findByRole("heading", { level: 2, name: "Teams and permissions" })).toBeTruthy();
+  expect(screen.queryByText("Pending invitations")).toBeNull();
+  expect(workspace.people).not.toHaveBeenCalled();
+  expect(workspace.invitations).not.toHaveBeenCalled();
+});
 
 test("a denied refresh clears the directory, including an open confirmation", async () => {
   workspace.managed.mockResolvedValue([managedScope]);

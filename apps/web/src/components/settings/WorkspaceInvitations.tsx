@@ -11,7 +11,8 @@ import { refusal } from "../../lib/refusal.ts";
 import { FormField, List } from "./parts.tsx";
 
 type Scope = Parameters<typeof api.workspace.invitations>[0];
-type Names = { workspaceName: string; organizationName: string };
+/** The organization's name, when the page knows it: a manager's list says it, a team's permission doesn't. */
+type Names = { workspaceName: string; organizationName?: string };
 type Invitation = Awaited<ReturnType<typeof api.workspace.invitations>>[number];
 type Role = Invitation["role"];
 type Emailed = Awaited<ReturnType<typeof api.workspace.invite>>["emailed"];
@@ -233,7 +234,7 @@ function InviteForm({ scope, names, choices, pending, onCreated, mails }: Invite
       <DialogTitle>{t("invitations.invite")}</DialogTitle>
       {sent}
       <DialogDescription className="wrap-anywhere">
-        {t(choices ? "invitations.instructionsSeveral" : "invitations.instructions", names)}
+        {t(choices ? "invitations.instructionsSeveral" : names.organizationName ? "invitations.instructions" : "invitations.instructionsHere", names)}
         {mails && ` ${t("invitations.mailedBefore")}`}
       </DialogDescription>
       <form

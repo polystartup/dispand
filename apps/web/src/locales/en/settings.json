@@ -120,6 +120,7 @@
     "manual": "Select and copy the link above.",
     "done": "Done",
     "instructions": "Invite someone to {{workspaceName}} in {{organizationName}}. A new link replaces any pending invitation for the same address. An organization owner must invite anyone who needs a new account.",
+    "instructionsHere": "Invite someone to {{workspaceName}}. A new link replaces any pending invitation for the same address. An organization owner must invite anyone who needs a new account.",
     "instructionsSeveral": "Invite someone to workspaces of {{organizationName}}, with a role in each. A new link replaces any pending invitation for the same address in those workspaces. An organization owner must invite anyone who needs a new account.",
     "workspaces": "Workspaces and roles",
     "notInvited": "Not invited",
