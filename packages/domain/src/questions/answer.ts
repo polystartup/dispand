@@ -20,8 +20,8 @@ import { approvalPermissions } from "./receive.ts";
 
 // The one way a person answers an item of their Inbox (an Approval, a question), from the Inbox or a chat alike: every
 // check is read at use, in the transaction that records the answer. The answerer is the item's addressee, it still waits
-// (the first answer settles it; a later one is a CONFLICT), and an Approval of a proposal holding an item that needs a permission
-// (`approvalPermissions`) is approved only by someone who holds them all now, or refused naming who does.
+// (the first answer settles it; a later one is a CONFLICT), and an Approval of a proposal holding an item only a permission's holder
+// may make (`PlatformTool.permission`) is approved only by someone who holds its permission now, or refused naming who does.
 // Several answered in one go (`answerTogether`) are several answers, each through it.
 
 const traces = tracer("questions");

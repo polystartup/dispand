@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { audit, directorySkills, pageVersions, proposals, teamPermissions, teams } from "../db/schema.ts";
 import { approvalPermissions, mayReceive, type Received } from "../questions/receive.ts";
-import { addBuiltinTeams } from "../workspace/permissions.ts";
+import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
@@ -171,7 +171,7 @@ test("pages build › a page's Approval goes only to someone who holds every per
   const q = { runId, proposalId, payload: { kind: "permission", toolName: "propose" } } as Received;
   expect(await approvalPermissions(s.context.db, q)).toEqual(["audit"]);
   await s.context.db.delete(teams).where(eq(teams.workspaceId, s.context.workspaceId));
-  await addBuiltinTeams(s.context.db, s.context.workspaceId);
+  await ensureBuiltinTeams(s.context.db, s.context.workspaceId);
   await personContext(s.context, "mia", "manager");
   expect(await mayReceive(s.context.db, "mia", q)).toBe(true);
   const [managers] = await s.context.db

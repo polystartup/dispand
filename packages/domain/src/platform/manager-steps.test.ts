@@ -2,7 +2,23 @@ import type { HarnessEvent } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
 import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, agentTools, audit, messages, proposals, questions, runs, setupSteps, stepRuns, tools, user, workspaceMembers } from "../db/schema.ts";
+import {
+  agents,
+  agentTools,
+  audit,
+  messages,
+  proposals,
+  questions,
+  runs,
+  setupSteps,
+  stepRuns,
+  teamMembers,
+  teamPermissions,
+  teams,
+  tools,
+  user,
+  workspaceMembers,
+} from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
@@ -11,7 +27,7 @@ import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "./call.ts";
 import { managerStepTitle } from "./manager-items.ts";
 import { applyManagerStep } from "./manager-steps.ts";
 import { sentState } from "./readiness.ts";
-import { closeInterruptedItems, proposalView } from "./proposals.ts";
+import { closeInterruptedItems, managerNames, proposalView } from "./proposals.ts";
 import { nextStep } from "./setup-next.ts";
 
 // A member's setup goes ahead without what only a manager may approve: those items become a manager's step on its card,
@@ -150,7 +166,7 @@ test.each([
 });
 
 test("manager steps › every item only a manager may make has its own words in a step's title", () => {
-  const managers = ALL_TOOLS.filter((t) => t.manager).map((t) => t.name);
+  const managers = ALL_TOOLS.filter((t) => t.permission).map((t) => t.name);
   expect(managers.length).toBeGreaterThan(10);
   for (const name of managers) expect(managerStepTitle([{ tool: name, input: {} }]), name).not.toContain(name);
 });
@@ -512,6 +528,37 @@ test("manager steps › outside a chat, a member's Job is refused every item onl
   expect(await w.db.select().from(proposals)).toEqual([]);
   // A manager's own Job proposes it as before.
   expect(await callPlatformTool(w.mia, await start(w.mia), "propose", ask)).toMatchObject({ ok: true });
+});
+
+test("manager steps › sending a step that isn't one of the conversation's names nobody", async () => {
+  const w = await world();
+  const sent = await w.tool("setup_steps", { send: { stepId: "step_none", to: "nobody" } });
+  expect(sent).toMatchObject({ ok: false });
+  expect(JSON.stringify(sent)).not.toMatch(/Ada|mia|lea/);
+});
+
+test("manager steps › a member who holds an item's permission approves it: their Job proposes it, and they are named among who can", async () => {
+  const w = await world();
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: w.job.agentId, name: "Press", instructions: "Help.", config: { kind: "manual", placement: "button" } },
+    { context: w.owner },
+  );
+  const start = async (context: typeof w.lea) => ({
+    ...w.job,
+    ownerId: context.ownerId,
+    runId: (await call(router.jobs.start, { triggerId: trigger.id }, { context })).runId,
+  });
+  const ask = { outcome: "Mail", difference: "Mail is answered.", items: [{ tool: "tables_create", input: { name: "Leads" } }, GMAIL] };
+  await w.db.insert(teams).values({ id: "team_mail", workspaceId: w.owner.workspaceId, name: "Mail" });
+  await w.db.insert(teamMembers).values({ teamId: "team_mail", userId: w.lea.ownerId });
+  // Another permission is not enough.
+  await w.db.insert(teamPermissions).values({ teamId: "team_mail", permission: "budgets" });
+  expect(await callPlatformTool(w.lea, await start(w.lea), "propose", ask)).toMatchObject({ ok: false });
+  await w.db.insert(teamPermissions).values({ teamId: "team_mail", permission: "tools" });
+  expect(await callPlatformTool(w.lea, await start(w.lea), "propose", ask)).toMatchObject({ ok: true });
+  expect((await managerNames(w.db, (await start(w.owner)).runId, ["tools"])).sort()).toEqual(["Ada", "lea", "mia"]);
+  expect((await managerNames(w.db, (await start(w.owner)).runId, ["tools", "teams"])).sort()).toEqual(["Ada", "mia"]);
 });
 
 test("manager steps › an agent kept as a draft keeps whom it asks, and what a draft can't hold is named in the result and on the card", async () => {

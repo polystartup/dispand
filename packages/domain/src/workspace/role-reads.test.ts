@@ -16,7 +16,6 @@ const ASKS = /(===|!==) "manager"|"manager" (===|!==)|\bmanages\(|\bisManager\(|
 
 const TABLES = "a managers-only table or run: the manager role until such tables take access lists";
 const ROUTING = "who is told or asked (notices, stuck items, the addressee), which follows the permission it is about in a later change";
-const PROPOSALS = "a proposal's manager rights, which take the permission of each item in a later change";
 const ROLE = "the role itself, as the rules on people read it";
 
 const EXCUSED: Record<string, [number, string]> = {
@@ -28,8 +27,6 @@ const EXCUSED: Record<string, [number, string]> = {
   "engine/consults.ts": [1, TABLES],
   "engine/discovery.ts": [1, ROUTING],
   "engine/routing.ts": [1, ROUTING],
-  "platform/manager-steps.ts": [2, PROPOSALS],
-  "platform/proposals.ts": [2, PROPOSALS],
   "platform/setup-inbox.ts": [1, ROUTING],
   "plugins/from-template.ts": [1, TABLES],
   "questions/procedures.ts": [1, ROUTING],
