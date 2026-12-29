@@ -99,12 +99,24 @@ test("what the host no longer lets the tool read, a pack that is gone, a busy in
   release();
   expect((await Promise.all(both)).map((r) => r.status)).toEqual([502, 502]);
   expect((await s.answer({ signal: AbortSignal.abort() })).status).toBe(499);
-  // A pack read that outlasts its request is given up: its slot is free again at once.
-  const never = { read: () => new Promise<null>(() => undefined) } as unknown as FileStore;
+  // A pack read that outlasts its request is given up: the request is answered at once, but the read keeps its slot
+  // until it settles, so given-up reads never pile up past the install's two.
+  let settle!: () => void;
+  const settled = new Promise<null>((r) => (settle = () => r(null)));
+  let started = 0;
+  const stalls = { read: () => (started++, settled) } as unknown as FileStore;
   const stops = [new AbortController(), new AbortController()];
-  const stalled = stops.map((c) => s.answer({ files: never, signal: c.signal }));
-  await new Promise((r) => setTimeout(r, 50));
+  const stalled = stops.map((c) => s.answer({ files: stalls, signal: c.signal }));
+  await vi.waitFor(() => expect(started).toBe(2));
   for (const c of stops) c.abort();
   expect((await Promise.all(stalled)).map((r) => r.status)).toEqual([499, 499]);
+  expect((await s.answer()).status).toBe(503);
+  settle();
+  await new Promise((r) => setTimeout(r, 50));
+  expect((await s.answer()).status).toBe(200);
+  // A pack that can't be read builds nothing; a read that fails fails the answer.
+  expect((await s.answer({ files: { read: async () => new Uint8Array([1, 2, 3]) } as unknown as FileStore })).status).toBe(502);
+  const broken = { read: () => Promise.reject(new Error("store down")) } as unknown as FileStore;
+  await expect(s.answer({ files: broken })).rejects.toThrow("store down");
   expect((await s.answer()).status).toBe(200);
 });

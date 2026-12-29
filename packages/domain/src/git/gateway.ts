@@ -161,6 +161,12 @@ export async function grantOf(
   return { toolId: opened.toolId, mark: opened.mark, authorization: `Basic ${basic}` };
 }
 
+/** What the gateway answers for a staged answer's own statuses (`stagedAnswer` in `staged-serve.ts`), as its result, status and words. */
+const STAGED_REFUSALS = new Map<number, [Result, number, string]>([
+  [499, ["cut", 499, "The request ended."]],
+  [503, ["busy", 503, "Dispand is busy with other pushes: try again in a minute."]],
+]);
+
 async function serve(
   request: Request,
   app: PlatformApp & { gitHosts?: Record<string, string>; gitApi?: string },
@@ -225,13 +231,11 @@ async function serve(
       : // To the host's own address (`HOSTS`), with a path of the gateway's checked names: a Semgrep SSRF false positive.
         // nosemgrep
         await fetch(target, { method: request.method, headers, redirect: "manual", signal, ...(sent ? { body: sent, duplex: "half" } : {}) });
-    if (upstream.status === 499 && pushed) {
+    // A staged answer's own refusals: the request ended, or no slot was free.
+    const stagedRefusal = pushed ? STAGED_REFUSALS.get(upstream.status) : undefined;
+    if (stagedRefusal) {
       await release();
-      return no("cut", 499, "The request ended.");
-    }
-    if (upstream.status === 503 && pushed) {
-      await release();
-      return no("busy", 503, "Dispand is busy with other pushes: try again in a minute.");
+      return no(...stagedRefusal);
     }
     if (upstream.status === 401 || upstream.status === 403 || upstream.status === 404) {
       await release();

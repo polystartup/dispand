@@ -74,8 +74,10 @@ export async function stagedAnswer(
     free();
     throw err;
   });
+  // The pack's read, until it settles: one its request gave up on still holds the slot, so given-up reads never pile up.
+  let reading: Promise<unknown> = Promise.resolve();
   const gone = () => {
-    free();
+    void reading.then(free);
     // A cleanup that fails leaves a temp folder, never the answer cut.
     void rm(root, { recursive: true, force: true, maxRetries: 3 }).catch((err: unknown) => logError("staged check repository not removed", err));
   };
@@ -93,8 +95,12 @@ export async function stagedAnswer(
         oldSha: push.oldSha,
         base: push.base,
         newSha: push.newSha,
-        // Given up once the request ends: a read that outlasts it holds no slot, and its late answer builds nothing.
-        pack: () => untilAborted(o.files.read(push.runId, push.id), o.signal),
+        // Given up once the request ends, which is answered at once; its late answer builds nothing.
+        pack: () => {
+          const read = o.files.read(push.runId, push.id);
+          reading = read.catch(() => undefined);
+          return untilAborted(read, o.signal);
+        },
       },
     });
   } catch (err) {
