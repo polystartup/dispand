@@ -31,7 +31,6 @@ import { MAX_HELD_POLL_ITEMS, MAX_WAITING_DELIVERIES, receiveDelivery } from "..
 import type { WorkflowDef } from "../workflows/model.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "./authorize.ts";
 import { MAX_COUNTED, waitingCounted } from "./automations.ts";
-import { PRIVATE_NAME } from "../triggers/access.ts";
 
 // The automations hold (`workspace/automations.ts`): what nobody starts waits and is lost nowhere, everything a person does goes on.
 
@@ -482,7 +481,7 @@ test("what waits counts each change an enabled trigger would start for, and no o
   ).toHaveLength(1);
 });
 
-test("what waits tells of a private trigger to its owner alone: another manager reads nothing of it", async () => {
+test("what waits tells of a private trigger to its owner alone: another manager reads nothing of it, the banner's count either", async () => {
   const s = await desk();
   const { context, db } = s;
   const mo = naming(await personContext(context, "user_mo", "manager"), context);
@@ -498,7 +497,11 @@ test("what waits tells of a private trigger to its owner alone: another manager 
     return { items: items.map((i) => i.name), schedules: (schedules ?? []).map((i) => i.name).sort() };
   };
   expect(await names(context)).toEqual({ items: ["Leads"], schedules: ["Digest", "Hourly"] });
-  expect(await names({ ...mo, engine: context.engine, now: context.now })).toEqual({ items: [], schedules: ["Digest"] });
+  const other = { ...mo, engine: context.engine, now: context.now };
+  expect(await names(other)).toEqual({ items: [], schedules: ["Digest"] });
+  // The change and the two schedules for the owner; the workflow's schedule alone for Mo.
+  expect((await banner(context)).waiting).toMatchObject({ count: 3 });
+  expect((await banner(other)).waiting).toMatchObject({ count: 1 });
 });
 
 test("another workspace of the organization goes on", async () => {

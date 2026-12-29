@@ -88,14 +88,15 @@ export async function automationsWait(
 export const MAX_COUNTED = 1000;
 
 /**
- * How many items and changes wait (`automationsWait`'s, one more than `MAX_COUNTED` at most) and since when the oldest does.
+ * How many items and changes wait (`automationsWait`'s, one more than `MAX_COUNTED` at most) and since when the oldest does, of the triggers
+ * `open` to the reader (`openTrigger`), all when none given.
  * Every open page asks: each kind is read oldest first, by its index, until there are enough, whatever waits beyond. Changes are
  * read up to there before they are matched, so those no trigger watches count too: `partial`, more of them may wait unread.
  */
-export const waitingCounted = (workspaceId: string) => {
+export const waitingCounted = (workspaceId: string, open: SQL = sql`true`) => {
   const enough = MAX_COUNTED + 1;
   const ours = sql`select ${triggers.id} from ${triggers} join ${agents} on ${agents.id} = ${triggers.agentId}
-    where ${agents.workspaceId} = ${workspaceId} and ${triggers.enabled}`;
+    where ${agents.workspaceId} = ${workspaceId} and ${triggers.enabled} and ${open}`;
   return sql`with unmatched as materialized (
     select ${events.createdAt}, ${events.tableId}, ${events.operation}, ${events.changedFieldIds}, ${events.actorAgentId} from ${events}
     where ${events.workspaceId} = ${workspaceId} and ${events.processedAt} is null order by ${events.createdAt} limit ${enough})
@@ -107,7 +108,7 @@ export const waitingCounted = (workspaceId: string) => {
     union all
     (select ${events.createdAt} as at from unmatched ${events}
       cross join lateral (select 1 from ${triggers} join ${agents} on ${agents.id} = ${triggers.agentId}
-        where ${agents.workspaceId} = ${workspaceId} and ${triggers.enabled} and ${triggers.kind} = 'primitive' and ${watched} offset 0) watching)
+        where ${agents.workspaceId} = ${workspaceId} and ${triggers.enabled} and ${triggers.kind} = 'primitive' and ${watched} and ${open} offset 0) watching)
   ) waiting order by at limit ${enough}) counted`;
 };
 
@@ -148,11 +149,11 @@ export async function automationsHold(db: Db, workspaceId: string, reader: Trigg
     .where(eq(workspaces.id, workspaceId));
   if (!row?.at) return { automationsHeldAt: null, automationsHeldBy: null, waiting: null };
   const [counted] = (
-    (await db.execute(waitingCounted(workspaceId))) as unknown as {
+    (await db.execute(waitingCounted(workspaceId, openTrigger(reader)))) as unknown as {
       rows: { n: number; oldest: number | null; partial: boolean }[];
     }
   ).rows;
-  const missed = await schedulesMissed(db, workspaceId, now);
+  const missed = await schedulesMissed(db, workspaceId, now, openTrigger(reader));
   const stopped = await db
     .select({ name: triggers.name })
     .from(triggers)
