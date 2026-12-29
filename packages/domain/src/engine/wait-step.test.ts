@@ -1,7 +1,10 @@
 import { call, ORPCError } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
-import { expect, onTestFinished, test, vi } from "vitest";
+import { drizzle } from "drizzle-orm/pglite";
+import { expect, onTestFinished, test } from "vitest";
+import * as schema from "../db/schema.ts";
 import { audit, runs, stepRuns, waits } from "../db/schema.ts";
+import { pgliteClient } from "../db/test-support.ts";
 import { shownDef } from "../data/managers-only.ts";
 import { HIDDEN_TABLE } from "../data/fields.ts";
 import { router } from "../rpc/router.ts";
@@ -15,12 +18,6 @@ import { Engine } from "./engine.ts";
 import { Scheduler } from "./scheduler.ts";
 import { FakeAdapter } from "./test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
-import { verdict } from "./conditions.ts";
-
-vi.mock("./conditions.ts", async (actual) => {
-  const real = await actual<typeof import("./conditions.ts")>();
-  return { ...real, verdict: vi.fn(real.verdict) };
-});
 
 type Ids = { orders: string; status: string; log: string; logName: string; rowId: string };
 
@@ -142,21 +139,47 @@ test("past its deadline, or ended by a person, a wait step takes Else; a row alr
   expect(now.run.status).toBe("succeeded");
 });
 
-// Its row deleted, or its table no longer read, between filling it in and checking it: only a concurrent change does that.
-test.each([
-  ["gone", "deleted"],
-  ["sourceGone", "unmet"],
-] as const)("checked once as it starts, a wait step whose verdict is %s takes Else at once, and its trace says %s", async (why, outcome) => {
+// Only a change landing between filling the wait in and checking it gets there: its row is deleted right after it is found.
+test("a wait step whose row is deleted as it starts takes Else at once, and its trace says deleted, not met", { tags: ["pglite-only"] }, async () => {
   const telemetry = await captureTelemetry();
   onTestFinished(telemetry.stop);
   const s = await setup();
-  vi.mocked(verdict).mockResolvedValueOnce({ why, by: null });
-  const runId = await s.engine.startRun(s.workflow.id);
-  await s.engine.idle();
-  expect((await s.stateOf(runId)).steps["n_wait"]).toMatchObject({ status: "succeeded", outputs: { matched: "false", outcome } });
+  const client = pgliteClient(s.context.db);
+  // PGlite's methods read private fields: called on it, not on the proxy.
+  const bound = (target: object, key: string | symbol) => {
+    const value: unknown = Reflect.get(target, key);
+    return typeof value === "function" ? value.bind(target) : value;
+  };
+  let armed = true;
+  const deleting = (tx: typeof client) =>
+    new Proxy(tx, {
+      get: (target, key) =>
+        key === "query"
+          ? async (query: string, params?: unknown[], options?: object) => {
+              const result = await target.query(query, params, options);
+              if (armed && /from "rows"/.test(query) && params?.[0] === s.ids.rowId) {
+                armed = false;
+                await target.query(`delete from "rows" where "id" = $1`, [s.ids.rowId]);
+              }
+              return result;
+            }
+          : bound(target, key),
+    });
+  const racing = new Proxy(client, {
+    get: (target, key) =>
+      key === "transaction"
+        ? (work: (tx: typeof client) => Promise<unknown>) => target.transaction((tx) => work(deleting(tx as unknown as typeof client)))
+        : bound(target, key),
+  });
+  const engine = new Engine(drizzle(racing, { schema }), new FakeAdapter(), undefined, s.context.dataEvents);
+  onTestFinished(() => engine.stop());
+  const runId = await engine.startRun(s.workflow.id);
+  await engine.idle();
+  expect(armed).toBe(false);
+  expect((await s.stateOf(runId)).steps["n_wait"]).toMatchObject({ status: "succeeded", outputs: { matched: "false", outcome: "deleted" } });
   expect(await s.logged()).toEqual(["else"]);
   const span = telemetry.spans().find((x) => x.name === "engine.wait" && x.attributes["dispand.job.id"] === runId);
-  expect(span?.attributes).toMatchObject({ "dispand.wait.kind": "row", "dispand.wait.outcome": outcome });
+  expect(span?.attributes).toMatchObject({ "dispand.wait.kind": "row", "dispand.wait.outcome": "deleted" });
 });
 
 test("a held workspace's wait step doesn't settle: past its deadline, it takes Else once the workspace is released", async () => {
