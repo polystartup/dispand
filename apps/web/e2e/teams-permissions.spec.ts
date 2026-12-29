@@ -92,6 +92,8 @@ test("an Admin ticks a box: it saves, a member's open page follows without a rel
     await members.click();
     await expect(section.getByRole("checkbox", { name: "Members: Manage teams" })).toBeChecked();
     expect(await axeViolations(page, "section[aria-labelledby=teams-title]")).toEqual([]);
+    // Nothing scrolls sideways on a phone.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
     await shoot(page, "teams-light-phone");
     await page.emulateMedia({ colorScheme: "dark" });
     await shoot(page, "teams-dark-phone");

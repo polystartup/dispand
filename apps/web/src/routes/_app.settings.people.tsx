@@ -69,11 +69,11 @@ function People() {
         <>
           {listed && <Names workspaceName={listed.workspaceName} organizationName={listed.organizationName} owner={owner} />}
           {/* The teams stay mounted as Invite and remove people comes or goes: an open team dialog keeps its changes. */}
-          {directory && <Directory key={current.workspaceId} scope={here} owner={owner} />}
+          {directory && <Directory key={`directory-${current.workspaceId}`} scope={here} owner={owner} />}
           <TeamsSection scope={here} {...teams} />
           {directory && (
             <WorkspaceInvitations
-              key={current.workspaceId}
+              key={`invitations-${current.workspaceId}`}
               scope={here}
               names={{ workspaceName: listed?.workspaceName ?? current.name, organizationName: listed?.organizationName }}
               choices={owned.length > 1 ? owned.map(({ workspaceId, name }) => ({ workspaceId, name })) : undefined}

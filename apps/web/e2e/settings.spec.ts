@@ -2,7 +2,6 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test } from "@playwright/test";
 import { FakeRunner } from "./fake-runner.ts";
-import { axeViolations } from "./axe.ts";
 import { hydrated } from "./hydrated.ts";
 import { accountMenu, openApp, openWorkspacePage } from "./session.ts";
 
