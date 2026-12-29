@@ -465,6 +465,9 @@
               { "from": "package", "package": "@assistant-ui/core", "name": "QueueItemState" },
               // Experimental, so marked deprecated, with no stable replacement yet.
               { "from": "package", "package": "@assistant-ui/react", "name": ["unstable_useSlashCommandAdapter", "unstable_useTriggerPopoverRootContext"] },
+              // A move's key stays X25519 (age1…, AGE-SECRET-KEY-1…), so archives already written still open and the copied key
+              // stays short; age 0.4 marks it deprecated in favour of post-quantum keys, a format change of its own.
+              { "from": "package", "package": "age-encryption", "name": "generateX25519Identity" },
               // Read-aloud: a message's speech state and controls (experimental since 2024-09-01).
               { "from": "package", "package": "@assistant-ui/core", "name": ["speech", "speak", "stopSpeaking"] }
             ]
