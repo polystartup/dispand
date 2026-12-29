@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
-import { stagePush } from "./stage.ts";
+import { PUSH_LIMITS, stagePush } from "./stage.ts";
 
 const ENV = {
   PATH: process.env.PATH ?? "",
@@ -116,4 +116,16 @@ test("an update must fast-forward the host's real tip, hold every object, and st
   expect(await s.stage({ tip: s.main, newSha: two, pack: partial })).toEqual({ refused: expect.stringContaining("objects Dispand doesn't have") });
   // Bytes that aren't a pack.
   expect(await s.stage({ tip: s.main, newSha: two, pack: Buffer.from("not a pack") })).toEqual({ refused: expect.stringContaining("couldn't be read") });
+});
+
+test("a file past the host's most is refused even when a later commit of the push removes it", async () => {
+  const s = setup();
+  const was = PUSH_LIMITS.fileBytes;
+  PUSH_LIMITS.fileBytes = 1000;
+  onTestFinished(() => void (PUSH_LIMITS.fileBytes = was));
+  s.commit("Add a large file", { "big.bin": "x".repeat(2000) });
+  git(s.work, ["rm", "-q", "big.bin"]);
+  git(s.work, ["commit", "-qm", "Remove it"]);
+  const head = sha(s.work, "HEAD");
+  expect(await s.stage({ tip: s.main, newSha: head, pack: s.thinPack(head, [s.main]) })).toEqual({ refused: expect.stringContaining("larger than 100 MiB") });
 });

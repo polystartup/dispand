@@ -563,6 +563,7 @@ export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEve
     ? new InstalledTools(db, secrets, deps.connector, (workspaceId) => engine.questionChanged(workspaceId), {
         connection,
         changed: (runId) => engine.effectsChanged(runId),
+        files: deps.files,
       })
     : undefined;
   // A cloud session's tools: the caller's (Dispand's own, in the app) and its agent's HTTP tools, called through the connector.

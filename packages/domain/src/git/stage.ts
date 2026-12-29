@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { sizeOf } from "../plugins/git.ts";
 
 // A push, staged: the server's own git (as `plugins/git.ts` runs it: no hooks, no system or user config, https only, no
 // redirect, no prompt) builds it in a temp bare repository from the host's real tips, never a value the push claims, and the
@@ -24,7 +25,24 @@ export const PUSH_LIMITS = {
   summaryFiles: 1000,
   /** Everything one staging may take. */
   timeoutMs: 5 * 60 * 1000,
+  /** What its git may write on disk: the host's tips, the pack, the kept pack. */
+  diskBytes: 1024 * 1024 * 1024,
 };
+
+/** Stagings and publications at once, for the install: each runs git on up to 100 MiB, and holds its pack. */
+const GIT_AT_ONCE = 2;
+let busy = 0;
+
+/** Runs `work` in one of the install's slots for git on a push; null, without running it, when none is free. */
+export async function inGitSlot<T>(work: () => Promise<T>): Promise<T | null> {
+  if (busy >= GIT_AT_ONCE) return null;
+  busy++;
+  try {
+    return await work();
+  } finally {
+    busy--;
+  }
+}
 
 export type PushFlag = "ci-config" | "submodule" | "large-file" | "symlink" | "lfs-pointer";
 export type PushSummary = {
@@ -53,9 +71,20 @@ export type StageInput = {
 export type Staged = { pack: Buffer; summary: PushSummary; base: string | null };
 
 class Refusal extends Error {}
+/** Git's own words stay here: they may name local paths. Read only to tell what the host answered. */
+class GitFailed extends Error {
+  constructor(
+    readonly command: string,
+    readonly stderr: string,
+  ) {
+    super(`git ${command} failed`);
+  }
+}
 const SHA = /^[0-9a-f]{40}$/;
 /** What git may write out: the kept pack, completed, may pass the pushed one a little. */
 const MAX_OUTPUT = 128 * 1024 * 1024;
+/** The address space one git of a staging may take, in KiB (its pack windows above are kept small to fit). */
+const GIT_MEMORY_KB = 1024 * 1024;
 
 /** Stages `input`: its pack and summary, or a refusal in words for the agent. */
 export async function stagePush(input: StageInput): Promise<Staged | { refused: string }> {
@@ -88,6 +117,14 @@ export async function stagePush(input: StageInput): Promise<Staged | { refused: 
       throw new Refusal("The push refers to objects Dispand doesn't have: fetch the branch, rebase onto it so it holds every file, and push again.");
     if (input.tip && !(await isAncestor(git, repo, input.tip, input.newSha)))
       throw new Refusal("The push isn't a fast-forward of the branch: fetch it, rebase onto it and push again.");
+    // Every new file, in any of the new commits, not only the last one's: the host refuses a push holding one too large.
+    const omitted = (
+      await git(["rev-list", "--objects", `--filter=blob:limit=${PUSH_LIMITS.fileBytes + 1}`, "--filter-print-omitted", input.newSha, ...not], repo)
+    )
+      .toString()
+      .split("\n")
+      .some((l) => l.startsWith("~"));
+    if (omitted) throw new Refusal("The push holds a file larger than 100 MiB, more than the host takes: keep large files out of the branch.");
     const commitCount = Number((await git(["rev-list", "--count", input.newSha, ...not], repo)).toString().trim());
     if (commitCount === 0) throw new Refusal("The push has no new commit.");
     if (commitCount > PUSH_LIMITS.commits)
@@ -180,7 +217,7 @@ async function summarize(
 }
 
 /** Git, run as `plugins/git.ts` runs it, with the host's credential in its environment (never on its command line). */
-function gitIn(root: string, input: StageInput, deadline: number): Git {
+function gitIn(root: string, input: Pick<StageInput, "authorization" | "insecure">, deadline: number, signal?: AbortSignal): Git {
   const config = [
     "protocol.allow=never",
     "protocol.https.allow=always",
@@ -191,6 +228,14 @@ function gitIn(root: string, input: StageInput, deadline: number): Git {
     "fetch.recurseSubmodules=false",
     "credential.helper=",
     "transfer.fsckObjects=true",
+    // What git holds in memory to rebuild and pack objects, one thread at a time.
+    "core.deltaBaseCacheLimit=64m",
+    "core.bigFileThreshold=16m",
+    "core.packedGitWindowSize=32m",
+    "core.packedGitLimit=256m",
+    "pack.windowMemory=256m",
+    "pack.threads=1",
+    "index.threads=1",
   ].flatMap((c) => ["-c", c]);
   const env = {
     PATH: process.env.PATH ?? "/usr/bin:/bin",
@@ -207,7 +252,13 @@ function gitIn(root: string, input: StageInput, deadline: number): Git {
   };
   return (args, cwd, o = {}) =>
     new Promise((resolve, reject) => {
-      const child = spawn("git", [...config, ...args], { cwd, env, stdio: ["pipe", "pipe", "pipe"], detached: true }); // NOSONAR: the operator's own PATH
+      // Under a hard memory limit where the system has one (Linux's `ulimit -v`): an object that inflates past it fails git, not the app.
+      const child = spawn("/bin/sh", ["-c", `ulimit -v ${GIT_MEMORY_KB} 2>/dev/null; exec git "$@"`, "git", ...config, ...args], {
+        cwd,
+        env,
+        stdio: ["pipe", "pipe", "pipe"],
+        detached: true,
+      }); // NOSONAR: the operator's own PATH
       const out: Buffer[] = [];
       let size = 0;
       let settled = false;
@@ -215,6 +266,8 @@ function gitIn(root: string, input: StageInput, deadline: number): Git {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        clearInterval(poll);
+        signal?.removeEventListener("abort", stop);
         try {
           if (child.pid !== undefined) process.kill(-child.pid, "SIGKILL");
         } catch {
@@ -224,14 +277,30 @@ function gitIn(root: string, input: StageInput, deadline: number): Git {
         else resolve(Buffer.concat(out));
       };
       const timer = setTimeout(() => finish(new Refusal("Staging the push took too long: push fewer changes at once.")), Math.max(0, deadline - Date.now()));
+      // What it writes, measured as it goes: past the most, it stops.
+      let measuring = false;
+      const poll = setInterval(() => {
+        if (measuring) return;
+        measuring = true;
+        void sizeOf(root, PUSH_LIMITS.diskBytes).then((size) => {
+          measuring = false;
+          if (size > PUSH_LIMITS.diskBytes) finish(new Refusal("The push, with the branch it builds on, is too large to stage: push fewer changes at once."));
+        });
+      }, 300);
+      const stop = () => finish(new Refusal("The call was stopped."));
+      if (signal?.aborted) stop();
+      signal?.addEventListener("abort", stop, { once: true });
       child.stdout.on("data", (d: Buffer) => {
         size += d.length;
         if (size > MAX_OUTPUT) finish(new Refusal("The push is too large to stage: split the work into smaller pushes."));
         else out.push(d);
       });
-      child.stderr.resume();
+      let stderr = "";
+      child.stderr.setEncoding("utf8").on("data", (d: string) => {
+        if (stderr.length < 16 * 1024) stderr += d;
+      });
       child.on("error", () => finish(new Error("git couldn't start")));
-      child.on("close", (code) => finish(code === 0 ? null : o.refuse ? new Refusal(o.refuse) : new Error(`git ${args[0]} failed`)));
+      child.on("close", (code) => finish(code === 0 ? null : o.refuse ? new Refusal(o.refuse) : new GitFailed(args[0]!, stderr)));
       child.stdin.on("error", () => undefined);
       if (o.stdin)
         void open(o.stdin).then(
@@ -241,3 +310,61 @@ function gitIn(root: string, input: StageInput, deadline: number): Git {
       else child.stdin.end(o.input ?? "");
     });
 }
+
+export type PublishInput = Pick<StageInput, "remote" | "authorization" | "insecure"> & {
+  branch: string;
+  /** The branch's tip on the host when it was staged, null for a new branch: the push lands only on it. */
+  oldSha: string | null;
+  base: string | null;
+  newSha: string;
+  pack: Uint8Array;
+  /** The call's: once it aborts, nothing more is sent. */
+  signal?: AbortSignal;
+};
+
+/**
+ * Sends a staged push to the host: the staged objects, with the host's tips they build on, pushed as `newSha` to the branch
+ * only while the branch is still at `oldSha` (or still absent), so exactly what was approved lands, or nothing does.
+ */
+export async function publishPack(input: PublishInput): Promise<{ ok: true } | { refused: string; lost?: true }> {
+  const root = await mkdtemp(join(tmpdir(), "dispand-publish-"));
+  const repo = join(root, "repo.git");
+  const git = gitIn(root, input, Date.now() + PUSH_LIMITS.timeoutMs, input.signal);
+  let pushing = false;
+  try {
+    await git(["init", "-q", "--bare", "--template=", repo], root);
+    const bases = [...new Set([input.oldSha, input.base].filter((s): s is string => !!s))];
+    if (bases.length)
+      await git(["fetch", "-q", "--depth", "1", "--no-tags", "--", input.remote, ...bases], repo, {
+        refuse: "The branch it built on isn't on the host any more: fetch, rebase and push again.",
+      });
+    const packFile = join(root, "staged.pack");
+    await writeFile(packFile, input.pack, { mode: 0o600 });
+    await git(["index-pack", "--stdin", "--fsck-objects"], repo, { stdin: packFile, refuse: "The staged push couldn't be read: push it again." });
+    const ref = `refs/heads/${input.branch}`;
+    pushing = true;
+    await git(["push", "-q", "--no-verify", `--force-with-lease=${ref}:${input.oldSha ?? ""}`, "--", input.remote, `${input.newSha}:${ref}`], repo);
+    return { ok: true };
+  } catch (err) {
+    // Stopped or timed out while pushing: the host may have taken it before git heard back.
+    if (err instanceof Refusal) return { refused: err.message, ...(pushing ? { lost: true as const } : {}) };
+    // A failure git doesn't explain may come after the host took the push: nobody knows whether it landed.
+    if (err instanceof GitFailed && err.command === "push")
+      return { refused: pushRefusal(err.stderr), ...(unexplained(err.stderr) ? { lost: true as const } : {}) };
+    throw err;
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+/** Why the host refused a push, in words for the agent: never the host's own text, which may hold anything. */
+function pushRefusal(stderr: string): string {
+  if (/stale info|fetch first|non-fast-forward|already exists/i.test(stderr))
+    return "The branch changed on the host since this push was staged: fetch it, rebase onto it and push again.";
+  if (/protected branch|GH006|GH013|rule violations/i.test(stderr))
+    return "The host refused the push: the branch is protected or a repository rule forbids it.";
+  if (/workflow/i.test(stderr)) return "The host refused the push: the tool's token may not change workflow files.";
+  if (/permission|denied|403|not found|authentication/i.test(stderr)) return "The host refused the push: the tool's account can't push to this repository.";
+  return "The host refused the push.";
+}
+const unexplained = (stderr: string) => pushRefusal(stderr) === "The host refused the push.";

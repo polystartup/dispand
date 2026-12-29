@@ -45,6 +45,7 @@ function toolsHandler(app: PlatformApp) {
     const installed = new InstalledTools(app.db, app.secrets, app.tools, (workspaceId) => app.engine.questionChanged(workspaceId), {
       connection: app.engine.connection,
       changed: (runId) => app.engine.effectsChanged(runId),
+      files: app.files,
     });
     handler = createMcpHandler(
       (ctx) => {

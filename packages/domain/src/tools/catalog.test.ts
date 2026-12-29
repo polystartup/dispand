@@ -43,7 +43,7 @@ test('installing github seals "Bearer x" in Authorization', async () => {
     catalogId: "github",
   });
   // With what Dispand serves on it (`git/actions.ts`).
-  expect(result.tool.actions.map((a) => a.name)).toEqual(["create_repository", "checkout_repository"]);
+  expect(result.tool.actions.map((a) => a.name)).toEqual(["create_repository", "checkout_repository", "publish_branch"]);
   expect(targets).toEqual([
     {
       url: "https://api.githubcopilot.com/mcp/",

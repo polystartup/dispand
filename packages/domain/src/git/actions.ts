@@ -4,11 +4,12 @@ import type { ToolAction } from "../tools/mcp.ts";
 // its actions (Run, Ask, Off, limits), and never sent to its server (`InstalledTools`).
 
 export const CHECKOUT_REPOSITORY = "checkout_repository";
+export const PUBLISH_BRANCH = "publish_branch";
 
 const checkout: ToolAction = {
   name: CHECKOUT_REPOSITORY,
   description:
-    "Opens a repository for this Job, all its branches and tags, and answers the `git clone` command to run in your session: check out another branch with git after it. The clone, and later fetches, go through Dispand with this tool's account: only repositories opened this way can be cloned. Pushing isn't available yet.",
+    "Opens a repository for this Job, all its branches and tags, and answers the `git clone` command to run in your session: check out another branch with git after it. The clone, and later fetches, go through Dispand with this tool's account: only repositories opened this way can be cloned. A git push is staged by Dispand: then call publish_branch.",
   inputSchema: {
     type: "object",
     properties: {
@@ -19,9 +20,37 @@ const checkout: ToolAction = {
   },
 };
 
+const publish: ToolAction = {
+  name: PUBLISH_BRANCH,
+  description:
+    "Pushes a branch this Job pushed with git, which Dispand staged, to the repository with this tool's account, and opens a pull request when `pull_request` is given. Exactly the staged commits land, only if the branch hasn't moved since; else push again after a rebase.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      repository: { type: "string", description: "The repository as owner/name, such as octo-org/api." },
+      branch: { type: "string", description: "The branch the Job pushed, without refs/heads/." },
+      staged: { type: "string", description: "The staged push its answer named (push_…): exactly that one is published." },
+      pull_request: {
+        type: "object",
+        description: "Opens a pull request from the branch once it is pushed.",
+        properties: {
+          base: { type: "string", description: "The branch to merge into, such as main." },
+          title: { type: "string" },
+          body: { type: "string" },
+          draft: { type: "boolean", description: "Opens it as a draft." },
+        },
+        required: ["base", "title"],
+        additionalProperties: false,
+      },
+    },
+    required: ["repository", "branch", "staged"],
+    additionalProperties: false,
+  },
+};
+
 /** What Dispand serves on a tool of the catalog entry `catalogId`. */
 export function servedActions(catalogId: string | null): ToolAction[] {
-  return catalogId === "github" ? [checkout] : [];
+  return catalogId === "github" ? [checkout, publish] : [];
 }
 
 /** Whether `action` of a tool of `catalogId` is Dispand's to answer. */

@@ -53,7 +53,7 @@ export function checkGitUrl(url: string, allowFile = false): URL {
 }
 
 /** Bytes under `dir` (files as they are, links not followed); stops counting past `limit`. */
-async function sizeOf(dir: string, limit: number): Promise<number> {
+export async function sizeOf(dir: string, limit: number): Promise<number> {
   let total = 0;
   const pending = [dir];
   while (pending.length > 0 && total <= limit) {

@@ -46,7 +46,13 @@
   push that isn't a fast-forward, more than 1,000 commits, a pack over 100 MiB or a file over 100 MiB, and reads the
   commits, files and flags (CI configuration, submodules, links, large files, LFS pointers) itself. The objects are
   kept as one pack in the file store, under the Job's id (`staged_pushes`, 5 at most a Job), until `publish_branch`
-  sends them; git prints the branch as rejected with "staged: call publish_branch".
+  sends them; git prints the branch as rejected with "staged: call publish_branch". `publish_branch`, served like
+  `checkout_repository` and checked as any action (it asks by default, its limits read `repository` and `branch`), sends
+  them with the tool it is called on, the one that staged them only (`git/publish.ts`): the staged pack and the host's
+  tips it builds on, pushed with `--force-with-lease` on the tip it was staged from (or "absent" for a new branch), so
+  exactly what was approved lands or nothing does; then the pull request it asks for, through the REST API with the same
+  token. The host's own refusals (a protected branch, a rule, workflow files the token may not change) are reported in
+  Dispand's words, never the host's text.
 - **A tool server's confirmation request is answered yes only for the person who approved that exact call, and only with a plain yes.**
   During a call (never a listing), Dispand's client declares MCP form elicitation alone, speaks the 2026-07-28 protocol where
   the server does (a confirmation comes back as `input_required`) and takes a 2025 server's pushed `elicitation/create`,
