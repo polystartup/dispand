@@ -868,8 +868,7 @@ Its JSON Schema:
                                 },
                                 "name": {
                                   "type": "string",
-                                  "maxLength": 200,
-                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+                                  "maxLength": 64
                                 }
                               },
                               "required": [
@@ -949,8 +948,7 @@ Its JSON Schema:
                                 },
                                 "name": {
                                   "type": "string",
-                                  "maxLength": 200,
-                                  "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+                                  "maxLength": 64
                                 }
                               },
                               "required": [
@@ -1062,8 +1060,7 @@ Its JSON Schema:
                                           },
                                           "name": {
                                             "type": "string",
-                                            "maxLength": 200,
-                                            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+                                            "maxLength": 64
                                           }
                                         },
                                         "required": [
@@ -1157,8 +1154,7 @@ Its JSON Schema:
                                     },
                                     "name": {
                                       "type": "string",
-                                      "maxLength": 200,
-                                      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+                                      "maxLength": 64
                                     }
                                   },
                                   "required": [
@@ -1213,8 +1209,7 @@ Its JSON Schema:
                                           },
                                           "name": {
                                             "type": "string",
-                                            "maxLength": 200,
-                                            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+                                            "maxLength": 64
                                           }
                                         },
                                         "required": [
@@ -1342,8 +1337,7 @@ Its JSON Schema:
                                           },
                                           "name": {
                                             "type": "string",
-                                            "maxLength": 200,
-                                            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+                                            "maxLength": 64
                                           }
                                         },
                                         "required": [
@@ -1452,8 +1446,7 @@ Its JSON Schema:
                                       },
                                       "name": {
                                         "type": "string",
-                                        "maxLength": 200,
-                                        "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$"
+                                        "maxLength": 64
                                       }
                                     },
                                     "required": [
