@@ -7,9 +7,10 @@ import { agentRights } from "../platform/rights.ts";
 import { allowed } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, runnerWithClis, secondWorkspace, setHeld, stemOf } from "../runners/test-support.ts";
+import { getReady, stopReadying } from "../workspace/readying.ts";
 import { Engine } from "./engine.ts";
 import { agentStep, FakeAdapter } from "./test-support.ts";
-import { DAY_MS, MAX_OPEN_WAITS, WAITING_TEXT } from "./waits.ts";
+import { DAY_MS, dueWaits, MAX_OPEN_WAITS, RECHECK_MS, RECHECK_PAGE, WAITING_TEXT } from "./waits.ts";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -164,7 +165,8 @@ test("an all-wait with one of its Jobs over isn't touched by the tick; it settle
   await s.engine.stopRun(a.runId);
   await s.engine.idle();
   const before = (await s.waitsOf(all.runId))[0]!;
-  await s.engine.settleWaits(new Date(Date.now() + HOUR));
+  // Before it comes due to be checked again (`RECHECK_MS`).
+  await s.engine.settleWaits(new Date(Date.now() + RECHECK_MS / 2));
   expect((await s.waitsOf(all.runId))[0]).toMatchObject({ state: "waiting", checkedAt: before.checkedAt });
   await s.context.db.update(runs).set({ status: "succeeded", finishedAt: new Date() }).where(eq(runs.id, b.runId));
   await s.engine.settleWaits(new Date(Date.now() + HOUR));
@@ -492,4 +494,97 @@ test("a held workspace makes no wait and settles none: its due wait settles once
   await setHeld(s.context, false);
   await s.engine.settleWaits(new Date(Date.now() + 2 * HOUR));
   expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "met" });
+});
+
+test("a workspace getting ready to move settles no wait, a linked Job's end included: each settles once that is cancelled", async () => {
+  const s = await setup();
+  const j = await waiting(s);
+  const other = await s.job();
+  const linked = await waiting(s, { jobs: [other.runId] });
+  const later = new Date(Date.now() + 2 * HOUR);
+  const ready = { workspaceId: s.context.workspaceId, ownerId: s.context.ownerId };
+  await s.context.db.transaction((tx) => getReady(tx, { ...ready, now: new Date() }));
+  await s.engine.stopRun(other.runId);
+  await s.engine.idle();
+  expect((await s.waitsOf(linked.runId))[0]).toMatchObject({ state: "waiting" });
+  await s.context.db.transaction((tx) => getReady(tx, { ...ready, now: new Date(later.getTime() - 60_000) }));
+  await s.engine.settleWaits(later);
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "waiting" });
+  expect((await s.waitsOf(linked.runId))[0]).toMatchObject({ state: "waiting" });
+  await s.context.db.transaction((tx) => stopReadying(tx, { ...ready, now: later }));
+  await s.engine.settleWaits(later);
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "met" });
+  expect((await s.waitsOf(linked.runId))[0]).toMatchObject({ state: "met", metBy: other.runId });
+});
+
+test("a linked Job its waiting Job may no longer read while it still runs ends the wait at a check, not at the deadline: told only as not shown", async () => {
+  const s = await setup();
+  const other = await s.job();
+  const j = await waiting(s, { jobs: [other.runId] });
+  // It used a table only managers open, and goes on: no other Job reads it from then on.
+  await s.context.db.update(runs).set({ managersOnly: true }).where(eq(runs.id, other.runId));
+  await s.engine.settleWaits(new Date(Date.now() + RECHECK_MS / 2));
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "waiting" });
+  await s.engine.settleWaits(new Date(Date.now() + RECHECK_MS + 60_000));
+  await s.engine.idle();
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "unmet", metBy: null });
+  expect((await s.step(other.runId)).status).toBe("running");
+  const prompt = s.adapter.starts.at(-1)!.start.prompt;
+  expect(prompt).toContain("It can't be met. The linked Jobs now: 1 Job not shown (deleted, or you may no longer read it).");
+  expect(prompt).not.toContain(other.runId);
+  expect(prompt).not.toContain("still going");
+});
+
+test("a wait in a held workspace isn't checked again while it is held; it is once released", async () => {
+  const s = await setup();
+  const other = await s.job();
+  const j = await waiting(s, { jobs: [other.runId] });
+  await s.context.db.update(runs).set({ managersOnly: true }).where(eq(runs.id, other.runId));
+  await setHeld(s.context, true);
+  const later = new Date(Date.now() + RECHECK_MS + 60_000);
+  expect((await dueWaits(s.context.db, later)).map((w) => w.runId)).not.toContain(j.runId);
+  await s.engine.settleWaits(later);
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "waiting" });
+  await setHeld(s.context, false);
+  await s.engine.settleWaits(later);
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "unmet" });
+});
+
+test("a tick checks again at most a page of the waits not checked lately, the oldest first; a check moves one to the back", async () => {
+  const s = await setup();
+  const other = await s.job();
+  const filler = await s.job();
+  const old = Date.now() - 2 * RECHECK_MS;
+  const steps = Array.from({ length: RECHECK_PAGE + 5 }, (_, i) => ({
+    id: `step_stale_${i}`,
+    runId: filler.runId,
+    nodeId: "stale",
+    iteration: i + 1,
+    status: "waiting" as const,
+  }));
+  await s.context.db.insert(stepRuns).values(steps);
+  await s.context.db.insert(waits).values(
+    steps.map((st, i) => ({
+      id: `wait_stale_${String(i).padStart(3, "0")}`,
+      stepRunId: st.id,
+      runId: filler.runId,
+      workspaceId: s.context.workspaceId,
+      kind: "linked" as const,
+      runIds: [other.runId],
+      match: "all" as const,
+      dueAt: new Date(Date.now() + DAY_MS),
+      // The last one checked longest ago.
+      checkedAt: new Date(old - i * 1000),
+    })),
+  );
+  const due = (await dueWaits(s.context.db, new Date())).map((w) => w.id).filter((id) => id.startsWith("wait_stale_"));
+  expect(due).toHaveLength(RECHECK_PAGE);
+  expect(due[0]).toBe(`wait_stale_${RECHECK_PAGE + 4}`);
+  expect(due).not.toContain("wait_stale_000");
+  // Checked: each one still waits, and those left out come first at the next tick.
+  await s.engine.settleWaits(new Date());
+  expect((await s.context.db.select({ state: waits.state }).from(waits).where(eq(waits.runId, filler.runId))).every((w) => w.state === "waiting")).toBe(true);
+  const next = (await dueWaits(s.context.db, new Date())).map((w) => w.id).filter((id) => id.startsWith("wait_stale_"));
+  expect(next.slice(0, 5).sort()).toEqual(["wait_stale_000", "wait_stale_001", "wait_stale_002", "wait_stale_003", "wait_stale_004"]);
+  expect(next).toHaveLength(5);
 });

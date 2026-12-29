@@ -9,7 +9,7 @@ import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/t
 import { Engine } from "./engine.ts";
 import { Scheduler } from "./scheduler.ts";
 import { agentStep, FakeAdapter } from "./test-support.ts";
-import { dueWaits, WAITING_TEXT } from "./waits.ts";
+import { dueWaits, RECHECK_MS, WAITING_TEXT } from "./waits.ts";
 import { probeSystemId, sourceEndedText, sourceOverText } from "./source-waits.ts";
 import { privateReadsOf } from "../workspace/private-reads.ts";
 import { newId } from "../ids.ts";
@@ -714,35 +714,41 @@ test("a chat that waits on its person's private trigger keeps that it read it, f
   expect((await privateReadsOf(s.context.db, chat.runId)).triggers).toBe(true);
 });
 
-test("an item that arrives while a person holds its trigger counts for no wait until they release it", async () => {
-  const s = await setup();
-  const hook = await call(
-    router.triggers.create,
-    { agentId: s.agent.id, name: "Hook", instructions: "A delivery.", config: { kind: "webhook" } },
-    { context: s.context },
-  );
-  const item = (content: string) =>
-    s.context.db
-      .insert(pollItems)
-      .values({ id: newId("item"), ownerId: s.context.ownerId, triggerId: hook.id, itemId: newId("d"), content, firstSeen: new Date(), status: "deferred" });
-  await item('{"body":"first"}');
-  await s.tick();
-  const [started] = await s.context.db.select({ id: runs.id }).from(runs).where(eq(runs.triggerId, hook.id));
-  const j = await s.drive(started!.id);
-  expect(await s.wait(j, { event: { trigger: hook.id } })).toMatchObject({ ok: true, output: { waiting: true } });
-  await s.engine.idle();
-  const before = (await s.told(j.runId)).length;
-  await call(router.triggers.hold, { id: hook.id }, { context: s.context });
-  await item('{"body":"held"}');
-  await s.tick();
-  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "waiting" });
-  expect(await s.told(j.runId)).toHaveLength(before);
-  await call(router.triggers.release, { id: hook.id }, { context: s.context });
-  await s.engine.settleWaits(new Date());
-  await s.engine.idle();
-  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "met" });
-  expect((await s.told(j.runId)).at(-1)).toContain('{"body":"held"}');
-});
+test.each(["its trigger", "every automation of its workspace"])(
+  "an item that arrives while a person holds %s counts for no wait until they release it",
+  async (held) => {
+    const s = await setup();
+    const hook = await call(
+      router.triggers.create,
+      { agentId: s.agent.id, name: "Hook", instructions: "A delivery.", config: { kind: "webhook" } },
+      { context: s.context },
+    );
+    const item = (content: string) =>
+      s.context.db
+        .insert(pollItems)
+        .values({ id: newId("item"), ownerId: s.context.ownerId, triggerId: hook.id, itemId: newId("d"), content, firstSeen: new Date(), status: "deferred" });
+    await item('{"body":"first"}');
+    await s.tick();
+    const [started] = await s.context.db.select({ id: runs.id }).from(runs).where(eq(runs.triggerId, hook.id));
+    const j = await s.drive(started!.id);
+    expect(await s.wait(j, { event: { trigger: hook.id } })).toMatchObject({ ok: true, output: { waiting: true } });
+    await s.engine.idle();
+    const before = (await s.told(j.runId)).length;
+    const workspaceWide = held !== "its trigger";
+    if (workspaceWide) await call(router.workspace.holdAutomations, undefined, { context: s.context });
+    else await call(router.triggers.hold, { id: hook.id }, { context: s.context });
+    await item('{"body":"held"}');
+    await s.tick();
+    expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "waiting" });
+    expect(await s.told(j.runId)).toHaveLength(before);
+    if (workspaceWide) await call(router.workspace.releaseAutomations, undefined, { context: s.context });
+    else await call(router.triggers.release, { id: hook.id }, { context: s.context });
+    await s.engine.settleWaits(new Date());
+    await s.engine.idle();
+    expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "met" });
+    expect((await s.told(j.runId)).at(-1)).toContain('{"body":"held"}');
+  },
+);
 
 test("every source wait's wake states its wait id and keeps every label and value a person can edit inside its data block", async () => {
   const s = await setup();
@@ -840,4 +846,105 @@ test("a manager's Job that waits on a table only managers open is marked before 
   expect((await s.told(j.runId)).at(-1)).toContain("secret-4417");
   expect(await marked(j.runId)).toBe(true);
   await expect(call(router.jobs.get, { id: j.runId }, { context: member })).rejects.toThrow();
+});
+
+/** The moments a tick checks again a wait checked now: not yet, then past `RECHECK_MS`. */
+const soon = () => new Date(Date.now() + RECHECK_MS / 2);
+const later = () => new Date(Date.now() + RECHECK_MS + 60_000);
+const UNMET = "is deleted or turned off, a field its filters name was deleted or changed so that they no longer fit it, or you may no longer read it.";
+
+test("an event wait whose table is deleted ends at the next check that comes due, not at its deadline", async () => {
+  const s = await setup();
+  const j = await s.waiting({ event: { table: s.orders.id } });
+  await s.engine.settleWaits(new Date());
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "waiting" });
+  await call(router.tables.delete, { id: s.orders.id }, { context: s.context });
+  await s.engine.settleWaits(soon());
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "waiting" });
+  await s.engine.settleWaits(later());
+  await s.engine.idle();
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "unmet", metBy: null });
+  expect((await s.told(j.runId)).at(-1)).toContain(`It can't be met: what it watched (table ${s.orders.id}) ${UNMET}`);
+});
+
+test("an event wait whose trigger is deleted ends at the next check that comes due, not at its deadline", async () => {
+  const s = await setup();
+  const hook = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Hook", instructions: "A delivery.", config: { kind: "webhook" } },
+    { context: s.context },
+  );
+  const j = await s.waiting({ event: { trigger: hook.id } });
+  await s.engine.settleWaits(new Date());
+  await call(router.triggers.delete, { id: hook.id }, { context: s.context });
+  await s.engine.settleWaits(soon());
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "waiting" });
+  await s.engine.settleWaits(later());
+  await s.engine.idle();
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "unmet" });
+  const text = (await s.told(j.runId)).at(-1)!;
+  expect(text).toContain(`It can't be met: what it watched (trigger ${hook.id}) ${UNMET}`);
+  // Nothing of a trigger it can't read: not its name.
+  expect(text).not.toContain("Hook");
+});
+
+test("a row wait on a table its Job may no longer read ends at the next check that comes due, told nothing of the row", async () => {
+  const s = await setup();
+  const order = await s.create({ [s.name.id]: "A-1", [s.status.id]: "packed" });
+  await s.tick();
+  const j = await s.waiting({ row: { id: order.id, filters: [{ fieldId: "Status", op: "is", value: "shipped" }] } });
+  await s.engine.settleWaits(new Date());
+  // The Clerk loses Orders: named on no table any more.
+  await s.context.db.update(agents).set({ allTables: false }).where(eq(agents.id, s.agent.id));
+  await s.engine.settleWaits(soon());
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "waiting" });
+  await s.engine.settleWaits(later());
+  await s.engine.idle();
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "unmet" });
+  const text = (await s.told(j.runId)).at(-1)!;
+  expect(text).toContain(`It can't be met: what it watched (row ${order.id}) ${UNMET}`);
+  expect(text).not.toContain("packed");
+  expect(text).not.toContain("A-1");
+});
+
+test("a Job that read a table only managers open ends: the Job waiting on it is told only that one Job isn't shown, and reads nothing of it", async () => {
+  const s = await setup();
+  await s.context.db.update(agents).set({ allTables: false }).where(eq(agents.id, s.agent.id));
+  await s.context.db.insert(agentTables).values({ agentId: s.agent.id, tableId: s.orders.id });
+  await call(router.tables.setManagersOnly, { id: s.orders.id, managersOnly: true }, { context: s.context });
+  await s.create({ [s.name.id]: "secret-5521" });
+  const marked = async (runId: string) => (await s.context.db.select({ m: runs.managersOnly }).from(runs).where(eq(runs.id, runId)))[0]!.m;
+  const reader = await s.job();
+  const j = await s.waiting({ jobs: [reader.runId] });
+  // The owner manages the workspace: the reader may list Orders, which marks its run.
+  expect(await callPlatformTool({ ...s.context, engine: s.engine }, reader.identity, "rows_list", { tableId: s.orders.id })).toMatchObject({ ok: true });
+  expect(await marked(reader.runId)).toBe(true);
+  await s.emit(reader.sessionId, { type: "result", text: "Read secret-5521." });
+  await s.engine.idle();
+  expect((await s.waitsOf(j.runId))[0]).toMatchObject({ state: "unmet" });
+  const text = (await s.told(j.runId)).at(-1)!;
+  expect(text).toContain("The linked Jobs now: 1 Job not shown (deleted, or you may no longer read it).");
+  for (const leaked of [reader.runId, "done", "secret-5521", "Clerk"]) expect(text).not.toContain(leaked);
+  // Nothing of the marked run reached it, so it stays readable by every member.
+  expect(await marked(j.runId)).toBe(false);
+});
+
+test("with access lost, a wait is told the same words whether what it watched still exists or was deleted", async () => {
+  const s = await setup();
+  const returns = await call(router.tables.create, { name: "Returns" }, { context: s.context });
+  await call(router.tables.setPrimitive, { id: returns.id, primitive: true }, { context: s.context });
+  const kept = await s.waiting({ event: { table: s.orders.id } });
+  const gone = await s.waiting({ event: { table: returns.id } });
+  await s.engine.settleWaits(new Date());
+  // The Clerk loses both tables, then one of them is deleted.
+  await s.context.db.update(agents).set({ allTables: false }).where(eq(agents.id, s.agent.id));
+  await call(router.tables.delete, { id: returns.id }, { context: s.context });
+  await s.engine.settleWaits(later());
+  await s.engine.idle();
+  const said = async (runId: string, tableId: string) => {
+    const [wait] = await s.waitsOf(runId);
+    expect(wait).toMatchObject({ state: "unmet" });
+    return (await s.told(runId)).at(-1)!.replace(tableId, "<table>").replace(wait!.id, "<wait>");
+  };
+  expect(await said(gone.runId, returns.id)).toBe(await said(kept.runId, s.orders.id));
 });

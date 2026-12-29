@@ -1,4 +1,4 @@
-import { and, count, desc, eq, gt, inArray, isNull, lte, not, or, type SQL, sql } from "drizzle-orm";
+import { and, count, desc, eq, gt, inArray, isNull, lt, lte, ne, not, or, type SQL, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, messages, runs, WAIT_KINDS, waits, type WaitKind } from "../db/schema.ts";
@@ -9,6 +9,7 @@ import { jobAgentNameSql } from "../jobs/agent-name.ts";
 import type { JobIdentity } from "../platform/call.ts";
 import { meter } from "../telemetry/index.ts";
 import { notHeld } from "../workspace/gate.ts";
+import { readying } from "../workspace/readying.ts";
 import { recordReads } from "../workspace/private-reads.ts";
 import { type Condition, type Outcome, outcomes, readableOf, readerOf } from "./conditions.ts";
 import { type Found, itemDue, itemWaiting, sourceEndedText, sourceOverText, systemIdOf } from "./source-waits.ts";
@@ -23,6 +24,9 @@ const counts = meter("engine");
 
 /** The most open waits a workspace has at once: past it, `jobs_wait` is refused. */
 export const MAX_OPEN_WAITS = 1000;
+/** How old an open linked, event or row wait's last check must be before a tick checks it again, and how many such waits one tick checks: a backlog waits for the next ticks. */
+export const RECHECK_MS = 10 * 60 * 1000;
+export const RECHECK_PAGE = 100;
 /** A wait's deadline when its call names none, and the furthest one it may name. */
 export const DEFAULT_WAIT_DAYS = 7;
 export const MAX_WAIT_DAYS = 90;
@@ -62,9 +66,10 @@ export async function openGauge(db: Db) {
 }
 
 /**
- * The waits the tick settles, each of which settles once read: a deadline or a time due, or a linked wait whose Jobs are, as they
+ * The waits the tick checks. Those that settle once read: a deadline or a time due, or a linked wait whose Jobs are, as they
  * are now, deleted (one), over (one for any, all for all); or an event or a row wait not checked since it was made or since a
- * change of its source was claimed (`checked_at` null), or an event wait on a trigger with an item above its floor (`source-waits.ts`). Decided from their state only, never from when
+ * change of its source was claimed (`checked_at` null), or an event wait on a trigger with an item above its floor (`source-waits.ts`). Then a page of
+ * those not checked lately, which settle only if their check finds so. Decided from their state only, never from when
  * they ended or were checked: an end or a change whose own check was lost is met here. The open waits (`waits_due_idx`), each
  * linked id by its run's key. Ids only, read under SYSTEM.
  */
@@ -80,6 +85,9 @@ export async function dueWaits(db: Db, now: Date): Promise<{ id: string; runId: 
     and(eq(waits.match, "any"), linked(sql`${runs.status} not in (${going})`)),
     and(eq(waits.match, "all"), not(linked(sql`${runs.status} in (${going})`))),
   );
+  // A held workspace's waits for its release: settling one would write in it. One getting ready to move, the same: a Job its wait
+  // woke would start a session there (`workspace/readying.ts`); its waits settle once that is cancelled, or where it lands.
+  const resting = and(notHeld(waits.workspaceId), not(readying(waits.workspaceId, now)));
   const settles = or(lte(waits.dueAt, now), and(eq(waits.kind, "linked"), over), and(inArray(waits.kind, ["event", "row"]), isNull(waits.checkedAt)));
   const found = await inScope(SYSTEM, () =>
     db
@@ -96,14 +104,26 @@ export async function dueWaits(db: Db, now: Date): Promise<{ id: string; runId: 
         delivered: waits.delivered,
       })
       .from(waits)
-      // A held workspace's wait for its release: settling it would write in it.
-      .where(and(eq(waits.state, "waiting"), notHeld(waits.workspaceId), or(settles, and(eq(waits.kind, "event"), itemWaiting(systemId))))),
+      .where(and(eq(waits.state, "waiting"), resting, or(settles, and(eq(waits.kind, "event"), itemWaiting(systemId))))),
   );
   const due: { id: string; runId: string }[] = [];
   // A trigger's item above the floor that the scheduler wouldn't hand on (`itemDue`) makes it due no more than none: read in
   // its run's workspace, as its settle reads it, not under SYSTEM.
   for (const { triggerId, ...w } of found)
     if (w.settles || (triggerId && (await inRunScope(db, w.runId, () => itemDue(db, { ...w, triggerId }, systemId))))) due.push({ id: w.id, runId: w.runId });
+  // Then the waits not checked for `RECHECK_MS`, oldest first, a page a tick (`waits_recheck_idx`): what only a check notices (its
+  // table or trigger deleted, the Job's access to it or to a linked Job lost) settles then, not at the deadline. Time only picks
+  // them: the check decides from state, as any other.
+  const checked = sql`coalesce(${waits.checkedAt}, ${waits.createdAt})`;
+  const stale = await inScope(SYSTEM, () =>
+    db
+      .select({ id: waits.id, runId: waits.runId })
+      .from(waits)
+      .where(and(eq(waits.state, "waiting"), ne(waits.kind, "time"), resting, lt(checked, new Date(now.getTime() - RECHECK_MS))))
+      .orderBy(checked)
+      .limit(RECHECK_PAGE),
+  );
+  for (const w of stale) if (!due.some((d) => d.id === w.id)) due.push(w);
   return due;
 }
 

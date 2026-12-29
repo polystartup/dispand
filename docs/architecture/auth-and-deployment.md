@@ -146,7 +146,7 @@
   manager, a member, a Job or an agent's tool. Each writes its Audit row (`workspace.held`,
   `workspace.released`), once however often it is asked. A held workspace doesn't change.
   - **It gets ready first** (`organization.readyWorkspace`, `workspaces.readying_at`, `workspace/readying.ts`). No new Job starts: one made
-    meanwhile waits, whatever made it, and a step queued for its first turn gets no place. What runs goes on, for 10 minutes (`READY_MS`); then the
+    meanwhile waits, whatever made it, and a step queued for its first turn gets no place; no wait settles either (`dueWaits`), as it would wake its Job here. What runs goes on, for 10 minutes (`READY_MS`); then the
     owner waits again, stops it (`organization.stopAtWork`) or cancels (`organization.cancelReadying`), and what waited starts within a tick. The
     mark isn't exact, and needn't be: the hold itself checks. Nobody coming back to it, it ends by itself after 30 minutes (`READYING_MS`).
   - **Getting ready ends every session**, a chat's or a Job's, on a runner or run by Dispand (`Engine.endAtRest`, as it begins and on every tick). One in no turn, between a chat's turns or waiting

@@ -1846,6 +1846,12 @@ export class Engine {
     let metBy: string | null = null;
     let found: Found | undefined;
     if (!by) {
+      // Nothing settles a wait by itself while its workspace gets ready to move (`dueWaits`): a linked Job's end, nor a tick's pick from before.
+      const [moving] = await tx
+        .select({ id: workspaces.id })
+        .from(workspaces)
+        .where(and(eq(workspaces.id, wait.workspaceId), readying(workspaces.id, now)));
+      if (moving) return null;
       const { why, by: met, found: what } = await verdict(tx, wait, now, runId);
       if (why === "notYet" && wait.dueAt > now) {
         await tx.update(waits).set({ checkedAt: now }).where(eq(waits.id, wait.id));
