@@ -717,6 +717,22 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // A check's token acts as its Job: its scope, and the identity the gateway serves it as.
+  ["git/check-token.ts", "jobOfCheckToken", "if (!run?.agentId || !run.ownerId) return null;", 1, "identity"],
+  [
+    "git/check-token.ts",
+    "jobOfCheckToken",
+    "const scope = { userId: run.ownerId, organizationId: run.organizationId, workspaceId: run.workspaceId };",
+    1,
+    "identity",
+  ],
+  [
+    "git/check-token.ts",
+    "jobOfCheckToken",
+    "const job = { runId, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId, scope, traceId: run.traceId, spanId: run.spanId };",
+    1,
+    "identity",
+  ],
   [
     "workflows/procedures.ts",
     "snapshot",
