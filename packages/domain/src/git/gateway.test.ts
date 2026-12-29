@@ -42,6 +42,7 @@ import { checkTokenOf } from "./check-token.ts";
 import { CHECKOUT_REPOSITORY, PUBLISH_BRANCH } from "./actions.ts";
 import { publishCard } from "./card.ts";
 import { pushLanded } from "./look.ts";
+import { confirmPublished } from "./published.ts";
 import { GIT_LIMITS, handleGitGateway } from "./gateway.ts";
 import { NARROWED_NOTE, narrowedHosts, narrowJob, REGISTRY_HOSTS } from "./narrow.ts";
 import { openRepository } from "./open.ts";
@@ -79,11 +80,14 @@ const one = (req: IncomingMessage, name: string) => {
 /** A host serving bare repositories under `root` with `git http-backend`, as GitHub's smart HTTP; it keeps each request's Authorization. */
 async function host(root: string) {
   const seen: string[] = [];
+  /** `push`: the host takes a push, then its answer is lost (the connection cut). */
+  const loses = { push: false };
   const server = createServer((req, res) => {
     seen.push(req.headers.authorization ?? "");
     // A host that fails, as one may.
     if (req.url?.includes("/acme/broken.git/")) return void res.writeHead(500).end();
     const url = new URL(req.url!, "http://host");
+    const losing = loses.push && req.method === "POST" && url.pathname.endsWith("/git-receive-pack");
     const cgi = spawn("git", ["http-backend"], {
       env: {
         PATH: process.env.PATH ?? "",
@@ -102,6 +106,7 @@ async function host(root: string) {
     let head = Buffer.alloc(0);
     let started = false;
     cgi.stdout.on("data", (chunk: Buffer) => {
+      if (losing) return;
       if (started) return void res.write(chunk);
       head = Buffer.concat([head, chunk]);
       const end = head.indexOf("\r\n\r\n");
@@ -116,11 +121,11 @@ async function host(root: string) {
       res.writeHead(status);
       res.write(head.subarray(end + 4));
     });
-    cgi.stdout.on("end", () => res.end());
+    cgi.stdout.on("end", () => (losing ? res.destroy() : res.end()));
   });
   const url = await listen(server);
   onTestFinished(() => void server.close());
-  return { url, seen, root };
+  return { url, seen, root, loses };
 }
 
 /** GitHub's REST API as `publish_branch` uses it: a pull request opens as number 7, and each request is kept. */
@@ -1322,4 +1327,19 @@ test("a lost answer is looked for on GitHub: what it proves settles the call, an
     ]),
   ).toBe("unknown");
   expect(await pushLanded(`${s.upstream.url}/acme/gone.git`, basic, [{ branch: "dispand/found", newSha: at }])).toBe("unknown");
+
+  // The push's own answer lost, though the host took it: the branch, at its commit, proves it landed, which confirms its Job's
+  // proof without reading the host again.
+  const taken = await stage("dispand/taken");
+  s.upstream.loses.push = true;
+  expect(await s.publish({ repository: "acme/api", branch: "dispand/taken", staged: taken.id })).toMatchObject({ result: { isError: false } });
+  s.upstream.loses.push = false;
+  const [run] = await s.context.db.select({ proof: runs.proof }).from(runs).where(eq(runs.id, s.runId));
+  expect(run!.proof!.filter((p) => p.kind === "published" && p.branch === "dispand/taken")).toEqual([
+    { kind: "published", repository: "acme/api", branch: "dispand/taken", sha: taken.newSha, confirmed: true, at: expect.any(String) },
+  ]);
+  // Nothing to confirm, or a Job gone since, changes nothing.
+  await confirmPublished(s.context.db, s.runId, new Date().toISOString(), []);
+  await confirmPublished(s.context.db, "run_gone", new Date().toISOString(), [{ repository: "acme/api", branch: "dispand/taken", sha: taken.newSha }]);
+  expect((await s.context.db.select({ proof: runs.proof }).from(runs).where(eq(runs.id, s.runId)))[0]!.proof).toEqual(run!.proof);
 });
