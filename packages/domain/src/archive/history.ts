@@ -776,7 +776,8 @@ const ToolEffectRecord = only({
   toolId: Named("tools"),
   action: Name,
   state: z.enum(["done", "failed", "uncertain", "happened", "notHappened", "declined"]),
-  /** Whose private account it was made with, while they are there: only they are told of it. */
+  /** Made with a person's private account: told only to them (`personId`, while they are there), and to nobody once they aren't. */
+  personal: z.boolean(),
   personId: Person,
   /** The Tool step that made it, and the Question a person was asked about it. */
   stepId: Named("steps").nullable(),
@@ -786,7 +787,7 @@ const ToolEffectRecord = only({
   settledById: Person,
   startedAt: Time,
   settledAt: Time.nullable(),
-});
+}).refine((e) => e.personId === null || e.personal, { path: ["personId"] });
 /** A deleted trigger's budget or limit per Job: it holds the Jobs that one started until its period ends. */
 const EndedBudgetRecord = only({
   id: Id("endedBudgets"),

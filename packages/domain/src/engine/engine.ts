@@ -2308,7 +2308,7 @@ export class Engine {
       : this.connection
         ? or(isNull(toolEffects.connection), ne(toolEffects.connection, this.connection), mine)
         : sql`true`;
-    await uncertainCalls(this.db, and(inside(toolEffects.workspaceId), which));
+    await uncertainCalls(this.db, and(inside(toolEffects.workspaceId), which), (runId) => this.effectsChanged(runId));
     // Forgotten once seen settled: another workspace's, out of this scope, aren't seen at all.
     if (mine)
       for (const { id } of await this.db

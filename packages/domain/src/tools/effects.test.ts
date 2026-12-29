@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { audit, runs, toolEffects, user } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
@@ -10,7 +10,7 @@ import { router } from "../rpc/router.ts";
 import { ownerContext } from "../runners/test-support.ts";
 import { createSecretBox } from "../secrets.ts";
 import { UNANSWERED } from "./errors.ts";
-import { inputHash, uncertainCallsOf, uncertainOf } from "./effects.ts";
+import { inputHash, OWNER_AWAY, uncertainCallsOf, uncertainOf } from "./effects.ts";
 import { OPEN_CALL_MS } from "../workspace/open-calls.ts";
 import { heldSettles, InstalledTools } from "./executor.ts";
 import { startFakeMcp, type FakeAction, type FakeMcp } from "./test-server.ts";
@@ -151,7 +151,9 @@ test("a call still under way when the process stopped is uncertain at the next s
   await calling("eff_mine", "proc_mine");
   const engine = new Engine(context.db, new FakeAdapter(), undefined, undefined, undefined, context.secrets);
   Object.defineProperty(engine, "connection", { get: () => "proc_mine" });
+  const announced = vi.spyOn(engine, "effectsChanged");
   await engine.recover();
+  expect(announced).toHaveBeenCalledWith(runId);
   await engine.stop();
   expect(await state()).toEqual({ eff_gone: "uncertain", eff_live: "uncertain", eff_mine: "calling" });
   expect(await context.db.select().from(audit).where(eq(audit.action, "tool.uncertain"))).toHaveLength(2);
@@ -198,13 +200,28 @@ test("a call made with a person's private account is told only to them", async (
     connection: "conn_private",
     ownUserId: "usr_someone_else",
   });
-  expect(await uncertainCallsOf(context.db, "conn_private")).toBe(1);
+  // The Job's open pages are told (`Engine.effectsChanged`).
+  const told: string[] = [];
+  expect(await uncertainCallsOf(context.db, "conn_private", (id) => told.push(id))).toBe(1);
+  expect(told).toEqual([runId]);
   // Its Audit row is that person's alone too (`ownRows`).
   const [row] = await context.db.select().from(audit).where(eq(audit.action, "tool.uncertain"));
   expect(row).toMatchObject({ ownerId: "usr_someone_else", details: { scope: "person" } });
   expect(await uncertainOf(context.db, runId, "usr_someone_else")).toHaveLength(1);
   expect(await uncertainOf(context.db, runId, context.ownerId)).toEqual([]);
   // A Job reading its own record isn't that person.
+  expect(await uncertainOf(context.db, runId, null)).toEqual([]);
+  expect((await call(router.runs.get, { runId }, { context })).uncertain).toBeUndefined();
+});
+
+test("a private account's call whose person is away or gone is told to nobody, never as a shared one", async () => {
+  const { context, runId, tool } = await setup([]);
+  const row = { workspaceId: context.workspaceId, runId, toolId: tool.id, action: "send_mail", inputHash: "h", state: "uncertain" as const };
+  await context.db.insert(toolEffects).values([
+    { ...row, id: "eff_away", ownUserId: OWNER_AWAY },
+    { ...row, id: "eff_gone", ownUserId: "usr_deleted" },
+  ]);
+  expect(await uncertainOf(context.db, runId, context.ownerId)).toEqual([]);
   expect(await uncertainOf(context.db, runId, null)).toEqual([]);
   expect((await call(router.runs.get, { runId }, { context })).uncertain).toBeUndefined();
 });
