@@ -18,6 +18,7 @@ import { inScope } from "../db/scope.ts";
 import { heldRefusal, organizationRefusal } from "../workspace/gate.ts";
 import { jobOf, jobOfRequest, refuseListing, RESTART_HINT } from "./mcp.ts";
 import { uncertainNotice } from "../tools/effect-settling.ts";
+import { narrowJob } from "../git/narrow.ts";
 
 // The tools endpoint (`/mcp/job/tools`): a Job's agent's tools reached by URL, for its CLI
 // sessions. The call runs here, on the server, where the tool's sealed headers stay; the session
@@ -46,6 +47,7 @@ function toolsHandler(app: PlatformApp) {
       connection: app.engine.connection,
       changed: (runId) => app.engine.effectsChanged(runId),
       files: app.files,
+      narrow: (runId) => narrowJob(app.db, app.hub, runId),
     });
     handler = createMcpHandler(
       (ctx) => {

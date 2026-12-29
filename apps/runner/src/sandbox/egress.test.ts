@@ -1,5 +1,16 @@
 import { expect, onTestFinished, test, vi } from "vitest";
-import { blockList, checkDestination, createNetwork, MAX_MODEL_REQUEST, modelForwarder, openEgress, PUBLIC_ONLY, refused, tunnelAddress } from "./egress.ts";
+import {
+  blockList,
+  checkDestination,
+  createNetwork,
+  MAX_MODEL_REQUEST,
+  modelForwarder,
+  Narrowing,
+  openEgress,
+  PUBLIC_ONLY,
+  refused,
+  tunnelAddress,
+} from "./egress.ts";
 
 /** Names for IPv6 metadata services, and a public one: what a name resolves to is checked, not the name. */
 const NAMES: Record<string, string> = {
@@ -297,6 +308,26 @@ test("a public-only list refuses every private and special-purpose range, in eve
   expect(refused(publicOnly, "169.254.169.254")).toBe(true);
 });
 
+/** A fake `docker` for `openEgress`, in a folder removed after the test: the proxy listens on loopback. */
+async function fakeDocker(): Promise<string> {
+  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const dir = await mkdtemp(`${tmpdir()}/egress-`);
+  onTestFinished(() => rm(dir, { recursive: true, force: true }));
+  await writeFile(`${dir}/docker`, '#!/bin/sh\n[ "$1" = inspect ] && echo 127.0.0.1\nexit 0\n', { mode: 0o755 });
+  return `${dir}/docker`;
+}
+
+/** The status line the loopback proxy answers a CONNECT to `target` with. */
+async function connectStatus(target: string): Promise<string> {
+  const { connect } = await import("node:net");
+  return new Promise<string>((done) => {
+    const s = connect(3128, "127.0.0.1", () => s.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`));
+    let out = "";
+    s.on("data", (d) => (out += d.toString())).on("close", () => done(out.split("\r\n")[0]!));
+  });
+}
+
 test("a CONNECT to a name resolving to a private address, or to a port but https's, is refused on a public-only route, not on another", async () => {
   const none = async () => [];
   for (const name of ["lan.test", "ula.test"]) {
@@ -311,37 +342,20 @@ test("a CONNECT to a name resolving to a private address, or to a port but https
 });
 
 test("a public-only route's proxy answers 403 to a CONNECT to a private address or to a port but 443", async () => {
-  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
-  const { connect } = await import("node:net");
   // Docker's part (the network, the supervisor's address on it) faked: the proxy listens on loopback.
-  const dir = await mkdtemp(`${tmpdir()}/egress-`);
-  onTestFinished(() => rm(dir, { recursive: true, force: true }));
-  const docker = `${dir}/docker`;
-  await writeFile(docker, '#!/bin/sh\n[ "$1" = inspect ] && echo 127.0.0.1\nexit 0\n', { mode: 0o755 });
+  const docker = await fakeDocker();
   const egress = await openEgress({ network: "n", owner: "t", keys: {}, hostAddresses: async () => [], publicOnly: true, docker });
-  const status = (target: string) =>
-    new Promise<string>((done) => {
-      const s = connect(3128, "127.0.0.1", () => s.write(`CONNECT ${target} HTTP/1.1\r\nHost: ${target}\r\n\r\n`));
-      let out = "";
-      s.on("data", (d) => (out += d.toString())).on("close", () => done(out.split("\r\n")[0]!));
-    });
   try {
-    expect(await status("lan.test:443")).toBe("HTTP/1.1 403 Forbidden");
-    expect(await status("public.test:80")).toBe("HTTP/1.1 403 Forbidden");
+    expect(await connectStatus("lan.test:443")).toBe("HTTP/1.1 403 Forbidden");
+    expect(await connectStatus("public.test:80")).toBe("HTTP/1.1 403 Forbidden");
   } finally {
     await egress.close();
   }
 });
 
 test("a session's tool route opens `localhost` to its session's worker alone, and hands Playwright the proxy; another route refuses it", async () => {
-  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
   const { createServer, request } = await import("node:http");
-  const dir = await mkdtemp(`${tmpdir()}/egress-`);
-  onTestFinished(() => rm(dir, { recursive: true, force: true }));
-  const docker = `${dir}/docker`;
-  await writeFile(docker, '#!/bin/sh\n[ "$1" = inspect ] && echo 127.0.0.1\nexit 0\n', { mode: 0o755 });
+  const docker = await fakeDocker();
   // The session's app, at the address the supervisor read for its worker.
   const app = createServer((req, res) => res.end(`app ${req.url}`));
   await new Promise<void>((r) => app.listen(0, "127.0.0.1", r));
@@ -440,12 +454,7 @@ case "$*" in *broken) echo "Error response from daemon: no" >&2; exit 1 ;; esac
 });
 
 test("a Job's git route comes before the listener's other routes, a personal relay's too, and its worker's git is pointed at it", async () => {
-  const { mkdtemp, rm, writeFile } = await import("node:fs/promises");
-  const { tmpdir } = await import("node:os");
-  const dir = await mkdtemp(`${tmpdir()}/egress-`);
-  onTestFinished(() => rm(dir, { recursive: true, force: true }));
-  const docker = `${dir}/docker`;
-  await writeFile(docker, '#!/bin/sh\n[ "$1" = inspect ] && echo 127.0.0.1\nexit 0\n', { mode: 0o755 });
+  const docker = await fakeDocker();
   const git = (req: { url?: string }, res: { end(text: string): void }) => (req.url?.startsWith("/git/") ? (res.end("git"), true) : false);
   const egress = await openEgress({ network: "n", owner: "t", keys: {}, hostAddresses: async () => [], relay: (_req, res) => res.end("relay"), git, docker });
   try {
@@ -464,5 +473,63 @@ test("a Job's git route comes before the listener's other routes, a personal rel
     expect(without.env.GIT_CONFIG_PARAMETERS).toBeUndefined();
   } finally {
     await without.close();
+  }
+});
+
+test("a narrowing allows any host until it narrows, then a listed name on 443 alone, never an address, and never widens", () => {
+  const n = new Narrowing();
+  const told = vi.fn();
+  const stop = n.onNarrow(told);
+  expect(n.narrowed).toBe(false);
+  expect(n.allows("example.com", 80)).toBe(true);
+  n.narrow(["registry.npmjs.org", "pypi.org"]);
+  expect(told).toHaveBeenCalledTimes(1);
+  expect(n.narrowed).toBe(true);
+  expect(n.allows("registry.npmjs.org", 443)).toBe(true);
+  expect(n.allows("registry.npmjs.org", 80)).toBe(false);
+  expect(n.allows("example.com", 443)).toBe(false);
+  expect(n.allows("104.16.0.1", 443)).toBe(false);
+  expect(n.allows("::1", 443)).toBe(false);
+  // A second narrowing to other names keeps only those in both lists.
+  n.narrow(["pypi.org", "example.com"]);
+  expect(n.allows("pypi.org", 443)).toBe(true);
+  expect(n.allows("example.com", 443)).toBe(false);
+  expect(n.allows("registry.npmjs.org", 443)).toBe(false);
+  stop();
+  n.narrow([]);
+  expect(told).toHaveBeenCalledTimes(2);
+  expect(new Narrowing(["pypi.org"]).allows("example.com", 443)).toBe(false);
+  expect(new Narrowing([]).narrowed).toBe(false);
+});
+
+test("a session's route looks a host up before its narrowing, and refuses it on the name after; its browser's route reaches its app alone", async () => {
+  const docker = await fakeDocker();
+  // `.invalid` names are never resolved: a 502 says the name was looked up, a 403 that it was refused before.
+  const narrowing = new Narrowing();
+  const egress = await openEgress({ network: "n", owner: "t", keys: {}, hostAddresses: async () => [], publicOnly: true, narrowing, docker });
+  try {
+    expect(await connectStatus("other.invalid:443")).toBe("HTTP/1.1 502 Bad Gateway");
+    narrowing.narrow(["listed.invalid"]);
+    expect(await connectStatus("listed.invalid:443")).toBe("HTTP/1.1 502 Bad Gateway");
+    expect(await connectStatus("other.invalid:443")).toBe("HTTP/1.1 403 Forbidden");
+    expect(await connectStatus("listed.invalid:8443")).toBe("HTTP/1.1 403 Forbidden");
+    expect(await connectStatus("192.0.2.1:443")).toBe("HTTP/1.1 403 Forbidden");
+  } finally {
+    await egress.close();
+  }
+  const browser = await openEgress({
+    network: "n",
+    owner: "t",
+    keys: {},
+    hostAddresses: async () => [],
+    publicOnly: true,
+    ownApp: async () => "127.0.0.1",
+    narrowing,
+    docker,
+  });
+  try {
+    expect(await connectStatus("listed.invalid:443")).toBe("HTTP/1.1 403 Forbidden");
+  } finally {
+    await browser.close();
   }
 });

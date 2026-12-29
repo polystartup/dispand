@@ -15,7 +15,7 @@ import { inGitSlot, publishPack } from "./stage.ts";
 
 /** Where a host's git and API are. Tests only give their own. */
 export type GitPlaces = { git: string; api: string };
-const GITHUB: GitPlaces = { git: "https://github.com", api: "https://api.github.com" };
+export const GITHUB: GitPlaces = { git: "https://github.com", api: "https://api.github.com" };
 
 /** What a call takes; its Approval's card reads the same (`publishCard`). */
 export const PublishArgs = z.strictObject({

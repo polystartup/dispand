@@ -1,4 +1,5 @@
 import {
+  GIT_RELAY_PROTOCOL,
   mcpActionName,
   NATIVE_VIEW_PROTOCOL,
   parseRule,
@@ -43,6 +44,7 @@ import type { PlaceGate } from "./places.ts";
 import type { Gate } from "../spending/reservations.ts";
 import { withheldNative } from "../plugins/native-withheld.ts";
 import type { PluginScans } from "../plugins/scans.ts";
+import { narrowedHosts, narrowJob } from "../git/narrow.ts";
 
 /** A runner session's tool permissions, by outcome (`narrowPermissions`). */
 const narrowings = meter("engine").counter("dispand.sessions.narrowed", { description: "Runner sessions' permissions narrowed, by outcome" });
@@ -336,6 +338,13 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     if (await this.runnerDraining(harness.runnerId)) return false;
     const { runKey, jobMemory, ...start } = params;
     const jobToken = await this.jobToken(params.sessionId);
+    // Read whatever became of its token: a Job that holds private code keeps it in its folder.
+    const narrowed = await narrowedHosts(this.db, params.sessionId);
+    // A runner from before narrowing would take the start and drop its limit: a Job holding private code goes on none.
+    if (narrowed) {
+      const [runner] = await this.db.select({ protocol: runners.protocolVersion }).from(runners).where(eq(runners.id, harness.runnerId));
+      if ((runner?.protocol ?? 0) < GIT_RELAY_PROTOCOL) throw new Error("This Job holds private code, and its runner is too old to limit its internet access.");
+    }
     const [stored] = jobToken
       ? await this.db
           .select({ rules: agents.cliRules, remembered: runs.remembered, agentId: agents.id })
@@ -383,6 +392,8 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
         ...(grant ? { grant } : {}),
         ...tooling,
         ...(jobToken ? { jobToken, ...(unasked.length ? { unasked } : {}), ...(rules.allow.length || rules.deny.length ? { rules } : {}) } : {}),
+        // A Job holding private code starts narrowed, a resume or a later turn included (`git/narrow.ts`).
+        ...(narrowed ? { narrowed } : {}),
         // The harness's kind and permission mode go together: the procedures only store matching ones.
       } as SessionStart,
     };
@@ -564,6 +575,7 @@ export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEve
         connection,
         changed: (runId) => engine.effectsChanged(runId),
         files: deps.files,
+        narrow: (runId) => narrowJob(db, hub, runId),
       })
     : undefined;
   // A cloud session's tools: the caller's (Dispand's own, in the app) and its agent's HTTP tools, called through the connector.

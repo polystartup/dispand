@@ -2,6 +2,7 @@ import type { PollContinuation } from "../triggers/model.ts";
 import { refusedListing } from "./errors.ts";
 import type { ToolAction, ToolConnector, ToolTransport } from "./mcp.ts";
 import { MAIL_SCHEME } from "./mail/address.ts";
+import { servedActions } from "../git/actions.ts";
 import { GMAIL_URL, GRAPH_URL, type OAuthRequest } from "./oauth-provider.ts";
 import type { PROVIDED_CLIENTS } from "./provided.ts";
 
@@ -143,7 +144,10 @@ const unaskedByDefault = (a: CatalogAction) => !(a.ask ?? !a.readOnly);
  */
 const http = (entry: Omit<HttpEntry, "kind" | "unasked" | "pollable">): HttpEntry => {
   const pollable = entry.actions.flatMap((a) => (a.pollable ? [a.name] : []));
-  return { ...entry, kind: "http", unasked: entry.actions.flatMap((a) => (unaskedByDefault(a) ? [a.name] : [])), ...(pollable.length ? { pollable } : {}) };
+  // With the reads Dispand serves on it itself (`git/actions.ts`): `checkout_repository` runs unasked, as the server's reads do.
+  const served = servedActions(entry.id).flatMap((a) => (a.readOnly ? [a.name] : []));
+  const unasked = [...entry.actions.flatMap((a) => (unaskedByDefault(a) ? [a.name] : [])), ...served];
+  return { ...entry, kind: "http", unasked, ...(pollable.length ? { pollable } : {}) };
 };
 
 const read = (name: string, description: string, more: Partial<CatalogAction> = {}): CatalogAction => ({ name, description, readOnly: true, ...more });

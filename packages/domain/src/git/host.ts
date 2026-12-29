@@ -39,3 +39,24 @@ export async function readAtMost(message: Request | Response, max: number): Prom
   }
   return Buffer.concat(chunks, size);
 }
+
+/**
+ * Whether GitHub says the repository is public, read with the tool's token through its REST API: anything but a plain
+ * yes (private, internal, refused, unreachable, unreadable) is false, so a Job holding its code is narrowed.
+ */
+export async function isPublicRepository(api: string, token: string, repo: { owner: string; name: string }, signal: AbortSignal): Promise<boolean> {
+  try {
+    // To GitHub's own API (or a test's), with the repository's checked names: a Semgrep SSRF false positive.
+    // nosemgrep
+    const answer = await fetch(`${api}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}`, {
+      headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "user-agent": "dispand" },
+      redirect: "manual",
+      signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+    });
+    const body = answer.status === 200 ? ((await answer.json().catch(() => null)) as { private?: unknown; visibility?: unknown } | null) : null;
+    if (!body) await answer.body?.cancel().catch(() => undefined);
+    return body?.private === false && body.visibility === "public";
+  } catch {
+    return false;
+  }
+}

@@ -8,6 +8,8 @@ export const PUBLISH_BRANCH = "publish_branch";
 
 const checkout: ToolAction = {
   name: CHECKOUT_REPOSITORY,
+  // It changes nothing on the host: it runs unasked by default, as the server's reads do, and a manager may make it ask.
+  readOnly: true,
   description:
     "Opens a repository for this Job, all its branches and tags, and answers the `git clone` command to run in your session: check out another branch with git after it. The clone, and later fetches, go through Dispand with this tool's account: only repositories opened this way can be cloned. A git push is staged by Dispand: then call publish_branch.",
   inputSchema: {

@@ -2,6 +2,7 @@ import { permissionsOf } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
 import { desc, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
+import { withServed } from "../git/actions.ts";
 import { pollItems, polls, proposals, tools as toolsTable, triggers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { NEEDS_SIGN_IN_POLL, Scheduler } from "../engine/scheduler.ts";
@@ -265,7 +266,8 @@ test("tools_catalog lists the entries with their actions' default flags", async 
 test("every HTTP entry declares its actions, and what runs unasked or may be polled is one of them", () => {
   for (const e of CATALOG) {
     if (e.kind !== "http") continue;
-    const names = e.actions.map((a) => a.name);
+    // With the actions Dispand serves on it itself (`git/actions.ts`), which may run unasked too.
+    const names = withServed(e.id, e.actions).map((a) => a.name);
     expect(names.length, e.id).toBeGreaterThan(0);
     expect(new Set(names).size, e.id).toBe(names.length);
     for (const name of [...(e.unasked ?? []), ...(e.pollable ?? [])]) expect(names, e.id).toContain(name);

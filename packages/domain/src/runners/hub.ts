@@ -97,6 +97,7 @@ const replies = {
   "tool.discover": "tool.discovered",
   "files.fetch": "files.fetched",
   "files.send": "files.sent",
+  "session.narrow": "session.narrowed",
 } as const satisfies Record<Request["type"], Reply["type"]>;
 
 type CommandsRequest = Extract<ServerToRunner, { type: "commands.request" }>;
@@ -110,6 +111,8 @@ type Called = Extract<RunnerToServer, { type: "tool.called" }>;
 type FilesFetch = Extract<ServerToRunner, { type: "files.fetch" }>;
 type FilesFetched = Extract<RunnerToServer, { type: "files.fetched" }>;
 type FilesSend = Extract<ServerToRunner, { type: "files.send" }>;
+type SessionNarrow = Extract<ServerToRunner, { type: "session.narrow" }>;
+type SessionNarrowed = Extract<RunnerToServer, { type: "session.narrowed" }>;
 type FilesSent = Extract<RunnerToServer, { type: "files.sent" }>;
 /** A `request` waiting for its reply, from that runner only. */
 type Waiting = { runnerId: string; type: Reply["type"]; resolve: (reply: Reply) => void; reject: (err: Error) => void };
@@ -417,30 +420,44 @@ export class RunnerHub {
   }
 
   /**
+   * Narrows a session's outside access to `msg.hosts` (`session.narrow`, protocol 65), its Job now holding private code: as
+   * `request`. Traced and counted by outcome (`ok`, `refused` when the runner says why not, `failed` offline or timed out).
+   */
+  narrowSession(runnerId: string, msg: SessionNarrow, timeoutMs = 15_000): Promise<SessionNarrowed> {
+    return this.askCounted(["runner.session_narrow", "dispand.runner.session_narrows", "runner session narrow failed"], runnerId, msg, timeoutMs);
+  }
+
+  /**
    * Has the runner copy a file a session's agent read into that session's run folder (`files.fetch`, protocol 58): as
    * `request`. Traced and counted by outcome (`ok`, `refused` when the runner says why not, `failed` offline or timed out).
    */
   fetchFiles(runnerId: string, msg: FilesFetch, timeoutMs = 75_000): Promise<FilesFetched> {
-    return traces.startActiveSpan(
-      "runner.files_fetch",
-      { attributes: { "dispand.runner.id": runnerId, "dispand.session.id": msg.sessionId } },
-      async (span) => {
-        let result = "failed";
-        try {
-          const reply = (await this.ask(runnerId, msg, timeoutMs)) as FilesFetched;
-          result = reply.error === undefined ? "ok" : "refused";
-          return reply;
-        } catch (err) {
-          recordError(span, errorKind(err));
-          logError("runner file fetch failed", err, { runnerId });
-          throw err;
-        } finally {
-          span.setAttribute("dispand.result", result);
-          span.end();
-          counts.counter("dispand.runner.file_fetches").add(1, { "dispand.result": result });
-        }
-      },
-    );
+    return this.askCounted(["runner.files_fetch", "dispand.runner.file_fetches", "runner file fetch failed"], runnerId, msg, timeoutMs);
+  }
+
+  /** `ask` for a session's request, traced, counted and logged under `span`, `counter` and `log`, by outcome as above. */
+  private askCounted<R extends Reply & { error?: string }>(
+    [name, counter, log]: [span: string, counter: Parameters<typeof counts.counter>[0], log: string],
+    runnerId: string,
+    msg: Request & { sessionId: string },
+    timeoutMs: number,
+  ): Promise<R> {
+    return traces.startActiveSpan(name, { attributes: { "dispand.runner.id": runnerId, "dispand.session.id": msg.sessionId } }, async (span) => {
+      let result = "failed";
+      try {
+        const reply = (await this.ask(runnerId, msg, timeoutMs)) as R;
+        result = reply.error === undefined ? "ok" : "refused";
+        return reply;
+      } catch (err) {
+        recordError(span, errorKind(err));
+        logError(log, err, { runnerId });
+        throw err;
+      } finally {
+        span.setAttribute("dispand.result", result);
+        span.end();
+        counts.counter(counter).add(1, { "dispand.result": result });
+      }
+    });
   }
 
   /**

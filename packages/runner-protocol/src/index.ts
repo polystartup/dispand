@@ -90,6 +90,7 @@ export { cutToolArgs, MAX_TOOL_ARG, MAX_TOOL_ARGS, ToolArg, toolArgs } from "./t
 export { Grant, MAX_GRANT_TTL_MS, SubscriptionHarness, SubscriptionStatus } from "./subscriptions.ts";
 export type { RunnerDiskMessage } from "./disk.ts";
 export { DRAIN_PROTOCOL, DRAIN_STATES, type RunnerDrainingMessage } from "./drain.ts";
+export { NarrowHost, NarrowHosts, type SessionNarrowedMessage, type SessionNarrowMessage } from "./narrow.ts";
 export { MAX_FRAME_BASE64, type BrowserFrameMessage } from "./browser.ts";
 export { MAX_PLAN_WINDOWS, PlanLimits, PlanWindow } from "./limits.ts";
 export { PluginHarness, PluginName, PluginSource, PluginOperation, PluginReport, nativeSourceKey, workspacePluginContent } from "./plugins.ts";

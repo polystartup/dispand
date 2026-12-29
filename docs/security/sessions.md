@@ -99,6 +99,14 @@
   pinned browser and on gVisor in `test/sandbox/browser.test.ts`). A redirect from a public site of a page the agent
   itself opened arrives as the agent's own navigation: the site can send the agent to a page of its app, whose answer
   only the agent sees. Over https those names reach nothing. A listing's worker, outside a session, has no such route.
+  **A narrowed session** (`Narrowing` in `egress.ts`, `session.narrow` in `sessions.ts`). Once its Job holds private code
+  (see services.md), one `Narrowing` per session, shared by its command worker, tool workers and plugin workers and
+  registered before any of them starts, refuses every CONNECT but one to a listed name, as written, on port 443: a bare
+  address, another port or an unlisted name gets 403 before any lookup, checked again after it; the tunnels already
+  open to another host are cut. It only narrows: a second list keeps the names in both. It limits where a session can reach and isn't a guarantee that
+  nothing leaves (see services.md). A tool route with its own app
+  (the browser) reaches only that app once narrowed. A runner without a sandbox answers `session.narrow` with an error
+  and refuses a start that carries `narrowed`: no proxy stands between its CLI and the internet.
   **Accepted:** whoever runs code inside the browser's worker (a hostile page with a Chromium exploit, the browser's own
   sandbox being off) can write any header, and so reach every port of that session's app while the session lasts: what
   that app serves (often the files of its run folder), and what it forwards to. They reach no other session, nothing of

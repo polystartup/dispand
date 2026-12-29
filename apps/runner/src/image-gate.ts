@@ -32,6 +32,8 @@ const LAUNCHES = {
   // Writes a file into a running session's folder, as `session.send` does: it starts nothing.
   "files.fetch": false,
   "files.send": false,
+  // Narrows a running or starting session's outside access: it starts nothing.
+  "session.narrow": false,
   "session.answer": false,
   "session.interrupt": false,
   "session.stop": false,

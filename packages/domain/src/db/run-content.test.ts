@@ -71,6 +71,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/exports/setup.ts", EXPORT],
   ["packages/domain/src/exports/workspace.ts", "counts the page requests still waiting, by their question's status alone"],
   ["packages/domain/src/git/gateway.ts", OWN_JOB],
+  ["packages/domain/src/git/narrow.ts", "reads by the session or Job its caller starts or narrows, and answers only registry names"],
   ["packages/domain/src/harnesses/procedures.ts", COUNTS],
   [
     "packages/domain/src/imports/join.ts",

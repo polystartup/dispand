@@ -130,7 +130,8 @@ test("a catalog tool given to an agent asks for every action its entry doesn't d
   const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
   const agent = await call(router.agents.create, { name: "Reviewer", harnessId: harness.id, systemPrompt: "", toolIds: [result.tool.id] }, { context });
   // `get_me` is declared read-only, `issue_write` declared asking: both keep the entry's setting. `list_gists` isn't declared: it asks.
-  expect((await permissionsOf(context.db, agent.id, result.tool.id)).unasked).toEqual(["get_me"]);
+  // `checkout_repository`, Dispand's own read on it, runs unasked; `publish_branch`, its write, asks.
+  expect((await permissionsOf(context.db, agent.id, result.tool.id)).unasked).toEqual(["checkout_repository", "get_me"]);
 });
 
 test("catalog disabled defaults combine entry and action declarations and exclude Run grants", async () => {

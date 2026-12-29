@@ -142,7 +142,7 @@ export async function toolFileBytes(
 }
 
 /** The Job's latest session on a runner, with that runner's protocol. */
-async function runnerSession(db: Db, runId: string) {
+export async function runnerSession(db: Db, runId: string) {
   const [step] = await db
     .select({ sessionId: stepRuns.sessionId, runnerId: stepRuns.runnerId, protocol: runners.protocolVersion })
     .from(stepRuns)

@@ -25,7 +25,7 @@ type Place = { host: string; repo: { owner: string; name: string; key: string };
 /** Answers a push's discovery (`info/refs?service=git-receive-pack`) or the push itself (`git-receive-pack`). */
 export async function servePush(
   request: Request,
-  app: PlatformApp,
+  app: PlatformApp & { gitApi?: string },
   job: JobIdentity & { scope: Scope },
   { host, repo, remote, discovery, insecure }: Place,
 ): Promise<{ result: Result; response: Response }> {

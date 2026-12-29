@@ -10,6 +10,7 @@ import type { LocalServer } from "../mcp.ts";
 import type { Launch as PluginLaunch } from "../plugin-servers.ts";
 import { Told } from "../failure.ts";
 import { removeFolder } from "../file-args.ts";
+import type { Narrowing } from "./egress.ts";
 import { type Sandbox, TOOL_NEEDS_GVISOR, type Worker } from "./worker.ts";
 
 const exec = promisify(execFile);
@@ -19,6 +20,8 @@ export async function serveInWorker(
   sandbox: Sandbox,
   launch: PluginLaunch,
   root: string,
+  /** A session's (`Narrowing`): the plugin's worker narrows with it. */
+  narrowing?: Narrowing,
 ): Promise<{ launch: PluginLaunch & { secrets: string[]; inbox: string; outbox: string }; remove(): Promise<void> }> {
   const files = launch.env.PLUGIN_ROOT;
   const data = launch.env.PLUGIN_DATA;
@@ -38,10 +41,12 @@ export async function serveInWorker(
       await exec("rm", ["-rf", inbox, outbox]).catch((err: unknown) => console.error(`dispand-runner: a plugin's folders stay: ${String(err)}`));
     });
   // The network through its supervisor, but no model forwarder: a plugin never spends the runner's key.
-  const worker = await sandbox.worker(data, cliHome, [files, inbox], { model: false, outbox }).catch(async (err: unknown) => {
-    await folders();
-    throw err;
-  });
+  const worker = await sandbox
+    .worker(data, cliHome, [files, inbox], { model: false, outbox, ...(narrowing ? { narrowing } : {}) })
+    .catch(async (err: unknown) => {
+      await folders();
+      throw err;
+    });
   // `PLUGIN_OUT` last: the plugin's own `env` doesn't move it.
   const run = worker.command([launch.command, ...launch.args], launch.cwd, { ...launch.env, PLUGIN_OUT: outbox });
   return {
@@ -77,6 +82,7 @@ export async function serveToolInWorker(
   root: string,
   /** A session's: its worker, which the tool's route reaches at `localhost` (`EgressOptions.ownApp`). */
   ownApp?: () => Promise<string | undefined>,
+  narrowing?: Narrowing,
 ): Promise<{ launch: PluginLaunch & { secrets: string[] }; remove(): Promise<void> }> {
   const scratch = join(root, "cli", `tool-${randomUUID()}`);
   await mkdir(scratch, { recursive: true, mode: 0o700 });
@@ -84,7 +90,7 @@ export async function serveToolInWorker(
   const env = server.env ?? {};
   let worker: Worker | undefined;
   try {
-    const started = (worker = await sandbox.toolWorker(server.sandbox.image, scratch, ownApp));
+    const started = (worker = await sandbox.toolWorker(server.sandbox.image, scratch, ownApp, narrowing));
     const run = started.command([server.command, ...(server.args ?? [])], scratch, env);
     return {
       // Its own values stay the supervisor's to redact (they reach the worker by file only).

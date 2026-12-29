@@ -1304,9 +1304,24 @@ export const jobRepositories = pgTable(
     bytes: bigint("bytes", { mode: "number" }).notNull().default(0),
     mark: text("mark").notNull(),
     openedAt: timestamp("opened_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Not public when it was opened (or its visibility unknown): its Job's sessions are narrowed (`git/narrow.ts`) for the rest of the Job. */
+    private: boolean("private").notNull().default(false),
+    /** Stored before its runner was asked to narrow the session, and until it says it did: the gateway doesn't serve it meanwhile. */
+    pending: boolean("pending").notNull().default(false),
   },
   (t) => [primaryKey({ columns: [t.runId, t.repository] }), index("job_repositories_tool_idx").on(t.toolId)],
 );
+
+// A Job that holds private code (`git/narrow.ts`): kept apart from the repositories it opened, which go with their tool, so
+// its sessions stay narrowed for the rest of the Job whatever happens to that tool.
+export const jobNarrowings = pgTable("job_narrowings", {
+  runId: text("run_id")
+    .primaryKey()
+    .references(() => runs.id, { onDelete: "cascade" }),
+  narrowedAt: timestamp("narrowed_at", { withTimezone: true }).notNull().defaultNow(),
+  /** A runner said it narrowed the Job's session (`narrowJob`): what its page says. */
+  confirmed: boolean("confirmed").notNull().default(false),
+});
 
 // A push a Job's git sent to its gateway, staged until `publish_branch` sends it or the Job pushes that branch again
 // (`git/push.ts`). Its objects are one pack in the file store, under the Job's id and this row's; the summary is the server's

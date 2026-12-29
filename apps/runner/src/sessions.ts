@@ -41,7 +41,7 @@ import { removeMemoryFiles, writeMemoryFiles } from "./memory.ts";
 import { usageStore } from "./usage.ts";
 import { withKeptWindows } from "./plan-limits.ts";
 import { AttachmentsRefused, copyAttachments, readRunFile, uploadRunFile } from "./attachments.ts";
-import { dispandFetch, type Meter } from "./sandbox/egress.ts";
+import { dispandFetch, type Meter, Narrowing } from "./sandbox/egress.ts";
 import { NATIVE_PLUGINS, type Sandbox, TOOL_NEEDS_GVISOR, type Worker } from "./sandbox/worker.ts";
 import { connectTools, type SessionTools } from "./sandbox/tools.ts";
 import { type SandboxedTool, serveInWorker, serveToolInWorker } from "./sandbox/plugins.ts";
@@ -59,6 +59,8 @@ import { type CredentialSource, type GrantChecks, GrantRelay, SUBSCRIPTION_PROVI
 type Emit = (sessionId: string, event: HarnessEvent) => void;
 
 /** What `Sessions` handles of Dispand's messages: a session's. */
+export const NARROWING_NEEDS_SANDBOX = "This runner can't limit this session's internet access, so it can't take private code.";
+
 type SessionMessage = Exclude<
   ServerToRunner,
   {
@@ -69,6 +71,7 @@ type SessionMessage = Exclude<
       | "tool.discover"
       | "tool.call"
       | "files.fetch"
+      | "session.narrow"
       | "browser.watch"
       | "files.send"
       | "plugin.request"
@@ -256,6 +259,11 @@ export class Sessions {
   }
   /** Each live session's run folder: a chat message's files are copied there. */
   private readonly folders = new Map<string, string>();
+  /**
+   * Each starting or live session's outside access (`Narrowing`), shared by all its workers; `enforced` when they all go
+   * through the supervisor's proxy (a sandbox), which alone can narrow them.
+   */
+  private readonly narrowings = new Map<string, { narrowing: Narrowing; enforced: boolean }>();
   /** The skill packages each live session got as files (`writeSkills`), not through a native installation. */
   private readonly staged = new Map<string, SkillPackage[]>();
   private readonly stopping = new Set<string>();
@@ -761,6 +769,19 @@ export class Sessions {
   }
 
   /**
+   * Narrows a starting or live session's outside access to `hosts` (`session.narrow`, protocol 65): every worker it has or
+   * starts. Refused when the session isn't here, or runs outside a sandbox, whose proxy alone can narrow it.
+   */
+  narrow(msg: Extract<ServerToRunner, { type: "session.narrow" }>): Extract<RunnerToServer, { type: "session.narrowed" }> {
+    const held = this.narrowings.get(msg.sessionId);
+    let error: string | undefined;
+    if (!held) error = "This session isn't running on its runner any more.";
+    else if (!held.enforced) error = NARROWING_NEEDS_SANDBOX;
+    else held.narrowing.narrow(msg.hosts);
+    return { type: "session.narrowed", requestId: msg.requestId, ...(error ? { error } : {}) };
+  }
+
+  /**
    * A file the session's agent read (`files.fetch`), copied into its run folder as a chat message's are, and the reply:
    * with why not, for the agent, when it isn't there.
    */
@@ -926,6 +947,8 @@ export class Sessions {
     // A mode not verified on this host's runtime, or a tool with its own image off gVisor: refused before its worker starts, never retried in bypass.
     const notVerified = (sandbox ? unverified(sandbox.runtime, start) : undefined) ?? this.needsGvisor(start);
     if (notVerified) return emit({ type: "error", message: notVerified });
+    // A Job holding private code starts narrowed: refused where no proxy stands between its workers and the internet.
+    if (start.narrowed?.length && !sandbox) return emit({ type: "error", message: NARROWING_NEEDS_SANDBOX });
     // A plugin's stdio servers, launched once the start is registered (in the `try` below): until then they are left out of the checks.
     const launches = new Map<string, Launch>();
     let launched = false;
@@ -966,6 +989,10 @@ export class Sessions {
       return emit({ type: "error", kind: "cannot-resume", message: "can't resume: this runner didn't run that CLI session in that folder" });
     if (!this.takesFolder(start, emit)) return;
     this.starting.set(start.sessionId, start);
+    // Registered before any worker starts: a narrowing that comes while it prepares holds for every worker it then starts.
+    const narrowed = { narrowing: new Narrowing(start.narrowed), enforced: !!sandbox };
+    this.narrowings.set(start.sessionId, narrowed);
+    const narrowing = narrowed.narrowing;
     let created: string | undefined;
     let worker: Worker | undefined;
     let sessionTools: SessionTools | undefined;
@@ -984,6 +1011,7 @@ export class Sessions {
     let memoryIn: string | undefined;
     // `confirm` (a start that never went live): its promise also waits for its worker and its plugin servers' workers confirmed gone.
     const cleanUp = (confirm = false) => {
+      if (this.narrowings.get(start.sessionId) === narrowed) this.narrowings.delete(start.sessionId);
       if (relay) {
         relay.revoke();
         if (this.grants.get(relay.grantId)?.relay === relay) this.grants.delete(relay.grantId);
@@ -1018,7 +1046,9 @@ export class Sessions {
         else {
           if (this.refusing || stopped()) return await halt();
           // Its code, or its image, runs in a worker of its own, which goes with the session; an image's reaches its worker (`own-app.ts`).
-          const served = await (tool ? serveToolInWorker(sandbox, tool, this.root, async () => worker?.address()) : serveInWorker(sandbox, launch!, this.root));
+          const served = await (tool
+            ? serveToolInWorker(sandbox, tool, this.root, async () => worker?.address(), narrowing)
+            : serveInWorker(sandbox, launch!, this.root, narrowing));
           pluginWorkers.push(served);
           launches.set(ref.name, served.launch);
         }
@@ -1072,6 +1102,7 @@ export class Sessions {
             ...(relay ? { relay: relay.handle, commands: start.harness } : { meter: this.meter(start.sessionId, emit) }),
             // A Job's git, through the supervisor to its server's gateway with the Job's token (`git-route.ts`).
             ...(start.jobToken === undefined ? {} : { git: { server: this.config.server, token: () => start.jobToken } }),
+            narrowing,
           })
         : undefined;
       if (relay) {

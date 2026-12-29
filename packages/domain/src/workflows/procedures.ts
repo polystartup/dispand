@@ -6,6 +6,7 @@ import { and, asc, count, desc, eq, gte, inArray, isNull, lt, ne, sql } from "dr
 import { z } from "zod";
 import { MAX_RESULT_FILES } from "@dispand/runner-protocol";
 import { type Db, inSnapshot, type Tx } from "../db/client.ts";
+import { jobNarrowed } from "../git/narrow.ts";
 import {
   agents,
   chatQueue,
@@ -798,7 +799,8 @@ const runInput = z.object({ runId: z.string() });
  * person's plan limit, as that consult's own step says it (`consultPlanHold`), and `waitsForRunner`, the name of a runner that isn't connected which it needs to go on (`awaitedRunner`): no change of the run
  * itself tells either. Polled by the run page and the chat page, so what changed
  * elsewhere shows there. `workspaceId`: the run's own, which the page that opened it may not be in.
- * `managersOnly`: it is a managers' record, which only they are answered.
+ * `managersOnly`: it is a managers' record, which only they are answered. `narrowed`: it opened a repository that isn't
+ * public, and its runner said its session is narrowed to the package registries and Dispand (`jobNarrowed`).
  */
 const access = signedInProcedure.input(runInput).handler(async ({ input, context }) => {
   return inReadableRun(context, input.runId, async (run, place) => {
@@ -816,6 +818,7 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
         : [];
     const consultPlan = await consultPlanHold(context.db, run);
     const waitsForRunner = run.finishedAt ? null : await awaitedRunner(context.db, context.hub, run.id);
+    const narrowed = await jobNarrowed(context.db, run.id);
     return {
       workspaceId: place.workspaceId,
       managersOnly: run.managersOnly,
@@ -829,6 +832,7 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
       conversation: await sharingOf(context.db, run, context.ownerId),
       ...(consultPlan ? { consultPlan } : {}),
       ...(waitsForRunner === null ? {} : { waitsForRunner }),
+      ...(narrowed ? { narrowed } : {}),
     };
   });
 });
