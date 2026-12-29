@@ -1,10 +1,24 @@
+import { GITHUB_FILE_WRITES } from "../git/floors.ts";
 import type { Kind } from "./format.ts";
 
 /** Reads one record, or the manifest, of a format as the next format has it. The record is still unchecked. */
 type Upgrade = (kind: Kind | "manifest", record: unknown) => unknown;
 
-/** The step at `n` reads format `n + 1` as format `n + 2`. None yet: there is one format. */
-export const UPGRADES: Upgrade[] = [];
+type Record_ = Record<string, unknown>;
+
+/**
+ * Format 2: a GitHub tool's file writes and its server's merge start off. A tool of format 1 had them on by default, so it
+ * comes with them off, as one installed now; a manager turns file writes back on on its page.
+ */
+const githubDefaults: Upgrade = (kind, record) => {
+  const r = record as Record_;
+  if (kind === "manifest") return { ...r, format: 2 };
+  if (kind !== "tools" || r.kind !== "http" || r.catalog !== "github" || !Array.isArray(r.disabled)) return record;
+  return { ...r, disabled: [...new Set([...(r.disabled as unknown[]), ...GITHUB_FILE_WRITES, "merge_pull_request"])] };
+};
+
+/** The step at `n` reads format `n + 1` as format `n + 2`. */
+export const UPGRADES: Upgrade[] = [githubDefaults];
 
 /** A record of format `from` as the current format has it. */
 export const upgraded = (kind: Kind | "manifest", record: unknown, from: number, steps = UPGRADES): unknown =>

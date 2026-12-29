@@ -397,12 +397,17 @@ tables, the fields, the files' records and the setup but its items and changes, 
 ## Reading
 
 `readArchive` returns the model, with what the archive doesn't have that a person must do again (`repairs`), or its problems (keyed messages, `archive.*`, at most 100 and one saying there are more).
+An archive of an older format is read as the current one, one step per format (`upgrades.ts`), before its records are checked.
+Format 2: a GitHub tool's file writes (`create_or_update_file`, `push_files`, `delete_file`) and its server's
+`merge_pull_request` start off; a format-1 tool comes with them off, as one installed now.
+
 It trusts nothing in the archive. In order, each only once the one before found nothing:
 
 1. The entries the container lists, the manifest and its format, what the reader would hold of as many records, then each listed
    entry's name, size and presence. An entry the manifest doesn't list is refused, and a file or a long text no record has.
 2. Each entry's bytes against its size and SHA-256, never reading past the size: those of records, then the files' and the long texts'.
 3. Each record against its schema. A key or kind the format doesn't have is damage, and refused.
+
 4. What records name: tables, fields, rows, files and entries, then what the setup and the history name (`IDS`, and the marks
    in a text), and what a workspace has only one of (`checks.ts`), such as a tool's name or a webhook's address. No id is used twice, and a list
    of ids or of files' paths (`DISTINCT`, `ids.ts`) holds each once. The parts of a record are joined, and refused

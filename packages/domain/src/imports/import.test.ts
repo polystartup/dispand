@@ -7,7 +7,7 @@ import type { PgTable } from "drizzle-orm/pg-core";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import type { MemoryArchive } from "../archive/entries.ts";
 import { moveKey } from "../archive/envelope.ts";
-import { KINDS, MANIFEST } from "../archive/format.ts";
+import { FORMAT, KINDS, MANIFEST } from "../archive/format.ts";
 import { history, MARK, setup, withHistory } from "../archive/test-fixture.ts";
 import { all, decode, editManifest, forgeRecord } from "../archive/test-support.ts";
 import { sweepAttachments } from "../data/files.ts";
@@ -285,9 +285,9 @@ async function refused(...asked: Parameters<typeof reviewed>): Promise<Message[]
 
 test("a file is refused with what is wrong and where: a newer format, a cut or a changed one, a value over its limit, an id of nothing, an id of a workspace", async () => {
   const newer = await withHistory();
-  editManifest(newer, (m) => (m.format = 2));
+  editManifest(newer, (m) => (m.format = FORMAT + 1));
   const [problem, ...others] = await refused(newer);
-  expect([problem, others]).toEqual([{ key: "archive.newer", values: { format: 2, known: 1 } }, []]);
+  expect([problem, others]).toEqual([{ key: "archive.newer", values: { format: FORMAT + 1, known: FORMAT } }, []]);
   expect(english(problem!.key, problem!.values)).toContain("Update this install");
 
   const whole = await withHistory();
