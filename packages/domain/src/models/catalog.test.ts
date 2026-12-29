@@ -13,7 +13,8 @@ test("each model is classed once, in a known class", () => {
 });
 
 test("classes match exact versions only", () => {
-  expect(classOf("claude-opus-5-5")).toBe("premium");
+  expect(classOf("claude-opus-5-6")).toBe("premium");
+  expect(classOf("claude-opus-5-5")).toBeNull();
   expect(classOf("claude-opus-5")).toBeNull();
   expect(classOf("gpt-6.2-astra")).toBeNull();
 });
