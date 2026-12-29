@@ -196,6 +196,7 @@
   "withYourAccount": "{{tool}} · {{action}} · avec votre compte",
   "wantsToUseAction": "L’agent veut utiliser <0>{{tool}}</0> : <1>{{action}}</1>",
   "wantsToUse": "L’agent veut utiliser <0>{{tool}}</0>.",
+  "showCall": "Voir l’appel exact",
   "toolInput": "Entrée de l’outil",
   "rememberAllow": "Retenir « Autoriser »",
   "rememberDecision": "Retenir cette décision",
@@ -1568,6 +1569,7 @@
   "merge": {
     "label": "Ce que fait cette fusion",
     "asks": "Fusionne la #{{number}} de {{repository}} dans {{base}}, à {{head}} seulement : si sa branche bouge, rien n’est fusionné.",
+    "commit": "Commit {{head}}",
     "unread": {
       "private": "L’appel utilise le compte GitHub personnel de quelqu’un : sa pull request n’est pas lue ici. Regardez-la sur GitHub.",
       "unreadable": "GitHub n’a pas pu être lu : regardez la pull request sur GitHub avant d’autoriser."

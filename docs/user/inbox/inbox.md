@@ -72,6 +72,8 @@ When a trigger's Job is the one that tried, the card shows no input, because the
 
 One Approval allows exactly the call shown, once. If the agent asks again with other arguments, it asks again.
 
+Some cards, such as publishing a branch or merging a pull request, describe the call in Dispand's own words: what it pushes or merges, read from GitHub or from what Dispand staged. The call itself then sits under **Show the exact call**, closed. When the call holds anything the card's words don't show, it stays open instead.
+
 ### Several Approvals for the same action
 
 When two or more Approvals from the same agent for the same action of an installed tool wait for you, they stand together under a heading, such as "4 waiting: Gmail send_message, by Support agent". Each keeps its full card below it, with its own buttons.
