@@ -9,6 +9,7 @@ import { afterEach, expect, test, vi } from "vitest";
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
 const { TeamsSection } = await import("./TeamsSection.tsx");
+const { setWorkspace } = await import("../../lib/api.ts");
 type Permission = import("../../lib/workspace.tsx").Permission;
 const { workspace } = fake;
 const scope = { organizationId: "org", workspaceId: "w" };
@@ -49,6 +50,7 @@ function builtin(viewerIsAdmin: boolean, members: Permission[] = []) {
 
 function open(manager = true, { admin = manager, viewerId = "ana" }: { admin?: boolean; viewerId?: string } = {}) {
   if (!workspace.builtinTeams.getMockImplementation()) workspace.builtinTeams.mockResolvedValue(builtin(admin));
+  setWorkspace(scope);
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -126,6 +128,22 @@ test("a tick then an untick reach the server one after the other, in click order
   grant({ changed: true });
   await waitFor(() => expect(workspace.setTeamPermission).toHaveBeenCalledTimes(2));
   expect(workspace.setTeamPermission.mock.calls[1]?.[0]).toEqual({ team: "members", permission: "plugins", held: false });
+});
+
+test("a tick still queued when the tab moves to another workspace isn't sent there", async () => {
+  const user = userEvent.setup();
+  workspace.teams.mockResolvedValue([finance, support]);
+  let grant: (result: { changed: boolean }) => void = () => {};
+  workspace.setTeamPermission.mockImplementationOnce(() => new Promise((resolve) => (grant = resolve)));
+  workspace.setTeamPermission.mockResolvedValue({ changed: true });
+  open();
+  const box = await screen.findByRole("checkbox", { name: "Members: Install plugins" });
+  await user.click(box);
+  await user.click(box);
+  setWorkspace({ organizationId: "org", workspaceId: "other" });
+  grant({ changed: true });
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("Members: Install plugins"));
+  expect(workspace.setTeamPermission).toHaveBeenCalledTimes(1);
 });
 
 test("Admins' boxes stay ticked and say why, and Read-only has none", async () => {

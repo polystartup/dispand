@@ -5,7 +5,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { api, orpc } from "../../lib/api.ts";
+import { api, orpc, workspaceHeaders } from "../../lib/api.ts";
 import type { Permission } from "../../lib/workspace.tsx";
 import { usePhone } from "../assistant/PhoneSettings.tsx";
 import { AdminsDialog, DeleteTeam, TeamDialog, useList } from "./TeamDialog.tsx";
@@ -58,7 +58,7 @@ export function TeamsSection({ scope, manager, viewerId }: { scope: Scope; manag
     setTimeout(() => setSaid(message), 50);
   };
   const halo = useOthersChanges(columns, mine, say);
-  const tick = useTick(write, reload, say, setAlert);
+  const tick = useTick(scope, write, reload, say, setAlert);
 
   const closing = (event: Event) => {
     if (!returnTo.current) return;
@@ -244,6 +244,7 @@ type Tick = { column: Column; permission: Permission; held: boolean };
 
 /** Saves one box: shown at once, put back with the reason if the server refuses or fails. */
 function useTick(
+  scope: Scope,
   write: (column: Column, permission: Permission, held: boolean) => void,
   reload: () => Promise<unknown>,
   say: (message: string) => void,
@@ -254,7 +255,11 @@ function useTick(
     networkMode: "always",
     // One at a time, in click order: a quick tick then untick never reaches the server reversed.
     scope: { id: "team-permissions" },
-    mutationFn: ({ column, permission, held }: Tick) => api.workspace.setTeamPermission({ team: column.team!, permission, held }),
+    mutationFn: async ({ column, permission, held }: Tick) => {
+      // A tick queued behind another runs later: if the tab moved to another workspace meanwhile, it isn't sent there.
+      if (workspaceHeaders()["dispand-workspace"] !== scope.workspaceId) throw new Error("The workspace changed");
+      return api.workspace.setTeamPermission({ team: column.team!, permission, held });
+    },
     onMutate: ({ column, permission, held }) => {
       setAlert(undefined);
       write(column, permission, held);
