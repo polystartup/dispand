@@ -16,7 +16,7 @@ import {
   type ServerToRunner,
 } from "@dispand/runner-protocol";
 import { eq, isNull, sql } from "drizzle-orm";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 
 import { WebSocket } from "ws";

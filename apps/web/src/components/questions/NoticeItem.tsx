@@ -543,7 +543,7 @@ export function NoticeItem({ notice: askedNotice, onDone }: { notice: NoticeEntr
             )}
             {words.link && (
               <Button variant="outline" asChild className={control}>
-                {"plugin" in words && words.plugin ? (
+                {"plugin" in words && typeof words.plugin === "string" && words.plugin ? (
                   <Link to="/settings/plugins/installed" search={{ plugin: words.plugin }}>
                     {words.link}
                   </Link>

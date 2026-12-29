@@ -24,7 +24,7 @@ import {
   where,
   type Step,
 } from "@dispand/domain/test-support-source";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { expect, test } from "vitest";
 
 /** A name as the former regex's `\b` read it: an identifier (or `#private`) ending so, after a non-word character (`$spawn`, `#spawn`). */

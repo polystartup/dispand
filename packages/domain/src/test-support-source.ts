@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { setImmediate as nextTurn } from "node:timers/promises";
-import ts from "typescript";
+// TypeScript 7 has none of TypeScript 6's `ts.*` compiler API the guards read code with: they take it from Microsoft's
+// compat package (`@typescript/typescript6`) until they move to TypeScript 7's own API (`typescript/ast`), then it goes.
+import ts from "@typescript/typescript6";
 
 // How the guard tests read source code (where the engine calls an adapter, what launches a process,
 // who reads a person's rows): by its tokens and its syntax tree, never by its lines, so formatting

@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { call } from "@orpc/server";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { createAuth } from "../auth.ts";

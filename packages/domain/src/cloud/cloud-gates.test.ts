@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { join } from "node:path";
 import { eq } from "drizzle-orm";
-import ts from "typescript";
+import ts from "@typescript/typescript6";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { cloudSessions, stepRuns } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
