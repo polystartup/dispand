@@ -161,7 +161,13 @@ test("a Job waits for a pull request's checks, holding nothing; looked at once d
   expect(s.github.tokens.slice(before).every((t) => t === undefined)).toBe(true);
   const [still] = await s.waitsOf();
   expect(still).toMatchObject({ state: "waiting", seen: { state: "waiting" } });
-  expect(still!.lookAt!.getTime()).toBeGreaterThan(Date.now() + 2 * 60_000);
+  expect(still!.lookAt!.getTime()).toBeGreaterThan(Date.now() + 60_000);
+  expect(s.github.asked.slice(before)).toContain(`${R}/rules/branches/main`);
+  // The next look reads the checks again, not what the branch requires: that is kept from the last look.
+  const first = s.github.asked.length;
+  await s.engine.lookPullRequests(new Date(Date.now() + 10 * 60_000));
+  expect(s.github.asked.slice(first)).toContain(`${R}/commits/${sha}/check-runs`);
+  expect(s.github.asked.slice(first)).not.toContain(`${R}/rules/branches/main`);
   runs = runsOf({ name: "ci", status: "completed", conclusion: "success" });
   await s.engine.lookPullRequests(new Date(Date.now() + 30 * 60_000));
   await s.engine.idle();

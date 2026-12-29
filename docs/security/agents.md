@@ -680,8 +680,8 @@
   ends by reading the pull request and its head's checks (`readGithubChecks`), outside the run's transaction, with the token
   `checksTokenOf` gives, asked again at every look: a repository the Job opened is read with its tool's token, one never opened
   with none, and a pull request from a fork is refused. The call itself needs the tool's `checkout_repository` action on. Looks come
-  at most every minute at first and every 10 minutes after, claimed one at a time under each Job's scope, while the scheduler
-  only selects ids. Access taken back ends the wait unmet; a closed, merged or failed pull request ends it too, its agent told the
+  a minute after the call, then as far apart as the wait is old (2 to 10 minutes), each claimed for at least a look's longest length
+  under its Job's scope, while the scheduler only selects ids; what a repository requires is read again only when due, as for the check. Access taken back ends the wait unmet; a closed, merged or failed pull request ends it too, its agent told the
   failed checks' names as data. The repository and what was last seen are content (`repository`, `seen`), removed with run
   content; a look has its span (`git.pull.look`) and counts (`dispand.git.pull_waits`, `dispand.git.pull_looks`), never the
   repository's words.

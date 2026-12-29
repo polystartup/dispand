@@ -10,7 +10,7 @@ import type { ToolResult } from "../tools/mcp.ts";
 import type { Work } from "../tools/sign-in-for.ts";
 import { DEFAULT_WAIT_DAYS, MAX_WAIT_DAYS } from "../workflows/model.ts";
 import { checksTokenOf } from "./credential.ts";
-import { GithubAccessGone, GITHUB_REFUSALS, readGithubChecks } from "./github-checks.ts";
+import { GithubAccessGone, type GithubMemo, readGithubChecks } from "./github-checks.ts";
 import { readAtMost } from "./host.ts";
 import { repositoryKey } from "./open.ts";
 
@@ -129,8 +129,8 @@ export async function lookPull(
   api: string,
   /** The token for each request, read again before each; `GithubAccessGone` once the Job may not read with it any more. */
   token: () => Promise<string | null>,
-  repo: { owner: string; name: string },
-  number: number,
+  /** The pull request, and what this wait's last look left (`GithubMemo`): the requirements, read again only when due. */
+  { repo, number, memo = {} }: { repo: { owner: string; name: string }; number: number; memo?: GithubMemo },
   signal: AbortSignal,
 ): Promise<PullSeen> {
   try {
@@ -139,7 +139,7 @@ export async function lookPull(
     if ("refused" in pull) return { state: "refused", error: pull.refused };
     if (pull.state === "closed") return { state: "closed", merged: pull.merged === true };
     if (pull.head.repo?.full_name.toLowerCase() !== `${repo.owner}/${repo.name}`.toLowerCase()) return { state: "refused", error: PULL_REFUSALS.fork };
-    const read = await readGithubChecks(api, token, repo, { branch: pull.head.ref, sha: pull.head.sha }, signal);
+    const read = await readGithubChecks(api, token, repo, { branch: pull.head.ref, sha: pull.head.sha, memo }, signal);
     switch (read.state) {
       case "passed":
         return { state: "passed" };
@@ -188,7 +188,7 @@ export async function waitForPullRequest(
   const call = pullWaitCall(args);
   if (typeof call === "string") return result("invalid", refusal(call));
   if (!checkout) return result("refused", refusal(PULL_REFUSALS.checkout));
-  const seen = await lookPull(deps.api, pullToken(deps.app, work.runId, call.repo), call.repo, call.pullRequest, signal);
+  const seen = await lookPull(deps.api, pullToken(deps.app, work.runId, call.repo), { repo: call.repo, number: call.pullRequest }, signal);
   const pr = `pull request #${call.pullRequest} of ${call.repo.key}`;
   if (seen.state === "refused") return result("refused", refusal(seen.error));
   if (seen.state !== "waiting") return result("already", { text: alreadyText(seen, pr), isError: false });
