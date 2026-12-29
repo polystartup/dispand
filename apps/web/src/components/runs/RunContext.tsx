@@ -90,7 +90,8 @@ function Finished({ runId, continueIn, unread }: Readonly<{ runId: string; conti
   const sessions = useContext(ChatSessionsContext);
   const navigate = useNavigate();
   // Stem's own chat is the default one: no agent named, as `AssistantChat` opens it.
-  const stemId = useQuery(orpc.agents.assistant.queryOptions()).data?.agentId;
+  const stem = useQuery(orpc.agents.assistant.queryOptions());
+  const stemId = stem.data?.agentId;
   const target = continueIn === stemId ? undefined : (continueIn ?? undefined);
   const { draft, left } = draftOf(t("context.continueDraft", { link: `${location.origin}/settings/workflows/runs/${runId}` }), unread);
   return (
@@ -113,6 +114,8 @@ function Finished({ runId, continueIn, unread }: Readonly<{ runId: string; conti
         <Button
           variant="outline"
           className="mt-3"
+          // Whose chat takes the draft is known once Stem's identity is.
+          disabled={stem.isPending}
           onClick={() => {
             sessions.newAssistantConversation(target, draft);
             void navigate({ to: "/assistant", search: { run: NEW_CONVERSATION, ...(target ? { agent: target } : {}) } });
