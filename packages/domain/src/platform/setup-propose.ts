@@ -1,4 +1,4 @@
-import { everyone } from "../access/check.ts";
+import { everyone } from "../access/kinds.ts";
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import type { Db } from "../db/client.ts";

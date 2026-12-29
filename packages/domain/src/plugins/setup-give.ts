@@ -1,4 +1,4 @@
-import { everyone } from "../access/check.ts";
+import { everyone } from "../access/kinds.ts";
 import { call, ORPCError } from "@orpc/server";
 import { and, asc, eq } from "drizzle-orm";
 import { agents as agentProcedures, READ_FIELDS } from "../agents/procedures.ts";

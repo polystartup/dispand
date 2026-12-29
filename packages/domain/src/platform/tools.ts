@@ -1,4 +1,4 @@
-import { everyone } from "../access/check.ts";
+import { everyone } from "../access/kinds.ts";
 import { isProcedure, ORPCError } from "@orpc/server";
 import { LEAVE_NOTE_DESCRIPTION, LeaveNoteInput, leaveNote, leaveNoteDetails } from "../notes/notes.ts";
 import { settleCall } from "../tools/effect-settling.ts";

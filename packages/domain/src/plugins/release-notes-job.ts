@@ -1,4 +1,4 @@
-import { everyone } from "../access/check.ts";
+import { everyone } from "../access/kinds.ts";
 import { createHash } from "node:crypto";
 import { canonical } from "../platform/approvals.ts";
 import { canonicalHash } from "../platform/approvals.ts";

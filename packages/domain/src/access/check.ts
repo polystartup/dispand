@@ -1,20 +1,9 @@
 import { and, type Column, eq, exists, inArray, not, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import {
-  ACCESS_LEVELS,
-  accessGrants,
-  type AccessKind,
-  type AccessLevel,
-  agents,
-  organizationMembers,
-  runs,
-  teamMembers,
-  teams,
-  triggers,
-  workspaces,
-} from "../db/schema.ts";
+import { ACCESS_LEVELS, accessGrants, type AccessKind, type AccessLevel, organizationMembers, runs, teamMembers, teams, workspaces } from "../db/schema.ts";
 import { privatePerson } from "../workspace/access.ts";
 import { canRead, hasRole } from "../workspace/authorize.ts";
+import { type CheckedKind, KINDS } from "./kinds.ts";
 
 // Who has access to an item: the one check that lists, counts, searches and every use of an item go through, for people
 // and their Jobs alike. An item is `workspace` (everyone who can open the workspace gets what that kind gives), `private`
@@ -23,31 +12,6 @@ import { canRead, hasRole } from "../workspace/authorize.ts";
 
 /** Who asks: a person, or a Job working for one (`runs.owner_id`, read when used), with whoever approved the item it applies, if any. */
 export type Caller = { db: Db | Tx; ownerId: string | Column; job?: { runId: string } | undefined; approvedBy?: string | undefined };
-
-/** Where a kind keeps its access and owner, which workspace an item is in, and what Workspace gives everyone of it. */
-type Kind = { table: typeof agents | typeof triggers; workspaceId: Column | SQL; gives: AccessLevel };
-
-const KINDS = {
-  agent: { table: agents, workspaceId: agents.workspaceId, gives: "edit" },
-  trigger: { table: triggers, workspaceId: sql`(select ${agents.workspaceId} from ${agents} where ${agents.id} = ${triggers.agentId})`, gives: "edit" },
-} satisfies Partial<Record<AccessKind, Kind>>;
-
-/** The kinds this check covers so far: the others still keep their own (`access/readers.test.ts`). */
-export type CheckedKind = keyof typeof KINDS;
-
-/**
- * Whether everyone who can open the workspace may view an item of `kind`: Workspace, or Custom with everyone on its list.
- * What its name, its counts and what others may use of it go by. No db: it embeds in any statement.
- */
-export function everyone(kind: CheckedKind): SQL {
-  const { table, workspaceId } = KINDS[kind];
-  // Literals, no parameters: the same text twice in one statement (a `select distinct` ordered by it) is one expression.
-  const listed = sql`exists (select 1 from ${accessGrants} where ${accessGrants.workspaceId} = ${workspaceId} and ${accessGrants.itemType} = ${sql.raw(`'${kind}'`)} and ${accessGrants.itemId} = ${table.id} and ${accessGrants.everyone})`;
-  return sql`(${table.access} = 'workspace' or (${table.access} = 'custom' and ${listed}))`;
-}
-
-/** Restricted: not everyone may view it (`everyone`). */
-export const restricted = (kind: CheckedKind): SQL => not(everyone(kind));
 
 const above = (level: AccessLevel, than: AccessLevel) => ACCESS_LEVELS.indexOf(level) > ACCESS_LEVELS.indexOf(than);
 

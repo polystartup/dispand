@@ -1,5 +1,6 @@
 import { and, eq, exists, inArray, or, type SQL, sql } from "drizzle-orm";
-import { accessible, type Caller, everyone, restricted } from "../access/check.ts";
+import { accessible, type Caller } from "../access/check.ts";
+import { everyone, restricted } from "../access/kinds.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, type TriggerAccess, triggers } from "../db/schema.ts";
 import { hasRole } from "../workspace/authorize.ts";

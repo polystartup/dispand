@@ -1,4 +1,4 @@
-import { everyone } from "../access/check.ts";
+import { everyone } from "../access/kinds.ts";
 import { call, ORPCError } from "@orpc/server";
 import { and, eq, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";

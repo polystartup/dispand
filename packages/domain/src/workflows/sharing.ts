@@ -1,4 +1,4 @@
-import { restricted } from "../access/check.ts";
+import { restricted } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";

@@ -1,4 +1,4 @@
-import { everyone } from "../access/check.ts";
+import { everyone } from "../access/kinds.ts";
 import { cliTooOld, SessionStart, TEXT } from "@dispand/runner-protocol";
 import { and, eq, inArray } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";

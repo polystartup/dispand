@@ -1,4 +1,4 @@
-import { restricted } from "../access/check.ts";
+import { restricted } from "../access/kinds.ts";
 import { and, count, countDistinct, eq, inArray, isNotNull, max, min, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, eventFires, type ItemHolder, pollItems, runs, stepRuns, triggers, waits } from "../db/schema.ts";

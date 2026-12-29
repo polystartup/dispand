@@ -1,4 +1,4 @@
-import { everyone, restricted } from "../access/check.ts";
+import { everyone, restricted } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, eq, exists, getTableColumns, inArray, or, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";

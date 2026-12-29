@@ -1,4 +1,4 @@
-import { restricted } from "../access/check.ts";
+import { restricted } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";

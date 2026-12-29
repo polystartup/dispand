@@ -1,4 +1,4 @@
-import { everyone } from "../access/check.ts";
+import { everyone } from "../access/kinds.ts";
 import { type AnyColumn, and, desc, eq, exists, inArray, isNull, lt, ne, not, or, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { idInScope, marksOf } from "../data/table-access.ts";

@@ -40,5 +40,5 @@ test("access readers › every file that reads an agent's or a trigger's access 
 
 test("access readers › only the check knows a Custom item", () => {
   const custom = sources.filter((file) => /access\}? = 'custom'|access, "custom"\)/.test(readFileSync(join(src, file), "utf8")));
-  expect(custom).toEqual(["access/check.ts"]);
+  expect(custom).toEqual(["access/check.ts", "access/kinds.ts"]);
 });

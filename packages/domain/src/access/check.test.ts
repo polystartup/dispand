@@ -2,7 +2,8 @@ import { and, eq, sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { accessGrants, ACCESS_LEVELS, agents, runs, teamMembers, teams, user, workspaceMembers } from "../db/schema.ts";
 import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
-import { accessible, type Caller, everyone, restricted } from "./check.ts";
+import { accessible, type Caller } from "./check.ts";
+import { everyone, restricted } from "./kinds.ts";
 
 // Who has which level on an item: Workspace gives everyone what its kind gives and its owner the rest, Private its owner
 // alone, Custom its owner and its list. Readers stop at View, and a gone owner's open item is the organization owner's.
