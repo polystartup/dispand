@@ -6,7 +6,7 @@ import { organizations, workspaces } from "../db/schema.ts";
 import { hiddenTables } from "../data/table-access.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { type JobIdentity, rightsOf } from "../platform/rights.ts";
-import { type Admitted, type InitialContext, managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+import { type Admitted, type InitialContext, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { dailyAudit, DailyRange, daysIn, unknownZone } from "./daily.ts";
 import { AuditCursorError, AuditListInput, downloadAudit, listAudit, PersonAuditFilter } from "./list.ts";
 import { calledBy, recordAudit } from "./record.ts";
@@ -48,7 +48,7 @@ export async function auditPage(context: AuditReader, input: z.infer<typeof Audi
  * The rows the page's filter keeps, for a file the browser makes (`downloadAudit`). A download that gave any leaves its own row,
  * saying how many, never what it was narrowed to: without that row, no download.
  */
-const download = managerProcedure
+const download = permittedTo("audit")
   .use(notJob)
   .input(PersonAuditFilter)
   .handler(async ({ input, context }) => {
@@ -87,8 +87,12 @@ export async function auditDays(context: AuditReader, input: DailyRange) {
   }
 }
 
-const list = managerProcedure.input(AuditPageInput).handler(({ input, context }) => auditPage(context, input));
-const daily = managerProcedure.input(DailyRange).handler(({ input, context }) => auditDays(context, input));
+const list = permittedTo("audit")
+  .input(AuditPageInput)
+  .handler(({ input, context }) => auditPage(context, input));
+const daily = permittedTo("audit")
+  .input(DailyRange)
+  .handler(({ input, context }) => auditDays(context, input));
 
 /** Where a trace is opened (`DISPAND_TRACE_URL`, with `{traceId}`), for the Audit page's links; null when it isn't set. */
 const traceUrl = memberProcedure.handler(({ context }) => ({ traceUrl: context.traceUrl ?? null }));

@@ -1,6 +1,6 @@
 import { call, ORPCError } from "@orpc/server";
 import { type Answer, type QuestionPayload } from "@dispand/runner-protocol";
-import { and, countDistinct, desc, eq, inArray, ne, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import { and, countDistinct, desc, eq, inArray, isNull, ne, type SQL, sql, type SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { calledBy, recordAudit } from "../audit/record.ts";
@@ -130,7 +130,7 @@ export const approvalsAsk: PageAct = {
         const [found] = await tx
           .select({ name: teams.name })
           .from(teams)
-          .where(and(eq(teams.id, input.to), eq(teams.workspaceId, workspaceId)))
+          .where(and(eq(teams.id, input.to), eq(teams.workspaceId, workspaceId), isNull(teams.builtin)))
           .for("share");
         if (!found) throw new ORPCError("BAD_REQUEST", message("pages.requestReceiverGone", { receiver: input.to }));
         team = found.name;

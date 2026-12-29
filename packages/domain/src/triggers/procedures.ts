@@ -28,7 +28,7 @@ import { webhookEvent } from "../engine/job-def.ts";
 import { lockAgents, lockFires, lockTriggers } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { type Message, message, type MessageKey, say, stored } from "../messages/index.ts";
-import { managerProcedure, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
+import { type Admitted, type InitialContext, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { readableIds } from "../workspace/access.ts";
 import { recordingReads, TRIGGERS } from "../workspace/private-reads.ts";
 import { tableScope } from "../platform/rights.ts";
@@ -1263,24 +1263,26 @@ const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({
  * To who manages the workspace, the triggers they can't open, other people's private ones, but those of an agent they can't open either (`agents.closed`): that each is there, on which agent, and
  * whose (`owner` null once they may no longer open the workspace). What it costs is in `spending.month`, by its id; they may delete it. Never a Job's read.
  */
-const closed = managerProcedure.use(notJob).handler(async ({ context }) => {
-  const { db, access } = context;
-  const ids = [...(await closedTriggers(triggerReader(context), access.workspaceId))];
-  if (!ids.length) return [];
-  const onOpen = inArray(
-    triggersTable.agentId,
-    db
-      .select({ id: agents.id })
-      .from(agents)
-      .where(openAgent(triggerReader(context))),
-  );
-  const rows = await db
-    .select()
-    .from(triggersTable)
-    .where(and(inArray(triggersTable.id, ids), onOpen))
-    .orderBy(asc(triggersTable.createdAt), asc(triggersTable.id));
-  return Promise.all(rows.map(async (row) => ({ id: row.id, agentId: row.agentId, owner: await ownerOf(context, row) })));
-});
+const closed = permittedTo("oversee")
+  .use(notJob)
+  .handler(async ({ context }) => {
+    const { db, access } = context;
+    const ids = [...(await closedTriggers(triggerReader(context), access.workspaceId))];
+    if (!ids.length) return [];
+    const onOpen = inArray(
+      triggersTable.agentId,
+      db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(openAgent(triggerReader(context))),
+    );
+    const rows = await db
+      .select()
+      .from(triggersTable)
+      .where(and(inArray(triggersTable.id, ids), onOpen))
+      .orderBy(asc(triggersTable.createdAt), asc(triggersTable.id));
+    return Promise.all(rows.map(async (row) => ({ id: row.id, agentId: row.agentId, owner: await ownerOf(context, row) })));
+  });
 
 /**
  * Makes a webhook trigger's URL, or replaces it: the old one stops answering in the same write. Returns its path once;

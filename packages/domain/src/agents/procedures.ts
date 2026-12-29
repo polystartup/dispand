@@ -33,7 +33,7 @@ import { widensWhenAbsent } from "../platform/strict-input.ts";
 import { EFFORTS, type Effort } from "../harnesses/model.ts";
 import { ModelName } from "../harnesses/procedures.ts";
 import { newId } from "../ids.ts";
-import { managerProcedure, manages, memberProcedure, notJob, type Admitted, type InitialContext } from "../rpc/context.ts";
+import { type Admitted, type InitialContext, manages, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { DailyRange, unknownZone } from "../audit/daily.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { readableRun } from "../workspace/access.ts";
@@ -767,28 +767,30 @@ const list = memberProcedure.handler(async ({ context }) => {
  * To who manages the workspace, the agents they can't open, other people's private ones: that each is there, and whose (`owner` null once they
  * may no longer open the workspace). What it costs is in `spending.month`, by its id; they may delete it. Never a Job's read.
  */
-const closed = managerProcedure.use(notJob).handler(async ({ context }) => {
-  const { db, access } = context;
-  const rows = (await privateAgents(triggerReader(context), access.workspaceId)).filter((a) => !a.open);
-  const owners = rows.length
-    ? await db
-        .select({ id: user.id, name: user.name })
-        .from(user)
-        .where(
-          and(
-            inArray(
-              user.id,
-              rows.flatMap((a) => a.ownerId ?? []),
+const closed = permittedTo("oversee")
+  .use(notJob)
+  .handler(async ({ context }) => {
+    const { db, access } = context;
+    const rows = (await privateAgents(triggerReader(context), access.workspaceId)).filter((a) => !a.open);
+    const owners = rows.length
+      ? await db
+          .select({ id: user.id, name: user.name })
+          .from(user)
+          .where(
+            and(
+              inArray(
+                user.id,
+                rows.flatMap((a) => a.ownerId ?? []),
+              ),
+              hasRole(db, user.id, access.workspaceId),
             ),
-            hasRole(db, user.id, access.workspaceId),
-          ),
-        )
-    : [];
-  return rows.map(({ id, ownerId }) => {
-    const owner = owners.find((o) => o.id === ownerId);
-    return { id, owner: owner ? { name: owner.name } : null };
+          )
+      : [];
+    return rows.map(({ id, ownerId }) => {
+      const owner = owners.find((o) => o.id === ownerId);
+      return { id, owner: owner ? { name: owner.name } : null };
+    });
   });
-});
 
 /** Its owner opens their private agent to the workspace, in their own name, and it alone (`openToWorkspace`): one the workspace has never becomes private. */
 const access = memberProcedure
@@ -944,7 +946,7 @@ const setToolLimits = memberProcedure
  * mount each one whole, its hooks and servers running in their worker. A manager's choice, never a
  * Job's, even an approved one's; each plugin must be one of the workspace's, read from a marketplace.
  */
-const setNativePlugins = managerProcedure
+const setNativePlugins = permittedTo("plugins")
   .use(notJob)
   .input(
     z.object({
@@ -996,7 +998,7 @@ const setNativePlugins = managerProcedure
  * "Can wait before going on": whether the agent's Jobs and chats are offered `jobs_wait` (`platform/jobs-wait.ts`), read at each
  * call. A manager's choice, never a Job's nor a proposal's; turning it off ends no wait already open.
  */
-const setCanWait = managerProcedure
+const setCanWait = permittedTo("settings")
   .use(notJob)
   .input(z.object({ agentId: z.string().max(64), on: z.boolean() }))
   .handler(async ({ input, context }) => {

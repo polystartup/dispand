@@ -150,7 +150,7 @@ const sameTime = (time: string) => time.replace(/(?:\.0*|(\.\d*[1-9])0*)?Z$/, "$
 const ONE: { [K in SetupKind | LaterKind]?: Record<string, (record: RecordOf<K>) => unknown[] | null> } = {
   people: { email: (p) => [p.email], owner: (p) => (p.organizationRole === "owner" ? [] : null) },
   invitations: { email: (i) => [i.email] },
-  teams: { name: (t) => [databaseLower(t.name)] },
+  teams: { name: (t) => [databaseLower(t.name)], builtin: (t) => (t.builtin === null ? null : [t.builtin]) },
   marketplaces: { url: (m) => [m.url] },
   pluginTables: { tableId: (t) => [t.tableId] },
   plugins: { name: (p) => (p.source === "generated" ? [p.name] : null), entryName: (p) => (p.source === "generated" ? null : [p.marketplaceId, p.entryName]) },

@@ -144,7 +144,7 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
       const [team] = await app.db
         .select({ id: teams.id })
         .from(teams)
-        .where(and(eq(teams.id, to), eq(teams.workspaceId, job.workspaceId)));
+        .where(and(eq(teams.id, to), eq(teams.workspaceId, job.workspaceId), isNull(teams.builtin)));
       if (!team) return `powers.askApproval.to names ${to}, which is no team of this workspace: give the ids workspace_teams lists`;
     } else if (!(await roleIn(app.db, job.workspaceId, to)))
       return `powers.askApproval.to names ${to}, who doesn't approve in this workspace: give ids of its members or teams, as workspace_teams lists them, or ask the person whom to name; never a read-only person`;

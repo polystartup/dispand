@@ -542,13 +542,24 @@ async function repeated<K extends SetupKind>(kind: K, record: Setup[K][number]) 
   return found;
 }
 
+test("nobody is put in a built-in team, Managers hold every permission, no other team holds one, and each keeps its own name", async () => {
+  expect(await forged("teams", "tm3", (r) => (r.memberIds = ["p2"]))).toEqual([{ key: "archive.record", values: { record: "tm3", at: "memberIds" } }]);
+  expect(await forged("teams", "tm1", (r) => (r.permissions = ["budgets"]))).toEqual([{ key: "archive.record", values: { record: "tm1", at: "permissions" } }]);
+  const managers = setup().teams.find((t) => t.builtin === "managers")!.id;
+  expect(await forged("teams", managers, (r) => (r.permissions = ["audit"]))).toEqual([
+    { key: "archive.record", values: { record: managers, at: "permissions" } },
+  ]);
+  expect(await forged("teams", managers, (r) => (r.name = "Finance 2"))).toEqual([{ key: "archive.record", values: { record: managers, at: "name" } }]);
+});
+
 test("what a workspace has one of is refused twice", async () => {
-  const { people, invitations, tools, skills, agents, items, memories, settings, budgets, prices, decisions, marketplaces, plugins, triggers, secrets } =
+  const { people, invitations, teams, tools, skills, agents, items, memories, settings, budgets, prices, decisions, marketplaces, plugins, triggers, secrets } =
     setup();
   for (const [found, record, at] of [
     [await repeated("people", { ...people[0]!, id: "p3" }), "p3", "email"],
     [await repeated("people", { ...people[0]!, id: "p3", email: "other@example.com" }), "p3", "owner"],
     [await repeated("invitations", { ...invitations[0]!, id: "in2" }), "in2", "email"],
+    [await repeated("teams", { ...teams.find((t) => t.builtin === "managers")!, id: "tm9", name: "Leads" }), "tm9", "builtin"],
     [await repeated("marketplaces", { ...marketplaces[0]!, id: "mk3" }), "mk3", "url"],
     [await repeated("plugins", { ...plugins[0]!, id: "pl4" }), "pl4", "entryName"],
     [await repeated("tools", { ...tools[0]!, id: "tl6", name: "MAIL" }), "tl6", "name"],

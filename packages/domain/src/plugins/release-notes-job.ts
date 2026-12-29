@@ -22,7 +22,7 @@ import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { agentsWithTables } from "../platform/rights.ts";
 import { createProposal } from "../platform/proposals.ts";
 import type { PlatformTool } from "../platform/tools.ts";
-import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+import { memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { manages, ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
@@ -548,7 +548,7 @@ async function placeOf(db: App["db"], workspaceId: string): Promise<Place> {
  * Sets Stem to read plugins' release notes in this workspace, or not: a manager's own act, as `by` from then on. On needs
  * Stem on a cloud harness. One Audit row per change.
  */
-export const setReleaseNotes = managerProcedure
+export const setReleaseNotes = permittedTo("plugins")
   .use(notJob)
   .input(z.object({ on: z.boolean() }))
   .handler(async ({ input, context }) => {

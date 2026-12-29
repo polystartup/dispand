@@ -1,7 +1,9 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { attachments, pages, pageVersions, proposals, questions, widgets } from "../db/schema.ts";
+import { attachments, pages, pageVersions, PERMISSIONS, proposals, questions, widgets } from "../db/schema.ts";
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { readableFiles } from "../platform/files-read.ts";
 import { rightsOf } from "../platform/rights.ts";
@@ -10,7 +12,9 @@ import { installReviewed, lawFirm, lawFirmMarket } from "../plugins/test-support
 import { approveAs, jobIdentity, launchedStep, ownerContext, personContext } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
-import { manager } from "./context.ts";
+import { PRODUCT } from "../archive/product.ts";
+import { STARTING } from "../workspace/permissions.ts";
+import { manager, permitted } from "./context.ts";
 import { router } from "./router.ts";
 
 // No procedure tells a member or a Read-only person of a table only managers open, and no tool an agent's Job that may not open
@@ -226,8 +230,31 @@ const OTHERS: Record<string, string[]> = {
 test("managers only › every procedure is listed: called on such a table below, or with why it reads none", () => {
   const called = new Set([...Object.keys(LEFT_OUT), ...Object.keys(REFUSED)]);
   expect(procedurePaths(router).sort()).toEqual([...called, ...Object.values(OTHERS).flat()].sort());
-  const gates = (path: string) => (procedureOf(router, path)["~orpc"] as unknown as { middlewares: unknown[] }).middlewares;
-  expect(Object.values(OTHERS)[0]!.filter((path) => !gates(path).includes(manager))).toEqual([]);
+  // A permission gate stands for the manager's only while managers, the owner and Admins alone can hold it: checked below.
+  expect(Object.values(OTHERS)[0]!.filter((path) => !gates(path).includes(manager) && !PERMISSIONS.some((p) => gates(path).includes(permitted[p])))).toEqual(
+    [],
+  );
+});
+
+const gates = (path: string) => (procedureOf(router, path)["~orpc"] as unknown as { middlewares: unknown[] }).middlewares;
+
+test("managers only › a permission that opens such a procedure is held by managers, the owner and Admins alone", () => {
+  // The day a team other than Managers may hold one, this fails: each procedure above it opens then checks the manager role, or the
+  // table's own access, in the same change.
+  const held = PERMISSIONS.filter((p) => Object.values(OTHERS)[0]!.some((path) => gates(path).includes(permitted[p])));
+  expect(held.length).toBeGreaterThan(0);
+  expect(held.filter((p) => STARTING.members.includes(p))).toEqual([]);
+  const src = join(import.meta.dirname, "..");
+  const naming = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.ts$/.test(file) && !/(\.test|test-support|test-fixture)[^/]*\.ts$/.test(file))
+    .filter((file) => /\bteamPermissions\b/.test(readFileSync(join(src, file), "utf8")))
+    .sort();
+  // No procedure writes what a team holds: the importer and the built-in teams' starting rights alone.
+  expect(naming).toEqual(["db/schema.ts", "exports/setup.ts", "imports/write.ts", "workspace/permissions.ts"]);
+  // And an archive gives a permission to Managers alone, and puts nobody in Admins.
+  const team = { builtin: null, memberIds: [], permissions: [] } as unknown as Parameters<NonNullable<typeof PRODUCT.teams.permissions>>[0];
+  expect(PRODUCT.teams.permissions!({ ...team, permissions: [held[0]!] }, undefined as never)).toEqual({ at: "permissions" });
+  expect(PRODUCT.teams.members!({ ...team, builtin: "admins", memberIds: ["p2"] }, undefined as never)).toEqual({ at: "memberIds" });
 });
 
 /**

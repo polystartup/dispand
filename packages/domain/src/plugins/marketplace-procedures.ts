@@ -1,4 +1,4 @@
-import { managerProcedure, memberProcedure } from "../rpc/context.ts";
+import { memberProcedure, permittedTo } from "../rpc/context.ts";
 import { isNativePluginPath } from "@dispand/runner-protocol";
 import { lstat, realpath } from "node:fs/promises";
 import { join, relative } from "node:path";
@@ -253,38 +253,44 @@ const listMarketplaces = memberProcedure.handler(async ({ context }) => {
 
 const AddInput = z.object({ url: SourceUrl, kind: z.enum(["git", "well-known"]).default("git") });
 
-const addMarketplace = managerProcedure.input(AddInput).handler(async ({ input, context }) => {
-  const url = input.kind === "well-known" ? wellKnownIndexUrl(input.url) : marketplaceUrl(input.url);
-  const { kind, name, entries } = await readSource(input.kind, url, !!context.gitFileUrls);
-  const id = newId("mkt");
-  try {
-    await context.db
-      .insert(marketplacesTable)
-      .values({ id, ownerId: context.actorId, workspaceId: context.access.workspaceId, name, url, kind, entries, syncedAt: new Date() });
-  } catch (err) {
-    const e = err as { code?: unknown; cause?: { code?: unknown } };
-    if (e.code === "23505" || e.cause?.code === "23505") throw new ORPCError("CONFLICT", message("plugins.marketplace.duplicate"));
-    throw err;
-  }
-  return marketplaceView(await findMarketplace(context.db, context.access.workspaceId, id));
-});
-
-const removeMarketplace = managerProcedure.input(Id).handler(async ({ input, context }) => {
-  await context.db.transaction(async (tx) => {
-    const row = await findMarketplace(tx, context.access.workspaceId, input.id);
-    if (row.builtIn) throw new ORPCError("FORBIDDEN", message("plugins.marketplace.builtIn"));
-    const installed = await tx.select({ name: pluginsTable.name }).from(pluginsTable).where(eq(pluginsTable.marketplaceId, row.id));
-    if (installed.length > 0) {
-      throw new ORPCError("CONFLICT", message("plugins.marketplace.removeFirst", { plugins: installed.map((p) => p.name) }));
+const addMarketplace = permittedTo("plugins")
+  .input(AddInput)
+  .handler(async ({ input, context }) => {
+    const url = input.kind === "well-known" ? wellKnownIndexUrl(input.url) : marketplaceUrl(input.url);
+    const { kind, name, entries } = await readSource(input.kind, url, !!context.gitFileUrls);
+    const id = newId("mkt");
+    try {
+      await context.db
+        .insert(marketplacesTable)
+        .values({ id, ownerId: context.actorId, workspaceId: context.access.workspaceId, name, url, kind, entries, syncedAt: new Date() });
+    } catch (err) {
+      const e = err as { code?: unknown; cause?: { code?: unknown } };
+      if (e.code === "23505" || e.cause?.code === "23505") throw new ORPCError("CONFLICT", message("plugins.marketplace.duplicate"));
+      throw err;
     }
-    await tx.delete(marketplacesTable).where(eq(marketplacesTable.id, row.id));
+    return marketplaceView(await findMarketplace(context.db, context.access.workspaceId, id));
   });
-});
 
-export const sync = managerProcedure.input(Id).handler(async ({ input, context }) => {
-  const row = await findMarketplace(context.db, context.access.workspaceId, input.id);
-  return marketplaceView(await syncMarketplace(context.db, row, !!context.gitFileUrls));
-});
+const removeMarketplace = permittedTo("plugins")
+  .input(Id)
+  .handler(async ({ input, context }) => {
+    await context.db.transaction(async (tx) => {
+      const row = await findMarketplace(tx, context.access.workspaceId, input.id);
+      if (row.builtIn) throw new ORPCError("FORBIDDEN", message("plugins.marketplace.builtIn"));
+      const installed = await tx.select({ name: pluginsTable.name }).from(pluginsTable).where(eq(pluginsTable.marketplaceId, row.id));
+      if (installed.length > 0) {
+        throw new ORPCError("CONFLICT", message("plugins.marketplace.removeFirst", { plugins: installed.map((p) => p.name) }));
+      }
+      await tx.delete(marketplacesTable).where(eq(marketplacesTable.id, row.id));
+    });
+  });
+
+export const sync = permittedTo("plugins")
+  .input(Id)
+  .handler(async ({ input, context }) => {
+    const row = await findMarketplace(context.db, context.access.workspaceId, input.id);
+    return marketplaceView(await syncMarketplace(context.db, row, !!context.gitFileUrls));
+  });
 
 /** An entry as Discover shows it: without the manifest parts a `strict: false` entry carries. */
 function entryView(entry: MarketplaceEntry) {

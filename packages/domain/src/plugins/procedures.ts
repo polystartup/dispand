@@ -1,4 +1,4 @@
-import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+import { memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
@@ -173,156 +173,158 @@ function refusedInstall(err: unknown, name: string, plugin: string): never {
  * HTTP tools (settings sealed), agents on the chosen harness with the plugin's imported skills and
  * tools. Everything is stored in one transaction; the tools' actions are listed afterwards.
  */
-export const install = managerProcedure.input(InstallInput).handler(({ input, context }) =>
-  acted("install", undefined, async () => {
-    const picked = { skills: unique(input.skills), mcpServers: unique(input.mcpServers), agents: unique(input.agents) };
-    const setupPicked = !!input.setup && Object.values(input.setup).some((v) => Array.isArray(v) && v.length > 0);
-    const nothingPicked = !picked.skills.length && !picked.mcpServers.length && !picked.agents.length && !setupPicked;
-    const { harnessId } = input;
-    // From a Job's approved item: bound to the commit shown, skills and the setup only. A server
-    // (its address, its settings), an agent file (its tools' default grants) and a native install are the owner's to give.
-    if (context.job && (input.nativeInstall || Object.keys(input.settings).length || picked.mcpServers.length || picked.agents.length)) {
-      throw new ORPCError("FORBIDDEN", message("plugins.install.proposed"));
-    }
-    if (picked.agents.length && !harnessId) throw new ORPCError("BAD_REQUEST", message("plugins.install.pickHarness"));
-    if (picked.agents.length && harnessId) {
-      const [harness] = await context.db
-        .select({ id: harnesses.id })
-        .from(harnesses)
-        .where(and(eq(harnesses.id, harnessId), eq(harnesses.workspaceId, context.access.workspaceId)));
-      if (!harness) throw new ORPCError("NOT_FOUND", message("plugins.install.harnessNotFound"));
-    }
-    const market = await findMarketplace(context.db, context.access.workspaceId, input.marketplaceId);
-    const entry = findEntry(market, input.entryName);
-    const at = await atCommit(context, market, entry, input.sha);
-    const read = await readEntry(market, entry, !!context.gitFileUrls, at);
-    const { contents, files, nativeFiles, url, sha, nativeRoot } = read;
-    // A plugin with definitions is worth installing for them alone: they are registered, and set up later.
-    const { agents: agentDefs, primitives, triggers } = contents.definitions;
-    if (nothingPicked && !input.nativeInstall && !agentDefs.length && !primitives.length && !triggers.length) {
-      throw new ORPCError("BAD_REQUEST", message("plugins.install.pickSomething"));
-    }
-    // Whatever it picks: its skills' files and its agents' instructions are what the owner saw too.
-    if (reviewToken({ sha, url, contents, ...(nativeRoot ? { nativeRoot } : {}) }, nativeReview(undefined, nativeFiles).digest) !== input.reviewed) {
-      throw new ORPCError("CONFLICT", message("plugins.install.changed", { plugin: entry.name }));
-    }
-    const scanned = await checkScan(
-      context,
-      read,
-      { marketplaceUrl: market.url, entryName: entry.name, sha, listed: listed(entry, at) },
-      input.scan,
-      entry.name,
-    );
-    const chosen = picked.skills.length ? chosenSkills(contents, picked.skills) : null;
-    const community = await fromDirectory(context.db, context.access.workspaceId, [market.url, url]);
-    // A page's card never shows a community plugin's files: found since the page read it, the person reviews them in Plugins.
-    if (community && context.pageAct) throw new ORPCError("CONFLICT", message("pages.pluginInstallReview", { plugin: entry.name }));
-    const pluginId = newId("plugin");
-    const servers = picked.mcpServers.map((serverName) => {
-      const server = contents.mcpServers.find((s) => s.name === serverName);
-      if (!server) throw new ORPCError("BAD_REQUEST", message("plugins.install.noServer", { name: serverName }));
-      // Runner tools (stdio servers) come with the runner's MCP servers.
-      if (server.type !== "http") throw new ORPCError("BAD_REQUEST", message("plugins.install.serverOnMachine", { name: serverName }));
-      return { name: server.name, fields: httpTool(server, input.settings[server.name] ?? {}, pluginId) };
-    });
-    const agents = picked.agents.map((agentName) => {
-      const agent = contents.agents.find((a) => a.name === agentName);
-      if (!agent) throw new ORPCError("BAD_REQUEST", message("plugins.install.noAgent", { name: agentName }));
-      return agent;
-    });
-    const name = packageName(entry.name);
-    const description = (entry.description ?? "").slice(0, MAX_DESCRIPTION);
-    let created: { tools: (typeof toolsTable.$inferSelect)[]; agentIds: string[] };
-    try {
-      created = await context.db.transaction(async (tx) => {
-        const workspaceId = context.access.workspaceId;
-        await tx.insert(pluginsTable).values({
-          id: pluginId,
-          ownerId: context.actorId,
-          workspaceId,
-          name: entry.name,
-          description,
-          marketplaceId: market.id,
-          entryName: entry.name,
-          url,
-          sha,
-          nativeRoot: nativeRoot ?? null,
-          nativeWanted: input.nativeInstall,
-          community,
-          layout: contents.layout,
-          components: componentsOf(contents),
-          definitions: contents.definitions,
-          notImported: contents.notImported,
-          ...{ contentDigest: scanned.digest, version: contents.version },
-        });
-        if (scanned.unscanned) await recordUnscanned(tx, context, pluginId, "install");
-        // The whole plugin was asked for, for its agents' CLI sessions.
-        if (input.nativeInstall)
-          await recordAudit(tx, {
-            workspaceId,
-            ownerId: context.actorId,
-            actor: { type: "user", userId: context.actorId },
-            action: "plugin.nativeWanted",
-            resource: { type: "plugin", id: pluginId },
-          });
-        // A native revision only from a person's call or an approved proposal item (`movesNativePin`).
-        await tx
-          .update(pluginsTable)
-          .set({
-            digest: await storePluginFiles(tx, pluginId, files),
-            // A page installs skills only: the native revision waits for its own review (`approveNative`).
-            ...(movesNativePin(context) && !context.pageAct ? await nativePin(tx, pluginId, nativeFiles, sha, scanned.digest) : {}),
-          })
-          .where(eq(pluginsTable.id, pluginId));
-        const packageId = chosen ? newId("skillpkg") : null;
-        if (chosen && packageId) {
-          const row = { id: packageId, ownerId: context.actorId, workspaceId, description, pluginId, community };
-          await tx.insert(skillPackages).values({ ...row, name: await skillPackageName(tx, workspaceId, name) });
-          await store(tx, null, packageId, chosen.files, chosen.skills);
-          await storeUpstream(tx, packageId, chosen.files);
-        }
-        const tools = [];
-        for (const server of servers) {
-          tools.push(await insertTool(tx, context.secrets, context.actorId, workspaceId, { ...server.fields, name: toolName(server.name) }));
-        }
-        const agentIds: string[] = [];
-        for (const agent of agents) {
-          const id = newId("agent");
-          // The agent file's `tools` and `model` aren't read: the harness decides them.
-          await tx.insert(agentsTable).values({
-            id,
-            ownerId: context.actorId,
-            workspaceId,
-            name: agentName(agent.name),
-            harnessId: harnessId!,
-            systemPrompt: agent.systemPrompt,
-            pluginId,
-            pluginComponent: agent.name,
-          });
-          if (packageId) await tx.insert(agentSkills).values({ agentId: id, packageId });
-          if (tools.length) await tx.insert(agentTools).values(tools.map((t) => ({ agentId: id, toolId: t.id })));
-          agentIds.push(id);
-        }
-        // What the setup would make, checked before anything is kept: a pick it can't make refuses the install.
-        if (setupPicked) await setupItems(tx, context.access.workspaceId, pluginId, input.setup!, { fromInstall: true });
-        await recordPluginLife(tx, context, "plugin.installed", pluginId, { skills: Number(!!packageId), tools: tools.length, agents: agentIds.length });
-        // A page's install (`pages/plugin-acts.ts`): its row, with its opener's manager role read here.
-        await context.pageAct?.(tx, pluginId);
-        return { tools, agentIds };
+export const install = permittedTo("plugins")
+  .input(InstallInput)
+  .handler(({ input, context }) =>
+    acted("install", undefined, async () => {
+      const picked = { skills: unique(input.skills), mcpServers: unique(input.mcpServers), agents: unique(input.agents) };
+      const setupPicked = !!input.setup && Object.values(input.setup).some((v) => Array.isArray(v) && v.length > 0);
+      const nothingPicked = !picked.skills.length && !picked.mcpServers.length && !picked.agents.length && !setupPicked;
+      const { harnessId } = input;
+      // From a Job's approved item: bound to the commit shown, skills and the setup only. A server
+      // (its address, its settings), an agent file (its tools' default grants) and a native install are the owner's to give.
+      if (context.job && (input.nativeInstall || Object.keys(input.settings).length || picked.mcpServers.length || picked.agents.length)) {
+        throw new ORPCError("FORBIDDEN", message("plugins.install.proposed"));
+      }
+      if (picked.agents.length && !harnessId) throw new ORPCError("BAD_REQUEST", message("plugins.install.pickHarness"));
+      if (picked.agents.length && harnessId) {
+        const [harness] = await context.db
+          .select({ id: harnesses.id })
+          .from(harnesses)
+          .where(and(eq(harnesses.id, harnessId), eq(harnesses.workspaceId, context.access.workspaceId)));
+        if (!harness) throw new ORPCError("NOT_FOUND", message("plugins.install.harnessNotFound"));
+      }
+      const market = await findMarketplace(context.db, context.access.workspaceId, input.marketplaceId);
+      const entry = findEntry(market, input.entryName);
+      const at = await atCommit(context, market, entry, input.sha);
+      const read = await readEntry(market, entry, !!context.gitFileUrls, at);
+      const { contents, files, nativeFiles, url, sha, nativeRoot } = read;
+      // A plugin with definitions is worth installing for them alone: they are registered, and set up later.
+      const { agents: agentDefs, primitives, triggers } = contents.definitions;
+      if (nothingPicked && !input.nativeInstall && !agentDefs.length && !primitives.length && !triggers.length) {
+        throw new ORPCError("BAD_REQUEST", message("plugins.install.pickSomething"));
+      }
+      // Whatever it picks: its skills' files and its agents' instructions are what the owner saw too.
+      if (reviewToken({ sha, url, contents, ...(nativeRoot ? { nativeRoot } : {}) }, nativeReview(undefined, nativeFiles).digest) !== input.reviewed) {
+        throw new ORPCError("CONFLICT", message("plugins.install.changed", { plugin: entry.name }));
+      }
+      const scanned = await checkScan(
+        context,
+        read,
+        { marketplaceUrl: market.url, entryName: entry.name, sha, listed: listed(entry, at) },
+        input.scan,
+        entry.name,
+      );
+      const chosen = picked.skills.length ? chosenSkills(contents, picked.skills) : null;
+      const community = await fromDirectory(context.db, context.access.workspaceId, [market.url, url]);
+      // A page's card never shows a community plugin's files: found since the page read it, the person reviews them in Plugins.
+      if (community && context.pageAct) throw new ORPCError("CONFLICT", message("pages.pluginInstallReview", { plugin: entry.name }));
+      const pluginId = newId("plugin");
+      const servers = picked.mcpServers.map((serverName) => {
+        const server = contents.mcpServers.find((s) => s.name === serverName);
+        if (!server) throw new ORPCError("BAD_REQUEST", message("plugins.install.noServer", { name: serverName }));
+        // Runner tools (stdio servers) come with the runner's MCP servers.
+        if (server.type !== "http") throw new ORPCError("BAD_REQUEST", message("plugins.install.serverOnMachine", { name: serverName }));
+        return { name: server.name, fields: httpTool(server, input.settings[server.name] ?? {}, pluginId) };
       });
-    } catch (err) {
-      refusedInstall(err, name, entry.name);
-    }
-    for (const tool of created.tools) await refreshActions(context.db, context.secrets, context.tools, tool);
-    const made = { pluginId, toolIds: created.tools.map((t) => t.id), agentIds: created.agentIds };
-    if (!setupPicked) return { ...made, setup: undefined };
-    // Set up as `setUp` does, from the definitions the token covers: an item refused leaves the plugin installed, and Set up goes on from there.
-    const items = await setupItems(context.db, context.access.workspaceId, pluginId, input.setup!, { fromInstall: true });
-    // From a Job, under its context: its approved item is the owner's approval, and each item's procedure checks it as it does a call of the owner.
-    const { outcomes } = await runItemsAsOwner(context, pluginId, items.items, items.sha);
-    return { ...made, setup: { outcomes, waiting: items.waiting } };
-  }),
-);
+      const agents = picked.agents.map((agentName) => {
+        const agent = contents.agents.find((a) => a.name === agentName);
+        if (!agent) throw new ORPCError("BAD_REQUEST", message("plugins.install.noAgent", { name: agentName }));
+        return agent;
+      });
+      const name = packageName(entry.name);
+      const description = (entry.description ?? "").slice(0, MAX_DESCRIPTION);
+      let created: { tools: (typeof toolsTable.$inferSelect)[]; agentIds: string[] };
+      try {
+        created = await context.db.transaction(async (tx) => {
+          const workspaceId = context.access.workspaceId;
+          await tx.insert(pluginsTable).values({
+            id: pluginId,
+            ownerId: context.actorId,
+            workspaceId,
+            name: entry.name,
+            description,
+            marketplaceId: market.id,
+            entryName: entry.name,
+            url,
+            sha,
+            nativeRoot: nativeRoot ?? null,
+            nativeWanted: input.nativeInstall,
+            community,
+            layout: contents.layout,
+            components: componentsOf(contents),
+            definitions: contents.definitions,
+            notImported: contents.notImported,
+            ...{ contentDigest: scanned.digest, version: contents.version },
+          });
+          if (scanned.unscanned) await recordUnscanned(tx, context, pluginId, "install");
+          // The whole plugin was asked for, for its agents' CLI sessions.
+          if (input.nativeInstall)
+            await recordAudit(tx, {
+              workspaceId,
+              ownerId: context.actorId,
+              actor: { type: "user", userId: context.actorId },
+              action: "plugin.nativeWanted",
+              resource: { type: "plugin", id: pluginId },
+            });
+          // A native revision only from a person's call or an approved proposal item (`movesNativePin`).
+          await tx
+            .update(pluginsTable)
+            .set({
+              digest: await storePluginFiles(tx, pluginId, files),
+              // A page installs skills only: the native revision waits for its own review (`approveNative`).
+              ...(movesNativePin(context) && !context.pageAct ? await nativePin(tx, pluginId, nativeFiles, sha, scanned.digest) : {}),
+            })
+            .where(eq(pluginsTable.id, pluginId));
+          const packageId = chosen ? newId("skillpkg") : null;
+          if (chosen && packageId) {
+            const row = { id: packageId, ownerId: context.actorId, workspaceId, description, pluginId, community };
+            await tx.insert(skillPackages).values({ ...row, name: await skillPackageName(tx, workspaceId, name) });
+            await store(tx, null, packageId, chosen.files, chosen.skills);
+            await storeUpstream(tx, packageId, chosen.files);
+          }
+          const tools = [];
+          for (const server of servers) {
+            tools.push(await insertTool(tx, context.secrets, context.actorId, workspaceId, { ...server.fields, name: toolName(server.name) }));
+          }
+          const agentIds: string[] = [];
+          for (const agent of agents) {
+            const id = newId("agent");
+            // The agent file's `tools` and `model` aren't read: the harness decides them.
+            await tx.insert(agentsTable).values({
+              id,
+              ownerId: context.actorId,
+              workspaceId,
+              name: agentName(agent.name),
+              harnessId: harnessId!,
+              systemPrompt: agent.systemPrompt,
+              pluginId,
+              pluginComponent: agent.name,
+            });
+            if (packageId) await tx.insert(agentSkills).values({ agentId: id, packageId });
+            if (tools.length) await tx.insert(agentTools).values(tools.map((t) => ({ agentId: id, toolId: t.id })));
+            agentIds.push(id);
+          }
+          // What the setup would make, checked before anything is kept: a pick it can't make refuses the install.
+          if (setupPicked) await setupItems(tx, context.access.workspaceId, pluginId, input.setup!, { fromInstall: true });
+          await recordPluginLife(tx, context, "plugin.installed", pluginId, { skills: Number(!!packageId), tools: tools.length, agents: agentIds.length });
+          // A page's install (`pages/plugin-acts.ts`): its row, with its opener's manager role read here.
+          await context.pageAct?.(tx, pluginId);
+          return { tools, agentIds };
+        });
+      } catch (err) {
+        refusedInstall(err, name, entry.name);
+      }
+      for (const tool of created.tools) await refreshActions(context.db, context.secrets, context.tools, tool);
+      const made = { pluginId, toolIds: created.tools.map((t) => t.id), agentIds: created.agentIds };
+      if (!setupPicked) return { ...made, setup: undefined };
+      // Set up as `setUp` does, from the definitions the token covers: an item refused leaves the plugin installed, and Set up goes on from there.
+      const items = await setupItems(context.db, context.access.workspaceId, pluginId, input.setup!, { fromInstall: true });
+      // From a Job, under its context: its approved item is the owner's approval, and each item's procedure checks it as it does a call of the owner.
+      const { outcomes } = await runItemsAsOwner(context, pluginId, items.items, items.sha);
+      return { ...made, setup: { outcomes, waiting: items.waiting } };
+    }),
+  );
 
 type Named = { id: string; name: string };
 
@@ -591,7 +593,7 @@ const setupPreview = memberProcedure.input(SetupInput).handler(async ({ input, c
  * Sets up the definitions picked: the same items an approved proposal would make, made by the
  * owner, who is the person approving. Stops at the first refusal; the next run resumes.
  */
-const setUp = managerProcedure
+const setUp = permittedTo("plugins")
   // `runId`: the caller's conversation whose setup card sets up a drafted agent; it wakes once an agent is made.
   .input(
     SetupInput.extend({
@@ -647,7 +649,7 @@ const Expected = z.number().int().min(0).optional();
  * Puts a field of a plugin's agent or tool back to the plugin's value, through the element's own
  * update, so every check of an ordinary change applies (a tool sent back to another origin loses its headers).
  */
-const resetOverride = managerProcedure
+const resetOverride = permittedTo("plugins")
   .input(
     z.object({
       kind: z.enum(["tool", "trigger", "skill"]),
@@ -731,7 +733,7 @@ export const conflicts = memberProcedure
  * The owner's choice on a conflict: on Stem's merged value, accept or decline it; on one that is
  * theirs again, keep their value, take the plugin's, or hand it to Stem once more.
  */
-const resolveConflict = managerProcedure
+const resolveConflict = permittedTo("plugins")
   .use(notJob)
   .input(
     z.object({

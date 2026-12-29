@@ -597,6 +597,7 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
       "take_decisions": 0,
       "take_rows": 0,
       "team_members": 0,
+      "team_permissions": 0,
       "teams": 0,
       "tool_effects": 0,
       "tool_sign_in_agents": 0,

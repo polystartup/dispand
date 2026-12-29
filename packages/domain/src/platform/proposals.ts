@@ -2324,7 +2324,7 @@ export async function itemsView(
       db
         .select({ id: teams.id, name: teams.name })
         .from(teams)
-        .where(and(inArray(teams.id, w), eq(teams.workspaceId, workspaceId))),
+        .where(and(inArray(teams.id, w), eq(teams.workspaceId, workspaceId), isNull(teams.builtin))),
     (r) => ({ name: r.name }),
   );
   await found(

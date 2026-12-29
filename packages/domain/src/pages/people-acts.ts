@@ -1,5 +1,5 @@
 import { call, ORPCError } from "@orpc/server";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Tx } from "../db/client.ts";
 import { teams, user } from "../db/schema.ts";
@@ -38,7 +38,7 @@ export const teamsOverview: PageRead = {
       context.db
         .select({ id: teams.id, name: teams.name, description: teams.description })
         .from(teams)
-        .where(eq(teams.workspaceId, workspaceId))
+        .where(and(eq(teams.workspaceId, workspaceId), isNull(teams.builtin)))
         .orderBy(asc(sql`lower(${teams.name})`), asc(teams.id)),
       teamPeople(context.db, workspaceId),
       peopleNow(context),
@@ -91,7 +91,7 @@ async function teamNameOf(context: Parameters<PageAct["act"]>[0], teamId: string
   const [found] = await context.db
     .select({ name: teams.name })
     .from(teams)
-    .where(and(eq(teams.id, teamId), eq(teams.workspaceId, context.access.workspaceId)));
+    .where(and(eq(teams.id, teamId), eq(teams.workspaceId, context.access.workspaceId), isNull(teams.builtin)));
   return found ? { teamName: found.name } : {};
 }
 

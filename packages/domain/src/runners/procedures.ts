@@ -5,7 +5,7 @@ import { z } from "zod";
 import { runners as runnersTable, workspaces } from "../db/schema.ts";
 import type { Db } from "../db/client.ts";
 import type { Auth } from "../auth.ts";
-import { managerProcedure, memberProcedure, notJob } from "../rpc/context.ts";
+import { memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { newId } from "../ids.ts";
 import { isLoopback } from "../harnesses/model.ts";
 import { type RunnerHub, RunnerRequestFailed } from "./hub.ts";
@@ -38,20 +38,22 @@ function setupOf(context: { auth: Auth; commit?: string }) {
   return { pairCommand: runnerCommand(context, "pair"), image: runnerImage(context.commit), ref: context.commit ?? "main" };
 }
 
-const setup = managerProcedure.handler(({ context }) => setupOf(context));
+const setup = permittedTo("runners").handler(({ context }) => setupOf(context));
 
 const Code = z.string().trim().min(1).max(32);
 
 /** The machine a pairing code finds, for the approval page: pending, or already approved in this workspace (`runnerId`). */
-const pairing = managerProcedure.input(z.object({ code: Code })).handler(({ input, context }) => findPairing(context.db, input.code, context.access));
+const pairing = permittedTo("runners")
+  .input(z.object({ code: Code }))
+  .handler(({ input, context }) => findPairing(context.db, input.code, context.access));
 
 /** Approves the machine a pairing code finds into this workspace, as a runner named `name`. `enroll`: the approver's own subscription. */
-const approvePairingProcedure = managerProcedure
+const approvePairingProcedure = permittedTo("runners")
   .use(notJob)
   .input(z.object({ code: Code, name: Name, enroll: z.boolean().default(false) }))
   .handler(({ input, context }) => approvePairing(context.db, context.actorId, input, context.access));
 
-const refusePairingProcedure = managerProcedure
+const refusePairingProcedure = permittedTo("runners")
   .use(notJob)
   .input(z.object({ code: Code }))
   .handler(({ input, context }) => refusePairing(context.db, context.actorId, input.code, context.access));
@@ -132,62 +134,72 @@ async function requireRunner(context: { db: Db; access: { workspaceId: string } 
   return runner;
 }
 
-const update = managerProcedure.input(z.object({ runnerId: z.string(), name: Name })).handler(async ({ input, context }) => {
-  const [row] = await context.db
-    .update(runnersTable)
-    .set({ name: input.name })
-    .where(and(eq(runnersTable.id, input.runnerId), eq(runnersTable.workspaceId, context.access.workspaceId), isNull(runnersTable.revokedAt)))
-    .returning({ id: runnersTable.id });
-  if (!row) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
-});
+const update = permittedTo("runners")
+  .input(z.object({ runnerId: z.string(), name: Name }))
+  .handler(async ({ input, context }) => {
+    const [row] = await context.db
+      .update(runnersTable)
+      .set({ name: input.name })
+      .where(and(eq(runnersTable.id, input.runnerId), eq(runnersTable.workspaceId, context.access.workspaceId), isNull(runnersTable.revokedAt)))
+      .returning({ id: runnersTable.id });
+    if (!row) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
+  });
 
-const revoke = managerProcedure.input(z.object({ runnerId: z.string() })).handler(async ({ input, context }) => {
-  if (!(await revokeRunner(context.db, context.actorId, input.runnerId, context.access))) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
-  context.hub.disconnect(input.runnerId);
-  // Its open sessions can't come back: fail them rather than leave their runs waiting (in the runner's workspace, as all of this).
-  await context.engine.runnerRevoked(input.runnerId);
-});
+const revoke = permittedTo("runners")
+  .input(z.object({ runnerId: z.string() }))
+  .handler(async ({ input, context }) => {
+    if (!(await revokeRunner(context.db, context.actorId, input.runnerId, context.access))) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
+    context.hub.disconnect(input.runnerId);
+    // Its open sessions can't come back: fail them rather than leave their runs waiting (in the runner's workspace, as all of this).
+    await context.engine.runnerRevoked(input.runnerId);
+  });
 
-const refreshClis = managerProcedure.input(z.object({ runnerId: z.string() })).handler(async ({ input, context }) => {
-  const runner = await requireRunner(context, input.runnerId);
-  try {
-    const reply = await context.hub.refreshClis(runner.id, newId("req"));
-    if (reply.error) throw new ORPCError("CONFLICT", message("runners.cliRefreshFailed"));
-  } catch (error) {
-    if (!(error instanceof RunnerRequestFailed)) throw error;
-    throw new ORPCError("CONFLICT", message("runners.cliRefreshFailed"));
-  }
-});
+const refreshClis = permittedTo("runners")
+  .input(z.object({ runnerId: z.string() }))
+  .handler(async ({ input, context }) => {
+    const runner = await requireRunner(context, input.runnerId);
+    try {
+      const reply = await context.hub.refreshClis(runner.id, newId("req"));
+      if (reply.error) throw new ORPCError("CONFLICT", message("runners.cliRefreshFailed"));
+    } catch (error) {
+      if (!(error instanceof RunnerRequestFailed)) throw error;
+      throw new ORPCError("CONFLICT", message("runners.cliRefreshFailed"));
+    }
+  });
 
-const installUpdate = managerProcedure.input(z.object({ runnerId: z.string() })).handler(async ({ input, context }) => {
-  const runner = await requireRunner(context, input.runnerId);
-  // It writes nothing here: the hold is asked before the runner is.
-  await refuseHeld(context.db, eq(workspaces.id, context.access.workspaceId));
-  if (!(await context.hub.updates.request(runner.id))) throw new ORPCError("CONFLICT", message("runners.noUpdate"));
-});
+const installUpdate = permittedTo("runners")
+  .input(z.object({ runnerId: z.string() }))
+  .handler(async ({ input, context }) => {
+    const runner = await requireRunner(context, input.runnerId);
+    // It writes nothing here: the hold is asked before the runner is.
+    await refuseHeld(context.db, eq(workspaces.id, context.access.workspaceId));
+    if (!(await context.hub.updates.request(runner.id))) throw new ORPCError("CONFLICT", message("runners.noUpdate"));
+  });
 
 /** What is left of a stopping runner's wait. */
 const drainLeft = (until: Date) => Math.max(0, until.getTime() - Date.now());
 
 /** A manager stops waiting for a stopping runner: its turns are held now, each once its calls in flight have finished. */
-const stopWaiting = managerProcedure.input(z.object({ runnerId: z.string() })).handler(async ({ input, context }) => {
-  const runner = await requireRunner(context, input.runnerId);
-  const drain = await context.hub.draining(runner.id);
-  // Past its deadline the runner pauses its turns already: nothing left to cut short (`holdDrain` says so too).
-  if (!drain || !(await context.hub.holdDrain(runner.id))) throw new ORPCError("CONFLICT", message("runners.notDraining"));
-  // Who cut the wait short, and on which runner: nothing of the Jobs it waited for, not even how many (some may be private).
-  await recordAuditAfter(context.db, {
-    workspaceId: context.access.workspaceId,
-    ownerId: context.actorId,
-    actor: { type: "user", userId: context.actorId },
-    action: "workspace.runnerWaitStopped",
-    resource: { type: "workspace", id: context.access.workspaceId },
-    details: { runnerId: runner.id },
+const stopWaiting = permittedTo("runners")
+  .input(z.object({ runnerId: z.string() }))
+  .handler(async ({ input, context }) => {
+    const runner = await requireRunner(context, input.runnerId);
+    const drain = await context.hub.draining(runner.id);
+    // Past its deadline the runner pauses its turns already: nothing left to cut short (`holdDrain` says so too).
+    if (!drain || !(await context.hub.holdDrain(runner.id))) throw new ORPCError("CONFLICT", message("runners.notDraining"));
+    // Who cut the wait short, and on which runner: nothing of the Jobs it waited for, not even how many (some may be private).
+    await recordAuditAfter(context.db, {
+      workspaceId: context.access.workspaceId,
+      ownerId: context.actorId,
+      actor: { type: "user", userId: context.actorId },
+      action: "workspace.runnerWaitStopped",
+      resource: { type: "workspace", id: context.access.workspaceId },
+      details: { runnerId: runner.id },
+    });
   });
-});
 
 /** The share of a window of the runner's own login at which work nobody waits for stops (`spending/plan-holds.ts`): a manager's, never a Job's. */
-const setPlanLimit = managerProcedure
+const setPlanLimit = permittedTo("budgets")
   .use(notJob)
   .input(RunnerPlanLimitInput)
   .handler(async ({ input, context }) => {

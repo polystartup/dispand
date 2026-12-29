@@ -1,4 +1,5 @@
 import { expect } from "vitest";
+import { PERMISSIONS } from "../db/schema.ts";
 import { type Message, SayError } from "../messages/index.ts";
 import { type MemoryArchive, memoryArchive } from "./entries.ts";
 import { type ArchiveModel, type InstallKind, LATER_KINDS, type LaterKind, recordsEntry, SETUP_KINDS, type SetupKind } from "./format.ts";
@@ -211,8 +212,38 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
   ],
   invitations: [{ id: "in1", email: "eve@example.com", role: "member", inviterId: "p1", expiresAt: T(9), fromPage: true }],
   teams: [
-    { id: "tm1", name: "Finance", description: "Who pays", memberIds: ["p1", "p2"], createdAt: T(1), updatedAt: T(2) },
-    { id: "tm2", name: "Support", description: null, memberIds: [], createdAt: T(2), updatedAt: T(2) },
+    {
+      id: "tm3",
+      name: "Admins",
+      description: null,
+      builtin: "admins",
+      permissions: [],
+      memberIds: [],
+      createdAt: "2026-03-01T07:00:00.000Z",
+      updatedAt: T(1),
+    },
+    {
+      id: "tm4",
+      name: "Managers",
+      description: null,
+      builtin: "managers",
+      permissions: PERMISSIONS.toSorted(),
+      memberIds: [],
+      createdAt: "2026-03-01T07:00:01.000Z",
+      updatedAt: T(1),
+    },
+    {
+      id: "tm5",
+      name: "Members",
+      description: null,
+      builtin: "members",
+      permissions: [],
+      memberIds: [],
+      createdAt: "2026-03-01T07:00:02.000Z",
+      updatedAt: T(1),
+    },
+    { id: "tm1", name: "Finance", description: "Who pays", builtin: null, permissions: [], memberIds: ["p1", "p2"], createdAt: T(1), updatedAt: T(2) },
+    { id: "tm2", name: "Support", description: null, builtin: null, permissions: [], memberIds: [], createdAt: T(2), updatedAt: T(2) },
   ],
   runners: [
     {

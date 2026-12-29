@@ -186,7 +186,14 @@ export const workspaceMembers = pgTable(
   (t) => [primaryKey({ columns: [t.workspaceId, t.userId] }), oneOf(t.role, WORKSPACE_ROLES)],
 );
 
-/** A workspace team: a named list of the workspace's people, which gives no right by itself (`workspace/teams.ts`). */
+/**
+ * The teams every workspace has (`workspace/permissions.ts`): Admins, who hold every permission (the organization's owner
+ * read from their role, others its `team_members`), and Managers and Members, whose people are the workspace role's.
+ */
+export const BUILTIN_TEAMS = ["admins", "managers", "members"] as const;
+export type BuiltinTeam = (typeof BUILTIN_TEAMS)[number];
+
+/** A workspace team: a named list of the workspace's people, which gives the permissions it holds (`team_permissions`). */
 export const teams = pgTable(
   "teams",
   {
@@ -196,10 +203,31 @@ export const teams = pgTable(
       .references(() => workspaces.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
     description: text("description"),
+    builtin: text("builtin", { enum: BUILTIN_TEAMS }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [uniqueIndex("teams_workspace_name_idx").on(t.workspaceId, sql`lower(${t.name})`)],
+  (t) => [
+    uniqueIndex("teams_workspace_name_idx").on(t.workspaceId, sql`lower(${t.name})`),
+    uniqueIndex("teams_workspace_builtin_idx").on(t.workspaceId, t.builtin),
+    oneOf(t.builtin, BUILTIN_TEAMS),
+  ],
+);
+
+/** What a team's people may do in its workspace beyond the floor every member has (`workspace/permissions.ts`). */
+export const PERMISSIONS = ["people", "teams", "audit", "budgets", "settings", "tools", "plugins", "runners", "harnesses", "oversee"] as const;
+export type Permission = (typeof PERMISSIONS)[number];
+
+/** The permissions each team holds; Admins hold them all in code, with no rows. */
+export const teamPermissions = pgTable(
+  "team_permissions",
+  {
+    teamId: text("team_id")
+      .notNull()
+      .references(() => teams.id, { onDelete: "cascade" }),
+    permission: text("permission", { enum: PERMISSIONS }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.teamId, t.permission] }), oneOf(t.permission, PERMISSIONS)],
 );
 
 /** Who is in a team. No key to `workspace_members`: the organization's owner may have no row there, so what ends a person's access ends these too (`leaveTeams`). */

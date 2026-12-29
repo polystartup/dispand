@@ -100,7 +100,7 @@ async function kept(at: Owner) {
   const [proposal] = await at.db.select().from(proposals).where(eq(proposals.plugin, "Acme Law"));
   const [step] = await at.db.select().from(setupSteps).where(isNotNull(setupSteps.manager));
   return {
-    teams: (await at.db.select().from(teams)).map(({ id: _id, workspaceId: _w, ...t }) => t),
+    teams: (await at.db.select().from(teams).orderBy(asc(teams.createdAt), asc(teams.name))).map(({ id: _id, workspaceId: _w, ...t }) => t),
     members,
     cases: saved.map(({ title, note, createdAt, contentUntil, input }) => ({
       ...{ title, note, createdAt, contentUntil, by: creator?.email, kind: input.kind },
@@ -232,10 +232,41 @@ test("someone who isn't in the workspace is in none of its teams, whatever the f
     at,
     await fixture((given) => {
       Object.assign(given.people[1]!, { role: null, organizationRole: null });
-      for (const team of given.teams) team.memberIds = ["p1", "p2"];
+      // Nobody is in a built-in team by name.
+      for (const team of given.teams) if (team.builtin === null) team.memberIds = ["p1", "p2"];
     }),
   );
   expect(new Set((await at.db.select().from(db.teamMembers)).map((m) => m.userId))).toEqual(new Set([at.ownerId]));
+});
+
+test("a file from before the built-in teams adds none, and one with them keeps theirs and what each team holds", async () => {
+  const builtins = async (at: Owner) =>
+    (
+      await at.db
+        .select({ name: db.teams.name, builtin: db.teams.builtin, permission: db.teamPermissions.permission })
+        .from(db.teams)
+        .leftJoin(db.teamPermissions, eq(db.teamPermissions.teamId, db.teams.id))
+        .orderBy(asc(db.teams.name), asc(db.teamPermissions.permission))
+    ).map((t) => `${t.name} ${t.builtin} ${t.permission}`);
+  const older = await setUp();
+  await load(
+    older,
+    await fixture((given) => {
+      given.teams = given.teams.filter((t) => t.builtin === null);
+      for (const t of given.teams as Partial<(typeof given.teams)[number]>[]) {
+        delete t.builtin;
+        delete t.permissions;
+      }
+    }),
+  );
+  expect(await builtins(older)).toEqual(["Finance null null", "Support null null"]);
+  const now = await setUp();
+  await load(now, await fixture());
+  expect(await builtins(now)).toEqual([
+    ...["Admins admins null", "Finance null null"],
+    ...db.PERMISSIONS.toSorted().map((p) => `Managers managers ${p}`),
+    ...["Members members null", "Support null null"],
+  ]);
 });
 
 type Links = (Setup & History)["accounts"];
