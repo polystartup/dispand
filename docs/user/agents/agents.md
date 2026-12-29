@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-An agent is a system prompt on a harness, plus the tools, skills, tables and permissions it works with. Any member can create agents, and edit those open to the workspace. Only a manager can change an agent's native plugins and spending limits.
+An agent is a system prompt on a harness, plus the tools, skills, tables and permissions it works with. Any member can create agents, and edit those open to the workspace. Only someone who holds **Install plugins** can change an agent's native plugins, and **Set budgets and limits** its spending limits. See [Teams and permissions](../workspace/people.md#teams-and-permissions).
 
 You need a harness first. See [Harnesses](harnesses.md). Without one, the empty **Agents** page offers **Add a harness first**, which opens **Harnesses**, and the **New agent** page says **Add a harness first** with a **Go to harnesses** button.
 
@@ -89,7 +89,7 @@ A CLI session gets at most 50 skills and 20 runner tools. If the agent has more,
 
 ### Native plugins and remembered CLI permissions
 
-**Native plugins** lists the plugins installed from a marketplace. In a container runner, this agent's conversations run each plugin you tick whole, its hooks and servers included, inside their sandbox. Managers tick them; members read the list.
+**Native plugins** lists the plugins installed from a marketplace. In a container runner, this agent's conversations run each plugin you tick whole, its hooks and servers included, inside their sandbox. People who hold **Install plugins** tick them; everyone else reads the list.
 
 **Remembered CLI permissions** lists the **Allow** and **Deny** rules saved when someone chose "Remember this for this and all future runs" on an approval. **Remove** a rule and it stops applying when the agent starts its next session.
 
@@ -104,7 +104,7 @@ Then choose **All tables** or **Only these tables** (up to 100). A table only ma
 
 ### Spending
 
-The agent's budget and its limit per Job, or the workspace default. Managers change them here with **Apply spending limits**; members read them. On Stem's page, managers also get **Edit in Spending**, which opens the **Spending** page. See [Budgets and spending](../automate/budgets.md).
+The agent's budget and its limit per Job, or the workspace default. People who hold **Set budgets and limits** change them here with **Apply spending limits**; everyone else reads them. On Stem's page, they also get **Edit in Spending**, which opens the **Spending** page. See [Budgets and spending](../automate/budgets.md).
 
 ### Learns
 
@@ -147,7 +147,7 @@ The copy is a new [private agent](#private-agents) of yours. The original stays 
 - the original's instructions, model, skills, tools, rights and permissions as they are saved: an action that asks before use still asks, and one that is off stays off;
 - none of the original's [memory](memory.md), nor the commands you allowed it on your computer for good: it starts remembering nothing, and asks again;
 - the workspace's shared accounts, and your own private ones. It asks you before it first uses a private account, even if you allowed the original. See [Agents allowed to use it](../tools/tools.md#agents-allowed-to-use-it);
-- no budget or limit per Job of its own: it counts against the workspace's budget and takes the workspace's limit per Job. Managers can set its own.
+- no budget or limit per Job of its own: it counts against the workspace's budget and takes the workspace's limit per Job. People who hold **Set budgets and limits** can set its own.
 
 It runs as any new agent of yours does, never on the subscription of the original's owner. If a plugin brought the original, the copy's instructions are the plugin's followed by the original's additional instructions, and the plugin's updates don't change the copy.
 
@@ -178,7 +178,7 @@ Opening an agent gives nobody your private accounts, and gives the agent none it
 
 People who manage the workspace see other people's private agents under the list of **Agents**, each as "Private, {person}'s" with what it cost this month, its budget and its limit per Job, and **Delete**. They can't open one, and nothing else tells them its name, instructions or Jobs. **Delete** asks "Delete {person}'s private agent?": its triggers, its memory and its budget go with it, its Jobs still going stop, and this can't be undone. **Spending** counts it as "Private agent", where managers can set its budget and its limit per Job. In **Usage**, its calls are under "Private agent", without its harness or model. If its model has no list price, **Model prices** lists that model under its harness, so that managers can price it. Members aren't told that it exists: in **Usage**, its calls are under "Other".
 
-A limit pauses a private agent's Jobs as any agent's. The item in the Inbox goes to its owner, not to the managers, who aren't told which Jobs paused, how much waits, nor since when. The owner can stop those Jobs, but only a manager raises the limit. In **Spending** on the agent's page, the owner reads each limit and who set it.
+A limit pauses a private agent's Jobs as any agent's. The item in the Inbox goes to its owner, not to the managers, who aren't told which Jobs paused, how much waits, nor since when. The owner can stop those Jobs, but only someone who holds **Set budgets and limits** raises the limit. In **Spending** on the agent's page, the owner reads each limit and who set it.
 
 When its owner leaves the workspace, a private agent stops and stays, until the owner is back or a manager deletes it.
 

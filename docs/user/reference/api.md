@@ -24,10 +24,10 @@ A member or a manager makes a token for themselves: open the account menu, then 
 | --- | --- | --- |
 | `jobs` | Jobs: their status, times and outputs | Members and managers |
 | `rows` | Tables and their rows | Members and managers |
-| `audit` | The Audit, and its counts per day | Managers |
-| `usage` | The workspace's usage | Managers |
+| `audit` | The Audit, and its counts per day | Who holds **Read the Audit** |
+| `usage` | The workspace's usage | Who holds **Set budgets and limits** |
 
-If you stop being a manager, a token's `audit` and `usage` calls are refused from then on.
+If you lose **Read the Audit**, a token's `audit` calls are refused from then on, and its `usage` calls once you lose **Set budgets and limits**.
 
 :::danger
 Whoever holds the token reads as you. Keep it in a secret store, never in code or a URL, and revoke it if it leaks.
@@ -158,7 +158,7 @@ An error's body is `{"error": "<code>"}`:
 | --- | --- | --- |
 | `400` | `bad_request` | A parameter is wrong. `message` says which. |
 | `401` | `unauthorized` | There is no token, or it is wrong, ended or revoked, or its person can no longer use the workspace. |
-| `403` | `forbidden` | The token doesn't have the group, its person isn't a manager any more, or the organization can't be used right now. |
+| `403` | `forbidden` | The token doesn't have the group, its person no longer holds the permission the group takes, or the organization can't be used right now. |
 | `404` | `not_found` | There is no such call, or nothing by that id that the token may read. |
 | `429` | `too_many_requests` | The token is past its limit. |
 | `500` | `internal_server_error` | Dispand failed. Try again later. |
