@@ -16,6 +16,8 @@ async function open(page: Page) {
 test("an agent saved with a harness tag matches that harness, and both modes pass axe", async ({ page }) => {
   const { scout, harnessId } = await open(page);
   const model = page.getByRole("region", { name: "Model" });
+  // The section comes with the agent's data, after hydration: axe finds nothing to read before it.
+  await expect(model).toBeVisible();
   expect(await axeViolations(page, "section[aria-labelledby=agent-model]")).toEqual([]);
   await page.getByRole("button", { name: "Match tags" }).click();
   await expect(page.getByText("Select a tag to find matching models.")).toBeVisible();
