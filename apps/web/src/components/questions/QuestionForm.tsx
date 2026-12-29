@@ -543,7 +543,10 @@ function TrialNote({ id }: { id: string }) {
   );
 }
 
-/** A call's input under a closed disclosure, measured once opened: what is approved stays one click away. */
+/**
+ * A call's input under a closed disclosure, measured once opened: what is approved stays one click away. The card's summary
+ * shows every value of it, so a group of Approvals doesn't wait for it to be read (no edge).
+ */
 function ExactCall({ label, children }: { label: string; children: string }) {
   const { t } = useTranslation("questions");
   const [open, setOpen] = useState(false);
@@ -552,7 +555,9 @@ function ExactCall({ label, children }: { label: string; children: string }) {
       <summary className="cursor-pointer text-muted">{label}</summary>
       {open && (
         <div className="mt-2">
-          <ToolInput label={t("toolInput")}>{children}</ToolInput>
+          <ToolInput label={t("toolInput")} edge={false}>
+            {children}
+          </ToolInput>
         </div>
       )}
     </details>
@@ -560,7 +565,7 @@ function ExactCall({ label, children }: { label: string; children: string }) {
 }
 
 /** A call's input. When it is longer than its box, the box takes keyboard focus so it can be scrolled and read without a mouse. */
-function ToolInput({ label, children }: { label: string; children: string }) {
+function ToolInput({ label, children, edge = true }: { label: string; children: string; edge?: boolean }) {
   const ref = useRef<HTMLPreElement>(null);
   const [overflows, setOverflows] = useState(false);
   useEffect(() => {
@@ -583,7 +588,7 @@ function ToolInput({ label, children }: { label: string; children: string }) {
     >
       {children}
       {/* Its end, for a group of Approvals to know it was scrolled to (`ApprovalGroup`): over the last line, so it takes no room. */}
-      <span aria-hidden data-edge className="-mt-px block h-px" />
+      {edge && <span aria-hidden data-edge className="-mt-px block h-px" />}
     </pre>
   );
 }

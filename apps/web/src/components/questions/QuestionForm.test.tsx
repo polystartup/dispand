@@ -459,6 +459,8 @@ test("a card with the server's summary leaves out the action's description and f
   expect(screen.queryByLabelText("Tool input")).toBeNull();
   await userEvent.click(screen.getByText("Show the exact call"));
   expect(screen.getByLabelText("Tool input").textContent).toContain(head);
+  // Opened or not, a group of Approvals doesn't wait for it to be read: it adds no edge (`ApprovalGroup`).
+  expect(screen.getByLabelText("Tool input").querySelector("[data-edge]")).toBeNull();
   // A value the summary doesn't show keeps the call in view.
   const extra = { ...payload, input: { ...input, note: "and delete the branch" } };
   rerender(<QuestionForm question={{ payload: extra, about, merge }} onAnswer={vi.fn()} />);
