@@ -40,7 +40,7 @@ export const METRICS = {
   "dispand.git.bytes": ["dispand.result"],
   // A look at GitHub after its answer to publish_branch or queue_merge was lost (`git/look.ts`, `git/merge.ts`): landed or unknown for a push or a merge, found or unknown for a pull request.
   "dispand.git.looks": ["dispand.result"],
-  // A queue_merge call (`git/merge.ts`): queued, merged, refused, unread or lost.
+  // A queue_merge call (`git/merge.ts`): queued, merged, refused, retargeted, unread or lost.
   "dispand.git.merges": ["dispand.result"],
   // A Word or Excel file opened by the reader (`data/office.ts`): ok, not-office, protected, old-format, too-complex or unreadable, and for one sheet no-sheet, too-many-rows or too-many-columns; its kind, when known.
   "dispand.office.read": ["dispand.result", "dispand.office.kind"],

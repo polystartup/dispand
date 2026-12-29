@@ -27,6 +27,10 @@ async function githubGraphql() {
     queued: false,
     queue: true,
     below: 0,
+    /** Fork pull requests from a branch named as the base, past the first page. */
+    forks: 0,
+    /** Where GitHub's answer to the write says it went. */
+    wentTo: "main",
     unresolved: 0,
     contexts: [{ __typename: "CheckRun", status: "COMPLETED", conclusion: "SUCCESS", isRequired: true }] as unknown[],
   };
@@ -53,10 +57,10 @@ async function githubGraphql() {
         }
         if (query.includes("enqueuePullRequest")) {
           pr.queued = true;
-          return json({ data: { enqueuePullRequest: { mergeQueueEntry: { id: "mqe" } } } });
+          return json({ data: { enqueuePullRequest: { mergeQueueEntry: { pullRequest: { baseRefName: pr.wentTo } } } } });
         }
         pr.state = "MERGED";
-        return json({ data: { mergePullRequest: { pullRequest: { state: "MERGED" } } } });
+        return json({ data: { mergePullRequest: { pullRequest: { baseRefName: pr.wentTo } } } });
       }
       json({
         data: {
@@ -65,7 +69,10 @@ async function githubGraphql() {
             mergeCommitAllowed: true,
             rebaseMergeAllowed: false,
             mergeQueue: pr.queue ? { id: "mq" } : null,
-            below: { nodes: [{ isCrossRepository: true }, ...Array.from({ length: pr.below }, () => ({ isCrossRepository: false }))] },
+            below: {
+              totalCount: 1 + pr.below + pr.forks,
+              nodes: [{ isCrossRepository: true }, ...Array.from({ length: pr.below }, () => ({ isCrossRepository: false }))],
+            },
             pullRequest: {
               id: "PR_7",
               title: "Fix the login",
@@ -207,6 +214,10 @@ test("queue_merge merges only a pull request from a branch its agent published, 
   s.api.pr.below = 1;
   await refused(ARGS, "merge that one first");
   s.api.pr.below = 0;
+  // More of them than one read shows: one of this repository's may be among the rest.
+  s.api.pr.forks = 30;
+  await refused(ARGS, "merge that one first");
+  s.api.pr.forks = 0;
 
   // Queued with the head pinned, by the tool's token; recorded as any call that changes something.
   expect(await s.merge(ARGS)).toMatchObject({ ok: true, result: { isError: false, text: expect.stringContaining("Added #7 to main's merge queue") } });
@@ -214,7 +225,7 @@ test("queue_merge merges only a pull request from a branch its agent published, 
     { query: expect.stringContaining("enqueuePullRequest"), variables: { id: "PR_7", head: HEAD }, authorization: "Bearer ghp_secret123" },
   ]);
   // Refused calls are recorded failed, before anything is sent.
-  expect((await s.effects()).sort()).toEqual([...Array<string>(11).fill("failed"), "done"].sort());
+  expect((await s.effects()).sort()).toEqual([...Array<string>(12).fill("failed"), "done"].sort());
   // Asked again once queued: nothing is sent twice.
   expect(await s.merge(ARGS)).toMatchObject({ ok: true, result: { isError: false } });
   expect(s.api.writes).toHaveLength(1);
@@ -245,6 +256,12 @@ test("a lost answer to queue_merge is settled only by GitHub showing it queued a
   Object.assign(s.api.lose, { next: true, takes: true });
   expect(await s.merge(ARGS)).toMatchObject({ result: { isError: false, text: expect.stringContaining("Added #7") } });
   expect(await s.effects()).toEqual(["done"]);
+
+  // Retargeted between the read and the write: said, never reported as the approved merge.
+  const r = await setup();
+  await r.published();
+  r.api.pr.wentTo = "release";
+  expect(await r.merge(ARGS)).toMatchObject({ result: { isError: true, text: expect.stringContaining("into release, not main") } });
 
   const t = await setup();
   await t.published();

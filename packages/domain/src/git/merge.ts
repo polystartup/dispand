@@ -64,7 +64,7 @@ const QUERY = `query($owner: String!, $name: String!, $number: Int!, $head: GitO
   repository(owner: $owner, name: $name) {
     squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed
     mergeQueue(branch: $base) { id }
-    below: pullRequests(headRefName: $base, states: OPEN, first: 20) { nodes { isCrossRepository } }
+    below: pullRequests(headRefName: $base, states: OPEN, first: 20) { totalCount nodes { isCrossRepository } }
     pullRequest(number: $number) {
       id title url state isDraft headRefName headRefOid baseRefName isCrossRepository mergeStateStatus
       mergeQueueEntry { id }
@@ -84,7 +84,7 @@ type Answer = {
   mergeCommitAllowed: boolean;
   rebaseMergeAllowed: boolean;
   mergeQueue: { id: string } | null;
-  below: { nodes: { isCrossRepository: boolean }[] };
+  below: { totalCount: number; nodes: { isCrossRepository: boolean }[] };
   pullRequest: {
     id: string;
     title: string;
@@ -180,8 +180,8 @@ export async function readPull(api: string, token: string, call: MergeCall, sign
     way: r.mergeQueue ? "queue" : r.squashMergeAllowed ? "squash" : r.mergeCommitAllowed ? "merge" : r.rebaseMergeAllowed ? "rebase" : null,
     unresolved: pr.reviewThreads.totalCount > pr.reviewThreads.nodes.length ? null : pr.reviewThreads.nodes.filter((t) => !t.isResolved).length,
     checks: !contexts ? { passed: 0, failed: 0, pending: 0 } : contexts.totalCount > contexts.nodes.length ? null : countChecks(contexts.nodes),
-    // From this repository's own branch: a fork's branch of the same name isn't below it.
-    stacked: r.below.nodes.some((p) => !p.isCrossRepository),
+    // From this repository's own branch: a fork's branch of the same name isn't below it. More than one read shows counts as below.
+    stacked: r.below.totalCount > r.below.nodes.length || r.below.nodes.some((p) => !p.isCrossRepository),
   };
 }
 
@@ -232,9 +232,9 @@ const REFUSED: Record<Condition, (call: MergeCall, pull: PullState) => string> =
   below: (c, p) => `#${c.pullRequest} builds on another open pull request's branch, ${p.base}: merge that one first.`,
 };
 
-const ENQUEUE = `mutation($id: ID!, $head: GitObjectID!) { enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head }) { mergeQueueEntry { id } } }`;
+const ENQUEUE = `mutation($id: ID!, $head: GitObjectID!) { enqueuePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head }) { mergeQueueEntry { pullRequest { baseRefName } } } }`;
 const MERGE = `mutation($id: ID!, $head: GitObjectID!, $method: PullRequestMergeMethod!, $subject: String!) {
-  mergePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head, mergeMethod: $method, commitHeadline: $subject }) { pullRequest { state } }
+  mergePullRequest(input: { pullRequestId: $id, expectedHeadOid: $head, mergeMethod: $method, commitHeadline: $subject }) { pullRequest { baseRefName } }
 }`;
 
 const done = (call: MergeCall, pull: Pick<PullState, "url" | "base">, way: "queued" | "merged"): ToolResult => ({
@@ -277,7 +277,20 @@ export async function queueMerge(
         );
   const way = pull.way === "queue" ? "queued" : "merged";
   if (sent !== "lost" && "error" in sent) return (counted("refused"), refusal(`GitHub didn't merge #${call.pullRequest}: ${sent.error}`));
-  if (sent !== "lost") return (counted(way), done(call, pull, way));
+  if (sent !== "lost") {
+    // Its base in GitHub's answer: one retargeted between the read and the write is said, never reported as the approved merge.
+    const answered = sent.data as {
+      enqueuePullRequest?: { mergeQueueEntry?: { pullRequest?: { baseRefName?: string } } };
+      mergePullRequest?: { pullRequest?: { baseRefName?: string } };
+    };
+    const base = (answered.enqueuePullRequest?.mergeQueueEntry?.pullRequest ?? answered.mergePullRequest?.pullRequest)?.baseRefName;
+    if (base !== call.base)
+      return (
+        counted("retargeted"),
+        refusal(`GitHub ${way} #${call.pullRequest}, but into ${base ?? "a branch it didn't name"}, not ${call.base}: it was retargeted. Tell a person.`)
+      );
+    return (counted(way), done(call, pull, way));
+  }
   // Lost: only what GitHub shows at that head settles it (`look.ts`); anything else leaves the call uncertain.
   const seen = await readPull(deps.api, token, call, AbortSignal.timeout(LOOK_MS));
   const landed = typeof seen !== "string" && seen.head === call.head && seen.base === call.base && (seen.state === "MERGED" || seen.queued);
