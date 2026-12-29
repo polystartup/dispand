@@ -144,6 +144,8 @@ test("an archive with none of the setup's entries reads as a workspace without o
 
 const ids = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}${i + 1}`);
 /** For each kind: a record, a place whose id then names nothing (none for a kind that names nothing), and a value over a limit. */
+/** The setup kinds with no value under a limit (ids, words of the format's and times alone): the only ones without `over`. */
+const UNLIMITED: SetupKind[] = ["grants"];
 const HOSTILE: Record<SetupKind, { id: string; named?: [at: string, id: string, inMap?: string]; over?: [at: string, value: unknown, max: number] }> = {
   people: { id: "p1", over: ["email", "x".repeat(255), 254] },
   invitations: { id: "in1", named: ["inviterId", "p9"], over: ["email", "x".repeat(255), 254] },
@@ -170,7 +172,7 @@ const HOSTILE: Record<SetupKind, { id: string; named?: [at: string, id: string, 
     named: ["approvals.0.powers.startAgents.0", "tr9", "approvals[].powers.startAgents[]"],
     over: ["approvals.0.code", "x".repeat(200_001), 200_000],
   },
-  // Its values are ids and words of the format's: none has a limit.
+  // Its values are ids and words of the format's: none has a limit (`UNLIMITED`).
   grants: { id: "gr1", named: ["subject.personId", "p9"] },
   memories: { id: "me3", named: ["agentId", "ag9"], over: ["body", "x".repeat(8001), 8000] },
   settings: { id: "st1", named: ["releaseNotesById", "p9"], over: ["checkpoint", 100_001, 100_000] },
@@ -183,6 +185,7 @@ const HOSTILE: Record<SetupKind, { id: string; named?: [at: string, id: string, 
 test("in each kind, an id that names nothing, a value over its limit and a key the format doesn't have are each their own problem", async () => {
   for (const kind of SETUP_KINDS) {
     const { id, named, over } = HOSTILE[kind];
+    expect(over === undefined, kind).toBe(UNLIMITED.includes(kind));
     if (named)
       expect(await forged(kind, id, (r) => put(r, named[0], named[1])), kind).toContainEqual({
         key: "archive.noRecord",
