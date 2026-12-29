@@ -28,7 +28,7 @@ import { Checkpoint, checkpointOf, DEFAULT_CHECKPOINT } from "../engine/roots.ts
 import { filesLimitOf, MIB } from "../data/files.ts";
 import { memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { limitsOf } from "../spending/limits.ts";
-import { manages } from "./authorize.ts";
+import { can } from "./permissions.ts";
 import { auditedEverywhere } from "./organization.ts";
 import { createTeam, deleteTeam, teams, updateTeam } from "./teams.ts";
 
@@ -39,7 +39,7 @@ const checkpoint = memberProcedure.handler(async ({ context }) => ({ checkpoint:
  * Sets the checkpoint. Each root's next Job is counted against it as it is then: lowering it
  * pauses a root already past it at its next Job; raising it lets the roots going now go further.
  * A root already paused waits for its answer either way. A person sets it; a Job only as an item
- * whose approver (`approvedBy`) manages the workspace, read in the write's transaction, whoever else
+ * whose approver (`approvedBy`) sets budgets, read in the write's transaction, whoever else
  * stands behind the Job; with `before`, the checkpoint the item changes it from: it applies only
  * while the checkpoint still is that, compared in the write's transaction. A change leaves its Audit
  * row; the same checkpoint again, none.
@@ -57,7 +57,7 @@ const setCheckpoint = permittedTo("budgets")
       const [row] = await tx.select({ now: workspaceSettings.checkpoint }).from(workspaceSettings).where(own).for("update");
       const { now } = row!;
       // Read once the row is held, so a role lost while it waited refuses it; the refusal undoes the row made.
-      if (context.job && !(await manages(tx, workspaceId, context.approvedBy))) throw new ORPCError("FORBIDDEN", message("workspace.approverOnly"));
+      if (context.job && !(await can(tx, workspaceId, context.approvedBy, "budgets"))) throw new ORPCError("FORBIDDEN", message("workspace.approverOnly"));
       if (before !== undefined && now !== before) throw new ORPCError("CONFLICT", message("workspace.checkpointMoved", { checkpoint: now }));
       if (now === checkpoint) return;
       await tx.update(workspaceSettings).set({ checkpoint }).where(own);

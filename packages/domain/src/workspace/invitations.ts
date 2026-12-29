@@ -28,6 +28,7 @@ import { asManager, requireManager, Scope } from "./people.ts";
 import { base, type InitialContext, notJob, orgOwnerProcedure, signedInProcedure } from "../rpc/context.ts";
 import { PersonName } from "../text.ts";
 import { authorize, authorizeOrganization } from "./authorize.ts";
+import { can, mayGive } from "./permissions.ts";
 import { shareHolds } from "./hold.ts";
 import { type Moved, movingFiles } from "../imports/held.ts";
 import { refuseHeld, refuseOrganization } from "./gate.ts";
@@ -100,9 +101,10 @@ export const invite = signedInProcedure
   .use(notJob)
   .input(Scope.extend(Invited.shape))
   .handler(({ context, input }) =>
-    asManager(context.db, context.ownerId, input, async () => {
+    asManager(context.db, context.ownerId, input, "people", async () => {
       const made = await context.db.transaction(async (tx) => {
-        await requireManager(tx, context.ownerId, input);
+        await requireManager(tx, context.ownerId, input, "people");
+        if (!(await mayGive(tx, input.workspaceId, context.ownerId, input.role))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
         const id = newId("inv");
         const token = randomBytes(32).toString("base64url");
         // `invited: null`: reissued alone, the workspace leaves the invitation to several it was part of.
@@ -211,7 +213,7 @@ export const invitations = signedInProcedure
   .use(notJob)
   .input(Scope)
   .handler(({ context, input }) =>
-    asManager(context.db, context.ownerId, input, () =>
+    asManager(context.db, context.ownerId, input, "people", () =>
       context.db
         .select({ id: workspaceInvitations.id, email: workspaceInvitations.email, role: workspaceInvitations.role, expiresAt: workspaceInvitations.expiresAt })
         .from(workspaceInvitations)
@@ -225,9 +227,9 @@ export const revokeInvitation = signedInProcedure
   .use(notJob)
   .input(Scope.extend({ id: z.string().min(1) }))
   .handler(({ context, input }) =>
-    asManager(context.db, context.ownerId, input, () =>
+    asManager(context.db, context.ownerId, input, "people", () =>
       context.db.transaction(async (tx) => {
-        await requireManager(tx, context.ownerId, input);
+        await requireManager(tx, context.ownerId, input, "people");
         const [row] = await tx
           .delete(workspaceInvitations)
           .where(and(eq(workspaceInvitations.id, input.id), eq(workspaceInvitations.workspaceId, input.workspaceId)))
@@ -278,9 +280,14 @@ function authority(db: Db | Tx, inviterId: string, part: Part, several: boolean)
   return several ? authorizeOrganization(db, inviterId, part.organizationId) : authorize(db, inviterId, part.organizationId, part.workspaceId);
 }
 
-/** Whether the inviter may still grant the invitation (`authority`): as the workspace's manager or the organization's owner. */
-async function mayGrant(db: Db | Tx, inviterId: string, part: Part, several: boolean) {
-  return ["owner", "manager"].includes((await authority(db, inviterId, part, several)) ?? "");
+/**
+ * Whether the inviter may still grant the invitation (`authority`): the organization's owner, or, for one workspace, someone who
+ * invites people there and may give its role (`mayGive`).
+ */
+async function mayGrant(db: Db | Tx, inviterId: string, part: Part, several: boolean, role: "manager" | "member" | "reader") {
+  const held = await authority(db, inviterId, part, several);
+  if (held === "owner" || several) return held === "owner";
+  return (await can(db, part.workspaceId, inviterId, "people", held)) && (await mayGive(db, part.workspaceId, inviterId, role));
 }
 
 /**
@@ -399,7 +406,7 @@ export const invitation = signedInProcedure
     const rows = await eachPart(context.db, parts, input.token, (db) => addressOf(db, context.ownerId), context.ownerId);
     const [row] = rows;
     // Before the refusal: an invitation its inviter may no longer grant says nothing of the organization.
-    const may = await inScope({ userId: context.ownerId, ...parts[0]! }, () => mayGrant(context.db, row.inviterId, parts[0]!, row.invited !== null));
+    const may = await inScope({ userId: context.ownerId, ...parts[0]! }, () => mayGrant(context.db, row.inviterId, parts[0]!, row.invited !== null, row.role));
     if (!may) throw missing();
     refusedFor(context, row.organizationId);
     return summary(context.db, rows, parts, context.ownerId);
@@ -515,7 +522,7 @@ export const acceptInvitation = signedInProcedure
             parts,
             ofToken(input.token, addressOf(tx, context.ownerId)),
             async (inviterId) => {
-              if (!(await mayGrant(tx, inviterId, parts[0]!, row.invited !== null))) throw missing();
+              if (!(await mayGrant(tx, inviterId, parts[0]!, row.invited !== null, row.role))) throw missing();
               refusedFor(context, parts[0]!.organizationId);
             },
           ),

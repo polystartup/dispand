@@ -9,7 +9,7 @@ import { message } from "../messages/index.ts";
 import { meter } from "../telemetry/index.ts";
 import type { PassesCheck } from "../triggers/model.ts";
 import { CHECK_CAPPED, MAX_CHECK_RUNS, MORE_TRIES } from "../jobs/check-proof.ts";
-import { manages } from "../workspace/authorize.ts";
+import { can } from "../workspace/permissions.ts";
 import { addresseeOf } from "./addressee.ts";
 import { EngineError } from "./errors.ts";
 import { recordInteraction } from "./interactions.ts";
@@ -58,7 +58,7 @@ export async function askAtEnd(
   check: JobCheckProof,
   { used, limitMicros, more = true, capped = false }: { used: number; limitMicros: number | null; more?: boolean; capped?: boolean },
 ): Promise<QuestionRow> {
-  // Its person, or past them only someone who manages the workspace: who may decide (`settleTries`).
+  // Its person, or past them only someone who sets budgets: who may decide (`settleTries`).
   const addresseeId = await addresseeOf(tx, runId, { decides: true });
   const [run] = await tx.select({ agent: agents.name }).from(runs).leftJoin(agents, eq(agents.id, runs.agentId)).where(eq(runs.id, runId));
   const agent = run?.agent ?? "The agent";
@@ -126,8 +126,8 @@ export async function settleTries(tx: Tx, q: QuestionRow, answer: Answer, by: An
     .where(eq(runs.id, q.runId));
   const check = run?.proof?.find((p): p is JobCheckProof => p.kind === "check" && p.asking === q.id);
   if (!run || !check) return false;
-  // The Job's person, or who manages its workspace now (its role read here): holding the Question isn't enough.
-  if (by?.type !== "user" || ((await addresseeOf(tx, q.runId, { decides: true })) !== by.userId && !(await manages(tx, run.workspaceId, by.userId))))
+  // The Job's person, or who sets budgets in its workspace now (read here): holding the Question isn't enough.
+  if (by?.type !== "user" || ((await addresseeOf(tx, q.runId, { decides: true })) !== by.userId && !(await can(tx, run.workspaceId, by.userId, "budgets"))))
     throw new EngineError("FORBIDDEN", message("questions.answer.jobPersonOnly"));
   const said = answer.kind === "choice" ? answer.answers[q.payload.questions[0]!.question] : undefined;
   const label = Array.isArray(said) ? said[0] : said;

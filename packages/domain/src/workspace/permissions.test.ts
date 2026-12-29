@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { PERMISSIONS, teamMembers, teamPermissions, teams, workspaceMembers } from "../db/schema.ts";
 import { ownerContext, personContext } from "../runners/test-support.ts";
-import { addBuiltinTeams, can, isAdmin } from "./permissions.ts";
+import { addBuiltinTeams, can, isAdmin, mayGive } from "./permissions.ts";
 
 // Who holds which permission: the organization's owner and Admins all of them, Managers and Members what their built-in
 // team holds (today's rights at first), anyone what their own teams hold, a Read-only person nothing.
@@ -73,4 +73,30 @@ test("permissions › a team gives what it holds, Managers and Members by role; 
   await s.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "pat"));
   expect(await s.held("pat")).toEqual([]);
   expect(await isAdmin(s.db, s.workspaceId, "pat")).toBe(false);
+});
+
+test("permissions › nobody gives a role whose permissions they don't hold, and a Manager is made by a Manager or an Admin alone", async () => {
+  for (const builtin of [true, false]) {
+    const s = await setup(builtin);
+    const gives = async (userId: string) => {
+      const out: string[] = [];
+      for (const role of ["manager", "member", "reader"] as const) if (await mayGive(s.db, s.workspaceId, userId, role)) out.push(role);
+      return out;
+    };
+    expect(await gives(s.ownerId)).toEqual(["manager", "member", "reader"]);
+    expect(await gives("mia")).toEqual(["manager", "member", "reader"]);
+    // As a workspace starts, Members hold nothing: giving the role gives nothing past the floor.
+    expect(await gives("pat")).toEqual(["member", "reader"]);
+    expect(await gives("nobody")).toEqual([]);
+  }
+  const s = await setup();
+  // Members holding Tools that Managers lost: a manager makes nobody a Member, still a Manager, whose team holds no more than they do.
+  await s.db.insert(teamPermissions).values({ teamId: await s.team("members"), permission: "tools" });
+  await s.db.delete(teamPermissions).where(and(eq(teamPermissions.teamId, await s.team("managers")), eq(teamPermissions.permission, "tools")));
+  expect(await mayGive(s.db, s.workspaceId, "mia", "member")).toBe(false);
+  expect(await mayGive(s.db, s.workspaceId, "mia", "manager")).toBe(true);
+  expect(await mayGive(s.db, s.workspaceId, "mia", "reader")).toBe(true);
+  // A member in Admins holds all, and makes a Manager.
+  await s.db.insert(teamMembers).values({ teamId: await s.team("admins"), userId: "pat" });
+  expect(await mayGive(s.db, s.workspaceId, "pat", "manager")).toBe(true);
 });

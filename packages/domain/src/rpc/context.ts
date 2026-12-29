@@ -557,6 +557,13 @@ export const permitted = Object.fromEntries(
   ]),
 ) as Record<Permission, ReturnType<typeof os.middleware>>;
 
+/** Whether the caller holds `permission` as the request admitted them, a Job as the member it is, a Read-only person holding nothing: `can` with the role already read. */
+export const allowed = (
+  context: Pick<InitialContext, "db"> & { access: Pick<Access<ReadingRole>, "workspaceId" | "userId" | "role"> },
+  permission: Permission,
+): Promise<boolean> =>
+  can(context.db, context.access.workspaceId, context.access.userId, permission, context.access.role === "reader" ? null : context.access.role);
+
 /** Whether `permitted[permission]` admits a caller `member` did: for a member's read that gives more to whoever holds it. */
 export async function holds(context: Pick<InitialContext, "db" | "job" | "approvedBy"> & Admitted, permission: Permission): Promise<boolean> {
   const { organizationId, workspaceId } = context.access;

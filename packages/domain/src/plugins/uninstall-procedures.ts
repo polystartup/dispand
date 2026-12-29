@@ -71,7 +71,7 @@ export const uninstallPreview = memberProcedure
   .input(Id)
   .handler(async ({ input, context }) => {
     const row = await findPlugin(context.db, context.access.workspaceId, input.id);
-    const manages = managing(context);
+    const manages = await managing(context, "plugins");
     const elements = await inUse(context.db, context.access.workspaceId, row.id, manages, { hidden: await hiddenTables(context.db, tableCaller(context)) });
     const used = manages ? await privatelyUsed(context.db, context.access.workspaceId, elements) : null;
     return { elements, reviewed: removalReview(elements), ...(used ? { privateTriggers: used } : {}) };

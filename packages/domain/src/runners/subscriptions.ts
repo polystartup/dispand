@@ -8,7 +8,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { runners, subscriptionChallenges, subscriptionEnrollments } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
-import { memberProcedure, notJob } from "../rpc/context.ts";
+import { allowed, memberProcedure, notJob } from "../rpc/context.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { liveEnrollments } from "./enrollments.ts";
@@ -207,10 +207,10 @@ const startEnrollment = memberProcedure
 /**
  * The workspace's live enrollments: which runner and harness, and whether it is the caller's. Never the
  * identity, never whose it is otherwise. `signInNeeded` (the runner's login must be signed in again
- * there) and `connectAgain` (a loaded copy brought it: its person enrolls it again) for the caller's own, and for a manager on every one.
+ * there) and `connectAgain` (a loaded copy brought it: its person enrolls it again) for the caller's own, and for who manages runners on every one.
  */
 const subscriptions = memberProcedure.handler(async ({ context }) => {
-  const managing = !context.jobPlace && (context.access.role === "owner" || context.access.role === "manager");
+  const managing = !context.jobPlace && (await allowed(context, "runners"));
   return (await liveEnrollments(context.db, context.access)).map((e) => {
     const mine = e.userId === context.actorId;
     return {

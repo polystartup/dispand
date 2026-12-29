@@ -78,7 +78,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "workflows/procedures.ts",
     "access",
-    'return { workspaceId: place.workspaceId, managersOnly: run.managersOnly, canManage: run.ownerId === context.ownerId, canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id), canContinueWait: await mayContinueWait(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id), takesContext: open, canAddContext: !context.job && run.ownerId === context.ownerId && open, onSubscription: open && (run.ownerId === context.ownerId || manages(context, role)) && (await onOwnSubscription(context.db, run)), unreadContext: run.finishedAt && run.source === "agent" && run.conversationId === null && !context.job ? await unreadContext(context.db, run.id, context.ownerId) : [], startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, rerun: await rerunLinks(context, run, may), conversation: await sharingOf(context.db, run, context.ownerId), ...(consultPlan ? { consultPlan } : {}), ...(waitsForRunner === null ? {} : { waitsForRunner }), ...(narrowed ? { narrowed } : {}), };',
+    'return { workspaceId: place.workspaceId, managersOnly: run.managersOnly, canManage: run.ownerId === context.ownerId, canStop: await mayStopRun(context.db, { id: context.ownerId, manages: others }, run.id), canContinueWait: await mayContinueWait(context.db, { id: context.ownerId, manages: others }, run.id), takesContext: open, canAddContext: !context.job && run.ownerId === context.ownerId && open, onSubscription: open && (run.ownerId === context.ownerId || others) && (await onOwnSubscription(context.db, run)), unreadContext: run.finishedAt && run.source === "agent" && run.conversationId === null && !context.job ? await unreadContext(context.db, run.id, context.ownerId) : [], startedBy: starter?.name ?? null, acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null, canAcknowledge: may && !!failure?.open, rerun: await rerunLinks(context, run, may), conversation: await sharingOf(context.db, run, context.ownerId), ...(consultPlan ? { consultPlan } : {}), ...(waitsForRunner === null ? {} : { waitsForRunner }), ...(narrowed ? { narrowed } : {}), };',
     1,
     "caller",
   ],
@@ -395,7 +395,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "jobs/failures.ts",
     "mayAcknowledge",
-    'export const mayAcknowledge = (run: { ownerId: string | null; source: string }, userId: string, role: Access["role"]) => run.ownerId === userId || (run.source !== "workflow" && (role === "owner" || role === "manager"));',
+    'export const mayAcknowledge = async (db: Db | Tx, workspaceId: string, run: { ownerId: string | null; source: string }, userId: string, role: Access["role"]) => run.ownerId === userId || (run.source !== "workflow" && (await can(db, workspaceId, userId, "budgets", role)));',
     1,
     "identity",
   ],

@@ -16,7 +16,7 @@ import { answerWithoutWords } from "../retention/words.ts";
 import type { SecretBox } from "../secrets.ts";
 import { meter } from "../telemetry/index.ts";
 import { mayReceive, reachedAt, staysPut, takeOverAfter } from "../questions/receive.ts";
-import { manages } from "../workspace/authorize.ts";
+import { can } from "../workspace/permissions.ts";
 import { keepAskedApart } from "../tools/ask-later.ts";
 import { asksTries, settleTries } from "./check-tries.ts";
 import { privateCallAsked, type Settled, settleFromAnswer } from "../tools/effect-settling.ts";
@@ -196,8 +196,8 @@ export class QuestionFlow {
       const notPending = new EngineError("NOT_PENDING", message("questions.answer.notPending"));
       if (q.status !== "pending") return notPending;
       const [run] = await tx.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, q.runId));
-      // A manager's first: why an item stays put tells a reader of the run what it uses.
-      if (reason === "taken" && !(await manages(tx, run!.workspaceId, by))) return new EngineError("FORBIDDEN", message("workspace.managerOnly"));
+      // Who sets budgets first: why an item stays put tells a reader of the run what it uses.
+      if (reason === "taken" && !(await can(tx, run!.workspaceId, by, "budgets"))) return new EngineError("FORBIDDEN", message("workspace.managerOnly"));
       const kept = await staysPut(tx, q);
       if (kept) return new EngineError("INVALID", message(kept.key, kept.values));
       if (reason === "passed" && (await this.checkLocked(tx, q, { type: "user", userId: by }, out)) !== by)

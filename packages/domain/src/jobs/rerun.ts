@@ -87,7 +87,7 @@ export async function rerunJob(
   role: Access["role"] | null,
   now: Date,
 ): Promise<{ runId: string; acknowledged: boolean } | null> {
-  if (!mayAcknowledge(run, actorId, role)) return null;
+  if (!(await mayAcknowledge(db, run.workspaceId, run, actorId, role))) return null;
   if (run.source !== "agent" || !(await failureOf(db, run.id))) throw new RerunRefused("jobs.rerunNotFailed");
   const kept = keptOf(run);
   if (!kept) throw new RerunRefused("jobs.rerunKinds");

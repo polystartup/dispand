@@ -19,7 +19,9 @@ import { lockTriggers } from "../engine/step-rows.ts";
 import { message } from "../messages/index.ts";
 import { signedInProcedure, notJob } from "../rpc/context.ts";
 import { inScope } from "../db/scope.ts";
-import { authorize, listMine } from "./authorize.ts";
+import type { Permission } from "../db/schema.ts";
+import { authorize, listMine, roleIn } from "./authorize.ts";
+import { can, isAdmin } from "./permissions.ts";
 import { refuseOrganization } from "./gate.ts";
 import { leaveTeams, teamPeople } from "./teams.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
@@ -45,10 +47,10 @@ export function managedWorkspaces(db: Db | Tx, userId: string, scope?: z.infer<t
     );
 }
 
-/** Whether the person manages the workspace now (its manager or the organization's owner), read live with no lock: a write checks it again in its own transaction. */
-export async function requireManager(db: Db | Tx, actorId: string, scope: z.infer<typeof Scope>) {
+/** Whether the person holds `permission` in the workspace now, read live with no lock: a write checks it again in its own transaction. */
+export async function requireManager(db: Db | Tx, actorId: string, scope: z.infer<typeof Scope>, permission: Permission) {
   const role = await authorize(db, actorId, scope.organizationId, scope.workspaceId);
-  if (role !== "owner" && role !== "manager") throw missing();
+  if (!(await can(db, scope.workspaceId, actorId, permission, role))) throw missing();
   return { id: scope.workspaceId };
 }
 
@@ -57,8 +59,8 @@ export async function requireManager(db: Db | Tx, actorId: string, scope: z.infe
  * the workspace's scope, where it reads and writes the workspace's people, invitations and runners.
  * Once admitted, an organization the install refuses answers its refusal.
  */
-export async function asManager<T>(db: Db, actorId: string, scope: z.infer<typeof Scope>, work: () => Promise<T>): Promise<T> {
-  await inScope({ userId: actorId }, () => requireManager(db, actorId, scope));
+export async function asManager<T>(db: Db, actorId: string, scope: z.infer<typeof Scope>, permission: Permission, work: () => Promise<T>): Promise<T> {
+  await inScope({ userId: actorId }, () => requireManager(db, actorId, scope, permission));
   refuseOrganization(db, scope.organizationId);
   return inScope({ userId: actorId, organizationId: scope.organizationId, workspaceId: scope.workspaceId }, work);
 }
@@ -120,7 +122,7 @@ export const people = signedInProcedure
   .use(notJob)
   .input(Scope)
   .handler(({ context, input }) =>
-    asManager(context.db, context.ownerId, input, async () => {
+    asManager(context.db, context.ownerId, input, "people", async () => {
       const db = context.db;
       const rows = await workspacePeopleRows(db, input);
       if (!rows.length) throw missing(); // An authorized caller is always in the directory.
@@ -184,13 +186,23 @@ export async function removeAssignments(tx: Tx, organizationId: string, workspac
   return left;
 }
 
+/** Removing an Admin takes being one; removing a Manager takes being a Manager or an Admin. Read in the removal's transaction. */
+async function mayRemove(tx: Tx, workspaceId: string, actorId: string, userId: string): Promise<boolean> {
+  const actor = await roleIn(tx, workspaceId, actorId);
+  if (actor === "owner") return true;
+  const admin = await isAdmin(tx, workspaceId, actorId);
+  if ((await isAdmin(tx, workspaceId, userId)) && !admin) return false;
+  return admin || actor === "manager" || (await roleIn(tx, workspaceId, userId)) !== "manager";
+}
+
 export const removePerson = signedInProcedure
   .use(notJob)
   .input(Scope.extend({ userId: z.string().min(1) }))
   .handler(({ context, input }) =>
-    asManager(context.db, context.ownerId, input, () =>
+    asManager(context.db, context.ownerId, input, "people", () =>
       context.db.transaction(async (tx) => {
-        const workspace = await requireManager(tx, context.ownerId, input);
+        const workspace = await requireManager(tx, context.ownerId, input, "people");
+        if (!(await mayRemove(tx, workspace.id, context.ownerId, input.userId))) throw missing();
         if (!(await removeAssignments(tx, input.organizationId, [workspace.id], input.userId, context.ownerId)).length) throw missing();
         await recordAudit(tx, {
           workspaceId: workspace.id,

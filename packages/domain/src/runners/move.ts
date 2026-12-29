@@ -6,7 +6,7 @@ import { harnesses, runners, runs, stepRuns, subscriptionEnrollments, tools } fr
 import { cliProblem } from "../engine/problems.ts";
 import { OPEN_STEP } from "../engine/step-lifecycle.ts";
 import { message, storedText } from "../messages/index.ts";
-import { memberProcedure, permittedTo } from "../rpc/context.ts";
+import { allowed, memberProcedure, permittedTo } from "../rpc/context.ts";
 import { emitLog } from "../telemetry/index.ts";
 import { moveRunnerTools } from "./move-tools.ts";
 import { readableRun } from "../workspace/access.ts";
@@ -151,7 +151,7 @@ const work = memberProcedure.input(z.object({ runnerId: z.string() })).handler(a
       ),
     )
     .orderBy(asc(stepRuns.startedAt), asc(stepRuns.id));
-  const manager = context.access.role === "owner" || context.access.role === "manager";
+  const manager = await allowed(context, "runners");
   // Its runner tools still here: a tool left by a move (a poll's walk, its items) stops working once the runner is revoked.
   const left = await context.db
     .select({ id: tools.id, name: tools.name })

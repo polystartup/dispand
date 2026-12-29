@@ -25,7 +25,8 @@ import type { PlatformTool } from "../platform/tools.ts";
 import { memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
-import { manages, ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
+import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
+import { can } from "../workspace/permissions.ts";
 import { counts, findPlugin } from "./common.ts";
 import { recordNotesRead, workflowOf } from "./readings.ts";
 import { changelogSince } from "./release-notes.ts";
@@ -111,7 +112,7 @@ export function readNotes(app: App, place: Place, pluginId: string, sha: string)
     inScope(place, async (): Promise<NotesOutcome> => {
       const by = await boxOf(app.db, place.workspaceId);
       if (!by) return "off";
-      if (!(await manages(app.db, place.workspaceId, by))) {
+      if (!(await can(app.db, place.workspaceId, by, "plugins"))) {
         await turnedOff(app.db, place.workspaceId, pluginId, by);
         return "off";
       }

@@ -27,13 +27,13 @@ import { lockAgents, lockTriggers } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
 import { external, message, type MessageKey, SayError } from "../messages/index.ts";
-import { memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
+import { allowed, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { blocksSetup, setupReadiness } from "../platform/readiness.ts";
 import { postponeSetup } from "../platform/setup-inbox.ts";
 import { tickStep } from "../platform/setup-steps.ts";
 import { openAgent, triggerReader } from "../triggers/access.ts";
 import { readableRun, runNotFound, stillReadable } from "../workspace/access.ts";
-import { manages } from "../workspace/authorize.ts";
+import { can } from "../workspace/permissions.ts";
 import { CATALOG, catalogEntry, declaredActions, defaultDisabled, fillHeaders, MissingSetting, runnerSnippet, searchCatalog } from "./catalog.ts";
 import { IMAP_ENTRY, mailTool } from "./mail/address.ts";
 import { AUTHS, ToolError, TRANSPORTS } from "./mcp.ts";
@@ -607,12 +607,12 @@ async function setClient(tx: Tx, context: Pick<InitialContext, "secrets" | "job"
   return ended;
 }
 
-/** Only a manager gives a tool another client: it ends the sign-ins the whole workspace uses. */
-function requireManager({ access }: Admitted) {
-  if (access.role !== "owner" && access.role !== "manager") throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+/** Only who may set up tools gives a tool another client: it ends the sign-ins the whole workspace uses. */
+async function requireSetsUpTools(context: Pick<InitialContext, "db"> & Admitted) {
+  if (!(await allowed(context, "tools"))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
 }
 
-/** A manager's change (`requireManager`) of the client of `row`, and of its server's private tool with it: kept, whatever becomes of the sign-in that follows. */
+/** A manager's change (`requireSetsUpTools`) of the client of `row`, and of its server's private tool with it: kept, whatever becomes of the sign-in that follows. */
 async function saveClient(context: Pick<InitialContext, "db" | "secrets" | "job"> & Admitted, row: Row, client: Client, reviewed?: string): Promise<Row> {
   const { now, own } = await context.db.transaction(async (tx) => {
     const own = privateBeside(await toolsOfServer(tx, row), row);
@@ -655,7 +655,7 @@ const authorize = memberProcedure
   )
   .handler(async ({ input, context }) => {
     if (input.runId !== undefined) await ownRun(context, input.runId);
-    if (input.client !== undefined) requireManager(context);
+    if (input.client !== undefined) await requireSetsUpTools(context);
     const row = await find(context.db, context.access.workspaceId, input.id);
     requireOauth(row);
     if (row.signInMode === "shared") await requireOwnShared(context, row);
@@ -667,15 +667,14 @@ const authorize = memberProcedure
 
 /** Refuses a shared tool whose account is someone else's, saying whom to ask (`askToSignIn`), or that another member is signing in to, but to a manager. */
 async function requireOwnShared(context: Pick<InitialContext, "db" | "secrets"> & Admitted, row: Row) {
-  const { role } = context.access;
-  if (role === "owner" || role === "manager") return;
+  if (await allowed(context, "tools")) return;
   const { pending } = openState(context.secrets, row.id, row.oauthSealed);
   // A manager's holds nobody off: entering the tool's client starts one, for others to connect after.
   const others =
     pending?.userId !== undefined &&
     pending.userId !== context.actorId &&
     pending.expiresAt > Date.now() &&
-    !(await manages(context.db, row.workspaceId, pending.userId));
+    !(await can(context.db, row.workspaceId, pending.userId, "tools"));
   const ask = await askToSignIn(context.db, row, context.actorId);
   if (ask) throw new ORPCError("FORBIDDEN", message(ask.key, ask.values));
   if (others) throw new ORPCError("FORBIDDEN", message("tools.notYourSignIn"));
@@ -788,7 +787,7 @@ const connect = memberProcedure
   )
   .handler(async ({ input, context }) => {
     if (input.runId !== undefined) await ownRun(context, input.runId);
-    if (input.client !== undefined) requireManager(context);
+    if (input.client !== undefined) await requireSetsUpTools(context);
     const at = await find(context.db, context.access.workspaceId, input.id);
     requireOauth(at);
     const saved = input.client === undefined ? undefined : await saveClient(context, at, input.client, input.reviewed);

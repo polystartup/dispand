@@ -65,6 +65,7 @@ import { prepared } from "../db/prepared.ts";
 import { inScope } from "../db/scope.ts";
 import { authorize, hasRole, placeOfRun, type Role } from "../workspace/authorize.ts";
 import { refuseOrganization } from "../workspace/gate.ts";
+import { can } from "../workspace/permissions.ts";
 import { refuseNaming, refuseWorkflow, shownDef } from "../data/managers-only.ts";
 import { hiddenTables, tableCaller } from "../data/table-access.ts";
 import { loadTableSchemas } from "../data/tables.ts";
@@ -777,8 +778,9 @@ const interruptChat = memberProcedure
     return context.engine.interruptChat(input.runId, input.turnId).catch(engineError);
   });
 
-/** Whether a person holding `role` in a run's workspace manages it: a Job manages nothing, whoever its person is. */
-const manages = (context: Pick<InitialContext, "job">, role: Role | null) => !context.job && (role === "owner" || role === "manager");
+/** Whether the person, holding `role` in the run's workspace, stops other people's Jobs there: a Job stops none, whoever its person is. */
+const stopsOthers = async (context: Pick<InitialContext, "db" | "job">, workspaceId: string, userId: string, role: Role | null) =>
+  !context.job && (await can(context.db, workspaceId, userId, "budgets", role));
 
 /**
  * Stops a run or a Job still going: its open steps fail with "Stopped" and its sessions end. Its person's, or, for a
@@ -801,7 +803,8 @@ async function requireStoppable(
     .where(and(eq(runsTable.id, runId), readableRun(asReader(context))));
   // The role the request holds counts in its own workspace only: a manager here manages no other workspace's Jobs.
   const role = run?.workspaceId === context.access.workspaceId ? context.access.role : null;
-  if (!run || !(await mayStopRun(context.db, { id: context.actorId, manages: manages(context, role) }, runId))) throw runNotFound();
+  if (!run || !(await mayStopRun(context.db, { id: context.actorId, manages: await stopsOthers(context, run.workspaceId, context.actorId, role) }, runId)))
+    throw runNotFound();
 }
 
 /** Stops one helper of a Job still going, its session going on: whoever may stop the Job, by the same check (`stop`). */
@@ -820,7 +823,11 @@ async function requireContinuable(
     .from(runsTable)
     .where(and(eq(runsTable.id, runId), readableRun(asReader(context))));
   const role = run?.workspaceId === context.access.workspaceId ? context.access.role : null;
-  if (!run || !(await mayContinueWait(context.db, { id: context.actorId, manages: manages(context, role) }, runId, waitId))) throw runNotFound();
+  if (
+    !run ||
+    !(await mayContinueWait(context.db, { id: context.actorId, manages: await stopsOthers(context, run.workspaceId, context.actorId, role) }, runId, waitId))
+  )
+    throw runNotFound();
 }
 
 const WaitRef = z.object({ runId: z.string().max(64), waitId: z.string().max(64) });
@@ -867,7 +874,7 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
     // Only whoever may see to a failure sees who did and when;
     // a Job never does (`runs.acknowledge` refuses it).
     const role = await authorize(context.db, context.ownerId, place.organizationId, place.workspaceId);
-    const may = !!failure && !context.job && mayAcknowledge(run, context.ownerId, role);
+    const may = !!failure && !context.job && (await mayAcknowledge(context.db, place.workspaceId, run, context.ownerId, role));
     const [starter] =
       run.ownerId && run.ownerId !== context.ownerId
         ? await context.db
@@ -881,16 +888,17 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
     // Whether context may be added to it (`runs.addContext`), by its person alone; whether it goes on their own subscription,
     // which the page says to anyone else as why they can't.
     const open = takesContext(run) && (await jobStepOpen(context.db, run.id));
+    const others = await stopsOthers(context, place.workspaceId, context.ownerId, role);
     return {
       workspaceId: place.workspaceId,
       managersOnly: run.managersOnly,
       canManage: run.ownerId === context.ownerId,
-      canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id),
-      canContinueWait: await mayContinueWait(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id),
+      canStop: await mayStopRun(context.db, { id: context.ownerId, manages: others }, run.id),
+      canContinueWait: await mayContinueWait(context.db, { id: context.ownerId, manages: others }, run.id),
       takesContext: open,
       canAddContext: !context.job && run.ownerId === context.ownerId && open,
       // Named use of a person's subscription is theirs and their managers' to know: anyone else reads the general line.
-      onSubscription: open && (run.ownerId === context.ownerId || manages(context, role)) && (await onOwnSubscription(context.db, run)),
+      onSubscription: open && (run.ownerId === context.ownerId || others) && (await onOwnSubscription(context.db, run)),
       unreadContext:
         run.finishedAt && run.source === "agent" && run.conversationId === null && !context.job ? await unreadContext(context.db, run.id, context.ownerId) : [],
       startedBy: starter?.name ?? null,

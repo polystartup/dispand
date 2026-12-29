@@ -334,8 +334,11 @@ export const PRODUCT: { [K in SetupKind | LaterKind]: Record<string, Check<K>> }
   },
   pages: {
     title: ({ title }) => said(PageTitle, title, "title"),
-    approvals({ approvals }) {
+    approvals({ approvals }, known) {
       for (const [i, { code, powers }] of approvals.entries()) {
+        // A built-in team is asked nothing: a page asks the teams people made.
+        const builtin = (powers.askApproval?.teams ?? []).findIndex((id) => known.isBuiltin(id));
+        if (builtin !== -1) return { at: `approvals.${i}.powers.askApproval.teams.${builtin}` };
         // A power whose tables are all gone is one on none, which the product keeps by their ids.
         const given = Object.fromEntries(Object.entries(powers).map(([power, on]) => [power, Array.isArray(on) && on.length === 0 ? [GONE] : on]));
         // Its teams, apart in the file, are among whom it asks for the product (`imports/write.ts`).

@@ -5,9 +5,10 @@ import type { Db, Tx } from "../db/client.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { accessTokens, workspaces } from "../db/schema.ts";
 import { emitLog } from "../telemetry/index.ts";
-import { authorize, type ReadingRole, type Role } from "../workspace/authorize.ts";
+import { authorize, type Role } from "../workspace/authorize.ts";
 import { heldRefusal, unlessHeld } from "../workspace/gate.ts";
-import { MANAGER_GROUPS, type TokenGroup } from "./model.ts";
+import { can } from "../workspace/permissions.ts";
+import { GROUP_PERMISSION, type TokenGroup } from "./model.ts";
 
 // Access tokens: a person's own credentials for scripts, each for one workspace and some read
 // groups. A token gives what its person has there now, never more, until its end date; it ends
@@ -18,14 +19,18 @@ export const TOKEN_PREFIX = "dpt_";
 const TOKEN_SHAPE = /^dpt_[A-Za-z0-9_-]{43}$/;
 const USED_EVERY_MS = 60_000;
 
-export const manages = (role: ReadingRole | null) => role === "owner" || role === "manager";
+/** Of `groups`, those the person may read now: a group that takes a permission (`GROUP_PERMISSION`) while they hold it. */
+export async function heldGroups(db: Db | Tx, workspaceId: string, userId: string, role: Role | null, groups: readonly TokenGroup[]): Promise<TokenGroup[]> {
+  const held = await Promise.all(groups.map(async (g) => !GROUP_PERMISSION[g] || (await can(db, workspaceId, userId, GROUP_PERMISSION[g], role))));
+  return groups.filter((_, i) => held[i]);
+}
 
 /** A token as it is stored: the SHA-256 of all of it. */
 export const digestOf = (token: string) => createHash("sha256").update(token).digest("hex");
 
 /**
- * Whom a token acts for and where, with their role there read now, and what it reads: a manager's groups only while they
- * manage. `id`: the token's own, never the bearer.
+ * Whom a token acts for and where, with their role there read now, and what it reads: a group that takes a permission only
+ * while they hold it. `id`: the token's own, never the bearer.
  */
 export type FoundToken = { id: string; userId: string; organizationId: string; workspaceId: string; role: Role; groups: TokenGroup[] };
 
@@ -73,7 +78,7 @@ export async function findAccessToken(db: Db, bearer: string): Promise<FoundToke
       organizationId,
       workspaceId,
       role,
-      groups: manages(role) ? token.groups : token.groups.filter((g) => !MANAGER_GROUPS.includes(g)),
+      groups: await heldGroups(db, workspaceId, userId, role, token.groups),
     };
   });
 }

@@ -59,3 +59,27 @@ export async function can(db: Db | Tx, workspaceId: string, userId: string | nul
   if (rows.some((r) => r.builtin === "admins" || r.holds)) return true;
   return !rows.some((r) => r.builtin === builtin) && STARTING[builtin].includes(permission);
 }
+
+/** What a workspace role gives through its built-in team now: the team's permissions, or what it starts with while it has no row. */
+async function roleGives(db: Db | Tx, workspaceId: string, role: "manager" | "member" | "reader"): Promise<readonly Permission[]> {
+  if (role === "reader") return [];
+  const builtin = role === "manager" ? "managers" : "members";
+  const rows = await db
+    .select({ permission: teamPermissions.permission })
+    .from(teams)
+    .leftJoin(teamPermissions, eq(teamPermissions.teamId, teams.id))
+    .where(and(eq(teams.workspaceId, workspaceId), eq(teams.builtin, builtin)));
+  return rows.length ? rows.flatMap((r) => (r.permission ? [r.permission] : [])) : STARTING[builtin];
+}
+
+/**
+ * Whether the person may give `role` in the workspace, by an invitation or otherwise: nobody gives a permission they don't hold, and
+ * making someone a Manager also takes being one, or an Admin. Read again where the role is given.
+ */
+export async function mayGive(db: Db | Tx, workspaceId: string, userId: string, role: "manager" | "member" | "reader"): Promise<boolean> {
+  const own = await roleIn(db, workspaceId, userId);
+  if (!own) return false;
+  if (role === "manager" && own === "member" && !(await isAdmin(db, workspaceId, userId))) return false;
+  for (const permission of await roleGives(db, workspaceId, role)) if (!(await can(db, workspaceId, userId, permission, own))) return false;
+  return true;
+}
