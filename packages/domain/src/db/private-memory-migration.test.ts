@@ -90,7 +90,7 @@ test("0181 makes each Stem's own memory its person's private memory with it, wha
 
   // As the store reads an agent now (0241).
   await db.execute(sql`alter table agents add column access text not null default 'workspace'`);
-  // And a Custom item's list, with the teams it may name (0371).
+  // And a Custom item's list, with the teams it may name (0372).
   await db.execute(sql`create table access_grants (workspace_id text, item_type text, item_id text, user_id text, team_id text, everyone boolean, level text)`);
   await db.execute(sql`create table if not exists teams (id text, workspace_id text)`);
   await db.execute(sql`create table if not exists team_members (team_id text, user_id text)`);
