@@ -197,18 +197,16 @@ test("a workspace with the most waits open fails a wait step as it starts, and i
     status: "pending" as const,
   }));
   await s.context.db.insert(stepRuns).values(steps);
-  await s.context.db
-    .insert(waits)
-    .values(
-      steps.map((st, i) => ({
-        id: `wait_fill_${i}`,
-        stepRunId: st.id,
-        runId: filler,
-        workspaceId: s.context.workspaceId,
-        kind: "time" as const,
-        dueAt: new Date(Date.now() + 60_000),
-      })),
-    );
+  await s.context.db.insert(waits).values(
+    steps.map((st, i) => ({
+      id: `wait_fill_${i}`,
+      stepRunId: st.id,
+      runId: filler,
+      workspaceId: s.context.workspaceId,
+      kind: "time" as const,
+      dueAt: new Date(Date.now() + 60_000),
+    })),
+  );
   const runId = await s.engine.startRun(s.workflow.id);
   await s.engine.idle();
   const { steps: ran, wait } = await s.stateOf(runId);
