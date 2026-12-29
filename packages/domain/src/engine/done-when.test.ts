@@ -2,13 +2,14 @@ import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { CHECK_REFUSALS, STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
-import { audit, events, type JobCheckProof, rows, runners, runs, stepRuns } from "../db/schema.ts";
+import { agents, audit, events, type JobCheckProof, questions, rows, runners, runs, stepRuns, triggers, workspaceMembers } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, launchedStep, ownerContext, personContext, refusing, runnerWithClis } from "../runners/test-support.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
-import { MAX_CLAIMS } from "../jobs/proof.ts";
+import { MAX_CLAIMS, proofWord } from "../jobs/proof.ts";
+import { TRIES_OPTIONS } from "./check-tries.ts";
 import { atWork } from "../workspace/at-work.ts";
 import { IMPORT, ROW_WRITES } from "./done-when.ts";
 import { CHECK_LOST, CHECK_NOT_IN_TRIAL, CHECK_STOPPED, RERUN_MS } from "./runner-check.ts";
@@ -21,6 +22,8 @@ import { FakeAdapter } from "./test-support.ts";
 async function setup() {
   const context = await ownerContext();
   const { runnerId } = await runnerWithClis(context);
+  // A runner that runs checks takes steered starts, which a correction turn needs (`markSteered`).
+  await context.db.update(runners).set({ protocolVersion: STEERED_START_PROTOCOL }).where(eq(runners.id, runnerId));
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
   const clerk = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", bundles: ["data"] }, { context });
   const reminders = await call(router.tables.create, { name: "Reminders" }, { context });
@@ -51,7 +54,41 @@ async function setup() {
     const { eventId } = (await runOf(runId)).trigger as { eventId: string };
     return (await context.db.select({ rowId: events.rowId }).from(events).where(eq(events.id, eventId)))[0]!.rowId;
   };
-  return { context, runnerId, clerk, reminders, invoices, status, scheduler, trigger, start, job, end, runOf, rowOf, adapter, harness, engine };
+  const emit = (sessionId: string, event: Parameters<Engine["onHarnessEvent"]>[1]) => engine.onHarnessEvent(sessionId, event, { runnerId, seq: ++seq });
+  // The Job's pending Question about its check, answered with `label` by `userId` (its person by default).
+  const asked = async (runId: string) =>
+    (
+      await context.db
+        .select()
+        .from(questions)
+        .where(and(eq(questions.runId, runId), eq(questions.status, "pending")))
+    )[0]!;
+  const decide = async (runId: string, label: string, userId = context.ownerId) => {
+    const q = await asked(runId);
+    const question = (q.payload as { questions: { question: string }[] }).questions[0]!.question;
+    await engine.answer(q.id, { kind: "choice", answers: { [question]: label } }, { type: "user", userId });
+  };
+  return {
+    context,
+    runnerId,
+    clerk,
+    reminders,
+    invoices,
+    status,
+    scheduler,
+    trigger,
+    start,
+    job,
+    end,
+    runOf,
+    rowOf,
+    adapter,
+    harness,
+    engine,
+    emit,
+    asked,
+    decide,
+  };
 }
 
 test("a Job that added no row to the table its check names is failed, with why; one that did succeeds; each keeps its own check", async () => {
@@ -203,7 +240,7 @@ test("an agent's reports are kept on its Job as claims, after none of its checks
   expect(row!.details).toEqual({ tool: "report_proof" });
 });
 
-const passes = { command: "pnpm test", repository: "https://github.com/acme/shop", branch: "fix/login", minutes: 20 };
+const passes = { command: "pnpm test", repository: "https://github.com/acme/shop", branch: "fix/login", minutes: 20, tries: 3 };
 
 test("a Job whose trigger asks for a check is checked by its runner on the branch's pushed commit, then ends as the check says", async () => {
   const s = await setup();
@@ -213,7 +250,9 @@ test("a Job whose trigger asks for a check is checked by its runner on the branc
   const good = await s.start(go.id);
   const { runnerId } = await launchedStep(s.context.db, good);
   await s.end(good);
-  expect(s.adapter.checks).toEqual([[runnerId, { type: "check.run", requestId: expect.any(String), ...passes, timeoutMs: 20 * 60_000 }]]);
+  // The check's own fields only: its tries stay on the server.
+  const { tries: _, ...sent } = passes;
+  expect(s.adapter.checks).toEqual([[runnerId, { type: "check.run", requestId: expect.any(String), ...sent, timeoutMs: 20 * 60_000 }]]);
   expect(await s.runOf(good)).toMatchObject({
     status: "succeeded",
     proof: [{ kind: "check", runnerId, repository: passes.repository, branch: passes.branch, sha: "a".repeat(40), passed: true, exitCode: 0, output: "ok" }],
@@ -228,10 +267,9 @@ test("a Job whose trigger asks for a check is checked by its runner on the branc
     )[0]?.details;
   expect(await ended(good)).toEqual({ check: "passed", runnerId });
 
-  // A failure, a time limit and a check that couldn't run each fail the Job, with why.
+  // A check that couldn't run uses no try: the work is done, only its proof is missing, so its person decides. Marked failed, the
+  // Job fails with why.
   const failing = [
-    [{ sha: "b".repeat(40), exitCode: 1, output: "1 failed", durationMs: 9 }, stored("engine.fail.doneWhen.checkFailed", { sha: "bbbbbbb", code: 1 })],
-    [{ sha: "c".repeat(40), timedOut: true, durationMs: 9 }, stored("engine.fail.doneWhen.checkTimedOut", { minutes: 20, sha: "ccccccc" })],
     [{ error: CHECK_REFUSALS.branch, durationMs: 0 }, stored("engine.fail.doneWhen.checkCouldntRun", { reason: CHECK_REFUSALS.branch })],
     // A runner's own words are kept as none of its refusals: they would outlive the content period.
     [{ error: "secret words of the runner's", durationMs: 0 }, stored("engine.fail.doneWhen.checkCouldntRun", { reason: CHECK_REFUSALS.notStarted })],
@@ -240,7 +278,14 @@ test("a Job whose trigger asks for a check is checked by its runner on the branc
     s.adapter.checkReply = async () => reply;
     const runId = await s.start(go.id);
     await s.end(runId);
-    expect(await s.runOf(runId)).toMatchObject({ status: "failed", error, proof: [{ kind: "check", at: expect.any(String) }] });
+    expect((await s.runOf(runId)).status).toBe("waiting");
+    expect((await s.asked(runId)).payload).toMatchObject({
+      questions: [
+        { header: "The check couldn't run", options: [{ label: TRIES_OPTIONS.again }, { label: TRIES_OPTIONS.accepted }, { label: TRIES_OPTIONS.failed }] },
+      ],
+    });
+    await s.decide(runId, TRIES_OPTIONS.failed);
+    await vi.waitFor(async () => expect(await s.runOf(runId)).toMatchObject({ status: "failed", error, proof: [{ kind: "check", at: expect.any(String) }] }));
   }
 
   // No answer from the runner: nobody's failure, and the Job is told so.
@@ -250,7 +295,20 @@ test("a Job whose trigger asks for a check is checked by its runner on the branc
   await launchedStep(s.context.db, lost);
   s.adapter.online = false;
   await s.end(lost);
-  expect(await s.runOf(lost)).toMatchObject({ status: "failed", error: stored("engine.fail.doneWhen.checkCouldntRun", { reason: CHECK_LOST }) });
+  expect((await s.runOf(lost)).status).toBe("waiting");
+  // Run again, it is checked anew, and passes: the Job succeeds, checked.
+  s.adapter.online = true;
+  s.adapter.checkReply = async () => ({ sha: "a".repeat(40), exitCode: 0, durationMs: 1 });
+  await s.decide(lost, TRIES_OPTIONS.again);
+  // Who had it run again, for which Job: its Audit row.
+  const [again] = await s.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.jobId, lost), eq(audit.action, "job.checkRunAgain")));
+  expect(again).toMatchObject({ actor: { type: "user", userId: s.context.ownerId }, resourceId: lost });
+  await vi.waitFor(async () => expect((await s.runOf(lost)).status).toBe("succeeded"));
+  expect((await s.runOf(lost)).proof).toMatchObject([{ error: CHECK_LOST, retried: true }, { passed: true }]);
+  s.adapter.online = false;
 
   // Stopped while it checks: its check ends with it, and the runner's late reply changes nothing.
   s.adapter.online = true;
@@ -269,7 +327,185 @@ test("a Job whose trigger asks for a check is checked by its runner on the branc
   expect(await ended(stopped)).toMatchObject({ reason: "stopped", check: "stopped", runnerId });
 });
 
-test("a Job whose last step ran in a cloud session has no runner for its check, and fails as not run", async () => {
+test("a failed check sends its agent a correction turn in its session, up to its tries; then its person's Question decides", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes: { ...passes, tries: 2 } });
+  s.adapter.checkReply = async () => ({ sha: "b".repeat(40), exitCode: 1, output: "1 failed", durationMs: 9 });
+  const runId = await s.start(go.id);
+  const { sessionId } = await launchedStep(s.context.db, runId);
+  await s.emit(sessionId, { type: "cli-session", cliSessionId: "cli_1" });
+  const before = s.adapter.starts.length;
+  await s.end(runId, false);
+  await vi.waitFor(async () => expect((await s.runOf(runId)).proof).toMatchObject([{ kind: "check", passed: false, corrected: true }]));
+  expect((await s.runOf(runId)).status).toBe("running");
+  expect(s.adapter.stops).toContain(sessionId);
+  // Its ended session resumes its transcript, told what failed and which try comes.
+  await s.emit(sessionId, { type: "session-ended" });
+  await vi.waitFor(() => expect(s.adapter.starts.length).toBe(before + 1));
+  const { start } = s.adapter.starts.at(-1)!;
+  expect(start).toMatchObject({ resumeCliSessionId: "cli_1" });
+  expect(start.prompt).toContain("Done when's check `pnpm test` failed (exit code 1) on commit bbbbbbb of fix/login.");
+  expect(start.prompt).toContain("1 failed");
+  expect(start.prompt).toContain("Try 2 of 2.");
+  // Its output is the repository's words: the Job is steered first, and its resume starts steered.
+  expect((await s.runOf(runId)).steeredAt).not.toBeNull();
+  expect(start).toMatchObject({ steered: true });
+  // Its second failure ends its tries: its person is asked, and it waits, holding nothing.
+  await s.end(runId, false);
+  await vi.waitFor(async () => expect((await s.runOf(runId)).status).toBe("waiting"));
+  const [asked] = await s.context.db.select().from(questions).where(eq(questions.runId, runId));
+  expect(asked).toMatchObject({ status: "pending", addresseeId: s.context.ownerId, stepRunId: null, route: null });
+  expect(asked!.payload).toMatchObject({ questions: [{ header: "Tests still fail after 2 tries" }] });
+  expect(s.adapter.checks.length).toBe(2);
+});
+
+test("at the end of its tries, its person gives more, accepts without proof (never proof), or marks it failed", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes: { ...passes, tries: 1 } });
+  s.adapter.checkReply = async () => ({ sha: "b".repeat(40), exitCode: 1, durationMs: 9 });
+  const asked = async () => {
+    const runId = await s.start(go.id);
+    await s.emit((await launchedStep(s.context.db, runId)).sessionId, { type: "cli-session", cliSessionId: `cli_${runId}` });
+    await s.end(runId);
+    expect((await s.runOf(runId)).status).toBe("waiting");
+    const [q] = await s.context.db.select().from(questions).where(eq(questions.runId, runId));
+    const pick = (label: string) =>
+      s.engine.answer(
+        q!.id,
+        { kind: "choice", answers: { [(q!.payload as { questions: { question: string }[] }).questions[0]!.question]: label } },
+        {
+          type: "user",
+          userId: s.context.ownerId,
+        },
+      );
+    return { runId, pick };
+  };
+
+  const accepted = await asked();
+  await accepted.pick(TRIES_OPTIONS.accepted);
+  await vi.waitFor(async () => expect((await s.runOf(accepted.runId)).status).toBe("succeeded"));
+  const run = await s.runOf(accepted.runId);
+  expect(run.proof).toMatchObject([{ kind: "check", passed: false, decided: { outcome: "accepted", by: s.context.ownerId } }]);
+  expect(proofWord(run.proof)).toBeNull();
+  const [row] = await s.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.jobId, accepted.runId), eq(audit.action, "job.acceptedWithoutProof")));
+  expect(row).toMatchObject({ actor: { type: "user", userId: s.context.ownerId } });
+
+  const failed = await asked();
+  await failed.pick(TRIES_OPTIONS.failed);
+  await vi.waitFor(async () =>
+    expect(await s.runOf(failed.runId)).toMatchObject({ status: "failed", error: stored("engine.fail.doneWhen.checkFailed", { sha: "bbbbbbb", code: 1 }) }),
+  );
+
+  const more = await asked();
+  await more.pick(TRIES_OPTIONS.more);
+  await vi.waitFor(async () => expect((await s.runOf(more.runId)).proof).toMatchObject([{ more: 1, corrected: true }]));
+  expect((await s.runOf(more.runId)).status).toBe("running");
+  const [gave] = await s.context.db
+    .select()
+    .from(audit)
+    .where(and(eq(audit.jobId, more.runId), eq(audit.action, "job.checkMoreTries")));
+  expect(gave).toMatchObject({ actor: { type: "user", userId: s.context.ownerId }, resourceId: more.runId });
+
+  // Nobody else decides: another person of the workspace is refused, and the Question still waits.
+  const other = await asked();
+  await personContext(s.context, "user_other", "member");
+  const [q] = await s.context.db.select().from(questions).where(eq(questions.runId, other.runId));
+  await expect(
+    s.engine.answer(
+      q!.id,
+      { kind: "choice", answers: { [(q!.payload as { questions: { question: string }[] }).questions[0]!.question]: TRIES_OPTIONS.accepted } },
+      {
+        type: "user",
+        userId: "user_other",
+      },
+    ),
+  ).rejects.toThrow();
+  expect((await s.runOf(other.runId)).status).toBe("waiting");
+});
+
+test("a correction whose transcript is gone asks its person rather than failing the Job", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes });
+  s.adapter.checkReply = async () => ({ sha: "b".repeat(40), exitCode: 1, durationMs: 9 });
+  const runId = await s.start(go.id);
+  const { sessionId } = await launchedStep(s.context.db, runId);
+  await s.emit(sessionId, { type: "cli-session", cliSessionId: "cli_1" });
+  const before = s.adapter.starts.length;
+  await s.end(runId, false);
+  await vi.waitFor(async () => expect((await s.runOf(runId)).proof).toMatchObject([{ corrected: true }]));
+  await s.emit(sessionId, { type: "session-ended" });
+  await vi.waitFor(() => expect(s.adapter.starts.length).toBe(before + 1));
+  await s.emit(sessionId, { type: "error", kind: "cannot-resume", message: "Transcript no longer available" });
+  await vi.waitFor(async () => expect((await s.runOf(runId)).status).toBe("waiting"));
+  expect((await s.runOf(runId)).proof).toMatchObject([{ passed: false, asking: expect.any(String) }]);
+  expect((await s.runOf(runId)).proof![0]).not.toHaveProperty("corrected");
+  // No session can take another turn: more tries aren't offered.
+  expect((await s.asked(runId)).payload).toMatchObject({
+    questions: [{ header: "Tests still fail after 1 try", options: [{ label: TRIES_OPTIONS.accepted }, { label: TRIES_OPTIONS.failed }] }],
+  });
+});
+
+test("the check's Question follows a Job's other Questions: a person removed, it goes to whom they go now; a trigger deleted changes nothing", async () => {
+  const s = await setup();
+  // The agent's creator is the owner; the Job is Ann's, a member who starts it.
+  const ann = await personContext(s.context, "user_ann", "member");
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes: { ...passes, tries: 1 } });
+  s.adapter.checkReply = async () => ({ sha: "b".repeat(40), exitCode: 1, durationMs: 9 });
+  const runId = (await call(router.jobs.start, { triggerId: go.id }, { context: ann })).runId;
+  await s.end(runId);
+  expect(await s.asked(runId)).toMatchObject({ addresseeId: "user_ann" });
+  // Read-only, she is still the Job's person, as for any Question of it; someone else of the workspace is not.
+  await s.context.db.update(workspaceMembers).set({ role: "reader" }).where(eq(workspaceMembers.userId, "user_ann"));
+  await personContext(s.context, "user_bo", "member");
+  await expect(s.decide(runId, TRIES_OPTIONS.accepted, "user_bo")).rejects.toThrow();
+  // Removed from the workspace, the Question moves to whom the Job's questions go now: the agent's creator.
+  await s.context.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "user_ann"));
+  await s.engine.sweepEscalations(new Date());
+  expect(await s.asked(runId)).toMatchObject({ addresseeId: s.context.ownerId, status: "pending" });
+  // Its trigger deleted, the Job keeps its own check, and its Question still decides it.
+  await call(router.triggers.delete, { id: go.id }, { context: s.context });
+  await s.decide(runId, TRIES_OPTIONS.failed);
+  await vi.waitFor(async () => expect((await s.runOf(runId)).status).toBe("failed"));
+});
+
+test("only the Job's person or a manager decides its check: past its person, an agent's creator who doesn't manage gets no Question", async () => {
+  const s = await setup();
+  const ann = await personContext(s.context, "user_ann", "member");
+  // The agent's creator is Bo, a member.
+  await personContext(s.context, "user_bo", "member");
+  await s.context.db.update(agents).set({ ownerId: "user_bo" }).where(eq(agents.id, s.clerk.id));
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes: { ...passes, tries: 1 } });
+  s.adapter.checkReply = async () => ({ sha: "b".repeat(40), exitCode: 1, durationMs: 9 });
+  const runId = (await call(router.jobs.start, { triggerId: go.id }, { context: ann })).runId;
+  await s.end(runId);
+  expect(await s.asked(runId)).toMatchObject({ addresseeId: "user_ann" });
+  await expect(s.decide(runId, TRIES_OPTIONS.accepted, "user_bo")).rejects.toThrow();
+  // Ann gone, it goes past Bo, who manages nothing, to whom manages it: the organization's owner.
+  await s.context.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "user_ann"));
+  await s.engine.sweepEscalations(new Date());
+  expect(await s.asked(runId)).toMatchObject({ addresseeId: s.context.ownerId, status: "pending" });
+  await expect(s.decide(runId, TRIES_OPTIONS.accepted, "user_bo")).rejects.toThrow();
+  // Bo made a manager and handed it, he holds it as one; made a member again, it moves on to whom may decide it.
+  await s.context.db.update(workspaceMembers).set({ role: "manager" }).where(eq(workspaceMembers.userId, "user_bo"));
+  const q = await s.asked(runId);
+  await s.context.db.update(questions).set({ addresseeId: "user_bo", ownerId: "user_bo" }).where(eq(questions.id, q.id));
+  await s.engine.sweepEscalations(new Date());
+  expect(await s.asked(runId)).toMatchObject({ addresseeId: "user_bo" });
+  await s.context.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "user_bo"));
+  await s.engine.sweepEscalations(new Date());
+  expect(await s.asked(runId)).toMatchObject({ addresseeId: s.context.ownerId, status: "pending" });
+  // A manager again, handed it, Bo decides it: any manager may, his role read as he answers.
+  await s.context.db.update(workspaceMembers).set({ role: "manager" }).where(eq(workspaceMembers.userId, "user_bo"));
+  await s.context.db.update(questions).set({ addresseeId: "user_bo", ownerId: "user_bo" }).where(eq(questions.id, q.id));
+  await s.decide(runId, TRIES_OPTIONS.failed, "user_bo");
+  await vi.waitFor(async () => expect((await s.runOf(runId)).status).toBe("failed"));
+  expect((await s.runOf(runId)).proof).toMatchObject([{ decided: { outcome: "failed", by: "user_bo" } }]);
+});
+
+test("a Job whose last step ran in a cloud session has no runner for its check: its person accepts it or marks it failed", async () => {
   const s = await setup();
   const go = await s.trigger({ kind: "manual", placement: "button" }, { passes });
   const runId = await s.start(go.id);
@@ -279,9 +515,28 @@ test("a Job whose last step ran in a cloud session has no runner for its check, 
   await vi.waitFor(async () => expect((await s.runOf(runId)).status).not.toBe("running"));
   expect(s.adapter.checks).toEqual([]);
   expect(await s.runOf(runId)).toMatchObject({
-    status: "failed",
+    status: "waiting",
     proof: [{ kind: "check", runnerId: null, error: expect.stringMatching(/ran on no runner/) }],
   });
+  // Nothing can run it again: accept or fail only, and their own words decide nothing.
+  expect((await s.asked(runId)).payload).toMatchObject({ questions: [{ options: [{ label: TRIES_OPTIONS.accepted }, { label: TRIES_OPTIONS.failed }] }] });
+  await expect(s.decide(runId, "Sure, whatever")).rejects.toThrow();
+  await s.decide(runId, TRIES_OPTIONS.failed);
+  await vi.waitFor(async () => expect((await s.runOf(runId)).status).toBe("failed"));
+});
+
+test("a Job stopped as its check's Question waits fails, and the Question expires with it", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes });
+  const runId = await s.start(go.id);
+  const { sessionId } = await launchedStep(s.context.db, runId);
+  await s.context.db.update(stepRuns).set({ runnerId: CLOUD_SOURCE }).where(eq(stepRuns.runId, runId));
+  await s.engine.onHarnessEvent(sessionId, { type: "result", text: "Done." }, { runnerId: CLOUD_SOURCE, seq: 1 });
+  await vi.waitFor(async () => expect((await s.runOf(runId)).status).toBe("waiting"));
+  const { id } = await s.asked(runId);
+  await s.engine.stopRun(runId);
+  expect((await s.runOf(runId)).status).toBe("failed");
+  expect((await s.context.db.select().from(questions).where(eq(questions.id, id)))[0]).toMatchObject({ status: "expired" });
 });
 
 test("a check its runner's drain cut runs again once the runner is back, as no try: the Job ends as the new one says", async () => {
@@ -307,6 +562,52 @@ test("a check its runner's drain cut runs again once the runner is back, as no t
   await vi.waitFor(async () => expect((await s.runOf(runId)).status).toBe("succeeded"));
   expect((await s.runOf(runId)).proof).toMatchObject([{ error: CHECK_REFUSALS.stopping }, { passed: true, exitCode: 0 }]);
   expect(s.adapter.checks).toHaveLength(2);
+});
+
+test("a cut check past its reruns asks its person; run again, a new check goes at once", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes });
+  let first = true;
+  s.adapter.checkReply = async () => {
+    if (!first) return { sha: "a".repeat(40), exitCode: 0, durationMs: 1 };
+    first = false;
+    return { error: CHECK_REFUSALS.stopping, durationMs: 0 };
+  };
+  const runId = await s.start(go.id);
+  await s.end(runId, false);
+  await vi.waitFor(async () => expect((await s.runOf(runId)).proof).toMatchObject([{ error: CHECK_REFUSALS.stopping }]));
+  // Its 30 minutes of reruns are over.
+  const [cut] = (await s.runOf(runId)).proof as JobCheckProof[];
+  const long = new Date(Date.now() - 31 * 60_000).toISOString();
+  await s.context.db
+    .update(runs)
+    .set({ proof: [{ ...cut!, startedAt: long, at: long }] })
+    .where(eq(runs.id, runId));
+  await s.engine.recover();
+  await vi.waitFor(async () => expect((await s.runOf(runId)).status).toBe("waiting"));
+  await s.decide(runId, TRIES_OPTIONS.again);
+  await vi.waitFor(async () => expect((await s.runOf(runId)).status).toBe("succeeded"));
+  expect((await s.runOf(runId)).proof).toMatchObject([{ error: CHECK_REFUSALS.stopping, retried: true }, { passed: true }]);
+});
+
+test("an imported Job waiting on its check's Question, with no command any more, is only accepted or failed", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes: { ...passes, tries: 1 } });
+  s.adapter.checkReply = async () => ({ sha: "b".repeat(40), exitCode: 1, durationMs: 9 });
+  const runId = await s.start(go.id);
+  await s.end(runId);
+  expect((await s.runOf(runId)).status).toBe("waiting");
+  // As an import leaves it: the Job's own copy of its trigger keeps no Done when command (`imports/values.ts`).
+  const { trigger } = await s.runOf(runId);
+  const { doneWhen: _, ...kept } = trigger as Extract<typeof trigger, { type: "manual" }>;
+  await s.context.db.update(runs).set({ trigger: kept }).where(eq(runs.id, runId));
+  await s.engine.recover();
+  expect((await s.runOf(runId)).status).toBe("waiting");
+  await expect(s.decide(runId, TRIES_OPTIONS.more)).rejects.toThrow();
+  await s.decide(runId, TRIES_OPTIONS.failed);
+  await vi.waitFor(async () =>
+    expect(await s.runOf(runId)).toMatchObject({ status: "failed", error: stored("engine.fail.doneWhen.checkFailed", { sha: "bbbbbbb", code: 1 }) }),
+  );
 });
 
 test("a Job whose organization the install refuses starts no check until the refusal ends", async () => {
@@ -387,4 +688,13 @@ test("a check command is a manager's, for an agent on a runner: never one a memb
   // A manager sets it; a Job keeping it as it is may still save the trigger.
   await call(router.triggers.update, { id: go.id, doneWhen: { wroteIn: s.reminders.id, passes } }, { context: s.context });
   expect(await call(router.triggers.update, { id: go.id, name: "Go on" }, { context: asJob })).toMatchObject({ name: "Go on", doneWhen: { passes } });
+  // One saved before its tries has none: sent back as it was, with its other conditions changed, it is kept, its tries the default.
+  const { tries: _, ...before } = passes;
+  await s.context.db
+    .update(triggers)
+    .set({ doneWhen: { passes: before } as DoneWhen })
+    .where(eq(triggers.id, go.id));
+  expect(await call(router.triggers.update, { id: go.id, doneWhen: { wroteIn: s.reminders.id, passes: before } }, { context: asJob })).toMatchObject({
+    doneWhen: { wroteIn: s.reminders.id, passes: { ...before, tries: 3 } },
+  });
 });

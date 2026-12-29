@@ -212,12 +212,18 @@ export const RateCap = z.number().int().min(1).max(1000);
  * A command a manager set, run by the Job's runner on its branch's commit as the Job ends (`engine/runner-check.ts`): the
  * commit the Job pushed to that public repository's branch, cloned anonymously, and its time limit in minutes.
  */
+/** A check's tries (`PassesCheck.tries`): a Job saved before them has none, and takes the default (`triesOf`). */
+export const CHECK_TRIES = { min: 1, max: 6, default: 3 } as const;
+export const triesOf = (passes: { tries?: number }) => passes.tries ?? CHECK_TRIES.default;
+
 export const PassesCheck = z
   .object({
     command: CheckCommand,
     repository: CheckRepository,
     branch: CheckBranch,
     minutes: z.int().min(CHECK_MINUTES.min).max(CHECK_MINUTES.max).default(CHECK_MINUTES.default),
+    /** How many times its agent may finish before its person is asked: each failed check after the first sends a correction turn. */
+    tries: z.int().min(CHECK_TRIES.min).max(CHECK_TRIES.max).default(CHECK_TRIES.default),
   })
   .strict();
 export type PassesCheck = z.infer<typeof PassesCheck>;

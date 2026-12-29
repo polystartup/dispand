@@ -71,6 +71,10 @@ const CLASSIFIED: Record<string, [Kind, string]> = {
     "row",
     "a waiting step's rows: its session's stop goes through stopSession (forwarded), its resume once the wait is over through handOver or resume (gated)",
   ],
+  "engine.ts#Engine.correct": [
+    "row",
+    "a correction turn's rows: its ended session's stop goes through stopSession (forwarded, `corrected`), its resume through handOver or resume (gated)",
+  ],
   "engine.ts#Engine.holdCli": ["row", "a held step's rows: its session's stop goes through stopSession (forwarded), its resume through resume (gated)"],
   "engine.ts#Engine.endStepAtRest": [
     "row",

@@ -53,6 +53,9 @@
       "failed": "Job en échec",
       "skipped": "Aucun Job démarré",
       "failureAcknowledged": "Échec pris en compte",
+      "acceptedWithoutProof": "Job accepté sans preuve",
+      "checkMoreTries": "Essais supplémentaires donnés pour la vérification",
+      "checkRunAgain": "Vérification relancée",
       "rerun": "Job en échec relancé"
     },
     "note": {

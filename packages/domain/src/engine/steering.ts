@@ -35,7 +35,9 @@ export type SteerKind =
   | "community-plugin"
   | "release-notes"
   /** A trial of a trigger: marked as it is made, so every change it wants waits for its person (`Engine.startFromInput`). */
-  | "trial";
+  | "trial"
+  /** A failed Done when check's output, which a correction turn carries (`RunnerChecks.decide`): the repository's words. */
+  | "check-output";
 
 /** Whether the Job received outside text: read at each call, never kept anywhere else. */
 export async function isSteered(db: Db | Tx, runId: string): Promise<boolean> {

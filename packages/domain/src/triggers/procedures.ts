@@ -62,6 +62,7 @@ import {
   takesItems,
   TriggerConfig,
   TriggerFields,
+  triesOf,
   webhookEvents,
 } from "./model.ts";
 import { clearList, dropTakeWaiting, priorityProblem, takes, takeWaiting } from "../engine/take-next.ts";
@@ -172,7 +173,9 @@ async function checkDoneWhen(db: Db | Tx, agent: Awaited<ReturnType<typeof requi
  */
 function checkPassesBy(context: Pick<Admitted, "access"> & { job?: unknown; pluginRecord?: unknown }, before: DoneWhen | null, after: DoneWhen | null) {
   // A manager's, as a harness's permissions are: on a plain install it runs as the runner's user, past what they set.
-  if ((context.pluginRecord || !managing(context)) && canonicalJson(before?.passes ?? null) !== canonicalJson(after?.passes ?? null))
+  // A check saved before its tries has none: read with the default it runs with, so keeping it as it was changes nothing.
+  const passes = (d: DoneWhen | null) => (d?.passes ? { ...d.passes, tries: triesOf(d.passes) } : null);
+  if ((context.pluginRecord || !managing(context)) && canonicalJson(passes(before)) !== canonicalJson(passes(after)))
     throw new ORPCError("BAD_REQUEST", message("triggers.invalid.doneWhenByJob"));
 }
 

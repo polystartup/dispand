@@ -179,9 +179,24 @@ export const consultToOpen = and(notHeld(runs.workspaceId), waitingConsult, acti
 const runWorkspace = sql`(select ${runs.workspaceId} from ${runs} where ${runs.id} = ${questions.runId})`;
 /** Asked by a managers' record in no conversation (`runs.managers_only`): only who manages the workspace has it. */
 export const forManagers = sql`exists (select 1 from ${runs} where ${runs.id} = ${questions.runId} and ${runs.managersOnly} and ${runs.conversationId} is null)`;
-/** Whose addressee may no longer open its run's workspace (archived, removed from it, or deleted), or manages it no more where only managers have it. */
+/**
+ * A check's end-of-tries Question (`askAtEnd`) held by someone other than its Job's person: only a manager decides it then
+ * (`settleTries`). Told by its columns alone, as SYSTEM reads no JSON: the one Question of a run that no step asked, not asked apart
+ * (a lost call's, `tools/effect-settling.ts`, is), and no checkpoint's.
+ */
+const triesPastPerson = and(
+  eq(questions.kind, "question"),
+  isNull(questions.stepRunId),
+  isNull(questions.rootId),
+  eq(questions.apart, false),
+  sql`exists (select 1 from ${runs} where ${runs.id} = ${questions.runId} and ${runs.ownerId} is distinct from ${questions.addresseeId})`,
+)!;
+/**
+ * Whose addressee may no longer open its run's workspace (archived, removed from it, or deleted), or manages it no more where only
+ * managers have it, or where only they decide past the Job's person (`triesPastPerson`).
+ */
 const goneAddressee = (db: Db | Tx) =>
-  or(not(hasRole(db, questions.addresseeId, runWorkspace)), and(forManagers, not(isManager(db, questions.addresseeId, runWorkspace))));
+  or(not(hasRole(db, questions.addresseeId, runWorkspace)), and(or(forManagers, triesPastPerson), not(isManager(db, questions.addresseeId, runWorkspace))));
 // What a conversation asks is private: a question with no deadline (unrouted) waits for its person, or ends with it
 // once they left (`leftConversation`). A routed one ends unanswered (`nextMove`).
 const inConversation = and(

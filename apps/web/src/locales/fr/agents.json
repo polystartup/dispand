@@ -645,7 +645,9 @@
       "command": "Commande",
       "repository": "Dépôt",
       "branch": "Branche",
-      "minutes": "Durée maximale, en minutes"
+      "minutes": "Durée maximale, en minutes",
+      "tries": "Essais",
+      "triesHint": "De 1 à 6. Chaque vérification qui échoue renvoie l’agent corriger, jusqu’à épuiser ses essais ; ensuite, vous décidez."
     }
   },
   "escalations": {

@@ -393,6 +393,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // A check's end of tries decided (accepted without proof, more tries, run again): the Audit row names the Job's person.
+  [
+    "engine/check-tries.ts",
+    "settleTries",
+    'if (action[picked]) await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "user", userId: by.userId }, agentId: run.agentId, jobId: q.runId, action: action[picked], resource: { type: "job", id: q.runId }, details: { questionId: q.id }, });',
+    1,
+    "identity",
+  ],
   // A failed Job run again is its person's, and seeing to its failure tells their streams: the new Job copies its person.
   ["jobs/rerun.ts", "rerunJob", "const ownerId = run.ownerId;", 1, "copy"],
   ["jobs/procedures.ts", "rerun", "if (started?.acknowledged && run.ownerId) context.engine.attentionChanged(run.workspaceId, run.ownerId);", 1, "identity"],

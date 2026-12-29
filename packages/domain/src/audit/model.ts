@@ -34,6 +34,10 @@ export const AUDIT_ACTIONS = [
   "job.failed",
   "job.skipped",
   "job.failureAcknowledged",
+  // A person accepted a Job whose Done when's check still failed at the end of its tries (`engine/check-tries.ts`): never proof.
+  "job.acceptedWithoutProof",
+  "job.checkMoreTries",
+  "job.checkRunAgain",
   // A person marked a note a Job left them read (`notes/notes.ts`): the note's id, never its words.
   "note.read",
   "job.rerun",

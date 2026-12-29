@@ -10,8 +10,10 @@ import { authorize, manages } from "../workspace/authorize.ts";
  * organization's owner. Read when the question is made. A run in a conversation asks its
  * conversation's person alone, but for a checkpoint's Approval (`checkpoint`), which moves on. A managers' record outside a
  * conversation (`runs.managers_only`) asks only who manages the workspace; not so a `consult`, whose Job works for this person.
+ * A Question only its person or a manager may decide (`decides`: a check's end of tries) goes past its person to its agent's creator
+ * only while they manage the workspace.
  */
-export async function addresseeOf(db: Db | Tx, runId: string, { checkpoint = false, consult = false } = {}): Promise<string> {
+export async function addresseeOf(db: Db | Tx, runId: string, { checkpoint = false, consult = false, decides = false } = {}): Promise<string> {
   const conversation = alias(runs, "conversation");
   const [run] = await db
     .select({
@@ -35,7 +37,7 @@ export async function addresseeOf(db: Db | Tx, runId: string, { checkpoint = fal
   const admits = (userId: string) =>
     run.managersOnly && !consult ? manages(db, run.workspaceId, userId) : authorize(db, userId, run.organizationId, run.workspaceId);
   if (run.ownerId && (await admits(run.ownerId))) return run.ownerId;
-  if (run.creator && (await admits(run.creator))) return run.creator;
+  if (run.creator && (await (decides ? manages(db, run.workspaceId, run.creator) : admits(run.creator)))) return run.creator;
   const [owner] = await db
     .select({ userId: organizationMembers.userId })
     .from(organizationMembers)
