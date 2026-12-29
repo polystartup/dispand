@@ -8,7 +8,7 @@ import type { Work } from "../tools/sign-in-for.ts";
 import { repositoryKey } from "./open.ts";
 import { hostTips } from "./host.ts";
 import { openedPullRequest, pushLanded } from "./look.ts";
-import { recordPublished, recordPullRequest } from "./published.ts";
+import { confirmPublished, recordPublished, recordPullRequest } from "./published.ts";
 import { inGitSlot, publishPack, PUSH_LIMITS } from "./stage.ts";
 
 // `publish_branch` (`git/actions.ts`): a call that ran, approved or allowed as any action, sends what the Job's push staged
@@ -143,16 +143,37 @@ async function send(
   const onDefault = branches.find((b) => tips.head === `refs/heads/${b.branch}`);
   if (onDefault) return refusal(`${onDefault.branch} is now the repository's default branch: Dispand doesn't push to it.`);
   const sent = await publishPack({ remote, authorization, insecure: !!deps.places, branches, signal });
-  if ("refused" in sent && sent.lost) {
-    // Its answer lost: GitHub's branches say whether it landed; what they don't prove stays uncertain.
-    if ((await pushLanded(remote, authorization, branches)) === "unknown") return { ...refusal(sent.refused), unanswered: true };
-  } else if ("refused" in sent) return refusal(sent.refused);
-  // Landed: what was staged is done with.
+  // Its answer lost: GitHub's branches say whether it landed (each at its commit, which confirms it); what they don't prove stays uncertain.
+  const recovered = "refused" in sent && sent.lost ? await pushLanded(remote, authorization, branches) : null;
+  if (recovered === "unknown") return { ...refusal((sent as { refused: string }).refused), unanswered: true };
+  if ("refused" in sent && !sent.lost) return refusal(sent.refused);
+  // Landed: what was staged is done with, recorded at once, with its Job's proof (a later publication of a branch is recorded after it).
+  const at = new Date().toISOString();
   await recordPublished(
     deps.db,
     layers.map((l) => l.staged),
+    at,
   );
   for (const { staged } of layers) await deps.files.delete(staged.runId, staged.id);
+  // Then read back from the host: its checks are about the commit the host says each branch has. A lost answer's
+  // recovery read it already, every branch at its commit.
+  const after = recovered === "landed" ? null : signal.aborted ? "failed" : await hostTips(remote, authorization, signal);
+  if (after === null)
+    await confirmPublished(
+      deps.db,
+      layers[0]!.staged.runId,
+      at,
+      layers.map(({ staged }) => ({ repository: staged.repository, branch: staged.branch, sha: staged.newSha })),
+    );
+  else if (typeof after !== "string")
+    await confirmPublished(
+      deps.db,
+      layers[0]!.staged.runId,
+      at,
+      layers
+        .filter(({ staged }) => after.refs.get(`refs/heads/${staged.branch}`) === staged.newSha)
+        .map(({ staged }) => ({ repository: staged.repository, branch: staged.branch, sha: staged.newSha })),
+    );
   // A pull request whose opening answer was lost is looked for: listed as this call's, it opened; else it stays uncertain.
   const open = async ({ branch: head, newSha: sha }: typeof stagedPushes.$inferSelect, pr: NonNullable<Layer["pull_request"]>) => {
     const since = new Date();

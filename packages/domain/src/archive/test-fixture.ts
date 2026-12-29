@@ -1092,6 +1092,7 @@ const HISTORY: Omit<History, InstallKind> = {
       },
       proof: [
         { kind: "claim", text: "Ran the tests: 12 passed.", at: T(4) },
+        { kind: "published", repository: "acme/shop", branch: "fix/login", sha: "c".repeat(40), confirmed: false, at: T(4) },
         { kind: "wrote", tableId: "t1", passed: true, at: T(5) },
         { kind: "row", passed: false, gone: false, at: T(5) },
         {

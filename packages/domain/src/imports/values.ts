@@ -196,6 +196,8 @@ export const proofOf = (p: HistoryRecord<"jobs">["proof"], contentRemoved: boole
   p.flatMap((i): db.JobProof[] => {
     if (i.kind === "row") return [{ kind: i.kind, passed: i.passed, at: i.at, ...(i.gone ? { version: null } : {}) }];
     if (i.kind === "claim") return contentRemoved ? [] : [{ ...i, text: words(i.text) }];
+    // What another install says was pushed and GitHub confirmed, this one never saw: kept as the file's word, unconfirmed.
+    if (i.kind === "published") return contentRemoved ? [] : [{ ...i, confirmed: false, imported: true }];
     if (i.kind === "check") {
       const { exitCode, timedOut, error, output, corrected, retried, more, askingId, decided, early, ...check } = i;
       // A new request's id: the runner's answer to the old one never comes here. One still running when it was exported

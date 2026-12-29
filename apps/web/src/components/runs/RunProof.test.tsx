@@ -91,3 +91,28 @@ test("while its agent corrects a failed check, which try, under that check; its 
   expect(within(early!).queryByText("Correcting (try 2 of 3)")).toBeNull();
   expect(within(last!).getByText("Correcting (try 2 of 3)")).toBeTruthy();
 });
+
+test("a branch its Job published shows the commit it sent, and whether GitHub confirmed it, apart from its checks", () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const sha = "c".repeat(40);
+  render(
+    <QueryClientProvider client={client}>
+      <RunProof
+        proof={[
+          { kind: "published", repository: "acme/shop", branch: "fix/login", sha, confirmed: true, at },
+          { kind: "published", repository: "acme/shop", branch: "fix/other", sha, confirmed: false, at },
+          { kind: "published", repository: "acme/shop", branch: "fix/old", sha, confirmed: false, at, imported: true },
+        ]}
+      />
+    </QueryClientProvider>,
+  );
+  const items = within(screen.getByRole("region", { name: "Proof" })).getAllByRole("listitem");
+  expect(items.map((i) => i.firstChild?.textContent)).toEqual([
+    "Published commit ccccccc to fix/login of acme/shop",
+    "Published commit ccccccc to fix/other of acme/shop",
+    "Published commit ccccccc to fix/old of acme/shop",
+  ]);
+  expect(items[0]!.textContent).toContain("GitHub confirmed it has this commit");
+  expect(items[1]!.textContent).toContain("Dispand couldn't confirm this commit on GitHub");
+  expect(items[2]!.textContent).toContain("From an imported workspace: Dispand didn't see this push");
+});

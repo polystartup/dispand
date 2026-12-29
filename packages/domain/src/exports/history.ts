@@ -337,14 +337,16 @@ function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs" | "cases"> {
           ? { kind: p.kind, passed: p.passed, gone: p.version === null, at: p.at }
           : p.kind === "claim"
             ? { ...p, text: text(p.text) }
-            : {
-                ...{ kind: p.kind, runnerId: nameOrNull("runners", p.runnerId), repository: p.repository, branch: p.branch, sha: p.sha, passed: p.passed },
-                ...{ exitCode: p.exitCode ?? null, timedOut: !!p.timedOut, error: p.error ?? null, output: p.output === undefined ? null : text(p.output) },
-                ...{ startedAt: p.startedAt, at: p.at },
-                ...{ corrected: !!p.corrected, retried: !!p.retried, more: p.more ?? 0, askingId: nameOrNull("questions", p.asking ?? null) },
-                early: !!p.early,
-                decided: p.decided ? { outcome: p.decided.outcome, personId: named("people", p.decided.by), at: p.decided.at } : null,
-              },
+            : p.kind === "published"
+              ? { kind: p.kind, repository: p.repository, branch: p.branch, sha: p.sha, confirmed: p.confirmed, at: p.at }
+              : {
+                  ...{ kind: p.kind, runnerId: nameOrNull("runners", p.runnerId), repository: p.repository, branch: p.branch, sha: p.sha, passed: p.passed },
+                  ...{ exitCode: p.exitCode ?? null, timedOut: !!p.timedOut, error: p.error ?? null, output: p.output === undefined ? null : text(p.output) },
+                  ...{ startedAt: p.startedAt, at: p.at },
+                  ...{ corrected: !!p.corrected, retried: !!p.retried, more: p.more ?? 0, askingId: nameOrNull("questions", p.asking ?? null) },
+                  early: !!p.early,
+                  decided: p.decided ? { outcome: p.decided.outcome, personId: named("people", p.decided.by), at: p.decided.at } : null,
+                },
     );
   const input = (i: db.CaseInput): HistoryRecord<"cases">["input"] => {
     if (i.kind === "poll") return { kind: i.kind, itemId: named("items", i.itemId), content: text(i.content) };

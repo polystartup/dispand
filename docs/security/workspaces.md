@@ -132,7 +132,7 @@
   Job's input a person who may edit its agent kept, is deleted when that Job's content would go: its time is
   set as it is kept and moves with the period, so it never outlives it (`jobs/cases.test.ts`).
   A run of a case is a Job like any other: what it was given, and what it would have done (`runs.would_have`), go
-  at its own content period. A Job's proof (`runs.proof`) keeps what the server checked and loses its agent's claims and a check command's output.
+  at its own content period. A Job's proof (`runs.proof`) keeps what the server checked and loses its agent's claims, the branches it published (names its agent chose) and a check command's output; an imported Job whose content was removed brings none of them.
   Past its record period, the greater of `audit_retention_days` and 730 days (so the Audit never
   lists a run that is gone, and a shorter Audit period prunes only the Audit), the same sweep
   deletes a run that nothing of it still needs and no Audit row names, with every row of it. What still needs a run keeps

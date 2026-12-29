@@ -900,6 +900,9 @@ test("a push is staged on the server, not sent to the host: one branch from its 
       .from(publishedBranches);
   const record = { toolId: s.toolId, repository: "acme/api", branch: "dispand/hello", agentId: s.agentId, runId: s.runId, sha: head, pullRequest: 7 };
   expect(await published()).toEqual([record]);
+  // Its Job's proof keeps the commit it sent, which GitHub, read back, has on the branch: what its checks are about.
+  const [run] = await s.context.db.select({ proof: runs.proof }).from(runs).where(eq(runs.id, s.runId));
+  expect(run!.proof).toEqual([{ kind: "published", repository: "acme/api", branch: "dispand/hello", sha: head, confirmed: true, at: expect.any(String) }]);
   // Recorded as any call that changes something (`tool_effects`): one whose answer was lost would be uncertain, never redone unasked.
   const effects = await s.context.db.select().from(toolEffects).where(eq(toolEffects.runId, s.runId));
   expect(effects.filter((e) => e.action === "publish_branch").map((e) => e.state)).toContain("done");
@@ -1098,6 +1101,12 @@ test("a branch Dispand published for this agent may be replaced by a rebased pus
   const head = git(dir, "rev-parse", "HEAD").out.trim();
   expect(await s.publish({ repository: "acme/api", branch: "dispand/hello", staged: (await stagedId()).id })).toMatchObject({ result: { isError: false } });
   expect(onHost("refs/heads/dispand/hello")).toBe(head);
+  // Its Job's proof keeps each branch it published, at the commit GitHub, read back, has.
+  const publishedProof = async () =>
+    ((await s.context.db.select({ proof: runs.proof }).from(runs).where(eq(runs.id, s.runId)))[0]!.proof ?? []).flatMap((p) =>
+      p.kind === "published" ? [{ branch: p.branch, sha: p.sha, confirmed: p.confirmed }] : [],
+    );
+  expect((await publishedProof()).at(-1)).toEqual({ branch: "dispand/hello", sha: head, confirmed: true });
   expect(await s.context.db.select({ sha: publishedBranches.sha, pullRequest: publishedBranches.pullRequest }).from(publishedBranches)).toEqual([
     { sha: head, pullRequest: 7 },
   ]);
@@ -1212,6 +1221,15 @@ test("a stack is published as one: every branch lands or none does, then its pul
     },
   });
   expect([onHost("refs/heads/dispand/a"), onHost("refs/heads/dispand/b")]).toEqual([tipA, tipB]);
+  // Its Job's proof keeps each branch it published, at the commit GitHub, read back, has.
+  const publishedProof = async () =>
+    ((await s.context.db.select({ proof: runs.proof }).from(runs).where(eq(runs.id, s.runId)))[0]!.proof ?? []).flatMap((p) =>
+      p.kind === "published" ? [{ branch: p.branch, sha: p.sha, confirmed: p.confirmed }] : [],
+    );
+  expect(await publishedProof()).toEqual([
+    { branch: "dispand/a", sha: tipA, confirmed: true },
+    { branch: "dispand/b", sha: tipB, confirmed: true },
+  ]);
   expect(s.api.seen.map((r) => r.body)).toEqual([
     { title: "A", head: "dispand/a", base: "main", body: "", draft: false },
     { title: "B", head: "dispand/b", base: "dispand/a", body: "", draft: false },

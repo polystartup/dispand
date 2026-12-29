@@ -24,6 +24,20 @@ test("a Job whose cut check ran again and passed is checked: only the last runne
   expect(proofWord([check("req_1", true), check("req_2", false)])).toBeNull();
 });
 
+test("a branch its Job published is no check: alone it gives no word, and it changes none", () => {
+  const published = {
+    kind: "published" as const,
+    repository: "acme/shop",
+    branch: "fix/login",
+    sha: "c".repeat(40),
+    confirmed: true,
+    at: "2026-01-01T00:00:00Z",
+  };
+  expect(proofWord([published])).toBeNull();
+  expect(proofWord([published, check("req_1", true)])).toBe("checked");
+  expect(proofWord([published, check("req_1", false)])).toBeNull();
+});
+
 test("its agent's early checks (check_now) count for nothing: neither its word, its tries, nor which try it corrects, but they count as runs", () => {
   const early = { ...check("req_e", false), early: true as const };
   expect(proofWord([early])).toBeNull();

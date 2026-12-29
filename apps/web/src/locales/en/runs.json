@@ -319,7 +319,11 @@
     "accepted": "Accepted without proof by {{name}}, {{when}}",
     "markedFailed": "Marked failed, {{when}}",
     "correcting": "Correcting (try {{n}} of {{of}})",
-    "early": "The agent ran this check itself while it worked. It doesn't count: the check after it finishes does."
+    "early": "The agent ran this check itself while it worked. It doesn't count: the check after it finishes does.",
+    "published": "Published commit {{sha}} to {{branch}} of {{repository}}",
+    "publishedConfirmed": "GitHub confirmed it has this commit, {{when}}",
+    "publishedImported": "From an imported workspace: Dispand didn't see this push",
+    "publishedUnconfirmed": "Pushed {{when}}; Dispand couldn't confirm this commit on GitHub"
   },
   "context": {
     "label": "Add context for this Job",

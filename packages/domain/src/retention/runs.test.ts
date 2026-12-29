@@ -96,6 +96,11 @@ async function pastRun(
     status,
     trigger: { type: "poll", triggerId: "trg_1", itemId: "item_1", toolId: "tool_1", action: "list", outputs: { item: '{"subject":"Salary"}' } },
     error: "The tool said: account 42 is overdrawn",
+    // Its agent's words and a branch name it chose: content, both gone with it.
+    proof: [
+      { kind: "claim", text: "Checked Bob's salary", at: now.toISOString() },
+      { kind: "published", repository: "acme/pay", branch: "fix/bob-salary", sha: "c".repeat(40), confirmed: true, at: now.toISOString() },
+    ],
     def: { nodes: [] } as never,
     createdAt: finishedAt ?? now,
     finishedAt,

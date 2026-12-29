@@ -1,16 +1,23 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { publishedBranches, runs, stagedPushes } from "../db/schema.ts";
+import { type JobPublishedProof, publishedBranches, runs, stagedPushes } from "../db/schema.ts";
 import { newId } from "../ids.ts";
+import { addProof } from "../jobs/proof.ts";
 
 // The branches Dispand published (`published_branches`): what it last pushed to each, and whose Job did. Written once a push
 // lands, with its staging gone in the same transaction, so a branch Dispand published always has its record.
 
 type Staged = Pick<typeof stagedPushes.$inferSelect, "id" | "runId" | "workspaceId" | "toolId" | "repository" | "branch" | "newSha">;
 
-/** Records that the pushes `landed` landed together, and drops their stagings: each branch is now at its commit, published by its Job's agent. */
-export async function recordPublished(db: Db, landed: Staged[]): Promise<void> {
+/**
+ * Records that the pushes `landed` landed together, and drops their stagings: each branch is now at its commit, published by
+ * its Job's agent. Its Job's proof gets each commit in the same transaction, unconfirmed until the host is read back
+ * (`confirmPublished`): a push that landed always has its proof.
+ */
+export async function recordPublished(db: Db, landed: Staged[], at: string): Promise<void> {
   await db.transaction(async (tx) => {
+    for (const staged of landed)
+      await addProof(tx, staged.runId, [{ kind: "published", repository: staged.repository, branch: staged.branch, sha: staged.newSha, confirmed: false, at }]);
     for (const staged of landed) {
       const [run] = await tx.select({ agentId: runs.agentId }).from(runs).where(eq(runs.id, staged.runId));
       const agentId = run?.agentId ?? null;
@@ -33,6 +40,29 @@ export async function recordPublished(db: Db, landed: Staged[]): Promise<void> {
         });
       await tx.delete(stagedPushes).where(eq(stagedPushes.id, staged.id));
     }
+  });
+}
+
+/**
+ * Marks confirmed the proof entries `recordPublished` wrote at `at` for `confirmed`: each the repository, branch and commit
+ * the host, read back, has. Matched on all of them, so a read-back confirms only the push it saw.
+ */
+export async function confirmPublished(
+  db: Db,
+  runId: string,
+  at: string,
+  confirmed: Pick<JobPublishedProof, "repository" | "branch" | "sha">[],
+): Promise<void> {
+  if (!confirmed.length) return;
+  await db.transaction(async (tx) => {
+    // Its row held while it is rewritten: a check recorded meanwhile isn't lost.
+    const [run] = await tx.select({ proof: runs.proof }).from(runs).where(eq(runs.id, runId)).for("update");
+    const proof = (run?.proof ?? []).map((p) =>
+      p.kind === "published" && p.at === at && confirmed.some((c) => c.repository === p.repository && c.branch === p.branch && c.sha === p.sha)
+        ? { ...p, confirmed: true }
+        : p,
+    );
+    await tx.update(runs).set({ proof }).where(eq(runs.id, runId));
   });
 }
 
