@@ -1,4 +1,5 @@
 import { restricted } from "../access/kinds.ts";
+import { limitsOpen } from "../access/limits.ts";
 import { ORPCError } from "@orpc/server";
 import { and, type Column, desc, eq, exists, gt, inArray, isNotNull, isNull, ne, not, or, type SQL, sql } from "drizzle-orm";
 import type { AuditDetails } from "../audit/model.ts";
@@ -253,7 +254,7 @@ export async function hiddenSource(db: Db | Tx, p: NoticePayload, readerId: stri
   if (named === null) return null;
   const [run] = await db
     .select({
-      open: sql<boolean>`(${or(and(isNull(runs.conversationId), not(runs.managersOnly)), readableRun({ db, ownerId: readerId }))}) is true`,
+      open: sql<boolean>`(${or(and(isNull(runs.conversationId), not(runs.managersOnly), limitsOpen({ db, ownerId: readerId }, runs)), readableRun({ db, ownerId: readerId }))}) is true`,
       ofPrivateAgent,
     })
     .from(runs)

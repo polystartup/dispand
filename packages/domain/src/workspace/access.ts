@@ -3,6 +3,8 @@ import { and, eq, exists, inArray, isNotNull, isNull, ne, not, or, sql, type SQL
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import { organizationMembers, runs, stepRuns, workspaceMembers, workspaces } from "../db/schema.ts";
+import { limitsOpen } from "../access/limits.ts";
+import { privatePerson } from "./private-person.ts";
 import { message } from "../messages/index.ts";
 import { inPlacedScope, type InitialContext } from "../rpc/context.ts";
 import { isManager, placeOfRun } from "./authorize.ts";
@@ -24,19 +26,6 @@ export function accessibleWorkspaces({ db, ownerId: userId, job }: RunReader) {
     .innerJoin(organizationMembers, and(eq(organizationMembers.organizationId, workspaces.organizationId), eq(organizationMembers.userId, userId)))
     .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, workspaces.id), eq(workspaceMembers.userId, userId)))
     .where(or(eq(organizationMembers.role, "owner"), ne(workspaceMembers.role, "reader")));
-}
-
-/**
- * The person whose private things the Job reads, when it is itself a conversation they haven't shared; no row for any
- * other Job. Both their other conversations with its agent (`readableRun`) and their private memory with it
- * (`memory/read.ts`, `memory/tools.ts`) ask this.
- */
-export function privatePerson(db: Db | Tx, runId: string) {
-  const caller = alias(runs, "reader_job");
-  return db
-    .select({ id: caller.ownerId })
-    .from(caller)
-    .where(and(eq(caller.id, runId), eq(caller.conversationId, caller.id), isNull(caller.sharedAt)));
 }
 
 /**
@@ -100,6 +89,8 @@ export async function writePrivacyOf(db: Db | Tx, { runId, shareVersion }: { run
  * shared conversation reads only what the workspace reads: everyone reads its answers.
  * A run that used a table only managers open (`runs.managers_only`) is read by who manages the workspace now, and in a
  * conversation by its person still. No Job reads one but itself: which tables it used isn't kept, so none is known to open them all.
+ * Reading a run also takes access to each restricted item it used (`run_limits`, `limitsOpen`), but for its conversation's
+ * own person, whose it stays whatever they can open now.
  */
 export function readableRun(context: RunReader) {
   const { job } = context;
@@ -112,8 +103,9 @@ export function readableRun(context: RunReader) {
         .where(and(eq(conversation.id, runs.conversationId), condition)),
     );
   const within = inArray(runs.workspaceId, accessibleWorkspaces(context));
+  const limits = limitsOpen({ db: context.db, ownerId: context.ownerId, job }, runs);
   if (!job) {
-    const open = or(not(runs.managersOnly), isManager(context.db, context.ownerId, runs.workspaceId));
+    const open = and(or(not(runs.managersOnly), isManager(context.db, context.ownerId, runs.workspaceId)), limits);
     // A chat reads its own row; a consulted run, its conversation's, by its key.
     return and(
       within,
@@ -128,7 +120,7 @@ export function readableRun(context: RunReader) {
   const person = sql`(${privatePerson(context.db, job.runId)})`;
   return and(
     within,
-    or(not(runs.managersOnly), eq(runs.id, job.runId)),
+    or(eq(runs.id, job.runId), and(not(runs.managersOnly), limits)),
     or(
       isNull(runs.conversationId),
       ofConversation(isNotNull(conversation.sharedAt)),

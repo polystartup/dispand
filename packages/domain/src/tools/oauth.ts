@@ -19,7 +19,8 @@ import { find, maySignIn, refreshActions, refreshOwn, toolTarget } from "./store
 import { renewChats } from "./sign-in-for.ts";
 import type { Engine } from "../engine/engine.ts";
 import { blocksSetup } from "../platform/readiness.ts";
-import { ofChat, privatePerson } from "../workspace/access.ts";
+import { ofChat } from "../workspace/access.ts";
+import { privatePerson } from "../workspace/private-person.ts";
 
 export type OAuthApp = { db: Db; auth: Auth; secrets: SecretBox; tools: ToolConnector; engine: Pick<Engine, "wakeChat">; now?: () => Date };
 
