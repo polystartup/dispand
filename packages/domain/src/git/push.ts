@@ -94,6 +94,7 @@ async function stage(
         ? `the branch on ${host} is at ${tip.slice(0, 7)}: fetch it, rebase onto it and push again`
         : `the branch isn't on ${host} any more: push it as a new branch`,
     );
+  let step = "staging";
   try {
     const headTip = tips.head ? (tips.refs.get(tips.head) ?? null) : null;
     const staged = await stagePush({
@@ -108,7 +109,9 @@ async function stage(
     });
     if ("refused" in staged) return answer(command.ref, staged.refused.replace(/\.$/, ""));
     const id = newId("push");
+    step = "files";
     await app.files.put(job.runId, id, staged.pack);
+    step = "database";
     // Pushed again: the latest replaces what was staged for that branch, and its pack goes.
     const before = await app.db
       .transaction(async (tx) => {
@@ -166,6 +169,7 @@ async function stage(
         if (overQuota(err)) return { full: true as const };
         throw err;
       });
+    step = "files after";
     if (before && typeof before === "object") {
       // Past the count, the pack was kept and goes now; past the files limit, it went with the failed write.
       if ("many" in before) await app.files.delete(job.runId, id);
@@ -184,6 +188,9 @@ async function stage(
     ]);
   } catch (err) {
     logError("git push not staged", err, { ref: job.runId });
+    // TEMPORARY diagnosis, never merged.
+    const e = err as { name?: string; code?: string; command?: string; stderr?: string; message?: string; cause?: { name?: string; code?: string; message?: string } };
+    process.stderr.write(`STAGEFAIL ${JSON.stringify({ step, name: e.name, code: e.code, command: e.command, stderr: e.stderr?.slice(0, 400), message: e.message?.slice(0, 300), cause: e.cause && { name: e.cause.name, code: e.cause.code, message: e.cause.message?.slice(0, 300) } })}\n`);
     return answer(command.ref, "Dispand couldn't stage the push: try again later");
   }
 }

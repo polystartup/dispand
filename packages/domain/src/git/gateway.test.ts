@@ -603,7 +603,7 @@ test("a GitHub tool set to read only publishes nothing: publish_branch is refuse
   expect(s.api.seen).toEqual([]);
 });
 
-test("a push is staged on the server, not sent to the host: one branch from its real tip, its summary kept for publish_branch", async () => {
+test("a push is staged on the server, not sent to the host: one branch from its real tip, its summary kept for publish_branch", { repeats: 15 }, async () => {
   const s = await setup();
   expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
   const dir = join(s.work, "mine");
