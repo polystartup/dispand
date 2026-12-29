@@ -1,18 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useSearch } from "@tanstack/react-router";
-import { Check, ChevronDown, ChevronRight, CircleAlert, LoaderCircle, MessageCircleQuestionMark, ShieldCheck } from "lucide-react";
+import { Check, CircleAlert, LoaderCircle, MessageCircleQuestionMark, ShieldCheck } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
 import { conversationTarget, type Conversation, useAgentAndPerson } from "../../lib/conversation-link.ts";
 import { useFormat } from "../../lib/format.ts";
 import { useChangedFrom } from "../../lib/changed-from.ts";
+import { type ConversationFilter as ConversationFilterValue, saveFilter, savedFilter } from "../../lib/conversation-filter.ts";
+import { useWorkspaces } from "../../lib/workspace.tsx";
+import { AgentActivity } from "./AgentActivity.tsx";
+import { ConversationFilter } from "./ConversationFilter.tsx";
 import { cn } from "@/lib/utils";
 
-/** How many of the reader's own conversations show at first, and how many more each time they ask. */
+/** How many conversations show at first, and how many more each time the person asks. */
 const PAGE = 10;
-/** As many as the server gives (`runs.conversations`). */
+/** As many as the server gives (`runs.conversations`), of the reader's own and of those others share. */
 const MAX = 1000;
+const MAX_OTHERS = 100;
 const icons = { approval: ShieldCheck, question: MessageCircleQuestionMark, failed: CircleAlert, working: LoaderCircle, completed: Check };
 
 function ConversationRow({ row, today, onNavigate }: { row: Conversation; today: string; onNavigate: () => void }) {
@@ -81,17 +86,9 @@ function ConversationRow({ row, today, onNavigate }: { row: Conversation; today:
   );
 }
 
-/** One group of the list, gone when it has nothing; `more` shows more of it. */
-function Audience({
-  scope,
-  all,
-  today,
-  onNavigate,
-  more,
-}: Readonly<{ scope: Conversation["scope"]; all: Conversation[]; today: string; onNavigate: () => void; more?: () => void }>) {
+/** The rows of one audience; `more` shows more of them, the first of those taking the focus. */
+function Audience({ rows, today, onNavigate, more }: Readonly<{ rows: Conversation[]; today: string; onNavigate: () => void; more?: () => void }>) {
   const { t } = useTranslation("shell");
-  const rows = all.filter((row) => row.scope === scope);
-  const [expanded, setExpanded] = useState(true);
   const group = useRef<HTMLDivElement>(null);
   // Where the rows asked for begin: the first one takes the focus once there, as the button may be gone by then.
   const from = useRef<number | null>(null);
@@ -100,21 +97,12 @@ function Audience({
     group.current?.querySelectorAll("a")[from.current]?.focus();
     from.current = null;
   }, [rows.length]);
-  const Chevron = expanded ? ChevronDown : ChevronRight;
-  if (!rows.length) return null;
   return (
     <div ref={group}>
-      <button
-        type="button"
-        aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}
-        className="flex min-h-11 w-full items-center gap-1 rounded-xl px-3 text-left text-[0.8125rem] font-medium text-muted hover:bg-hover"
-      >
-        <Chevron size={14} aria-hidden />
-        {t(`history.${scope}`)}
-      </button>
-      {expanded && rows.map((row) => <ConversationRow key={row.id} row={row} today={today} onNavigate={onNavigate} />)}
-      {expanded && more && (
+      {rows.map((row) => (
+        <ConversationRow key={row.id} row={row} today={today} onNavigate={onNavigate} />
+      ))}
+      {more && (
         <button
           type="button"
           onClick={() => {
@@ -130,6 +118,31 @@ function Audience({
   );
 }
 
+/**
+ * Whose conversations the sidebar shows, as the person last chose it on this device: their own (the default), those others
+ * share, or one agent's work, of those they may open. An agent they can no longer open, or deleted, falls back to their own.
+ */
+function useFilter(workspaceId: string, agents: { id: string }[] | undefined, failed: boolean) {
+  const [chosen, setChosen] = useState<{ workspaceId: string; filter: ConversationFilterValue }>(() => ({ workspaceId, filter: savedFilter(workspaceId) }));
+  // Another workspace: its own choice.
+  const filter = chosen.workspaceId === workspaceId ? chosen.filter : savedFilter(workspaceId);
+  const agentId = filter.startsWith("agent:") ? filter.slice("agent:".length) : null;
+  // Unread agents leave the person's own to show, and the choice kept; an agent no longer theirs to open is forgotten too.
+  const gone = !!agentId && (failed || (!!agents && !agents.some((a) => a.id === agentId)));
+  const forgotten = gone && !failed;
+  useEffect(() => {
+    if (forgotten) saveFilter(workspaceId, "personal");
+  }, [forgotten, workspaceId]);
+  return {
+    filter: gone ? ("personal" as const) : filter,
+    agentId: gone ? null : agentId,
+    choose: (next: ConversationFilterValue) => {
+      saveFilter(workspaceId, next);
+      setChosen({ workspaceId, filter: next });
+    },
+  };
+}
+
 export function SidebarConversations({ onNavigate }: { onNavigate: () => void }) {
   const { t } = useTranslation("shell");
   const region = useRef<HTMLElement>(null);
@@ -140,51 +153,74 @@ export function SidebarConversations({ onNavigate }: { onNavigate: () => void })
     observer.observe(region.current);
     return () => observer.disconnect();
   }, []);
+  const workspaceId = useWorkspaces().current?.workspaceId ?? "";
+  const agents = useQuery({ ...orpc.agents.list.queryOptions(), enabled: visible });
+  // The agents at work: their running and waiting runs the person may open, one page of them.
+  const atWork = useQuery({ ...orpc.runs.list.queryOptions({ input: { underWay: true } }), enabled: visible, refetchInterval: 30_000 });
+  const { filter, agentId, choose } = useFilter(workspaceId, agents.data, agents.isError);
   const [shown, setShown] = useState(PAGE);
+  const [shownOthers, setShownOthers] = useState(PAGE);
   // One past those shown says whether there are more.
   const own = Math.min(shown + 1, MAX);
+  const others = Math.min(shownOthers + 1, MAX_OTHERS);
   const feed = useQuery({
-    ...orpc.runs.conversations.queryOptions({ input: { own }, enabled: visible, refetchInterval: 30_000 }),
+    ...orpc.runs.conversations.queryOptions({
+      input: filter === "workspace" ? { own: 1, others } : { own },
+      enabled: visible && !agentId,
+      refetchInterval: 30_000,
+    }),
     placeholderData: keepPreviousData,
     // The day those rows are read on: the query's own time is 0 while the previous rows stand in for more.
     select: (rows) => ({ rows, today: new Date().toDateString() }),
   });
   // A refused or failed read leaves nothing of the last one.
   const all = (!feed.isError && feed.data?.rows) || [];
-  const mine = all.filter((row) => row.scope === "personal");
-  const group = { today: feed.data?.today ?? "", onNavigate };
+  const scope = filter === "workspace" ? "workspace" : "personal";
+  const rows = all.filter((row) => row.scope === scope);
+  const count = new Map<string, number>();
+  for (const run of atWork.data ?? []) if (run.agentId) count.set(run.agentId, (count.get(run.agentId) ?? 0) + 1);
+  const choices = (agents.data ?? []).map((a) => ({ id: a.id, name: a.name, atWork: count.get(a.id) ?? 0 }));
+  const agent = agentId ? choices.find((a) => a.id === agentId) : undefined;
+  const limit = scope === "personal" ? shown : shownOthers;
+  const more =
+    rows.length > limit || feed.isPlaceholderData ? () => (scope === "personal" ? setShown(shown + PAGE) : setShownOthers(shownOthers + PAGE)) : undefined;
   return (
     <section ref={region} aria-label={t("history.heading")} className="mt-6">
       <h2 className="px-3 pb-1 text-[0.9375rem] font-semibold text-fg">{t("history.heading")}</h2>
-      {feed.isError ? (
-        <div className="px-3 text-[0.8125rem] text-muted">
-          <p role="status">{t("history.failed")}</p>
-          <button type="button" onClick={() => void feed.refetch()} className="min-h-11 text-accent hover:underline">
-            {t("history.retry")}
-          </button>
-        </div>
-      ) : feed.isPending ? (
-        <p role="status" className="px-3 py-2 text-[0.8125rem] text-muted">
-          {t("history.loading")}
-        </p>
+      <div className="pb-1">
+        <ConversationFilter value={filter} agents={choices} more={!!atWork.data?.at(-1)?.next} onChange={choose} />
+      </div>
+      {agent ? (
+        <AgentActivity key={agent.id} agent={agent} visible={visible} onNavigate={onNavigate} />
       ) : (
-        !feed.data.rows.length && <p className="px-3 pb-2 text-[0.8125rem] text-faint">{t("history.empty")}</p>
+        <>
+          {feed.isError ? (
+            <div className="px-3 text-[0.8125rem] text-muted">
+              <p role="status">{t("history.failed")}</p>
+              <button type="button" onClick={() => void feed.refetch()} className="min-h-11 text-accent hover:underline">
+                {t("history.retry")}
+              </button>
+            </div>
+          ) : feed.isPending ? (
+            <p role="status" className="px-3 py-2 text-[0.8125rem] text-muted">
+              {t("history.loading")}
+            </p>
+          ) : (
+            !rows.length && <p className="px-3 pb-2 text-[0.8125rem] text-faint">{t(scope === "personal" ? "history.empty" : "history.noneShared")}</p>
+          )}
+          <Audience rows={rows.slice(0, limit)} today={feed.data?.today ?? ""} onNavigate={onNavigate} more={more} />
+          {/* Under the reader's own: Your work lists no one else's. */}
+          {scope === "personal" && (
+            <Link
+              to="/work"
+              onClick={onNavigate}
+              className="inline-flex min-h-11 items-center rounded-xl px-3 text-[0.8125rem] font-medium text-accent hover:underline"
+            >
+              {t("history.viewAll")}
+            </Link>
+          )}
+        </>
       )}
-      <Audience
-        scope="personal"
-        all={mine.slice(0, shown)}
-        more={mine.length > shown || feed.isPlaceholderData ? () => setShown(shown + PAGE) : undefined}
-        {...group}
-      />
-      {/* Under the reader's own: Your work lists no one else's. */}
-      <Link
-        to="/work"
-        onClick={onNavigate}
-        className="inline-flex min-h-11 items-center rounded-xl px-3 text-[0.8125rem] font-medium text-accent hover:underline"
-      >
-        {t("history.viewAll")}
-      </Link>
-      <Audience scope="workspace" all={all} {...group} />
     </section>
   );
 }

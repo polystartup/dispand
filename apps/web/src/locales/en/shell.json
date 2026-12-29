@@ -116,6 +116,24 @@
       "stopped": "Stopped",
       "idle": "Idle",
       "waiting": "Waiting"
+    },
+    "noneShared": "No one has shared a conversation with the workspace.",
+    "filter": {
+      "label": "Show conversations of: {{choice}}",
+      "list": "Show conversations of",
+      "search": "Search agents",
+      "agents": "Agents",
+      "atWork": "At work · {{n}}{{more}}",
+      "noMatch": "No agent named “{{query}}” that you can open.",
+      "found": "{{n}} of {{total}} agents"
+    },
+    "agent": {
+      "running": "Running",
+      "waiting": "Waiting",
+      "recent": "Recent",
+      "empty": "Nothing from {{agent}} that you can open yet.",
+      "open": "Open its page",
+      "summary": "{{agent}}: {{running}} running, {{waiting}} waiting."
     }
   },
   "password": {

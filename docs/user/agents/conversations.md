@@ -17,7 +17,7 @@ A conversation is your chat with an agent. Every conversation starts private: on
 
 The conversation header says **Private** or **Shared with the workspace**. On a conversation someone else shared, it says "Shared by" and their name. Everyone sees what a conversation changes in the workspace, such as an approved proposal.
 
-In the sidebar, your own conversations appear under **Yours**, with "Shared" on the ones you shared. Conversations that others shared appear under **Shared by others**. **View All** opens **Your work**. See [Getting around](../get-started/navigation.md).
+In the sidebar, the menu above the conversations shows **Yours** by default: your own conversations, with "Shared" on the ones you shared, and **View All** to open **Your work**. Choose **Shared by others** for the conversations others shared, or an agent for its conversations and Jobs that you can open. Another person's private conversation never appears there. See [Getting around](../get-started/navigation.md).
 
 ## Share a conversation
 

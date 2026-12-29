@@ -5,6 +5,7 @@ import { createAuthClient } from "better-auth/react";
 import type { Language } from "./i18n.ts";
 import { unsubscribeDevice } from "./push.ts";
 import { announceSessionChange, forgetProviderSignIn, noteProviderSignIn } from "./sign-out-channel.ts";
+import { forgetConversationFilters } from "./conversation-filter.ts";
 import { forgetVoiceChoices } from "./voice-choice.ts";
 
 // The only place the Better Auth client is used (`auth-call.test.ts` enforces it): its calls
@@ -133,8 +134,9 @@ export const signOut = async (lastWorkspaceId?: string) => {
   await unsubscribeDevice();
   // The server saves the workspace they leave from as it ends the session (`createAuth`'s hook): the next sign-in opens it.
   await authCall(() => authClient.signOut(lastWorkspaceId ? { fetchOptions: { headers: { "x-last-workspace": lastWorkspaceId } } } : undefined));
-  // The next person on this browser is asked again before a speech service hears or reads for them.
+  // The next person on this browser is asked again before a speech service hears or reads for them, and sees their own conversations first.
   forgetVoiceChoices();
+  forgetConversationFilters();
   announceSessionChange("signed-out");
 };
 

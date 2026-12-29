@@ -21,8 +21,9 @@ import { unlessHeld } from "../workspace/gate.ts";
 export const TITLE_LENGTH = 80;
 /** What a conversation may be doing, or be left in, as its lists say it. */
 export const STATES = ["approval", "question", "failed", "working", "completed", "paused", "queued", "stopped", "waiting", "idle"] as const;
-/** How many of their own conversations a person's list gives at most. */
+/** How many of their own conversations a person's list gives at most, and of those others share. */
 const OWN_MAX = 1000;
+const OTHERS_MAX = 100;
 type Conversation = {
   id: string;
   scope: "personal" | "workspace";
@@ -55,7 +56,7 @@ const asking = (db: Db, personId: string) =>
 /**
  * A person's own conversations in the selected workspace, and those others share with it, by whose they are. Filter and
  * rank before applying each audience's limit. Without a search, every one of the person's own is in the list, whatever
- * state it is left in: `own` of them at a time, as the sidebar shows more.
+ * state it is left in: `own` of them at a time, as the sidebar shows more; `others` of those others share.
  */
 export const conversations = memberProcedure
   .use(notJob)
@@ -65,6 +66,7 @@ export const conversations = memberProcedure
       states: z.array(z.enum(STATES)).max(STATES.length).optional(),
       runId: z.string().min(1).optional(),
       own: z.number().int().min(1).max(OWN_MAX).default(10),
+      others: z.number().int().min(1).max(OTHERS_MAX).default(3),
     }),
   )
   .handler(async ({ context, input }) => {
@@ -105,7 +107,7 @@ export const conversations = memberProcedure
         )
         // shortcut: cut by the end, while the list orders by the latest activity, which may follow it (a late answer); a
         // hundred more than shown cover that. Past it, such a one shows further down: keep each run's latest activity then.
-        .limit(inWorkspace ? 100 : input.own + 100);
+        .limit((inWorkspace ? input.others : input.own) + 100);
     // One run asked by id (a conversation outside the lists) skips the shortlist and the ranking cut.
     const shortlist =
       filter || input.runId
@@ -212,7 +214,7 @@ export const conversations = memberProcedure
         from prioritized where ${input.runId ? sql`true` : (filter ?? sql`priority < 6`)}
       )
       select id, scope, state, title, "agentName", "agentId", "triggerId", shared, "startedBy", "canContinue", client, "activityAt"
-      from ranked where position <= ${input.runId || filter ? sql`10` : sql`case when scope = 'personal' then ${input.own}::int else 3 end`} order by scope, position
+      from ranked where position <= ${input.runId || filter ? sql`10` : sql`case when scope = 'personal' then ${input.own}::int else ${input.others}::int end`} order by scope, position
     `);
       },
       { isolationLevel: "repeatable read", accessMode: "read only" },

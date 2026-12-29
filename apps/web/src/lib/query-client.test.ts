@@ -283,6 +283,18 @@ test("a run refused leaves nothing in the page but its refusal, and the sidebar'
   expect(client.getQueryState(list)).toMatchObject({ status: "error", data: [] });
 });
 
+test("a run refused leaves an agent's lists in the sidebar, one page or several", () => {
+  const client = createQueryClient();
+  const page = [["runs", "list"], { input: { agentId: "a", underWay: true }, type: "query" }];
+  const pages = [["runs", "list"], { input: { agentId: "a" }, type: "infinite" }];
+  client.setQueryData(page, [{ id: "run_1" }, { id: "run_2" }]);
+  client.setQueryData(pages, { pages: [[{ id: "run_1" }], [{ id: "run_3" }]], pageParams: [undefined, "next"] });
+  forgetRun(client, "run_1");
+  expect(client.getQueryData(page)).toEqual([{ id: "run_2" }]);
+  expect(client.getQueryData(pages)).toEqual({ pages: [[], [{ id: "run_3" }]], pageParams: [undefined, "next"] });
+  expect(client.getQueryState(page)?.isInvalidated).toBe(true);
+});
+
 test("a refused dry run isn't a lost change, a refused change is", async () => {
   const { client } = setup();
   const refuse = (variables: unknown) =>

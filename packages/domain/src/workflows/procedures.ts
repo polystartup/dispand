@@ -27,6 +27,7 @@ import {
   workspaces,
 } from "../db/schema.ts";
 import { agentPrint, agentUpdated as updatedIn, keepPrint } from "../engine/agent-print.ts";
+import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { movedOf } from "../engine/moved.ts";
@@ -1061,6 +1062,7 @@ const RunCursor = z
  * `kind: "chat"` keeps the Jobs that are conversations (their own definition opens with a chat);
  * `status` keeps those that ended one way, as an agent's record counts them (`jobs/counts.ts`); `from` and `to`, those that
  * started from one instant until before the other. `jobsOnly` leaves out conversations and consults, as the record does.
+ * `underWay` keeps those still running or waiting (`ACTIVE_RUN`), as the sidebar lists an agent's work under way.
  * `title` is the first words of a conversation's first message, null before it has one.
  * `waitingOn` and `consultedBy`: the agent a Job's pending consult waits on, and the agent that
  * consulted it (`jobs/consults.ts`).
@@ -1075,6 +1077,7 @@ const listRuns = memberProcedure
       mine: z.boolean().optional(),
       status: z.enum(RUN_ENDS).optional(),
       jobsOnly: z.boolean().optional(),
+      underWay: z.boolean().optional(),
       from: z.date().optional(),
       to: z.date().optional(),
       cursor: RunCursor.optional(),
@@ -1128,6 +1131,7 @@ const listRuns = memberProcedure
             input.kind ? sql`${runsTable.def} -> 'trigger' -> 'field' ->> 'type' = ${input.kind}` : undefined,
             input.status ? ended[input.status] : undefined,
             input.jobsOnly ? isJob : undefined,
+            input.underWay ? inArray(runsTable.status, ACTIVE_RUN) : undefined,
             input.from ? gte(runsTable.createdAt, input.from) : undefined,
             input.to ? lt(runsTable.createdAt, input.to) : undefined,
             input.cursor ? sql`(${runsTable.createdAt}, ${runsTable.id}) < (${input.cursor.at}::timestamptz, ${input.cursor.id})` : undefined,

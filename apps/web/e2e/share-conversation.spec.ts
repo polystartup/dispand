@@ -71,6 +71,9 @@ test("a conversation opens to a colleague once its person shares it, live and to
     // Shared, a colleague finds it without its address: in the sidebar, and in the search by its words, with its person's name.
     await bea.reload();
     await hydrated(bea);
+    // Those others share are a choice of the menu above the list, kept on the colleague's device.
+    await bea.getByRole("region", { name: "Conversations", exact: true }).getByRole("button", { name: "Show conversations of: Yours", exact: true }).click();
+    await bea.getByRole("listbox", { name: "Show conversations of" }).getByRole("option", { name: "Shared by others", exact: true }).click();
     await expect(theirs).toContainText(/Quill · \S/);
     await search("paper supplier");
     await expect(found).toContainText(/Quill · \S/);

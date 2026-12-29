@@ -36,7 +36,15 @@ On a page, choose **Pin**, or **Pin to sidebar** in its menu, and it appears in 
 
 ### Conversations
 
-The list has two sections: **Yours** and **Shared by others**. Each conversation shows its state:
+A menu at the top of the list chooses whose conversations it shows:
+
+- **Yours** (the default): your own conversations.
+- **Shared by others**: the conversations others shared with the workspace.
+- An agent: its conversations and Jobs that you can open, running first, then waiting, then recent. Agents at work are listed first, with a green dot and how much of their work under way you can open. Past eight agents, a search field heads the menu.
+
+The menu lists only agents you can open: a teammate's private agent never appears. In an agent's list, each row says what started it (a conversation, a trigger, a schedule, a consulting agent or a workflow) and, if it isn't yours, whose it is. It opens on its page, live, which you can read but not change unless it is yours. The list refreshes every few seconds while something runs. The sidebar remembers your choice on this device, and forgets it when you sign out.
+
+Each conversation shows its state:
 
 | State | Meaning |
 | --- | --- |
@@ -51,7 +59,7 @@ The list has two sections: **Yours** and **Shared by others**. Each conversation
 | Waiting | It waits for an answer from someone else, a person or a consulted agent. |
 | Idle | The conversation is open, and none of the states above applies. |
 
-**Show More** lists more rows. **View All** opens **Your work**, which lists your runs. See [Private and shared conversations](../agents/conversations.md) and [Jobs](../automate/jobs.md).
+**Show More** lists more rows. Under **Yours**, **View All** opens **Your work**, which lists your runs. See [Private and shared conversations](../agents/conversations.md) and [Jobs](../automate/jobs.md).
 
 ## The account menu
 

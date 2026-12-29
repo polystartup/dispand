@@ -593,3 +593,50 @@ test("a person's conversation stays in every list, whatever state it is left in:
   for (const input of [{ mine: true }, { triggerId: trigger.id, kind: "chat" as const, mine: true }])
     expect((await call(router.runs.list, input, { context: owner })).map((run) => run.id).sort()).toEqual(Object.keys(left).sort());
 });
+
+test("Shared by others lists as many of others' shared conversations as `others` asks, never an unshared one", async () => {
+  const { owner, db, shared: own } = await setup();
+  const peer = await personContext(owner, "pat", "member");
+  await db.insert(runs).values([
+    ...Array.from({ length: 12 }, (_, i) => ({
+      ...own,
+      sharedAt: new Date(),
+      id: `shared-${i}`,
+      conversationId: `shared-${i}`,
+      status: "succeeded" as const,
+      createdAt: new Date(Date.UTC(2021, 0, 1, 0, i)),
+      finishedAt: new Date(Date.UTC(2021, 0, 1, 0, i)),
+    })),
+    {
+      ...own,
+      id: "unshared",
+      conversationId: "unshared",
+      status: "succeeded",
+      createdAt: new Date(Date.UTC(2022, 0, 1)),
+      finishedAt: new Date(Date.UTC(2022, 0, 1)),
+    },
+  ]);
+  const ids = async (others?: number) => (await call(router.runs.conversations, { others }, { context: peer })).map((s) => s.id);
+  const newest = Array.from({ length: 12 }, (_, i) => `shared-${11 - i}`);
+  expect(await ids()).toEqual(newest.slice(0, 3));
+  expect(await ids(10)).toEqual(newest.slice(0, 10));
+  expect(await ids(100)).toEqual(newest);
+});
+
+test("an agent's work under way is its running and waiting runs its reader may read, newest first", async () => {
+  const { owner, db, shared: own } = await setup();
+  const peer = await personContext(owner, "pat", "member");
+  const at = (minute: number) => new Date(Date.UTC(2021, 0, 1, 0, minute));
+  await db.insert(runs).values([
+    { ...own, id: "running", conversationId: "running", status: "running", sharedAt: new Date(), createdAt: at(1) },
+    { ...own, id: "waiting", conversationId: "waiting", status: "waiting", sharedAt: new Date(), createdAt: at(2) },
+    { ...own, id: "done", conversationId: "done", status: "succeeded", sharedAt: new Date(), createdAt: at(3), finishedAt: at(3) },
+    { ...own, id: "unshared", conversationId: "unshared", status: "running", createdAt: at(4) },
+  ]);
+  const ids = async (context: typeof owner, input: { agentId?: string; underWay?: boolean }) =>
+    (await call(router.runs.list, input, { context })).map((r) => r.id);
+  expect(await ids(owner, { agentId: own.agentId, underWay: true })).toEqual(["unshared", "waiting", "running"]);
+  expect(await ids(owner, { underWay: true })).toEqual(["unshared", "waiting", "running"]);
+  expect(await ids(owner, { agentId: own.agentId })).toEqual(["unshared", "done", "waiting", "running"]);
+  expect(await ids(peer, { agentId: own.agentId, underWay: true })).toEqual(["waiting", "running"]);
+});
