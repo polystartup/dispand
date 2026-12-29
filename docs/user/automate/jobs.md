@@ -88,7 +88,7 @@ A Job's page shows a **Proof** block when there is something to show:
 - **Published commit** *sha* **to** *branch*: each branch the Job's **publish_branch** pushed to GitHub, with the commit it sent. Under it, **GitHub confirmed it has this commit** when Dispand read the branch back from GitHub after the push and found that commit; otherwise it says Dispand couldn't confirm it (GitHub didn't answer, or showed another commit). A Job from an imported workspace says its push came from the imported file, which Dispand didn't see. This is what the Job sent, not a check.
 - **The agent says: …**: what the agent reports it checked (the tests it ran, their result), in muted text. These are the agent's own words: Dispand didn't check them, and they never make a Job succeed.
 
-The Job lists say **Checked** for a Job whose checks all passed, **Checking…** while a command's check runs, and **Not checked** for one that has only the agent's words. Once retention removes a Job's content, its checks stay, and the agent's words, its published branches and a command's output go.
+The Job lists say **Checked** for a Job whose checks all passed, **Checking…** while a command's check runs, and **Not checked** for one that has only the agent's words. Once retention removes a Job's content, its checks stay, and the agent's words, the commits it published (on its page, not the branches on GitHub) and a command's output go.
 
 A Job started by **Try it** on a trigger is tagged **Trial** in every list, and its page opens with a banner saying it is a trial and that what you approve happens for real. See [Triggers](triggers.md).
 

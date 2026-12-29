@@ -321,7 +321,7 @@
     "correcting": "Correction (essai {{n}} sur {{of}})",
     "early": "L’agent a lancé cette vérification lui-même pendant son travail. Elle ne compte pas : seule compte celle qui suit sa fin.",
     "published": "Commit {{sha}} publié sur {{branch}} de {{repository}}",
-    "publishedConfirmed": "GitHub a confirmé avoir ce commit, {{when}}",
+    "publishedConfirmed": "Poussé {{when}} ; GitHub a confirmé avoir ce commit",
     "publishedImported": "D’un espace importé : Dispand n’a pas vu cet envoi",
     "publishedUnconfirmed": "Envoyé {{when}} ; Dispand n’a pas pu confirmer ce commit sur GitHub"
   },

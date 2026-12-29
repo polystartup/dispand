@@ -16,8 +16,6 @@ type Staged = Pick<typeof stagedPushes.$inferSelect, "id" | "runId" | "workspace
  */
 export async function recordPublished(db: Db, landed: Staged[], at: string): Promise<void> {
   await db.transaction(async (tx) => {
-    for (const staged of landed)
-      await addProof(tx, staged.runId, [{ kind: "published", repository: staged.repository, branch: staged.branch, sha: staged.newSha, confirmed: false, at }]);
     for (const staged of landed) {
       const [run] = await tx.select({ agentId: runs.agentId }).from(runs).where(eq(runs.id, staged.runId));
       const agentId = run?.agentId ?? null;
@@ -38,8 +36,12 @@ export async function recordPublished(db: Db, landed: Staged[], at: string): Pro
           // Published again: by this Job's agent now. A pull request opened before stays the branch's.
           set: { agentId, runId: staged.runId, sha: staged.newSha, updatedAt: sql`now()` },
         });
-      await tx.delete(stagedPushes).where(eq(stagedPushes.id, staged.id));
     }
+    // Then its runs, after the records that lock their agents (agents before runs, as an agent's deletion takes them), and
+    // only then its stagings (runs before stagings, as a push staged again takes them, `push.ts`).
+    for (const staged of landed)
+      await addProof(tx, staged.runId, [{ kind: "published", repository: staged.repository, branch: staged.branch, sha: staged.newSha, confirmed: false, at }]);
+    for (const staged of landed) await tx.delete(stagedPushes).where(eq(stagedPushes.id, staged.id));
   });
 }
 

@@ -315,8 +315,8 @@ const LISTED: Record<string, string[]> = {
   "git/gateway.ts": ["lock runs no key update"],
   // The Job's own run while its push is staged: two pushes can't both pass its count of stagings.
   "git/push.ts": ["lock runs no key update"],
-  // A branch's record naming the Job and its agent, written as its staging goes, in a transaction of its own that locks nothing.
-  // Then its Job's proof confirmed (`confirmPublished`): its run alone, in a transaction of its own.
+  // A branch's record naming the Job and its agent, then its Job's proof (its run, after the agent the record locks), then its
+  // staging goes. Then its Job's proof confirmed (`confirmPublished`): its run alone, in a transaction of its own.
   "git/published.ts": ["insert publishedBranches", "lock runs update", "update runs"],
   // The Job's own run, alone in its transaction, so a conversation gets one setup card (`addSetupCard`).
   "platform/readiness.ts": ["lock runs update"],
