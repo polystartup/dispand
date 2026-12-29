@@ -52,6 +52,7 @@ export async function numberHistory(at: Source, names: Names): Promise<void> {
   await number("spending", spending, eq(spending.workspaceId, w), ...by(spending.id));
   await number("calls", spendingCalls, eq(spendingCalls.workspaceId, w), ...by(spendingCalls.at, spendingCalls.id));
   await number("toolEffects", db.toolEffects, in_.run(db.toolEffects.runId), ...by(db.toolEffects.startedAt, db.toolEffects.id));
+  await number("helpers", db.jobHelpers, in_.run(db.jobHelpers.runId), ...by(db.jobHelpers.startedAt, db.jobHelpers.id));
   await number("endedBudgets", spendingLimits, and(eq(spendingLimits.workspaceId, w), isNotNull(spendingLimits.endsAt))!, ...by(spendingLimits.id));
   await number("questions", questions, in_.question, ...by(questions.createdAt, questions.id));
   await number("proposals", proposals, in_.run(proposals.runId), ...by(proposals.createdAt, proposals.id));
@@ -84,7 +85,6 @@ const DETAIL: Record<string, Kind[]> = {
     replaces: [],
     stagedPushId: [],
     replacedPushId: [],
-    helperId: [],
     agentId: ["agents"],
     harnessId: ["harnesses"],
     runnerId: ["runners"],
@@ -98,6 +98,7 @@ const DETAIL: Record<string, Kind[]> = {
     grantId: ["connections", "personalGrants"],
     enrollmentId: ["enrollments"],
     setupStepId: ["setupSteps"],
+    helperId: ["helpers"],
   },
   ...{ rerunOfJobId: ["jobs"], writerJobId: ["jobs"], noteId: ["notes"], messageId: ["messages"], attachmentId: ["files"] },
   ...{ elementId: ["agents", "tools", "triggers", "tables", "skills"], to: ["people"], from: ["people"] },
@@ -687,7 +688,7 @@ function sessionKinds(h: Ground): Pick<HistoryModel, "sessions" | "transcript"> 
   };
 }
 
-function spendingKinds(h: Ground): Pick<HistoryModel, "spending" | "calls" | "toolEffects" | "endedBudgets"> {
+function spendingKinds(h: Ground): Pick<HistoryModel, "spending" | "calls" | "toolEffects" | "helpers" | "endedBudgets"> {
   const { w, in_, each, named, nameOrNull, its, job } = h;
   const settler = (by: string | null): Pick<HistoryRecord<"toolEffects">, "settledBy" | "settledById"> =>
     by === null || by === "agent" || by === "nobody" ? { settledBy: by, settledById: null } : { settledBy: "person" as const, settledById: its("people", by) };
@@ -722,6 +723,22 @@ function spendingKinds(h: Ground): Pick<HistoryModel, "spending" | "calls" | "to
       ...settler(e.settledBy),
       ...{ startedAt: e.startedAt, settledAt: e.settledAt },
     })),
+    helpers: each(
+      db.jobHelpers,
+      {
+        where: in_.run(db.jobHelpers.runId),
+        order: [db.jobHelpers.startedAt, db.jobHelpers.id],
+        // One still running ended with its Job (`helpersOfJob`): when it finished.
+        more: { jobEnded: sql<string | null>`(select ${utc(db.runs.finishedAt)} from ${db.runs} where ${db.runs.id} = ${db.jobHelpers.runId})` },
+      },
+      (x) => ({
+        ...{ id: named("helpers", x.id), jobId: job(x.runId), stepId: named("steps", x.stepRunId), key: x.key, parentKey: x.parentKey },
+        // Nothing runs while its workspace moves: one still running there ends with the move.
+        ...{ status: x.status === "running" ? ("stopped" as const) : x.status, description: x.description, prompt: x.prompt, text: x.text },
+        ...{ toolCalls: x.toolCalls, durationMs: x.durationMs, usage: x.usage, startedAt: x.startedAt },
+        endedAt: x.endedAt ?? (x.status === "running" ? x.jobEnded : null),
+      }),
+    ),
     endedBudgets: each(
       db.spendingLimits,
       { where: and(eq(db.spendingLimits.workspaceId, w), isNotNull(db.spendingLimits.endsAt)), order: [db.spendingLimits.id] },

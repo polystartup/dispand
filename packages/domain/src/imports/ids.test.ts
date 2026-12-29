@@ -200,6 +200,7 @@ const COLUMNS: Record<string, From> = {
   "tool_effects.step_run_id": from("toolEffects stepId"),
   "tool_effects.question_id": from("toolEffects questionId"),
   "tool_effects.settled_by": from("toolEffects settledById"),
+  "job_helpers.usage": none("models' names and token counts"),
   "spending_calls.run_id": from("calls jobId"),
   "spending_calls.step_run_id": from("calls stepId"),
   "spending_calls.harness_id": from("calls harnessId"),

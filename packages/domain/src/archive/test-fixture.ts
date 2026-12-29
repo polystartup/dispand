@@ -1392,6 +1392,18 @@ const HISTORY: Omit<History, InstallKind> = {
     { ...effect("te3", "happened", T(4)), questionId: "qu1", settledBy: "person", settledById: "p1" },
     { ...effect("te4", "notHappened", T(4)), settledBy: "agent" },
   ],
+  helpers: [
+    {
+      ...{ id: "hl1", jobId: "j1", stepId: "sr5", key: "task_1", parentKey: null, status: "completed", description: "Read the tests" },
+      ...{ prompt: "Read every test file.", text: "Three failed.", toolCalls: 4, durationMs: 3000, startedAt: T(2), endedAt: T(3) },
+      usage: [{ model: "claude-haiku-4-5", input: 100, cacheRead: 50, cacheWrite: 0, cacheWrite1h: 0, output: 40, calls: 2 }],
+    },
+    // Started by the first, in the same session; stopped with its Job.
+    {
+      ...{ id: "hl2", jobId: "j1", stepId: "sr5", key: "task_2/run_1", parentKey: "task_1", status: "stopped", description: "" },
+      ...{ prompt: "", text: "", toolCalls: 0, durationMs: 0, usage: [], startedAt: T(2), endedAt: null },
+    },
+  ],
   endedBudgets: [{ id: "eb1", kind: "budget", triggerId: "x3", name: "Old hook", period: "month", cents: 500, setById: "p1", endsAt: month.end }],
   questions: [
     question("qu1", {
@@ -1697,6 +1709,7 @@ const HISTORY: Omit<History, InstallKind> = {
           questionId: "qu1",
           consultedJobId: "j3",
           proposalId: "pp1",
+          helperId: "hl1",
         },
         ...{
           toolId: "tl1",

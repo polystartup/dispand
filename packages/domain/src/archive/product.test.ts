@@ -1596,6 +1596,7 @@ const REFUSED: Record<string, string | ((context: Context, agentId: string) => P
   "count of privateMemories": "They are counted as the shared ones are, each person's apart",
   "count of cases": "`cases.keep` counts those of its agent with that one locked",
   "count of notes": "`notes_leave` counts those of its Job with that one locked",
+  "count of helpers": "`helperEvent` counts those of its Job in the transaction that keeps one more",
   "count of setupSteps": "`setup_ask` counts those its conversation has in the transaction that adds more",
   "count of secrets": "`tools.update` counts a tool's headers, those it keeps included",
   "count of items": "`receiveDelivery` counts those that wait, and turns the rest away",

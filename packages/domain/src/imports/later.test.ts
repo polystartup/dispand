@@ -343,3 +343,9 @@ test("a link moves with its account only where its provider names a person alike
     { person: "p4", provider: "Google" },
   ]);
 });
+
+test("a Job whose content was removed brings none of its helpers back, whatever the file says", async () => {
+  const at = await setUp();
+  await load(at, await fixture((given) => void (given.jobs.find((j) => j.id === "j1")!.contentRemovedAt = "2026-03-05T00:00:00.000Z")));
+  expect(await at.db.select().from(db.jobHelpers)).toEqual([]);
+});

@@ -210,6 +210,7 @@ export class Ground {
       proposals: this.#inJob,
       setupSteps: this.#inJob,
       toolEffects: this.#inJob,
+      helpers: this.#inJob,
     },
     reads: (r) => this.#ofJob(r.conversationId),
     limits: (l) => this.#ofJob(l.jobId),

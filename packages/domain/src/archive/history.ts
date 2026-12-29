@@ -13,7 +13,7 @@ import {
   TEXT,
 } from "@dispand/runner-protocol";
 import { z } from "zod";
-import { CheckBranch, CheckRepository } from "@dispand/runner-protocol";
+import { CheckBranch, CheckRepository, ID, MAX_HELPER_MODELS, MAX_HELPER_MS, MAX_USAGE_CALLS, ModelUsage } from "@dispand/runner-protocol";
 import { LimitRule } from "../agents/limits.ts";
 import { AgentFields } from "../agents/procedures.ts";
 import { ShowInput } from "../artifacts/show.ts";
@@ -51,6 +51,7 @@ import {
   TURN_STATUSES,
   WAIT_KINDS,
 } from "../db/schema.ts";
+import { MAX_HELPER_DESCRIPTION, MAX_HELPER_PROMPT, MAX_HELPER_TEXT } from "../engine/helpers.ts";
 import { ChatSelection, EFFORTS } from "../harnesses/model.ts";
 import { MEMORY_TARGETS, MemoryEntryInput } from "../memory/model.ts";
 import { ModelRule } from "../models/match.ts";
@@ -843,6 +844,29 @@ const ToolEffectRecord = only({
   startedAt: Time,
   settledAt: Time.nullable(),
 }).refine((e) => e.personId === null || e.personal, { path: ["personId"] });
+/**
+ * A Job's helper, as `job_helpers` keeps it: what its CLI started inside a step's session, what it was asked, the end of what it
+ * wrote, its counts and its own tokens (its Job's spending already counts them). One still running is said stopped: nothing runs
+ * while a workspace moves, and its end can't come there.
+ */
+const HelperRecord = only({
+  id: Id("helpers"),
+  jobId: Id("jobs"),
+  stepId: Id("steps"),
+  /** The CLI's own ids, for it and for the helper that started it in the same session: no archive's. */
+  key: StorableText(ID),
+  parentKey: StorableText(ID).nullable(),
+  status: z.enum(["completed", "failed", "stopped"]),
+  description: StorableText(MAX_HELPER_DESCRIPTION),
+  prompt: StorableText(MAX_HELPER_PROMPT),
+  /** Its end, `MAX_HELPER_TEXT` characters as the database counts them: two UTF-16 units each at most. */
+  text: StorableText(MAX_HELPER_TEXT * 2),
+  toolCalls: Count.max(MAX_USAGE_CALLS),
+  durationMs: Count.max(MAX_HELPER_MS),
+  usage: z.array(ModelUsage).max(MAX_HELPER_MODELS),
+  startedAt: Time,
+  endedAt: Time.nullable(),
+});
 /** A deleted trigger's budget or limit per Job: it holds the Jobs that one started until its period ends. */
 const EndedBudgetRecord = only({
   id: Id("endedBudgets"),
@@ -1207,8 +1231,7 @@ const DETAIL_IDS = {
   /** So do its staged pushes (`tables.ts`). */
   stagedPushId: Gone.optional(),
   replacedPushId: Gone.optional(),
-  /** So do its helpers (`tables.ts`). */
-  helperId: Gone.optional(),
+  helperId: Named("helpers").optional(),
   agentId: Named("agents").optional(),
   harnessId: Named("harnesses").optional(),
   runnerId: Named("runners").optional(),
@@ -1365,6 +1388,7 @@ export const HISTORY = {
   spending: SpendingRecord,
   calls: CallRecord,
   toolEffects: ToolEffectRecord,
+  helpers: HelperRecord,
   endedBudgets: EndedBudgetRecord,
   questions: QuestionRecord,
   proposals: ProposalRecord,

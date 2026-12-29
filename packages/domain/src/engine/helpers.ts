@@ -27,7 +27,7 @@ export const MAX_HELPERS = 100;
 export const MAX_HELPER_TEXT = 20_000;
 /** How much of what a helper was asked its page keeps: the start. */
 export const MAX_HELPER_PROMPT = 8_000;
-const MAX_HELPER_DESCRIPTION = 1_000;
+export const MAX_HELPER_DESCRIPTION = 1_000;
 
 type Helper = Extract<HarnessEvent, { type: "helper" }>;
 type Ended = Exclude<Helper["status"], "running">;

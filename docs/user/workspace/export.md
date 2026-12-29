@@ -9,7 +9,7 @@ The organization's owner can download a whole workspace as one encrypted file, t
 
 ## What goes in
 
-Everything: tables, rows and files, agents, triggers, workflows, pages, skills, plugins and tools, teams, saved cases, the Jobs and their history, spending and the Audit. A trigger on hold stays on hold. Also:
+Everything: tables, rows and files, agents, triggers, workflows, pages, skills, plugins and tools, teams, saved cases, the Jobs and their history with their helpers, spending and the Audit. A trigger on hold stays on hold. Also:
 
 - the secrets: model keys, tools' headers and sign-ins, and what runners and connected apps reconnect with;
 - how the workspace's people sign in: their passwords as hashes, never the passwords themselves. Some people may have to sign up again, with the same e-mail address, where the copy is loaded: the dialog says how many. On an install that several organizations share, only your own sign-in goes in the copy: no one else's password or second factor, and everyone else is invited where it is loaded. Their private conversations, pages and memory still go in;

@@ -171,6 +171,25 @@ test("someone who has an account accepts with it: it stays as it is, and their c
   expect((await at.db.select().from(db.workspaces).where(eq(db.workspaces.id, at.workspaceId)))[0]!.releasedAt).not.toBeNull();
 });
 
+test("an away person's chat whose content was removed keeps none of its helpers, held or not", async () => {
+  const heldHelpers = async (at: Owner) => (await at.db.select().from(db.heldRecords)).filter((h) => h.kind === "helpers").length;
+  const kept = await withOthers();
+  await withBob(kept);
+  await load(kept, await fixture(his));
+  expect(await heldHelpers(kept)).toBeGreaterThan(0);
+  const at = await withOthers();
+  await withBob(at);
+  await load(
+    at,
+    await fixture((given) => {
+      his(given);
+      given.jobs.find((j) => j.id === "j1")!.contentRemovedAt = "2026-03-05T00:00:00.000Z";
+    }),
+  );
+  expect(await heldHelpers(at)).toBe(0);
+  expect(await at.db.select().from(db.jobHelpers)).toEqual([]);
+});
+
 test("someone whose account has two-factor on accepts with it: their second factor and password stay their own, never the file's", async () => {
   const at = await withOthers();
   const bob = await withBob(at);
