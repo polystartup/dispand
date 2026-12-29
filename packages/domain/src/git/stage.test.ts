@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readdirSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, onTestFinished, test } from "vitest";
@@ -320,4 +320,20 @@ test("a merge into the branch from the default one flags what it brings in, thou
   if ("refused" in staged) throw new Error(staged.refused);
   expect(staged.summary.files).toEqual([{ path: ".github/workflows/ci.yml", added: 1, removed: 0, status: "A" }]);
   expect(staged.summary.flags).toEqual([{ flag: "ci-config", path: ".github/workflows/ci.yml" }]);
+});
+
+test.skipIf(process.platform !== "linux")("a push's pack file is closed however git ends", async () => {
+  const s = setup();
+  const packs = () =>
+    readdirSync("/proc/self/fd").filter((fd) => {
+      try {
+        return readlinkSync(`/proc/self/fd/${fd}`).includes("/push.pack");
+      } catch {
+        return false;
+      }
+    });
+  // Not a pack: git stops at its first bytes, long before it read the rest.
+  const staged = await s.stage({ tip: null, newSha: s.main, pack: Buffer.alloc(8 * 1024 * 1024, "x") });
+  expect(staged).toMatchObject({ refused: expect.any(String) });
+  await expect.poll(packs, { timeout: 2000 }).toEqual([]);
 });
