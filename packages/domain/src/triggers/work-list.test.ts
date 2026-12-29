@@ -83,9 +83,10 @@ test("a row whose Job ended is listed as ended; behind a step queued on the runn
   const ended = await call(router.triggers.workList, { id: s.trigger.id }, { context: s.context });
   if (!ended.on) throw new Error("not a list");
   expect(ended.ended.map((e) => [e.rowId, e.state])).toEqual([[high!.id, "done"]]);
-  // A step queued on the agent's harness goes before any row: the list says so, whatever its places.
+  // A step queued on the agent's harness goes before any row: the list says so, whatever its places. The harness is the
+  // Job's step's: its trigger step has none, and which of the two an unordered read gives first is the table's to say.
   await s.context.db.execute(sql`insert into step_runs (id, run_id, node_id, status, harness_id, queued_at, queue_class)
-    select 'step_queued', ${first!}, 'n_queued', 'pending', s.harness_id, now(), 'new' from step_runs s where s.run_id = ${first!} limit 1`);
+    select 'step_queued', ${first!}, 'n_queued', 'pending', s.harness_id, now(), 'new' from step_runs s where s.run_id = ${first!} and s.harness_id is not null`);
   await s.scheduler.tick();
   const queued = await call(router.triggers.workList, { id: s.trigger.id }, { context: s.context });
   expect(queued.on && queued.decision).toMatchObject({ outcome: "queued" });
