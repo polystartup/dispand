@@ -9,7 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, orpc } from "../../lib/api.ts";
 import { FormField } from "./parts.tsx";
 import { useWorkspaces } from "../../lib/workspace.tsx";
-import { type Admin, type Scope, type Team, useList } from "./TeamsSection.tsx";
+import type { Admin, Scope, Team } from "./TeamsSection.tsx";
 
 type Done = (message: string, rowId?: string) => void;
 type Closing = (event: Event) => void;
@@ -26,6 +26,12 @@ const keepOpen = (pending: boolean) => ({
 const codeOf = (error: unknown) => (typeof error === "object" && error !== null && "code" in error ? String(error.code) : "");
 /** A refusal's message key (`data.key`), as the domain's `message()` sets it. */
 const keyOf = (error: unknown) => (error as { data?: { key?: unknown } } | null)?.data?.key;
+
+/** "A, B and C", in the page's language. */
+export function useList() {
+  const { i18n } = useTranslation();
+  return (items: string[]) => new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(items);
+}
 
 type Problems = { name?: string; description?: string; form?: string };
 
@@ -245,7 +251,8 @@ function PeoplePicker({
       )}
       <ul className="max-h-60 space-y-1 overflow-y-auto">
         {shown.map((person) => {
-          const cantAdd = !!locked && !locked.has(person.userId);
+          // Someone ticked before the lock came (a permission lost meanwhile) can still be unticked.
+          const cantAdd = !!locked && !locked.has(person.userId) && !picked.has(person.userId);
           return (
             <li key={person.userId}>
               <label className="flex min-h-11 items-start gap-3 rounded-lg px-1 py-2 text-sm">

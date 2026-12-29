@@ -1,5 +1,5 @@
 import { type QueryKey, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, Lock, MoreHorizontal } from "lucide-react";
+import { Check, ChevronDown, Lock, MoreHorizontal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
@@ -8,7 +8,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { api, orpc } from "../../lib/api.ts";
 import type { Permission } from "../../lib/workspace.tsx";
 import { usePhone } from "../assistant/PhoneSettings.tsx";
-import { AdminsDialog, DeleteTeam, TeamDialog } from "./TeamDialog.tsx";
+import { AdminsDialog, DeleteTeam, TeamDialog, useList } from "./TeamDialog.tsx";
 
 export type Scope = { organizationId: string; workspaceId: string };
 export type Team = Awaited<ReturnType<typeof api.workspace.teams>>[number];
@@ -33,12 +33,6 @@ type Column = {
 const codeOf = (error: unknown) => (typeof error === "object" && error !== null && "code" in error ? String(error.code) : "");
 const keyOf = (error: unknown) => (error as { data?: { key?: unknown } } | null)?.data?.key;
 const cellKey = (column: string, permission: Permission) => `${column}:${permission}`;
-
-/** "A, B and C", in the page's language. */
-export function useList() {
-  const { i18n } = useTranslation();
-  return (items: string[]) => new Intl.ListFormat(i18n.language, { type: "conjunction" }).format(items);
-}
 
 /**
  * Teams and permissions: what each team may do, and who is in it. Admins tick, each box saved alone; everyone else reads
@@ -152,7 +146,15 @@ export function TeamsSection({ scope, manager, viewerId }: { scope: Scope; manag
       </p>
       {editing !== undefined && (
         <Dialog open onOpenChange={(open) => !open && setEditing(undefined)}>
-          <TeamDialog scope={scope} team={editing} viewerIsAdmin={viewerIsAdmin} reload={reload} onCloseAutoFocus={closing} onDone={done} />
+          <TeamDialog
+            scope={scope}
+            // What the team gives as it is now; the dialog keeps the people it opened with.
+            team={editing && (teams.data?.find((x) => x.id === editing.id) ?? editing)}
+            viewerIsAdmin={viewerIsAdmin}
+            reload={reload}
+            onCloseAutoFocus={closing}
+            onDone={done}
+          />
         </Dialog>
       )}
       {deleting && (
@@ -330,7 +332,8 @@ function HeadingAction({ column, actions }: { column: Column; actions: Actions }
   const { t } = useTranslation("settings");
   if (column.kind === "admins" && actions.viewerIsAdmin)
     return (
-      <Button id="team-admins" size="sm" variant="outline" onClick={actions.onAdmins}>
+      // Its words wrap rather than run under the sticky first column ("Modifier les administrateurs").
+      <Button id="team-admins" size="sm" variant="outline" className="h-auto min-h-9 max-w-full whitespace-normal py-1.5" onClick={actions.onAdmins}>
         {t("teams.changeAdmins")}
       </Button>
     );
@@ -377,7 +380,7 @@ function Cell({ column, permission, actions }: { column: Column; permission: Per
     );
   const locked = column.kind === "admins";
   return (
-    <label className={`inline-flex size-11 cursor-pointer items-center justify-center ${halo}`}>
+    <label className={`relative inline-flex size-11 cursor-pointer items-center justify-center ${halo}`}>
       <input
         type="checkbox"
         aria-label={name}
@@ -385,8 +388,10 @@ function Cell({ column, permission, actions }: { column: Column; permission: Per
         aria-disabled={locked || undefined}
         aria-describedby={locked ? "team-text-admins" : undefined}
         onChange={(event) => !locked && actions.onTick(column, permission, event.target.checked)}
-        className="size-[22px] accent-[var(--color-accent)] aria-disabled:cursor-not-allowed aria-disabled:opacity-70"
+        // A field's colours, as the app's inputs have, rather than the browser's own box (brownish in dark).
+        className="peer size-[22px] cursor-pointer appearance-none rounded-md border-2 border-[var(--input)] bg-surface checked:border-accent checked:bg-accent aria-disabled:cursor-not-allowed aria-disabled:opacity-70"
       />
+      <Check aria-hidden strokeWidth={3} className="pointer-events-none absolute inset-0 m-auto hidden size-4 text-accent-fg peer-checked:block" />
     </label>
   );
 }
@@ -444,7 +449,8 @@ function Grid({ columns, actions }: { columns: Column[]; actions: Actions }) {
                 id={`team-col-${column.key}`}
                 tabIndex={-1}
                 scope="col"
-                className="min-w-24 max-w-40 px-2 py-3 text-center align-top text-[13px] [overflow-wrap:anywhere]"
+                // Words break only when one alone is wider than the column (a long team name); Admins' fits "Modifier les administrateurs".
+                className={`${column.kind === "admins" ? "min-w-40" : "min-w-24"} max-w-44 px-2 py-3 text-center align-top text-[13px] break-words`}
               >
                 <Heading column={column} />
                 <span className="mt-1 flex justify-center">
@@ -457,7 +463,7 @@ function Grid({ columns, actions }: { columns: Column[]; actions: Actions }) {
         <tbody className={stripe}>
           {PERMISSIONS.map((permission) => (
             <tr key={permission}>
-              <th scope="row" className="sticky left-0 z-10 min-w-56 max-w-80 bg-surface px-3 py-2 text-left align-middle">
+              <th scope="row" className="sticky left-0 z-10 min-w-48 max-w-72 bg-surface px-3 py-2 text-left align-middle">
                 <PermissionName permission={permission} />
               </th>
               {columns.map((column) => (

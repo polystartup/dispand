@@ -1,9 +1,16 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { axeViolations } from "./axe.ts";
 import { rpc } from "./fixtures.ts";
 import { hydrated } from "./hydrated.ts";
 
 type Scope = { organizationId: string; workspaceId: string };
+
+/** "Change Admins" sits wholly in its column, clear of the sticky first one. */
+async function clearOfFirstColumn(section: Locator, name: string) {
+  const first = (await section.getByRole("columnheader").first().boundingBox())!;
+  const button = (await section.getByRole("button", { name }).boundingBox())!;
+  expect(button.x).toBeGreaterThanOrEqual(first.x + first.width);
+}
 
 /** The Teams and permissions section of People, open in `page`. */
 async function openTeams(page: Page) {
@@ -71,6 +78,7 @@ test("an Admin ticks a box: it saves, a member's open page follows without a rel
     await expect(hers.getByRole("button", { name: "New team" })).toBeVisible();
 
     expect(await axeViolations(page, "section[aria-labelledby=teams-title]")).toEqual([]);
+    await clearOfFirstColumn(section, "Change Admins");
     await shoot(page, "teams-light-desktop");
     await page.emulateMedia({ colorScheme: "dark" });
     expect(await axeViolations(page, "section[aria-labelledby=teams-title]")).toEqual([]);
@@ -112,6 +120,22 @@ test("an Admin ticks a box: it saves, a member's open page follows without a rel
     await expect(hersAgain.getByRole("checkbox")).toHaveCount(0);
     const after = await rpc<{ teams: { builtin: string; permissions: string[] }[] }>(page, "workspace/builtinTeams");
     expect(after.teams.find((t) => t.builtin === "members")?.permissions).toEqual(["teams"]);
+
+    // In French, for a browser that asks for it: the longer label still fits its column.
+    const fr = await browser.newContext({ baseURL, locale: "fr-FR", storageState: await page.context().storageState() });
+    try {
+      const french = await fr.newPage();
+      await french.goto("/settings/people");
+      await hydrated(french);
+      const sectionFr = french.getByRole("region", { name: "Équipes et permissions" });
+      await expect(sectionFr.getByRole("checkbox", { name: "Membres : Gérer les équipes" })).toBeChecked();
+      await clearOfFirstColumn(sectionFr, "Modifier les administrateurs");
+      await shoot(french, "teams-light-desktop-fr");
+      await french.emulateMedia({ colorScheme: "dark" });
+      await shoot(french, "teams-dark-desktop-fr");
+    } finally {
+      await fr.close();
+    }
   } finally {
     await ctx.close();
   }
