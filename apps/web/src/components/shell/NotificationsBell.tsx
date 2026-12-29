@@ -79,6 +79,7 @@ export function usePendingQuestionsStream(enabled = true) {
             // What the person may do, as a team's change left it: the page's controls follow, and an open Teams page reads again.
             followPermissions(permissions);
             void queryClient.invalidateQueries({ queryKey: orpc.workspace.teams.key() });
+            void queryClient.invalidateQueries({ queryKey: orpc.workspace.builtinTeams.key() });
             // A notification per new question id (a count can stay the same when one is answered and another asked).
             const taken: { seen: Set<string>; fresh: Fresh[] } = takeNew(seen, await api.questions.list({ status: "pending" }));
             seen = taken.seen;
