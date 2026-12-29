@@ -264,6 +264,7 @@ const ACTS: Record<string, (s: Setup) => object[] | Promise<object[]>> = {
   "tools.get": (s) => [{ id: s.toolIds.shared }],
   "tools.pollable": (s) => [{ id: s.toolIds.shared }],
   "runs.sendChat": (s) => s.theirs.map((r) => ({ runId: r.id, text: "Go on." })),
+  "runs.addContext": (s) => s.theirs.map((r) => ({ runId: r.id, text: "Go on." })),
   "runs.setChatSelection": (s) => s.theirs.map((r) => ({ runId: r.id, chatSelection: { harnessId: s.harnessId, model: null, effort: null } })),
   "runs.steerQueued": (s) => s.theirs.map((r) => ({ runId: r.id, queuedId: "queued_1" })),
   "runs.editQueued": (s) => s.theirs.map((r) => ({ runId: r.id, queuedId: "queued_1", text: "Mine" })),

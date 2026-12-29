@@ -1,0 +1,97 @@
+import { call, ORPCError } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
+import { expect, onTestFinished, test } from "vitest";
+import { harnesses, messages, runs, waits } from "../db/schema.ts";
+import { Engine } from "../engine/engine.ts";
+import { agentStep, FakeAdapter } from "../engine/test-support.ts";
+import { WAITING_TEXT } from "../engine/waits.ts";
+import { callPlatformTool } from "../platform/call.ts";
+import { router } from "../rpc/router.ts";
+import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+
+// A person adds context to a running or waiting Job that runs for them (`runs.addContext`).
+
+async function setup() {
+  const context = await ownerContext();
+  const { runnerId } = await runnerWithClis(context);
+  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "acceptEdits" }, { context }));
+  await context.db.update(harnesses).set({ maxWorking: 100 }).where(eq(harnesses.id, harness.id));
+  const agent = await call(router.agents.create, { name: "Writer", harnessId: harness.id, systemPrompt: "" }, { context });
+  const trigger = (placement: "button" | "chat") =>
+    call(router.triggers.create, { agentId: agent.id, name: placement, instructions: "Write a note.", config: { kind: "manual", placement } }, { context });
+  const adapter = new FakeAdapter();
+  const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
+  onTestFinished(() => engine.stop());
+  const as = { ...context, engine };
+  let seq = 0;
+  const emit = (sessionId: string, event: Parameters<Engine["onHarnessEvent"]>[1]) => engine.onHarnessEvent(sessionId, event, { runnerId, seq: ++seq });
+  const job = async () => {
+    const runId = await engine.startJob((await trigger("button")).id, context.ownerId);
+    await engine.idle();
+    const { sessionId } = await agentStep(context.db, runId);
+    await emit(sessionId!, { type: "cli-session", cliSessionId: `cli_${runId}` });
+    return { runId, sessionId: sessionId! };
+  };
+  const said = (runId: string) =>
+    context.db
+      .select({ text: messages.text, ownerId: messages.ownerId })
+      .from(messages)
+      .where(and(eq(messages.runId, runId), eq(messages.role, "user")))
+      .orderBy(messages.position);
+  return { context, as, agent, adapter, engine, emit, trigger, job, said };
+}
+
+const refusal = (p: Promise<unknown>) => p.then(() => null).catch((err: unknown) => (err instanceof ORPCError ? err.code : String(err)));
+
+test("the person a running Job runs for adds context: kept as theirs and sent to its session; anyone else is refused and told why not", async () => {
+  const s = await setup();
+  const { runId, sessionId } = await s.job();
+  expect(await call(router.runs.access, { runId }, { context: s.as })).toMatchObject({ canAddContext: true, onSubscription: false });
+  await call(router.runs.addContext, { runId, text: "The customer called: refund, not replacement." }, { context: s.as });
+  await s.engine.idle();
+  expect(s.adapter.sent).toContainEqual([sessionId, "The customer called: refund, not replacement."]);
+  expect(await s.said(runId)).toContainEqual({ text: "The customer called: refund, not replacement.", ownerId: s.context.ownerId });
+  // A teammate reads the Job, and can't add to it.
+  const member = { ...(await personContext(s.context, "user_bob", "member")), engine: s.engine };
+  expect(await call(router.runs.access, { runId }, { context: member })).toMatchObject({ canAddContext: false });
+  expect(await refusal(call(router.runs.addContext, { runId, text: "Mine too." }, { context: member }))).toBe("NOT_FOUND");
+  // Once it ended, nothing more goes into it.
+  await s.emit(sessionId, { type: "result", text: "Done." });
+  await s.engine.idle();
+  expect(await call(router.runs.access, { runId }, { context: s.as })).toMatchObject({ canAddContext: false });
+  expect(await refusal(call(router.runs.addContext, { runId, text: "Late." }, { context: s.as }))).toBe("CONFLICT");
+});
+
+test("a conversation takes its messages in its own composer, not as context", async () => {
+  const s = await setup();
+  const runId = await s.engine.startJob((await s.trigger("chat")).id, s.context.ownerId);
+  await s.engine.idle();
+  const [run] = await s.context.db.select({ conversationId: runs.conversationId }).from(runs).where(eq(runs.id, runId));
+  expect(run!.conversationId).toBe(runId);
+  expect(await call(router.runs.access, { runId }, { context: s.as })).toMatchObject({ canAddContext: false });
+  expect(await refusal(call(router.runs.addContext, { runId, text: "Hello." }, { context: s.as }))).toBe("CONFLICT");
+});
+
+test("context for a waiting Job doesn't end its wait: its session takes it once the wait is over", async () => {
+  const s = await setup();
+  const { runId, sessionId } = await s.job();
+  const identity = { runId, ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, agentId: s.agent.id };
+  expect(await callPlatformTool(s.as, identity, "jobs_wait", { until: new Date(Date.now() + 3_600_000).toISOString() })).toEqual({
+    ok: true,
+    output: { waiting: true, text: WAITING_TEXT },
+  });
+  await s.engine.idle();
+  await s.emit(sessionId, { type: "session-ended" });
+  await s.engine.idle();
+  await call(router.runs.addContext, { runId, text: "Use the March figures." }, { context: s.as });
+  await s.engine.idle();
+  const [wait] = await s.context.db.select().from(waits).where(eq(waits.runId, runId));
+  expect(wait).toMatchObject({ state: "waiting" });
+  expect(s.adapter.sent.map(([, text]) => text)).not.toContain("Use the March figures.");
+  const starts = s.adapter.starts.length;
+  await call(router.runs.goOn, { runId, waitId: wait!.id }, { context: s.as });
+  await s.engine.idle();
+  expect(s.adapter.starts.length).toBe(starts + 1);
+  const resumed = JSON.stringify(s.adapter.starts.at(-1)!.start) + JSON.stringify(s.adapter.sent);
+  expect(resumed).toContain("Use the March figures.");
+});

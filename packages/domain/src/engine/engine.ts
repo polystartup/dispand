@@ -92,7 +92,8 @@ import { scopeOf, tableScope } from "../platform/rights.ts";
 import { JOB } from "../triggers/model.ts";
 import { issueJobToken } from "../platform/token.ts";
 import type { SecretBox } from "../secrets.ts";
-import { jobDef, NOTES_PROPOSE_NAME } from "./job-def.ts";
+import { JOB_STEP, jobDef, NOTES_PROPOSE_NAME } from "./job-def.ts";
+import { takesContext } from "../jobs/context.ts";
 import { caseOf, currentCaseRun, type KeptInput, startOf } from "./kept-input.ts";
 import { inheritMark, markManagersOnly } from "./managers-mark.ts";
 import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
@@ -1284,6 +1285,40 @@ export class Engine {
    */
   sendChat(runId: string, text: string, skillId?: string, attachmentIds: string[] = [], continueChat = false): Promise<{ queuedId?: string }> {
     return this.replyChat(runId, { text, skillId, attachmentIds, continueChat });
+  }
+
+  /**
+   * A person's words for a running or waiting Job that runs for them (`runs.addContext` checked so): kept on its agent step as
+   * their message, then sent to its session once it may go (`Delivery`), which takes it at its next turn. Nothing else changes:
+   * an Approval still waits for its answer, a checkpoint, a hold or a budget still holds the step, and an open wait still waits:
+   * the session resumed once it ends carries the message.
+   */
+  async addContext(runId: string, userId: string, text: string): Promise<{ messageId: string }> {
+    const out: Out[] = [];
+    const kept = await this.runTx(runId, async (tx) => {
+      const [run] = await tx.select().from(runs).where(eq(runs.id, runId));
+      if (run?.ownerId !== userId || !takesContext(run)) return null;
+      const [step] = await tx
+        .select({ id: stepRuns.id })
+        .from(stepRuns)
+        .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP), inArray(stepRuns.status, OPEN_STEP)))
+        .for("update");
+      if (!step) return null;
+      const [said] = await tx
+        .insert(messages)
+        .values({ id: newId("msg"), ownerId: userId, runId, stepRunId: step.id, role: "user", text })
+        .returning();
+      out.push({ type: "message", message: messageView(said!) });
+      const [open] = await tx
+        .select({ id: waits.id })
+        .from(waits)
+        .where(and(eq(waits.stepRunId, step.id), eq(waits.state, "waiting")));
+      return { messageId: said!.id, stepId: step.id, waits: !!open };
+    });
+    if (!kept) throw new EngineError("CLOSED", message("engine.runOver"));
+    this.publish(out);
+    if (!kept.waits) this.ask(kept.stepId);
+    return { messageId: kept.messageId };
   }
 
   /** `sendChat`, with the Approvals the message answers (`answers`), none of them approved. */

@@ -28,6 +28,7 @@ import {
 } from "../db/schema.ts";
 import { agentPrint, agentUpdated as updatedIn, keepPrint } from "../engine/agent-print.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
+import { onOwnSubscription, takesContext } from "../jobs/context.ts";
 import { EngineError, passOn } from "../engine/errors.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { movedOf } from "../engine/moved.ts";
@@ -662,6 +663,19 @@ const start = memberProcedure.input(z.object({ workflowId: z.string(), chatSelec
   return { runId, ...(chat?.sessionId ? { chatSessionId: chat.sessionId } : {}) };
 });
 
+/**
+ * Adds a person's words to a running or waiting Job that runs for them (`takesContext`): kept in its record as theirs, its agent
+ * reads them at its next turn. Their own alone: anyone else is refused as for a run not there. It never answers an Approval,
+ * nor lifts a hold, a budget, a checkpoint, a wait or a stop (`Engine.addContext`).
+ */
+const addContext = memberProcedure
+  .use(notJob)
+  .input(z.object({ runId: z.string(), text: ChatText }))
+  .handler(async ({ input, context }) => {
+    await requireOwnedRun(asReader(context), input.runId);
+    return context.engine.addContext(input.runId, context.actorId, input.text).catch(engineError);
+  });
+
 const setChatSelection = memberProcedure
   .use(notJob)
   .input(z.object({ runId: z.string(), chatSelection: ChatSelection }))
@@ -831,12 +845,17 @@ const access = signedInProcedure.input(runInput).handler(async ({ input, context
     const consultPlan = await consultPlanHold(context.db, run);
     const waitsForRunner = run.finishedAt ? null : await awaitedRunner(context.db, context.hub, run.id);
     const narrowed = await jobNarrowed(context.db, run.id);
+    // takesContext, canAddContext: whether the reader may add context to it (`runs.addContext`); onSubscription: whether it goes on
+    // its person's own subscription, which the page says to anyone else as why they can't.
     return {
       workspaceId: place.workspaceId,
       managersOnly: run.managersOnly,
       canManage: run.ownerId === context.ownerId,
       canStop: await mayStopRun(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id),
       canContinueWait: await mayContinueWait(context.db, { id: context.ownerId, manages: manages(context, role) }, run.id),
+      takesContext: takesContext(run),
+      canAddContext: !context.job && run.ownerId === context.ownerId && takesContext(run),
+      onSubscription: takesContext(run) && (await onOwnSubscription(context.db, run)),
       startedBy: starter?.name ?? null,
       acknowledged: may && failure?.at ? { at: failure.at, by: failure.by } : null,
       canAcknowledge: may && !!failure?.open,
@@ -1218,6 +1237,7 @@ export const runs = {
   instructions,
   start,
   sendChat,
+  addContext,
   setChatSelection,
   steerQueued,
   editQueued,
