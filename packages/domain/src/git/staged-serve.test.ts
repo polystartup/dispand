@@ -45,14 +45,23 @@ function setup(access = 200) {
   vi.stubGlobal("fetch", async () => new Response("", { status: access }));
   const push = { id: "stg_1", runId: "run_1", branch: "dispand/hello", oldSha: null, base: main, newSha } as StagedPush;
   const files = { read: async () => new Uint8Array(pack) } as unknown as FileStore;
-  const answer = (o: { endpoint?: "info/refs" | "git-upload-pack"; body?: Uint8Array; gzip?: boolean; signal?: AbortSignal; files?: FileStore } = {}) =>
+  const answer = (
+    o: {
+      endpoint?: "info/refs" | "git-upload-pack";
+      body?: Uint8Array;
+      stream?: ReadableStream<Uint8Array>;
+      gzip?: boolean;
+      signal?: AbortSignal;
+      files?: FileStore;
+    } = {},
+  ) =>
     stagedAnswer(push, {
       endpoint: o.endpoint ?? "info/refs",
       remote: `file://${join(root, "host.git")}`,
       authorization: "Basic eA==",
       insecure: true,
       files: o.files ?? files,
-      body: o.body ? new Blob([o.body as Uint8Array<ArrayBuffer>]).stream() : null,
+      body: o.stream ?? (o.body ? new Blob([o.body as Uint8Array<ArrayBuffer>]).stream() : null),
       gzip: !!o.gzip,
       signal: o.signal ?? AbortSignal.timeout(60_000),
     });
@@ -86,7 +95,11 @@ test("a negotiation past its limit once inflated is cut, never read whole by git
 });
 
 test("what the host no longer lets the tool read, a pack that is gone, a busy install or an ended request serve nothing", async () => {
-  expect((await setup(403).answer()).status).toBe(403);
+  // Refused before git reads it, the request's body is given up, not left held.
+  let cancelled = false;
+  const stream = new ReadableStream<Uint8Array>({ cancel: () => void (cancelled = true) });
+  expect((await setup(403).answer({ endpoint: "git-upload-pack", stream })).status).toBe(403);
+  expect(cancelled).toBe(true);
   const s = setup();
   expect((await s.answer({ files: { read: async () => null } as unknown as FileStore })).status).toBe(502);
   // Two at once, the install's: a third is busy, until one ends.

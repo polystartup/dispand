@@ -60,10 +60,10 @@ export async function stagedAnswer(
     signal: o.signal,
   });
   await access.body?.cancel();
-  if (access.status !== 200) return new Response(null, { status: access.status });
+  if (access.status !== 200) return nothing(access.status, o.body);
   // A slot for the build and git's answer both, until git ends: what the server's git does at once stays bounded. Slots of
   // their own, not the pushes' (`inGitSlot`): a check whose runner stalls its fetch blocks no one's push or publication.
-  if (serving >= SERVING_AT_ONCE) return new Response(null, { status: 503 });
+  if (serving >= SERVING_AT_ONCE) return nothing(503, o.body);
   serving++;
   let held = true;
   const free = () => {
@@ -105,12 +105,12 @@ export async function stagedAnswer(
     });
   } catch (err) {
     gone();
-    if (o.signal.aborted) return new Response(null, { status: 499 });
+    if (o.signal.aborted) return nothing(499, o.body);
     throw err;
   }
   if (typeof repo !== "string" || o.signal.aborted) {
     gone();
-    return new Response(null, { status: o.signal.aborted ? 499 : 502 });
+    return nothing(o.signal.aborted ? 499 : 502, o.body);
   }
   const advertise = o.endpoint === "info/refs";
   const child = streamingGit(root, ["upload-pack", "--stateless-rpc", ...(advertise ? ["--advertise-refs"] : []), repo]);
@@ -169,4 +169,10 @@ function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
     signal.addEventListener("abort", stop, { once: true });
     work.then(resolve, reject).finally(() => signal.removeEventListener("abort", stop));
   });
+}
+
+/** An answer with no body, the request's own given up: nothing else reads it once git won't. */
+async function nothing(status: number, body: ReadableStream<Uint8Array> | null | undefined): Promise<Response> {
+  await body?.cancel().catch(() => undefined);
+  return new Response(null, { status });
 }

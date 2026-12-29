@@ -164,7 +164,7 @@ export async function grantOf(
 /** What the gateway answers for a staged answer's own statuses (`stagedAnswer` in `staged-serve.ts`), as its result, status and words. */
 const STAGED_REFUSALS = new Map<number, [Result, number, string]>([
   [499, ["cut", 499, "The request ended."]],
-  [503, ["busy", 503, "Dispand is busy with other pushes: try again in a minute."]],
+  [503, ["busy", 503, "Dispand is busy fetching for other checks: try again in a minute."]],
 ]);
 
 async function serve(
