@@ -101,8 +101,7 @@ export const RunFilePath = string(1024).refine(
   },
   // What the agent reads when it gave an absolute or `./` path, as Claude Code often does.
   {
-    error:
-      "Give a path relative to your working folder, such as out/report.pdf: no leading / or ./, no .., and not in .dispand, .claude, .codex or .mcp.json.",
+    error: "Give a path relative to your working folder, such as out/report.pdf: no leading / or ./, no .., and not in .dispand, .claude, .codex or .mcp.json.",
   },
 );
 /** The first version whose runners take a steered start (`steered`): the server sends steering text only to a session on one. */
