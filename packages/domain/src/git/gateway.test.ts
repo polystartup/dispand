@@ -1168,10 +1168,8 @@ test("a lost answer is looked for on GitHub: what it proves settles the call, an
   };
   const listed = (head: string) => `/repos/acme/api/pulls?${new URLSearchParams({ state: "all", head: `acme:${head}`, base: "main" })}`;
   const now = () => new Date().toISOString();
-  const stagedIds = new Map<string, string>();
   const lost = async (branch: string, title: string) => {
     const staged = await stage(branch);
-    stagedIds.set(branch, staged.id);
     s.api.loses.add(branch);
     return s.publish({ repository: "acme/api", branch, staged: staged.id, pull_request: { base: "main", title } });
   };
@@ -1206,38 +1204,6 @@ test("a lost answer is looked for on GitHub: what it proves settles the call, an
   // GitHub's list can't be read: the same.
   uncertain(await lost("dispand/unread", "Unread"));
   expect((await s.context.db.select().from(toolEffects).where(eq(toolEffects.runId, s.runId))).filter((e) => e.state === "uncertain")).toHaveLength(4);
-
-  // The same call made again: GitHub now lists the pull request as this call's, so the call is settled as happened, by nobody,
-  // and not made again. One GitHub still doesn't prove stays refused as uncertain.
-  const none = (
-    await s.context.db
-      .select()
-      .from(stagedPushes)
-      .where(and(eq(stagedPushes.runId, s.runId), eq(stagedPushes.branch, "dispand/none")))
-  )[0];
-  expect(none).toBeUndefined();
-  const again = (branch: string, title: string, staged: string) => s.publish({ repository: "acme/api", branch, staged, pull_request: { base: "main", title } });
-  s.api.answers.set(listed("dispand/none"), [{ number: 11, html_url: "https://github.com/acme/api/pull/11", title: "None", created_at: now(), state: "open" }]);
-  const seenBefore = s.api.seen.length;
-  expect(await again("dispand/none", "None", stagedIds.get("dispand/none")!)).toMatchObject({
-    result: { isError: false, text: expect.stringContaining("GitHub shows that this call already happened") },
-  });
-  // Nothing was sent again: no pull request opened, no push.
-  expect(s.api.seen).toHaveLength(seenBefore);
-  expect(
-    await s.context.db.select({ pullRequest: publishedBranches.pullRequest }).from(publishedBranches).where(eq(publishedBranches.branch, "dispand/none")),
-  ).toEqual([{ pullRequest: 11 }]);
-  const settled = (await s.context.db.select().from(toolEffects).where(eq(toolEffects.runId, s.runId))).filter((e) => e.state === "happened");
-  expect(settled.map((e) => e.settledBy)).toEqual(["nobody"]);
-  const audited = await s.context.db
-    .select({ details: audit.details })
-    .from(audit)
-    .where(and(eq(audit.jobId, s.runId), eq(audit.action, "tool.settled")));
-  expect(audited.map((a) => a.details)).toEqual([expect.objectContaining({ action: "publish_branch", outcome: "happened", answeredBy: "nobody" })]);
-  expect(await again("dispand/before", "Before", stagedIds.get("dispand/before")!)).toMatchObject({
-    ok: false,
-    error: expect.stringContaining("may already have happened, and it isn't settled yet"),
-  });
 
   // A push: landed only when every branch is at what was pushed; a branch still where it was proves nothing, as the host may
   // still be taking the push.

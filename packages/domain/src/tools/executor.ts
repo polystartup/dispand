@@ -36,10 +36,10 @@ import { type NoSignIn, signInFor, type Work } from "./sign-in-for.ts";
 import { connectionTarget, sameTool, serverName, targetMark, toolMark } from "./store.ts";
 import { recordAccount } from "../workspace/private-reads.ts";
 import { type Effect, settleEffect, startEffect } from "./effects.ts";
-import { askForAgent, refusalText, settleLooked } from "./effect-settling.ts";
+import { askForAgent, refusalText } from "./effect-settling.ts";
 import { isServed, PUBLISH_BRANCH } from "../git/actions.ts";
 import { openRepository } from "../git/open.ts";
-import { GITHUB, type GitPlaces, lookedBack, publishBranch } from "../git/publish.ts";
+import { GITHUB, type GitPlaces, publishBranch } from "../git/publish.ts";
 import { isPublicRepository } from "../git/host.ts";
 import type { FileStore } from "../data/file-store.ts";
 
@@ -319,19 +319,6 @@ export class InstalledTools {
           : undefined;
       // The same call, whose outcome nobody knows yet or that a person chose not to make again: not sent.
       if (started && "blocked" in started) {
-        // Dispand's own publish_branch, uncertain on a shared account: GitHub may now prove it happened (`lookedBack`).
-        const { blocked } = started;
-        const looked =
-          served && action === PUBLISH_BRANCH && blocked.state === "uncertain" && !blocked.ownUserId && !stepRunId
-            ? await lookedBack(
-                { db: this.db, files: this.options.files, places: this.options.places },
-                { toolId: current.id, token },
-                work,
-                args,
-                blocked.startedAt,
-              )
-            : null;
-        if (looked && "runId" in work && (await settleLooked(this.db, work.runId, blocked.id))) return { ok: true, result: looked, signIn };
         // An agent with no settle_call has its person asked now, if nobody was (its process stopped before it could).
         const asked =
           started.blocked.state === "uncertain" && !stepRunId

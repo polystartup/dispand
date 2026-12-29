@@ -258,31 +258,6 @@ async function sharedSince(tx: Tx, runId: string): Promise<boolean> {
   return !!found?.sharedAt;
 }
 
-/**
- * Settles an uncertain call as happened on what its tool's host shows (`git/look.ts` `lookedBack`): by nobody, with its Audit
- * row; its Question, if a person was asked, needs no answer now. False when it isn't uncertain any more.
- */
-export async function settleLooked(db: Db, runId: string, id: string): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    if (!(await lockRun(tx, runId))) return false;
-    const [row] = await tx
-      .select()
-      .from(toolEffects)
-      .where(and(eq(toolEffects.id, id), eq(toolEffects.runId, runId)))
-      .for("update");
-    if (row?.state !== "uncertain" || !(await settle(tx, row, "happened", { kind: "nobody" }))) return false;
-    if (row.questionId) {
-      const [ended] = await tx
-        .update(questions)
-        .set({ status: "expired", answerBy: null })
-        .where(and(eq(questions.id, row.questionId), eq(questions.status, "pending")))
-        .returning();
-      if (ended) await recordInteraction(tx, runBound(ended), "expired");
-    }
-    return true;
-  });
-}
-
 export async function settleCall(db: Db, runId: string, id: string, outcome: "happened" | "didNotHappen" | "cannotTell"): Promise<SettleResult> {
   return db.transaction(async (tx) => {
     // Its run first, then the call, then its Question: the order an answer takes them in (`QuestionFlow.answer`).
