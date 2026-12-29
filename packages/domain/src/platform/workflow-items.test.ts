@@ -267,7 +267,10 @@ test("a steered Job's direct save asks; reading a workflow stays free", async ()
 test("every trigger field type, step type and data action is classified, and an unknown one shows unclassified", () => {
   const fields = Trigger.options.map((o) => o.shape.field).flatMap((f) => ("options" in f ? f.options.map((o) => o.shape.type.value) : [f.shape.type.value]));
   expect(fields.sort()).toEqual(Object.keys(WORKFLOW_EFFECTS.fields).sort());
-  const steps = Step.options.map((o) => ("options" in o ? "data" : o.shape.type.value)).filter((t) => t !== "data");
+  // A step type that is itself a union (data by action, wait by what it waits for) is one type: its variants share it.
+  const steps = [...new Set(Step.options.flatMap((o) => ("options" in o ? o.options.map((v) => v.shape.type.value) : [o.shape.type.value])))].filter(
+    (t) => t !== "data",
+  );
   expect(steps.sort()).toEqual(Object.keys(WORKFLOW_EFFECTS.steps).sort());
   expect(DataStep.options.map((o) => o.shape.action.value).sort()).toEqual(Object.keys(WORKFLOW_EFFECTS.data).sort());
   // One nobody classified: never nothing.

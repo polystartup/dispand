@@ -684,7 +684,7 @@
       "crossesLoop": "Un lien ne peut pas traverser le bord d’une boucle.",
       "wouldLoop": "Ce lien créerait une boucle.",
       "chooseBranch": "Choisissez Alors ou Sinon pour ce lien.",
-      "onlyCondition": "Seule une condition a Alors et Sinon."
+      "onlyCondition": "Seules une condition et une attente ont Alors et Sinon."
     },
     "issue": {
       "sameId": "Une autre étape a le même identifiant",
@@ -731,7 +731,8 @@
         "boolean": "« {{param}} » doit être true ou false",
         "array": "« {{param}} » doit être du JSON (un tableau)",
         "object": "« {{param}} » doit être du JSON (un objet)"
-      }
+      },
+      "chooseTime": "Choisissez quand continuer : une date et une heure, ou une valeur d’une étape précédente."
     }
   },
   "validation": {
@@ -852,7 +853,12 @@
         "noRow": "Terminé, mais son résultat n’est pas là : il n’a ajouté ni modifié aucune ligne dans {{table}}.",
         "rowUnmet": "Terminé, mais son résultat n’est pas là : la ligne qui l’a lancé ne répond pas à la vérification du déclencheur.",
         "rowGone": "Terminé, mais son résultat n’est pas là : la ligne qui l’a lancé a été supprimée."
-      }
+      },
+      "waitNoTime": "Le moment que cette étape attend n’est pas une date et une heure avec son décalage (ISO 8601, comme 2027-01-04T09:00:00+01:00).",
+      "waitTooFar": "Le moment que cette étape attend est à plus de {{max}} jours.",
+      "waitNotEvents": "Rien ne peut attendre les lignes de {{table}} : ses modifications ne sont pas des événements (Les modifications de ses lignes sont des événements, dans son menu).",
+      "waitNoRow": "Aucune ligne de {{table}} à attendre : son identifiant est vide.",
+      "waitsFull": "L’espace de travail a déjà {{max}} attentes ouvertes, le maximum."
     },
     "poll": {
       "failed": "L’interrogation a échoué.",

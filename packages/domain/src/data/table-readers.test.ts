@@ -100,6 +100,7 @@ const EXCUSED: Record<string, string> = {
   "memory/store.ts": "whether a scope exists: `memories.*` and a Job's tools check its table first",
   "platform/field-names.ts": "a call's own table, once `reachOf` let the call through",
   "platform/jobs-wait.ts": "a wait's table or row, once `reachOf` let the call through and `opensSource` (`engine/source-waits.ts`) checked it",
+  "engine/wait-step.ts": "a workflow wait step's table and row, once `opensSource` (`engine/source-waits.ts`) checked it",
   "platform/setup-propose.ts": "the names a new table can't take, as the database refuses them to anyone",
   "plugins/created.ts": "what a plugin made, which `plugins.list` leaves out for whoever may not open it",
   "plugins/uses.ts": "what an update changes, for the manager who updates",
@@ -215,12 +216,14 @@ const TOLD: Record<string, string> = {
   "engine/data-step.ts#runDataStep loadTableSchemas": "mayOpenTable",
   "engine/problems.ts#runRefusal runIssues": "markedTables",
   "engine/session-starts.ts#SessionStarts.openSession loadTableSchemas": "openToRun",
+  "engine/wait-step.ts#stepCondition loadTableSchemas": "opensSource",
   "workflows/procedures.ts#save loadTableSchemas": "refuseWorkflow",
   "workflows/procedures.ts#start runIssues": "refuseNaming",
 };
 const VOUCHED: Record<string, string> = {
   "engine/problems.ts#runIssues loadTableSchemas": "its callers are listed here",
   "engine/problems.ts#runIssues validateDataSteps": "its callers are listed here",
+  "engine/wait-step.ts#stepOutputs loadTableSchemas": "the table whose wait `verdict` found met, through `opensSource`, in the same transaction",
   "platform/tools.ts#definitionChecked loadTableSchemas": "a call's own tables, once `reachOf` let the call or the proposal's item through",
 };
 

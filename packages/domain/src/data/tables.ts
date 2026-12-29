@@ -22,7 +22,8 @@ import { message } from "../messages/index.ts";
 import { managerProcedure, memberProcedure, readerProcedure } from "../rpc/context.ts";
 import { recordedAgentNameSql, recordedNameSql, triggerReader } from "../triggers/access.ts";
 import { tableIdsOf, type TableSchema } from "../workflows/data-steps.ts";
-import type { WorkflowDef } from "../workflows/model.ts";
+import type { Step, WorkflowDef } from "../workflows/model.ts";
+import { stepTable } from "../workflows/model.ts";
 import type { DataEvent } from "./events.ts";
 import { inMessage, returnAttachments } from "./files.ts";
 import { holdPlugin, recordCreated } from "../plugins/created.ts";
@@ -197,10 +198,10 @@ export async function workflowsUsingField(db: Db | Tx, workspaceId: string, tabl
     .innerJoin(workflows, eq(workflows.id, runs.workflowId))
     .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, runs.workflowId), eq(workflowVersions.version, runs.version)))
     .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.status, ["running", "waiting"])));
-  // A data step on the table that writes the field, or filters on it.
-  const names = (step: { inputs?: { fieldId: string }[]; filters?: { fieldId: string }[] }) =>
-    [...(step.inputs ?? []), ...(step.filters ?? [])].some((r) => r.fieldId === fieldId);
-  const uses = (def: WorkflowDef) => def.steps.some((step) => step.type === "data" && step.tableId === tableId && names(step));
+  // A data step on the table that writes the field, or a data or wait step that filters on it.
+  const names = (step: Step) =>
+    [...("inputs" in step ? step.inputs : []), ...("filters" in step ? step.filters : [])].some((r) => "fieldId" in r && r.fieldId === fieldId);
+  const uses = (def: WorkflowDef) => def.steps.some((step) => stepTable(step) === tableId && names(step));
   return [...new Set([...current, ...running].filter((w) => uses(w.def)).map((w) => w.name))].sort();
 }
 

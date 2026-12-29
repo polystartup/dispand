@@ -68,7 +68,7 @@ import { JOB } from "../triggers/model.ts";
 import { setTwice, tableIdsOf, type TableSchema } from "./data-steps.ts";
 import { structuralIssues } from "./derive.ts";
 import { stepAgentId } from "../engine/tooling.ts";
-import { agentIdsOf, defaultWorkflowDef, StorableText, WorkflowDef } from "./model.ts";
+import { agentIdsOf, defaultWorkflowDef, StorableText, stepTable, WorkflowDef } from "./model.ts";
 import { cronProblem, nextFireAfter } from "./schedule.ts";
 import { inReadableRun, readableIds, readableRun, runNotFound, type RunReader, stillReadable } from "../workspace/access.ts";
 import { privateReadsOf } from "../workspace/private-reads.ts";
@@ -627,7 +627,8 @@ const start = memberProcedure.input(z.object({ workflowId: z.string(), chatSelec
   if (issue) {
     // On a table the caller may not open, its words would name it: a manager reads them.
     const at = def.steps.find((s) => s.id === issue.nodeId);
-    if (at?.type === "data") await refuseNaming(context.db, context, [at.tableId], "data.table.managersOnlyUse");
+    const table = stepTable(at);
+    if (table) await refuseNaming(context.db, context, [table], "data.table.managersOnlyUse");
     throw new ORPCError("BAD_REQUEST", message(issue.message.key, issue.message.values));
   }
   if (context.job && input.chatSelection) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));

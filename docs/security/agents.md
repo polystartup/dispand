@@ -96,7 +96,7 @@
   (`renderPrompt` in `engine/prompt-data.ts`, its only filler): of a Job's trigger, every value but
   the ids and states the platform makes (`PLATFORM_VALUES`), so a polled item and its id, a row's
   values before and after, an agent's name, a consult's question and a plugin update's values; of a
-  workflow, a Tool step's result and fields, a data step's rows, and a loop's item or results made
+  workflow, a Tool step's result and fields, a data step's rows, a wait step's row values, and a loop's item or results made
   from those. When a fresh chat session replays its conversation, earlier assistant replies go in blocks
   and the owner's messages stay outside them. A consulted agent's answer with its name, and the reason a consult got none, are in one
   too, however the asking session gets them (`consultAnswer`, on the server and the runner alike),

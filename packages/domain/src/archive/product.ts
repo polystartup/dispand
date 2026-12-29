@@ -105,6 +105,7 @@ function definitionOf({ trigger, steps, edges }: Def): unknown {
     steps: steps.map((step) => {
       if (step.type === "agent") return { ...step, agentId: step.agentId ?? "" };
       if (step.type === "tool") return { ...step, toolId: step.toolId ?? "" };
+      if (step.type === "wait") return step.waitFor === "time" ? step : { ...step, tableId: step.tableId ?? "", filters: named(step.filters) };
       if (step.type !== "data") return step;
       const tableId = step.tableId ?? "";
       return step.action === "find-rows" ? { ...step, tableId, filters: named(step.filters) } : { ...step, tableId, inputs: named(step.inputs) };

@@ -1,7 +1,7 @@
 import { HIDDEN_TABLE } from "@dispand/domain/data/fields";
 import { tableIdsOf, validateDataSteps, type TableSchema } from "@dispand/domain/workflows/data-steps";
 import { deriveExpectedOutputs, validateAgents, validateWorkflow } from "@dispand/domain/workflows/derive";
-import { addStep, type AddAt, type StepType, type WorkflowDef } from "@dispand/domain/workflows/model";
+import { addStep, type AddAt, stepTable, type StepType, type WorkflowDef } from "@dispand/domain/workflows/model";
 import { hashKey, useMutation, useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { ChevronLeft, Ellipsis, Trash2 } from "lucide-react";
@@ -59,7 +59,7 @@ function combineTables(results: UseQueryResult<TableSchema>[]) {
 const issuesOf = (def: WorkflowDef, agents: { id: string }[] | undefined, tables: TableSchema[] | null) => [
   ...validateWorkflow(def),
   ...(agents ? validateAgents(def, new Set(agents.map((a) => a.id))) : []),
-  ...(tables ? validateDataSteps({ ...def, steps: def.steps.filter((s) => s.type !== "data" || s.tableId !== HIDDEN_TABLE) }, tables) : []),
+  ...(tables ? validateDataSteps({ ...def, steps: def.steps.filter((s) => stepTable(s) !== HIDDEN_TABLE) }, tables) : []),
 ];
 type Ask = { takeOver?: true; workspaceKey?: boolean };
 type SaveInput = { id: string; name: string; def: WorkflowDef } & Ask;

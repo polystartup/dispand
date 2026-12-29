@@ -91,6 +91,10 @@
     "overDeadline": "L’échéance est passée. En file d’attente pour une place où continuer.",
     "chatHint": "Envoyez un message pour mettre fin à l’attente.",
     "goOn": "Continuer maintenant",
+    "goesOn": {
+      "then": "Continue par le chemin « Alors ».",
+      "else": "Continue par le chemin « Sinon », comme si ce qu’elle attend n’était pas arrivé."
+    },
     "change": "Changer l’échéance",
     "youEnded": "Vous avez mis fin à l’attente. L’agent en a été informé.",
     "justEnded": "Cette attente vient de se terminer, rien n’a donc changé.",

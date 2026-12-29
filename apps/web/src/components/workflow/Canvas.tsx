@@ -14,7 +14,7 @@ import {
   type NodeProps,
   type ReactFlowInstance,
 } from "@xyflow/react";
-import { Bot, CircleAlert, Clock, Database, GitBranch, MessageCircle, MousePointerClick, Repeat, X } from "lucide-react";
+import { Bot, CircleAlert, Clock, Database, GitBranch, Hourglass, MessageCircle, MousePointerClick, Repeat, X } from "lucide-react";
 import {
   type KeyboardEvent,
   type RefObject,
@@ -27,6 +27,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import {
   connect,
@@ -39,6 +40,7 @@ import {
   type Edge as WorkflowEdge,
   type LoopStep,
   type StepType,
+  type WaitStep,
   type WorkflowDef,
 } from "@dispand/domain/workflows/model";
 import { useText } from "@/lib/message";
@@ -53,12 +55,12 @@ import { useDescribeSchedule } from "./panels/ScheduleTriggerPanel.tsx";
 type CardData = {
   title: string;
   subtitle: string;
-  kind: "button" | "chat" | "schedule" | "agent" | "condition" | "data";
+  kind: "button" | "chat" | "schedule" | "agent" | "condition" | "data" | "wait";
   selected: boolean;
   issues: number;
   /** In a loop's body: its "+" doesn't offer "For each". */
   inLoop: boolean;
-  /** Adds a step after this node: on `branch` for a condition. */
+  /** Adds a step after this node: on `branch` for a condition or a wait. */
   onAdd: (type: StepType, branch?: Branch) => void;
 };
 /** A loop: its box around the body, the title above it and the "+" that adds the body's first step. */
@@ -75,7 +77,7 @@ type GroupData = {
 type Branch = NonNullable<WorkflowEdge["branch"]>;
 type LinkData = { fromName: string; toName: string; branch?: Branch; inLoop: boolean; onAdd: (type: StepType) => void; onRemove: () => void };
 
-const icons = { button: MousePointerClick, chat: MessageCircle, schedule: Clock, agent: Bot, condition: GitBranch, data: Database };
+const icons = { button: MousePointerClick, chat: MessageCircle, schedule: Clock, agent: Bot, condition: GitBranch, data: Database, wait: Hourglass };
 /** Where a condition's Then and Else leave its card. */
 const BRANCHES = ["then", "else"] as const;
 const branchAt: Record<Branch, string> = { then: "25%", else: "75%" }; // NOSONAR: `then` is a word, not a function
@@ -89,7 +91,9 @@ function Card({ data }: NodeProps<Node<CardData>>) {
   return (
     <div className={cn("relative flex h-16 w-64 items-center gap-3 rounded-2xl bg-surface px-4 shadow-card transition", data.selected && "ring-2 ring-accent")}>
       {/* Nothing runs before the trigger: it takes no link. */}
-      {(data.kind === "agent" || data.kind === "condition" || data.kind === "data") && <Handle type="target" position={Position.Top} className={handle} />}
+      {(data.kind === "agent" || data.kind === "condition" || data.kind === "data" || data.kind === "wait") && (
+        <Handle type="target" position={Position.Top} className={handle} />
+      )}
       <span
         className={cn(
           "grid size-9 shrink-0 place-items-center rounded-xl",
@@ -107,7 +111,7 @@ function Card({ data }: NodeProps<Node<CardData>>) {
           <CircleAlert size={16} aria-label={issues} />
         </span>
       )}
-      {data.kind === "condition" ? (
+      {data.kind === "condition" || data.kind === "wait" ? (
         // Its links out leave from the handle of their branch, each with its own "+".
         BRANCHES.map((branch) => (
           <span key={branch}>
@@ -135,6 +139,14 @@ function Card({ data }: NodeProps<Node<CardData>>) {
       )}
     </div>
   );
+}
+
+/** A wait step's card line, naming its table; none for another node. */
+function describeWait(t: TFunction<"workflows">, def: WorkflowDef, id: string, tableNames: Map<string, string>): string | null {
+  const step = def.steps.find((s): s is WaitStep => s.id === id && s.type === "wait");
+  if (!step) return null;
+  if (step.waitFor === "time") return t("canvas.waitTime");
+  return t(step.waitFor === "row" ? "canvas.waitRow" : "canvas.waitEvent", { table: tableNames.get(step.tableId) ?? "…" });
 }
 
 function Group({ data }: NodeProps<Node<GroupData>>) {
@@ -423,8 +435,8 @@ export function Canvas({
                   ? describeCondition(t, def, condition(n.id)!)
                   : dataStep(n.id)
                     ? describeDataStep(t, dataStep(n.id)!, tableNames)
-                    : (agentNames.get(n.agentId ?? "") ?? t("canvas.chooseAgent")),
-            kind: n.kind === "trigger" ? trigger.type : n.type === "condition" || n.type === "data" ? n.type : "agent",
+                    : (describeWait(t, def, n.id, tableNames) ?? agentNames.get(n.agentId ?? "") ?? t("canvas.chooseAgent")),
+            kind: n.kind === "trigger" ? trigger.type : n.type === "condition" || n.type === "data" || n.type === "wait" ? n.type : "agent",
             selected: n.id === selectedId,
             issues: issueCounts.get(n.id) ?? 0,
             inLoop: n.loopId !== undefined,

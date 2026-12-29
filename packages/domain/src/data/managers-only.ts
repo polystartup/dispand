@@ -7,7 +7,7 @@ import { tableIdsOf as tablesOfPowers } from "../pages/powers.ts";
 import { openAgent, openTrigger, type TriggerReader } from "../triggers/access.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
 import { tableIdsOf } from "../workflows/data-steps.ts";
-import { agentIdsOf, type DataStep, type Source, type WorkflowDef } from "../workflows/model.ts";
+import { agentIdsOf, type DataFilter, type DataStep, type Source, stepTable, type WaitStep, type WorkflowDef } from "../workflows/model.ts";
 import { HIDDEN_TABLE } from "./fields.ts";
 import { hiddenTables, markedTables, type TableCaller, tableCaller } from "./table-access.ts";
 
@@ -94,16 +94,25 @@ export function shownConfig(config: TriggerConfig, hidden: Set<string>): Trigger
   return { ...rest, tableId: HIDDEN_TABLE, ...(take ? { take: {} } : {}) };
 }
 
-/** A workflow as its reader sees it: a data step on a table they may not open names `HIDDEN_TABLE`, without the values it holds. */
+/** A workflow as its reader sees it: a data or wait step on a table they may not open names `HIDDEN_TABLE`, without the values it holds. */
 export function shownDef(def: WorkflowDef, hidden: Set<string>): WorkflowDef {
   const emptied = (source: Source): Source => (source.type === "value" ? { ...source, value: "" } : source);
+  const filters = (step: { filters: DataFilter[] }) => step.filters.map((f) => ({ ...f, ...(f.value ? { value: emptied(f.value) } : {}) }));
+  const waiting = (step: WaitStep): WaitStep =>
+    step.waitFor === "row"
+      ? { ...step, tableId: HIDDEN_TABLE, filters: filters(step), rowId: emptied(step.rowId) }
+      : step.waitFor === "event"
+        ? { ...step, tableId: HIDDEN_TABLE, filters: filters(step) }
+        : step;
   const shown = (step: DataStep): DataStep => {
-    if (step.action === "find-rows")
-      return { ...step, tableId: HIDDEN_TABLE, filters: step.filters.map((f) => ({ ...f, ...(f.value ? { value: emptied(f.value) } : {}) })) };
+    if (step.action === "find-rows") return { ...step, tableId: HIDDEN_TABLE, filters: filters(step) };
     const inputs = step.inputs.map((i) => ({ ...i, source: emptied(i.source) }));
     return step.action === "update-row" ? { ...step, tableId: HIDDEN_TABLE, inputs, rowId: emptied(step.rowId) } : { ...step, tableId: HIDDEN_TABLE, inputs };
   };
-  return { ...def, steps: def.steps.map((s) => (s.type === "data" && hidden.has(s.tableId) ? shown(s) : s)) };
+  return {
+    ...def,
+    steps: def.steps.map((s) => (!hidden.has(stepTable(s) ?? "") ? s : s.type === "data" ? shown(s) : s.type === "wait" ? waiting(s) : s)),
+  };
 }
 
 /**
@@ -153,7 +162,7 @@ export async function usesOf(reader: TriggerReader, workspaceId: string, tableId
     agents: naming,
     triggers: watching,
     workflows: current.flatMap(({ id, name, def }) => {
-      const steps = def.steps.flatMap((s) => (s.type === "data" && s.tableId === tableId ? [{ id: s.id, name: s.name }] : []));
+      const steps = def.steps.flatMap((s) => (stepTable(s) === tableId ? [{ id: s.id, name: s.name }] : []));
       return steps.length ? [{ id, name, steps }] : [];
     }),
     pages: built.filter((p) => tablesOfPowers(p.powers).includes(tableId)).map(({ id, name }) => ({ id, name })),

@@ -68,6 +68,10 @@ export function RunSteps({
   const loopOf = (s: Step) => (s.iteration > 0 ? nodes.find((n) => n.id === s.nodeId)?.loopId : undefined);
   const card = (step: Step) => {
     const node = nodes.find((n) => n.id === step.nodeId);
+    const wait = def?.steps.find((s) => s.id === step.nodeId && s.type === "wait");
+    // Go on now on a wait step with an Else: a time goes on as if it came, a row or an event as if it didn't happen.
+    const goesOn =
+      wait?.type === "wait" && def!.edges.some((e) => e.from === wait.id && e.branch === "else") ? (wait.waitFor === "time" ? "then" : "else") : undefined;
     return (
       <StepCard
         step={step}
@@ -85,6 +89,7 @@ export function RunSteps({
         own={own}
         movable={movable}
         canAct={canAct}
+        goesOn={goesOn}
       />
     );
   };
@@ -184,6 +189,7 @@ function StepCard({
   own,
   movable,
   canAct,
+  goesOn,
 }: {
   step: Step;
   name: string;
@@ -200,6 +206,8 @@ function StepCard({
   own: OwnCaps | undefined;
   movable: boolean;
   canAct: boolean;
+  /** The path a workflow's wait step takes on Go on now, when it has an Else. */
+  goesOn?: "then" | "else" | undefined;
 }) {
   const { t } = useTranslation("runs");
   const format = useFormat();
@@ -240,7 +248,7 @@ function StepCard({
           {pausedText}
         </p>
       )}
-      <JobWait runId={state.run.id} step={step} canAct={canAct} />
+      <JobWait runId={state.run.id} step={step} canAct={canAct} goesOn={goesOn} />
       {step.credential && (
         <p className="mt-1 text-[13px] text-muted">
           {t(`credential.${step.credential}`)}

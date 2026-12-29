@@ -7,7 +7,8 @@ import { stored } from "../messages/index.ts";
 import { FILTER_OPS, type Filter, type FilterOp, filterValue, takesValue } from "../data/query.ts";
 import { orderOf, whereOf, writeRow } from "../data/rows.ts";
 import { loadTableSchemas } from "../data/tables.ts";
-import type { DataStep, Source } from "../workflows/model.ts";
+import type { DataFilter, DataStep, Source } from "../workflows/model.ts";
+import type { TableSchema } from "../workflows/data-steps.ts";
 import { markManagersOnly } from "./managers-mark.ts";
 
 /** The most characters find-rows' `rows` passes on (a prompt holds at most the protocol's `TEXT`). */
@@ -22,6 +23,25 @@ export type DataStepResult = { outputs: Record<string, string>; changed?: { tabl
  * skipped) or the rows are found. Nothing is written unless every value fits. Errors are for the
  * owner and name the field and value. A table only managers open is as gone unless the run's person manages the workspace now; its use marks the run.
  */
+/** A step's filters with their values filled in (`resolve`), each checked against its field as it is now; else why not, for the owner. */
+export function resolvedFilters(table: TableSchema, filters: DataFilter[], resolve: (source: Source) => string): Filter[] | { error: string } {
+  const fields = new Map(table.fields.map((f) => [f.id, f]));
+  const out: Filter[] = [];
+  for (const f of filters) {
+    const field = fields.get(f.fieldId);
+    if (!field) return { error: stored("engine.fail.filterFieldGone", { table: table.name }) };
+    if (!(FILTER_OPS[field.type] as readonly FilterOp[]).includes(f.op)) return { error: stored("engine.fail.filterOp", { field: field.name, op: f.op }) };
+    const filter: Filter = { fieldId: field.id, op: f.op, ...(f.value ? { value: resolve(f.value) } : {}) };
+    if (takesValue(f.op)) {
+      const parsed = filterValue(field, filter);
+      if (!parsed.ok) return { error: stored(parsed.reason.key, parsed.reason.values) };
+      if (parsed.value === null) return { error: stored("engine.fail.filterNoValue", { field: field.name }) };
+    }
+    out.push(filter);
+  }
+  return out;
+}
+
 export async function runDataStep(
   tx: Tx,
   input: { ownerId: string | null; workspaceId: string; step: DataStep; values: Record<string, Record<string, string>>; actor: EventActor },
@@ -46,19 +66,8 @@ export async function runDataStep(
   const fields = new Map(table.fields.map((f) => [f.id, f]));
 
   if (step.action === "find-rows") {
-    const filters: Filter[] = [];
-    for (const f of step.filters) {
-      const field = fields.get(f.fieldId);
-      if (!field) return { error: stored("engine.fail.filterFieldGone", { table: table.name }) };
-      if (!(FILTER_OPS[field.type] as readonly FilterOp[]).includes(f.op)) return { error: stored("engine.fail.filterOp", { field: field.name, op: f.op }) };
-      const filter: Filter = { fieldId: field.id, op: f.op, ...(f.value ? { value: resolve(f.value) } : {}) };
-      if (takesValue(f.op)) {
-        const parsed = filterValue(field, filter);
-        if (!parsed.ok) return { error: stored(parsed.reason.key, parsed.reason.values) };
-        if (parsed.value === null) return { error: stored("engine.fail.filterNoValue", { field: field.name }) };
-      }
-      filters.push(filter);
-    }
+    const filters = resolvedFilters(table, step.filters, resolve);
+    if ("error" in filters) return filters;
     const found = await tx
       .select({ id: rowsTable.id, values: rowsTable.values })
       .from(rowsTable)

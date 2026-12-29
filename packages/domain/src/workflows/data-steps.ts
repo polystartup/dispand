@@ -3,7 +3,7 @@ import { parseCellText, type FieldSchema } from "../data/fields.ts";
 import { type Message, say } from "../messages/index.ts";
 import { FILTER_OPS, filterValue, takesValue, type FilterOp } from "../data/query.ts";
 import type { WorkflowIssue } from "./derive.ts";
-import { agentDriven, dataSources, nodesOf, readsOf, slugify, type DataStep, type Source, type Step, type WorkflowDef } from "./model.ts";
+import { agentDriven, dataSources, nodesOf, readsOf, slugify, stepTable, type DataStep, type Source, type Step, waitTime, type WorkflowDef } from "./model.ts";
 
 // Pure: imported by the web editor too (`@dispand/domain/workflows/data-steps`).
 
@@ -16,6 +16,13 @@ export const DATA_OUTPUTS = {
   "update-row": ["row_id"],
   "find-rows": ["count", "row_id", "rows"],
 } as const satisfies Record<DataStep["action"], readonly string[]>;
+
+/**
+ * What a wait step gives the steps after it: `matched` ("true" for Then: what it waited for happened, or Go on now on a
+ * time), `outcome` (met, timedOut, ended, unmet), and what met it: the row's id and its values as JSON by field name (`""`
+ * for a time, or when none).
+ */
+export const WAIT_OUTPUTS = ["matched", "outcome", "row_id", "values"] as const;
 
 /** A table as the workflow model sees it: what wiring, descriptions and checks need. */
 export type TableSchema = { id: string; name: string; fields: FieldSchema[] };
@@ -129,9 +136,9 @@ export function setSource(def: WorkflowDef, stepId: string, target: DataTarget, 
   return replaceStep(def, { ...step, inputs: step.inputs.map((i) => (i.fieldId === target.fieldId ? { ...i, source } : i)) });
 }
 
-/** The tables a workflow's data steps use. */
+/** The tables a workflow's data and wait steps use. */
 export function tableIdsOf(def: WorkflowDef): string[] {
-  return [...new Set(def.steps.flatMap((s) => (s.type === "data" && s.tableId !== "" ? [s.tableId] : [])))];
+  return [...new Set(def.steps.flatMap((s) => (stepTable(s) ? [stepTable(s)!] : [])))];
 }
 
 /**
@@ -162,16 +169,20 @@ export function setTwice(def: WorkflowDef, tables: TableSchema[] = []): Workflow
 }
 
 /**
- * What keeps the data steps from running against the tables as they are now: no table or a
+ * What keeps the data and wait steps from running against the tables as they are now: no table or a
  * table that's gone, a field that's gone, holds files or is set twice, a literal that doesn't fit
- * its field, a filter its field's type doesn't have or without the value it needs, an update
- * without a row.
+ * its field, a filter its field's type doesn't have or without the value it needs, an update or a
+ * row wait without a row, a wait for a time that isn't one.
  */
 export function validateDataSteps(def: WorkflowDef, tables: TableSchema[]): WorkflowIssue[] {
   const issues: WorkflowIssue[] = [];
   for (const step of def.steps) {
-    if (step.type !== "data") continue;
+    if (step.type !== "data" && step.type !== "wait") continue;
     const add = (message: Message) => issues.push({ nodeId: step.id, message });
+    if (step.type === "wait" && step.waitFor === "time") {
+      if (step.at.type === "value" && !waitTime(step.at.value)) add(say("workflows.issue.chooseTime"));
+      continue;
+    }
     if (step.tableId === "") {
       add(say("workflows.issue.chooseTable"));
       continue;
@@ -182,8 +193,9 @@ export function validateDataSteps(def: WorkflowDef, tables: TableSchema[]): Work
       continue;
     }
     const fields = new Map(table.fields.map((f) => [f.id, f]));
-    if (step.action === "update-row" && step.rowId.type === "value" && step.rowId.value.trim() === "") add(say("workflows.issue.chooseRow"));
-    if (step.action === "find-rows") {
+    const rowId = step.type === "data" ? (step.action === "update-row" ? step.rowId : null) : step.waitFor === "row" ? step.rowId : null;
+    if (rowId?.type === "value" && rowId.value.trim() === "") add(say("workflows.issue.chooseRow"));
+    if (step.type === "wait" || step.action === "find-rows") {
       for (const filter of step.filters) {
         const field = fields.get(filter.fieldId);
         if (!field) {

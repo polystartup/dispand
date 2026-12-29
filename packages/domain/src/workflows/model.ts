@@ -107,7 +107,61 @@ export const ToolStep = z.object({
 });
 export type ToolStep = z.infer<typeof ToolStep>;
 
-export const Step = z.discriminatedUnion("type", [AgentStep, ConditionStep, DataStep, LoopStep, ToolStep]);
+/** A wait's deadline when none is set, and the furthest one (`engine/waits.ts` reads these too). */
+export const DEFAULT_WAIT_DAYS = 7;
+export const MAX_WAIT_DAYS = 90;
+const DeadlineHours = z
+  .number()
+  .int()
+  .min(1)
+  .max(MAX_WAIT_DAYS * 24);
+const waitBase = { id: Id, key: Key, type: z.literal("wait"), name: Name, loopId: LoopId };
+
+/**
+ * Waits, holding nothing, for a change of a table's rows (`event`), for a row to meet filters (`row`), each until a deadline
+ * counted from when the step starts, or until a time (`time`): the engine's waits (`engine/wait-step.ts`), one more way to make
+ * one. Like a condition, its edges out carry `branch`: Then once what it waits for happens, Else when the deadline passes or a
+ * person has it go on first (a time goes on Then: nothing failed to happen). It gives `matched`, `outcome`, and what met it: `row_id` and `values`.
+ */
+export const WaitStep = z.discriminatedUnion("waitFor", [
+  z.object({
+    ...waitBase,
+    waitFor: z.literal("event"),
+    tableId: TableId,
+    operation: z.enum(["created", "updated"]).nullable(),
+    filters: z.array(DataFilter).max(20),
+    deadlineHours: DeadlineHours,
+  }),
+  z.object({
+    ...waitBase,
+    waitFor: z.literal("row"),
+    tableId: TableId,
+    rowId: Source,
+    filters: z.array(DataFilter).min(1).max(20),
+    deadlineHours: DeadlineHours,
+  }),
+  z.object({ ...waitBase, waitFor: z.literal("time"), at: Source }),
+]);
+export type WaitStep = z.infer<typeof WaitStep>;
+
+/** A wait step's time as `jobs_wait` takes one: ISO 8601 with its offset, never read in the server's own zone. Else null. */
+export function waitTime(value: string): Date | null {
+  return z.iso.datetime({ offset: true }).safeParse(value.trim()).success ? new Date(value.trim()) : null;
+}
+
+/** The values a wait step reads from upstream or as literals: its row's id, its filters' values, its time. */
+export function waitSources(step: WaitStep): Source[] {
+  if (step.waitFor === "time") return [step.at];
+  return [...(step.waitFor === "row" ? [step.rowId] : []), ...step.filters.flatMap((f) => (f.value ? [f.value] : []))];
+}
+
+/** The table a data or wait step names, if any: what a reader must be able to open to see the step as it is. */
+export function stepTable(step: Step | undefined): string | null {
+  if (step?.type === "data") return step.tableId;
+  return step?.type === "wait" && step.waitFor !== "time" ? step.tableId : null;
+}
+
+export const Step = z.discriminatedUnion("type", [AgentStep, ConditionStep, DataStep, LoopStep, ToolStep, WaitStep]);
 export type Step = z.infer<typeof Step>;
 
 export const Edge = z.object({ from: Id, to: Id, branch: z.enum(["then", "else"]).optional() });
@@ -184,6 +238,7 @@ export function readsOf(def: WorkflowDef, nodeId: string): Ref[] {
   if (step?.type === "loop") return step.list ? [step.list] : [];
   if (step?.type === "data") return dataSources(step).flatMap((s) => (s.source.type === "output" ? [s.source] : []));
   if (step?.type === "tool") return step.inputs.flatMap((i) => (i.source.type === "output" ? [i.source] : []));
+  if (step?.type === "wait") return waitSources(step).flatMap((s) => (s.type === "output" ? [s] : []));
   return prompt;
 }
 
@@ -203,13 +258,14 @@ export function nodesOf(def: WorkflowDef): WorkflowNode[] {
   ];
 }
 
-function isCondition(def: WorkflowDef, nodeId: string): boolean {
-  return def.steps.some((s) => s.id === nodeId && s.type === "condition");
+/** Whether the node's edges out carry Then or Else: a condition's, and a wait's (Else: its deadline passed). */
+export function branches(def: WorkflowDef, nodeId: string): boolean {
+  return def.steps.some((s) => s.id === nodeId && (s.type === "condition" || s.type === "wait"));
 }
 
 /** Why `branch` can't go on an edge out of `from`, or null when it fits. */
 export function branchProblem(def: WorkflowDef, from: string, branch: Edge["branch"]): Message | null {
-  if (isCondition(def, from)) return branch === undefined ? say("workflows.link.chooseBranch") : null;
+  if (branches(def, from)) return branch === undefined ? say("workflows.link.chooseBranch") : null;
   return branch === undefined ? null : say("workflows.link.onlyCondition");
 }
 
@@ -263,7 +319,7 @@ export type StepType = WorkflowDef["steps"][number]["type"];
 
 /**
  * Where a new step goes: after a node (a node that already has successors gets a parallel
- * branch; after a condition, on its Then or Else branch), on an edge (between its ends), or as
+ * branch; after a condition or a wait, on its Then or Else branch), on an edge (between its ends), or as
  * a new entry step of a loop's body. A step goes in the loop its neighbour is in. A condition
  * added on an edge continues to the edge's end on its Then branch.
  */
@@ -286,7 +342,7 @@ export function addStep(def: WorkflowDef, at: AddAt, id: string, type: StepType)
   const names = new Set(nodesOf(def).map((n) => n.name));
   // Conditions are "If", "If 2"…, loops "For each", "For each 2"…: the canvas names a card's "+" after it.
   const numbered = type === "condition" ? "If" : type === "loop" ? "For each" : null;
-  let name = numbered ?? `${type === "data" ? "Data" : type === "tool" ? "Tool" : "Step"} ${def.steps.length + 1}`;
+  let name = numbered ?? `${type === "data" ? "Data" : type === "tool" ? "Tool" : type === "wait" ? "Wait" : "Step"} ${def.steps.length + 1}`;
   for (let i = 2; numbered && names.has(name); i++) name = `${numbered} ${i}`;
   const key = uniqueKey(def, name);
   const base = { id, key, name, ...(loopId ? { loopId } : {}) };
@@ -299,7 +355,9 @@ export function addStep(def: WorkflowDef, at: AddAt, id: string, type: StepType)
           ? { ...base, type, list: null, maxIterations: DEFAULT_ITERATIONS }
           : type === "tool"
             ? { ...base, type, toolId: "", action: "", inputs: [] }
-            : { ...base, type, agentId: "", prompt: "" };
+            : type === "wait"
+              ? { ...base, type, waitFor: "event", tableId: "", operation: null, filters: [], deadlineHours: DEFAULT_WAIT_DAYS * 24 }
+              : { ...base, type, agentId: "", prompt: "" };
   if ("loop" in at) return { ...def, steps: [...def.steps, step] };
   const replaced = "edge" in at ? def.edges.find((e) => e.from === at.edge.from && e.to === at.edge.to) : undefined;
   const edges: Edge[] =
@@ -307,8 +365,8 @@ export function addStep(def: WorkflowDef, at: AddAt, id: string, type: StepType)
       ? [
           ...def.edges.filter((e) => e !== replaced),
           { from: at.edge.from, to: id, ...(replaced?.branch ? { branch: replaced.branch } : {}) },
-          // A condition inserted on a link leads on through Then: its links out all need a branch.
-          { from: id, to: at.edge.to, ...(type === "condition" ? { branch: "then" as const } : {}) },
+          // A condition or a wait inserted on a link leads on through Then: its links out all need a branch.
+          { from: id, to: at.edge.to, ...(type === "condition" || type === "wait" ? { branch: "then" as const } : {}) },
         ]
       : [...def.edges, { from: at.after, to: id, ...(at.branch ? { branch: at.branch } : {}) }];
   return { ...def, steps: [...def.steps, step], edges };
@@ -393,7 +451,7 @@ type Classes<U extends Record<K, string>, K extends string> = { [T in U[K]]: (no
 
 /**
  * The one table of a workflow's consequences: each trigger field type, step type and data action
- * (create-row, find-rows, a condition and a loop have none of their own: the changes list names
+ * (create-row, find-rows, a condition, a loop and a wait have none of their own: the changes list names
  * each data step's table). A type added to the model fails to compile until it is classified here.
  */
 export const WORKFLOW_EFFECTS: {
@@ -410,6 +468,8 @@ export const WORKFLOW_EFFECTS: {
     agent: (s) => [{ kind: "running", nodeId: s.id, agentId: s.agentId }],
     condition: () => [],
     loop: () => [],
+    // It reads a table as a find-rows does: the changes list names none.
+    wait: () => [],
     tool: (s) => [
       { kind: "access", nodeId: s.id, toolId: s.toolId, action: s.action },
       { kind: "information", nodeId: s.id, toolId: s.toolId, action: s.action, params: s.inputs },

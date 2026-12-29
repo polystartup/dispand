@@ -55,7 +55,7 @@
   one check says so, `mayOpenTable` (`data/table-access.ts`), which reads the person's role at each call and keeps nothing, so a new manager
   reads the table at once and a former one is refused at the next call, an open view of its rows included. A member or a Read-only person gets for the
   table, a row, a field or a file of it exactly what an id of nothing gets. Where something else names it, they read that it does and no more:
-  a link to its row has no label (`hidden`); a trigger's config and a workflow's data step name `managers-only` in place of its id, the trigger without its fields and conditions, the step without its literal values;
+  a link to its row has no label (`hidden`); a trigger's config and a workflow's data or wait step name `managers-only` in place of its id, the trigger without its fields and conditions, the step without its literal values;
   a Take next list on it tells nothing of its rows: no waiting count, oldest wait, history or count of what a change would drop, its history of a table it watched before included (`triggers/procedures.ts`, tested in `engine/take-next.test.ts`);
   a built page that names it in its powers gives no code and answers no call; a proposal's item that writes to it holds nothing but that, and one that builds a page on it gives no code;
   a plugin update's Approval, once its holder no longer manages the workspace, says of the table's changes only that;
@@ -67,7 +67,7 @@
   the manager what does; people's own pages, private agents and private triggers aren't told, as they are theirs alone. Deleting a row that a row of it links to is a manager's too, since it would clear that link.
   A skill package enabled on an agent that names it is a manager's to change and delete too, but someone's private agent holds back no deletion: it loses the skill.
   A copy of an agent that names it is a manager's to make. An agent's Job opens it by the rule in
-  [agents.md](agents.md), a workflow's data step while the person whose run it is manages the workspace (else the table is gone for it),
+  [agents.md](agents.md), a workflow's data or wait step while the person whose run it is manages the workspace (else the table is gone for it; a wait step reads it again at each check, `opensSource`),
   and an agent whose outputs feed that step is told of the table's fields for that person alone (`openToRun`). Why such a step can't run is kept, or told by a start or a
   reopened chat, without the table's name, its fields or the step's values (`runRefusal`); a manager who starts it by hand reads which field it is.
   **A run that used it is a managers' record** (`runs.managers_only`, `engine/managers-mark.ts`; its Audit row is `job.managersOnly`): marked before it is told

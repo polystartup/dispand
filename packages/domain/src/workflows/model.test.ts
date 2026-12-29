@@ -31,7 +31,7 @@ test("addStep on an edge inserts between", () => {
 });
 
 test("addStep refuses a branch after a step that is not a condition, and a body of a step that is not a loop", () => {
-  expect(() => addStep(twoSteps(), { after: "n_start", branch: "then" }, "n_new", "agent")).toThrow("Only a condition has Then and Else");
+  expect(() => addStep(twoSteps(), { after: "n_start", branch: "then" }, "n_new", "agent")).toThrow("Only a condition or a wait has Then and Else");
   expect(() => addStep(twoSteps(), { loop: "n_a" }, "n_new", "agent")).toThrow("This step's loop doesn't exist");
 });
 
