@@ -213,7 +213,7 @@ test("the manifest comes last and lists every other entry with its size and hash
   const names = [...archive.bytes.keys()];
   expect(names.at(-1)).toBe("manifest.json");
   const manifest = manifestOf(archive);
-  expect(manifest).toMatchObject({ format: 1, writtenBy: "dispand 0.1.0", workspace: "Acme", counts: { tables: 2, fields: 11, rows: 4, files: 2 } });
+  expect(manifest).toMatchObject({ format: FORMAT, writtenBy: "dispand 0.1.0", workspace: "Acme", counts: { tables: 2, fields: 11, rows: 4, files: 2 } });
   const listed = (name: string) => {
     const bytes = archive.bytes.get(name)!;
     return { name, size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };

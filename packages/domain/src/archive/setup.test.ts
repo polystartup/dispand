@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 import { expect, onTestFinished, test } from "vitest";
 import { z } from "zod";
 import { MAX_CONSULTS } from "../agents/consults.ts";
+import { GITHUB_FILE_WRITES } from "../git/floors.ts";
 import { MAX_JSON_BYTES } from "../plugins/fs.ts";
 import { type EntryManifest, MAX_MARKETPLACE_BYTES } from "../plugins/marketplace.ts";
 import { readPlugin } from "../plugins/read-plugin.ts";
@@ -28,6 +29,7 @@ import {
   LATER_KINDS,
   isHistory,
   type Kind,
+  FORMAT,
   kindOf,
   KINDS,
   MAX_INLINE,
@@ -86,6 +88,17 @@ test("a workspace's setup reads back as written, every kind and form of it", asy
   expect(await readBack(await written())).toEqual(model);
 });
 
+test("a GitHub tool of a format-1 archive comes with its file writes and its server's merge off, as one installed now", async () => {
+  const tools = setup().tools.map((t) => (t.id === "tl1" ? { ...t, catalog: "github" } : t));
+  const older = await written({ tools });
+  editManifest(older, (m) => Object.assign(m, { format: 1 }));
+  const back = (await readBack(older)).tools;
+  expect(back.find((t) => t.id === "tl1")!.disabled).toEqual(["send", ...GITHUB_FILE_WRITES, "merge_pull_request"]);
+  expect(back.filter((t) => t.id !== "tl1")).toEqual(tools.filter((t) => t.id !== "tl1"));
+  // Of this format, the tool's switches load as they were saved: file writes a manager turned back on stay on.
+  expect((await readBack(await written({ tools }))).tools.find((t) => t.id === "tl1")!.disabled).toEqual(["send"]);
+});
+
 test("a tool keeps every action switched off or allowed to poll, past as many as a server may list", async () => {
   const names = Array.from({ length: MAX_ACTIONS + 50 }, (_, i) => `gone_${i}`);
   const tools = setup().tools.map((t) => (t.id === "tl1" ? { ...t, disabled: names, pollable: names } : t));
@@ -130,7 +143,7 @@ test("an archive with none of the setup's entries reads as a workspace without o
     m.entries = m.entries.filter((e) => before.bytes.has(e.name));
     for (const kind of [...SETUP_KINDS, ...LATER_KINDS]) delete m.counts[kind];
   });
-  expect(manifestOf(before).format).toBe(1);
+  expect(manifestOf(before).format).toBe(FORMAT);
   expect(await readBack(before)).toEqual(Object.fromEntries(SETUP_KINDS.map((kind) => [kind, []])));
   expect(await readHistory(before)).toEqual(Object.fromEntries(LATER_KINDS.map((kind) => [kind, []])));
   const uncounted = await written();
