@@ -38,6 +38,12 @@ test("logError prints the error's kind, code and constraint once, never its mess
   });
 });
 
+test("logError names the step that failed when it is told one", () => {
+  const records = printed();
+  logError("git push not staged", Object.assign(new Error("git rev-list failed"), { name: "GitFailed" }), { ref: "run_1", step: "git rev-list" });
+  expect(records().map((r) => r.attributes)).toEqual([{ ref: "run_1", "dispand.step": "git rev-list", "error.type": "GitFailed" }]);
+});
+
 test("nothing derived from error text is logged, even a forged stack frame", () => {
   const records = printed();
   // A sessionId chosen by the runner ends up in Drizzle's message, and so in the stack.

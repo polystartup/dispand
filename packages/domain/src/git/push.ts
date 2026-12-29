@@ -10,7 +10,7 @@ import type { JobIdentity } from "../platform/rights.ts";
 import { grantOf, refuse, type Result } from "./gateway.ts";
 import { hostTips, readAtMost } from "./host.ts";
 import { type Advertised, pushReport, readPush, receiveAdvertisement } from "./receive.ts";
-import { inBodyRoom, inGitSlot, PUSH_LIMITS, stagePush } from "./stage.ts";
+import { inBodyRoom, inGitSlot, PUSH_LIMITS, stagePush, stagingStep } from "./stage.ts";
 
 // The gateway's push path: `git push` from a Job's session reaches `git-receive-pack`, which stages it and sends nothing to the
 // host (`docs/security/services.md`). The discovery lists the host's branches as they are, read with the tool's credential;
@@ -109,6 +109,7 @@ async function stage(
         ? `the branch on ${host} is at ${tip.slice(0, 7)}: fetch it, rebase onto it and push again`
         : `the branch isn't on ${host} any more: push it as a new branch`,
     );
+  let step = "staging";
   try {
     const headTip = tips.head ? (tips.refs.get(tips.head) ?? null) : null;
     const staged = await stagePush({
@@ -123,7 +124,9 @@ async function stage(
     });
     if ("refused" in staged) return answer(command.ref, staged.refused.replace(/\.$/, ""));
     const id = newId("push");
+    step = "files";
     await app.files.put(job.runId, id, staged.pack);
+    step = "database";
     // Pushed again: the latest replaces what was staged for that branch, and its pack goes.
     const before = await app.db
       .transaction(async (tx) => {
@@ -181,6 +184,7 @@ async function stage(
         if (overQuota(err)) return { full: true as const };
         throw err;
       });
+    step = "files";
     if (before && typeof before === "object") {
       // Past the count, the pack was kept and goes now; past the files limit, it went with the failed write.
       if ("many" in before) await app.files.delete(job.runId, id);
@@ -198,7 +202,7 @@ async function stage(
       `To push it, call publish_branch with repository ${repo.owner}/${repo.name}, branch ${branch} and staged ${id}, and a pull_request to open one.`,
     ]);
   } catch (err) {
-    logError("git push not staged", err, { ref: job.runId });
+    logError("git push not staged", err, { ref: job.runId, step: step === "staging" ? stagingStep(err) : step });
     return answer(command.ref, "Dispand couldn't stage the push: try again later");
   }
 }

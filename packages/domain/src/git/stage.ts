@@ -4,6 +4,7 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
+import { logError } from "../log.ts";
 import { sizeOf } from "../plugins/git.ts";
 
 // A push, staged: the server's own git (as `plugins/git.ts` runs it: no hooks, no system or user config, https only, no
@@ -105,6 +106,7 @@ export type Staged = { pack: Buffer; summary: PushSummary; base: string | null }
 class Refusal extends Error {}
 /** Git's own words stay here: they may name local paths. Read only to tell what the host answered. */
 class GitFailed extends Error {
+  override name = "GitFailed";
   constructor(
     readonly command: string,
     readonly stderr: string,
@@ -112,6 +114,9 @@ class GitFailed extends Error {
     super(`git ${command} failed`);
   }
 }
+
+/** Which step of a staging failed, for its log: the git command (one of ours, never git's words), else the staging itself. */
+export const stagingStep = (err: unknown): string => (err instanceof GitFailed ? `git ${err.command}` : "staging");
 const SHA = /^[0-9a-f]{40}$/;
 /** What git may write out: the kept pack, completed, may pass the pushed one a little. */
 const MAX_OUTPUT = 128 * 1024 * 1024;
@@ -208,7 +213,8 @@ export async function stagePush(input: StageInput): Promise<Staged | { refused: 
     if (err instanceof Refusal) return { refused: err.message };
     throw err;
   } finally {
-    await rm(root, { recursive: true, force: true });
+    // A cleanup that fails leaves a temp folder, never the push refused: what was staged is staged.
+    await rm(root, { recursive: true, force: true, maxRetries: 3 }).catch((err: unknown) => logError("git push staging not removed", err));
   }
 }
 
@@ -365,6 +371,9 @@ function gitIn(root: string, input: Pick<StageInput, "authorization" | "insecure
     "http.followRedirects=false",
     "core.hooksPath=/dev/null",
     "core.fsmonitor=false",
+    // No maintenance after a fetch: git would run it detached, out of the call's limits, in the folder being removed.
+    "maintenance.auto=false",
+    "gc.auto=0",
     "fetch.recurseSubmodules=false",
     "credential.helper=",
     "transfer.fsckObjects=true",

@@ -165,6 +165,9 @@ export async function fetchGit(url: string, opts: FetchGitOptions = {}): Promise
     "core.symlinks=false",
     "core.hooksPath=/dev/null",
     "core.fsmonitor=false",
+    // No maintenance after a fetch: git would run it detached, out of the clone's limits, in the folder being removed.
+    "maintenance.auto=false",
+    "gc.auto=0",
     "submodule.recurse=false",
     "fetch.recurseSubmodules=false",
     "credential.helper=",

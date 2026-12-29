@@ -28,11 +28,11 @@ function summarize(err: unknown) {
 
 /**
  * Logs `event` (a fixed string) with the runner it concerns, the server-made id of the row it
- * concerns (`ref`, never a runner-chosen value), and a data-free summary of `err`.
+ * concerns (`ref`, never a runner-chosen value), the step that failed (`step`, a fixed string), and a data-free summary of `err`.
  */
-export function logError(event: string, err: unknown, meta: { runnerId?: string; ref?: string } = {}): void {
+export function logError(event: string, err: unknown, meta: { runnerId?: string; ref?: string; step?: string } = {}): void {
   const error = summarize(err);
-  const ids = { ...(meta.runnerId && { runnerId: meta.runnerId }), ...(meta.ref && { ref: meta.ref }) };
+  const ids = { ...(meta.runnerId && { runnerId: meta.runnerId }), ...(meta.ref && { ref: meta.ref }), ...(meta.step && { "dispand.step": meta.step }) };
   // A log record, with the trace, span and Job it happened in: telemetry prints it, and sends it
   // to the collector when there is one.
   emitLog("log", "error", event, {
