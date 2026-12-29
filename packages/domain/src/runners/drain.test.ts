@@ -89,6 +89,19 @@ test("the runner's next process clears its drain at its hello", async () => {
   await vi.waitFor(async () => expect(await hub.draining(runnerId)).toBeNull());
 });
 
+test("a socket's end never moves its runner's last-seen time back: the runner's next process may have said hello first", async () => {
+  const { context, hub, runnerId, ws } = await connected();
+  // Written by the next process's hello, as it can be before this socket's end is.
+  const later = new Date(Date.now() + 60_000);
+  await context.db.update(runners).set({ lastSeenAt: later }).where(eq(runners.id, runnerId));
+  ws.close();
+  await vi.waitFor(() => expect(hub.isOnline(runnerId)).toBe(false));
+  // Its end's write landed.
+  await hub.close();
+  const [row] = await context.db.select({ seen: runners.lastSeenAt }).from(runners).where(eq(runners.id, runnerId));
+  expect(row!.seen).toEqual(later);
+});
+
 test("a runner before protocol 63 is never sent a hold", async () => {
   const { hub, runnerId, send, got } = await connected(62);
   send({ type: "runner.draining", leftMs: 60_000, sessions: [{ id: "ses_1", state: "turn" }] });
