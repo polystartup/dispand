@@ -1,5 +1,6 @@
 import { visibleDeep } from "@dispand/domain/visible-text";
 import { useTranslation } from "react-i18next";
+import { useFormat } from "../../lib/format.ts";
 
 /** One branch of a `publish_branch` Approval, as the server staged it (`git/card.ts`). */
 type LayerView = {
@@ -17,6 +18,8 @@ type LayerView = {
     replaces?: { sha: string; commits: number; onto: string; differs: string[] };
   };
   pullRequest: { base: string; title: string; body: string; draft: boolean } | null;
+  /** When a runner's check of the Job last passed on exactly this commit; null: not checked for it. */
+  checkedAt: string | null;
 };
 
 /** A `publish_branch` Approval's push, a stack's, bottom first, or `gone` once one isn't staged any more. */
@@ -67,6 +70,7 @@ export function PublishCard({ card: staged }: { card: PublishView }) {
 /** One branch the call lands. */
 function Layer({ card, label, below = false }: { card: LayerView; label: string; below?: boolean }) {
   const { t } = useTranslation("questions");
+  const format = useFormat();
   const { summary, pullRequest: pr } = card;
   return (
     <section aria-label={label} className="flex flex-col gap-3 text-[14px]">
@@ -82,6 +86,9 @@ function Layer({ card, label, below = false }: { card: LayerView; label: string;
           : card.oldSha
             ? t("publish.onto", { count: summary.commitCount, branch: card.branch, repository: card.repository, from: short(card.oldSha) })
             : t("publish.new", { count: summary.commitCount, branch: card.branch, repository: card.repository })}
+      </p>
+      <p className={card.checkedAt ? "text-success" : "text-muted"}>
+        {card.checkedAt ? t("publish.checked", { when: format.dateTimeSeconds(card.checkedAt) }) : t("publish.notChecked")}
       </p>
       {below && <p className="text-muted">{t("publish.includesBelow")}</p>}
       {summary.replaces && (

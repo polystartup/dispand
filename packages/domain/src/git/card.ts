@@ -20,6 +20,8 @@ export type PublishLayerCard = {
   newSha: string;
   summary: PushSummary;
   pullRequest: { base: string; title: string; body: string; draft: boolean } | null;
+  /** When a runner's check of this Job last passed on exactly `newSha`, early or at its end; null: not checked for this commit. */
+  checkedAt: string | null;
 };
 
 /** What a `publish_branch` Approval's card shows: its push, a stack's, bottom first, or `gone` once one isn't staged any more. */
@@ -43,6 +45,10 @@ export async function publishCard(
   const repo = typeof call !== "string" && !call.repository.endsWith(".git") ? repositoryKey(call.repository) : null;
   if (typeof call === "string" || !repo) return { gone: true };
   const layers: PublishLayerCard[] = [];
+  const [run] = await db.select({ proof: runs.proof }).from(runs).where(eq(runs.id, q.runId));
+  // A runner's check that passed on the commit itself: GitHub's never stands for one not on GitHub yet.
+  const checkedAt = (sha: string) =>
+    (run?.proof ?? []).findLast((p) => p.kind === "check" && p.runnerId !== null && !p.github && p.passed === true && p.sha === sha && p.at)?.at ?? null;
   for (const { branch, staged, pull_request: pr } of call.layers) {
     const [row] = await db
       .select()
@@ -65,6 +71,7 @@ export async function publishCard(
       newSha: row.newSha,
       summary: row.summary,
       pullRequest: pr ? { base: pr.base, title: pr.title, body: pr.body ?? "", draft: pr.draft === true } : null,
+      checkedAt: checkedAt(row.newSha),
     });
   }
   return call.stack ? { stack: layers } : layers[0]!;

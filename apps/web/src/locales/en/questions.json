@@ -1524,6 +1524,8 @@
     "stack_other": "Publishes {{count}} branches of {{repository}} together, bottom first: all of them land, or none does.",
     "layer": "What this push lands on {{branch}}",
     "includesBelow": "Its commits count from what is on the host: if it builds on the branches below it, their commits are counted here too.",
+    "checked": "Tests pass on this commit (checked by Dispand, {{when}})",
+    "notChecked": "Not checked for this commit",
     "new_one": "Creates the branch {{branch}} on {{repository}} with {{count}} new commit.",
     "new_other": "Creates the branch {{branch}} on {{repository}} with {{count}} new commits.",
     "onto_one": "Adds {{count}} commit to {{branch}} of {{repository}}, after {{from}}.",

@@ -8,6 +8,7 @@ const layer = (branch: string, base: string, title = "Say hello") => ({
   branch,
   oldSha: null,
   newSha: "b".repeat(40),
+  checkedAt: null,
   summary: { commits: [], commitCount: 1, files: [], fileCount: 0, flags: [] },
   pullRequest: { base, title, body: "", draft: false },
 });
