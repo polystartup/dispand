@@ -874,11 +874,16 @@ test("a push is staged on the server, not sent to the host: one branch from its 
     addProof(tx, s.runId, [
       check(rows[0]!.newSha, true, T(1)),
       check("f".repeat(40), true, T(2)),
-      check(rows[0]!.newSha, false, T(3)),
-      check(rows[0]!.newSha, true, T(4), { runnerId: null, github: { until: T(9) } }),
+      check(rows[0]!.newSha, true, T(3), { branch: "main" }),
+      check(rows[0]!.newSha, true, T(4), { repository: "https://github.com/acme/other" }),
+      check(rows[0]!.newSha, true, T(5), { runnerId: null, github: { until: T(9) } }),
+      check(rows[0]!.newSha, true, T(6), { passed: null, at: null }),
     ]),
   );
   expect(await asking({ repository: "acme/api", branch: "dispand/hello", staged: rows[0]!.id })).toMatchObject({ checkedAt: T(1) });
+  // A later failure on the same commit takes the pass back.
+  await s.context.db.transaction((tx) => addProof(tx, s.runId, [check(rows[0]!.newSha, false, T(7))]));
+  expect(await asking({ repository: "acme/api", branch: "dispand/hello", staged: rows[0]!.id })).toMatchObject({ checkedAt: null });
   await s.context.db.update(runs).set({ proof: kept!.proof }).where(eq(runs.id, s.runId));
   expect(await asking({ repository: "acme/api", branch: "dispand/hello", staged: row!.id })).toEqual({ gone: true });
   expect(await asking({ repository: "acme/api.git", branch: "dispand/hello", staged: rows[0]!.id })).toEqual({ gone: true });

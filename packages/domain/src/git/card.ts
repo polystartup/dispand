@@ -1,12 +1,13 @@
 import { and, eq } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { runs, stagedPushes, stepRuns, tools } from "../db/schema.ts";
+import { type JobCheckProof, runs, stagedPushes, stepRuns, tools } from "../db/schema.ts";
 import { stepAgentId } from "../engine/tooling.ts";
 import type { SecretBox } from "../secrets.ts";
 import { signInFor } from "../tools/sign-in-for.ts";
 import { connectionTarget } from "../tools/store.ts";
 import { isServed, PUBLISH_BRANCH, QUEUE_MERGE } from "./actions.ts";
 import { type Checks, type Condition, conditions, mergeCall, type MergeWay, ours, readPull } from "./merge.ts";
+import { githubRepository } from "./check-token.ts";
 import { repositoryKey } from "./open.ts";
 import { GITHUB, publishLayers } from "./publish.ts";
 import type { PushSummary } from "./stage.ts";
@@ -46,9 +47,21 @@ export async function publishCard(
   if (typeof call === "string" || !repo) return { gone: true };
   const layers: PublishLayerCard[] = [];
   const [run] = await db.select({ proof: runs.proof }).from(runs).where(eq(runs.id, q.runId));
-  // A runner's check that passed on the commit itself: GitHub's never stands for one not on GitHub yet.
-  const checkedAt = (sha: string) =>
-    (run?.proof ?? []).findLast((p) => p.kind === "check" && p.runnerId !== null && !p.github && p.passed === true && p.sha === sha && p.at)?.at ?? null;
+  // The last runner's check that ended on this commit of this branch, if it passed: GitHub's never stands for one not on GitHub
+  // yet, and a later failure on the same commit takes the pass back.
+  const checkedAt = (branch: string, sha: string) => {
+    const last = (run?.proof ?? []).findLast(
+      (p): p is JobCheckProof =>
+        p.kind === "check" &&
+        p.runnerId !== null &&
+        !p.github &&
+        p.sha === sha &&
+        p.passed !== null &&
+        p.branch === branch &&
+        githubRepository(p.repository)?.key === repo.key,
+    );
+    return last?.passed === true ? last.at : null;
+  };
   for (const { branch, staged, pull_request: pr } of call.layers) {
     const [row] = await db
       .select()
@@ -71,7 +84,7 @@ export async function publishCard(
       newSha: row.newSha,
       summary: row.summary,
       pullRequest: pr ? { base: pr.base, title: pr.title, body: pr.body ?? "", draft: pr.draft === true } : null,
-      checkedAt: checkedAt(row.newSha),
+      checkedAt: checkedAt(row.branch, row.newSha),
     });
   }
   return call.stack ? { stack: layers } : layers[0]!;

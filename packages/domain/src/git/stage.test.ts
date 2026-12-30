@@ -91,7 +91,7 @@ test("a push that changes the tests or what runs them is flagged `check`, by fil
   git(s.work, ["push", "-q", "origin", "HEAD:main"]);
   const main = sha(s.work, "HEAD");
   git(s.work, ["checkout", "-qb", "dispand/tests"]);
-  const head = s.commit("Change the tests", {
+  s.commit("Change the tests", {
     "src/a.test.ts": "x\n",
     "tests/fixture.json": "{}\n",
     Makefile: "test:\n",
@@ -100,15 +100,29 @@ test("a push that changes the tests or what runs them is flagged `check`, by fil
     "src/app.ts": "x\n",
     "package.json": '{"scripts":{"test":"vitest"},"version":"2"}\n',
     "web/package.json": '{"version":"1","scripts":{"test":"true"}}\n',
+    // Past what is read for its scripts: counted as changed.
+    "big/package.json": `{"scripts":{},"pad":"${"x".repeat(256 * 1024)}"}\n`,
   });
-  const staged = await s.stage({ tip: null, newSha: head, pack: s.thinPack(head, [main]), checkPaths: ["scripts/check.sh"] });
+  // A script changed in one commit and put back in the next still lands in the history.
+  s.commit("Change a script", { "api/package.json": '{"scripts":{"test":"true"}}\n' });
+  const tip = s.commit("Put it back", { "api/package.json": "{}\n" });
+  const staged = await s.stage({ tip: null, newSha: tip, pack: s.thinPack(tip, [main]), checkPaths: ["scripts/check.sh"] });
   if ("refused" in staged) throw new Error(staged.refused);
   expect(
     staged.summary.flags
       .filter((f) => f.flag === "check")
       .map((f) => f.path)
       .sort((a, b) => a.localeCompare(b)),
-  ).toEqual(["Makefile", "scripts/check.sh", "src/a.test.ts", "tests/fixture.json", "web/package.json", "web/vitest.config.ts"]);
+  ).toEqual([
+    "api/package.json",
+    "big/package.json",
+    "Makefile",
+    "scripts/check.sh",
+    "src/a.test.ts",
+    "tests/fixture.json",
+    "web/package.json",
+    "web/vitest.config.ts",
+  ]);
 });
 
 test("a staging git fails names its command for the log, never git's words, and git runs no maintenance of its own", async () => {
