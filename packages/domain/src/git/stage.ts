@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { isCheckFile, scriptsChanged, scriptsOf } from "./check-files.ts";
 import { logError } from "../log.ts";
 import { sizeOf } from "../plugins/git.ts";
 
@@ -29,6 +30,9 @@ export const PUSH_LIMITS = {
   summaryFiles: 1000,
   /** A push's body, to arrive whole: read before it takes a slot, in room kept for it (`inBodyRoom`). */
   uploadMs: 5 * 60 * 1000,
+  /** A package.json read for its scripts, and all of a push's together: past either, one counts as changed unread. */
+  manifest: 256 * 1024,
+  manifests: 4 * 1024 * 1024,
   /** Everything one staging may take. */
   timeoutMs: 5 * 60 * 1000,
   /** What its git may write on disk: the host's tips, the pack, the kept pack. */
@@ -73,7 +77,7 @@ export async function inBodyRoom<T>(workspaceId: string, bytes: number, work: ()
 }
 
 /** `in-history`: changed in a new commit, not in the result, so its content lands in the branch's history only. */
-export type PushFlag = "ci-config" | "submodule" | "large-file" | "symlink" | "lfs-pointer" | "in-history";
+export type PushFlag = "ci-config" | "submodule" | "large-file" | "symlink" | "lfs-pointer" | "in-history" | "check";
 export type PushSummary = {
   commits: { sha: string; subject: string; author: string }[];
   /** All the new commits, past what `commits` lists. */
@@ -111,6 +115,8 @@ export type StageInput = {
   replacing?: { onto: string; ontoTip: string | null; oldBase: string; oldCommits: number };
   /** Why the branch may not be replaced, when a push isn't a fast-forward of it and that isn't only because it must be one. */
   notReplaced?: string;
+  /** The paths the Job's check command names (`commandPaths`): flagged with the tests and what runs them (`check`). */
+  checkPaths?: string[];
   /** Tests only: a host on plain http, or a local path. */
   insecure?: boolean;
 };
@@ -215,7 +221,7 @@ export async function stagePush(input: StageInput): Promise<Staged | { refused: 
         base = from;
         break;
       }
-    const summary = await summarize(git, repo, { newSha: input.newSha, not, base, commitCount });
+    const summary = await summarize(git, repo, { newSha: input.newSha, not, base, commitCount, named: input.checkPaths ?? [] });
     if (replaced)
       summary.replaces = {
         sha: input.tip!,
@@ -291,10 +297,38 @@ const isAncestor = (git: Git, repo: string, ancestor: string, of: string) =>
     () => false,
   );
 
+/** The text of each package.json blob up to `PUSH_LIMITS.manifest` bytes, and all of them up to `PUSH_LIMITS.manifests`, in two gits. */
+async function manifestTexts(git: Git, repo: string, blobs: string[]): Promise<Map<string, string>> {
+  const texts = new Map<string, string>();
+  const asked = [...new Set(blobs.filter((b) => SHA.test(b) && !/^0+$/.test(b)))];
+  if (!asked.length) return texts;
+  const checked = (await git(["cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"], repo, { input: asked.join("\n") + "\n" }))
+    .toString()
+    .split("\n");
+  let total = 0;
+  const wanted = asked.filter((_, i) => {
+    const [, type, size] = (checked[i] ?? "").split(" ");
+    const n = Number(size);
+    if (type !== "blob" || !(n <= PUSH_LIMITS.manifest) || total + n > PUSH_LIMITS.manifests) return false;
+    total += n;
+    return true;
+  });
+  if (!wanted.length) return texts;
+  const out = await git(["cat-file", "--batch"], repo, { input: wanted.join("\n") + "\n" });
+  for (let at = 0; at < out.length;) {
+    const end = out.indexOf(10, at);
+    const [sha, , size] = out.subarray(at, end).toString("latin1").split(" ");
+    const length = Number(size);
+    texts.set(sha!, out.subarray(end + 1, end + 1 + length).toString("utf8"));
+    at = end + 1 + length + 1;
+  }
+  return texts;
+}
+
 async function summarize(
   git: Git,
   repo: string,
-  { newSha, not, base, commitCount }: { newSha: string; not: string[]; base: string | null; commitCount: number },
+  { newSha, not, base, commitCount, named }: { newSha: string; not: string[]; base: string | null; commitCount: number; named: string[] },
 ): Promise<PushSummary> {
   const log = (await git(["log", "-z", `--max-count=${PUSH_LIMITS.summaryCommits}`, "--format=%H%x00%an%x00%s", newSha, ...not], repo)).toString("utf8");
   const fields = log.split("\0");
@@ -306,12 +340,12 @@ async function summarize(
   const from = base ?? (await git(["hash-object", "-t", "tree", "--stdin"], repo, { input: "" })).toString().trim();
   const raw = (await git(["diff-tree", "-r", "-z", "-M", "--raw", "--no-commit-id", from, newSha], repo)).toString("utf8").split("\0");
   const numstat = (await git(["diff-tree", "-r", "-z", "-M", "--numstat", "--no-commit-id", from, newSha], repo)).toString("utf8").split("\0");
-  const entries: { status: string; newMode: string; newBlob: string; path: string; from?: string }[] = [];
+  const entries: { status: string; newMode: string; oldBlob: string; newBlob: string; path: string; from?: string }[] = [];
   for (let i = 0; i < raw.length - 1;) {
     if (!RAW.test(raw[i]!) || raw[i + 1] === undefined) throw new Refusal(UNREAD);
-    const [, newMode, , newBlob, status] = raw[i]!.slice(1).split(" ") as [string, string, string, string, string];
+    const [, newMode, oldBlob, newBlob, status] = raw[i]!.slice(1).split(" ") as [string, string, string, string, string];
     const renamed = status.startsWith("R") || status.startsWith("C");
-    entries.push({ status: status[0]!, newMode, newBlob, path: raw[renamed ? i + 2 : i + 1]!, ...(renamed ? { from: raw[i + 1]! } : {}) });
+    entries.push({ status: status[0]!, newMode, oldBlob, newBlob, path: raw[renamed ? i + 2 : i + 1]!, ...(renamed ? { from: raw[i + 1]! } : {}) });
     i += renamed ? 3 : 2;
   }
   // Each file's line counts, in the order `--raw` listed it: a path may hold tabs, so a line splits at its first two only, and
@@ -335,17 +369,17 @@ async function summarize(
   const history = (await git(["log", "-z", "--raw", "--no-renames", "--no-abbrev", "--diff-merges=first-parent", "--format=", newSha, ...not], repo))
     .toString("utf8")
     .split("\0");
-  const changes: { status: string; newMode: string; newBlob: string; path: string }[] = [];
+  const changes: { status: string; newMode: string; oldBlob: string; newBlob: string; path: string }[] = [];
   for (let i = 0; i + 1 < history.length; i += 2) {
     const head = history[i]!.replace(/^\n+/, "");
     if (!head.startsWith(":")) break;
-    const [, newMode, , newBlob, status] = head.slice(1).split(" ");
-    changes.push({ status: status![0]!, newMode: newMode!, newBlob: newBlob!, path: history[i + 1]! });
+    const [, newMode, oldBlob, newBlob, status] = head.slice(1).split(" ");
+    changes.push({ status: status![0]!, newMode: newMode!, oldBlob: oldBlob!, newBlob: newBlob!, path: history[i + 1]! });
   }
   // And the result itself, against the base: what a merge brings in from another parent is in no first-parent diff.
   const result = entries.flatMap((e) => [
-    { status: e.status, newMode: e.newMode, newBlob: e.newBlob, path: e.path },
-    ...(e.from ? [{ status: "D", newMode: "000000", newBlob: "", path: e.from }] : []),
+    { status: e.status, newMode: e.newMode, oldBlob: e.oldBlob, newBlob: e.newBlob, path: e.path },
+    ...(e.from ? [{ status: "D", newMode: "000000", oldBlob: e.oldBlob, newBlob: "", path: e.from }] : []),
   ]);
   const read = [...changes.map((e) => ({ ...e, history: true })), ...result.map((e) => ({ ...e, history: false }))];
   const blobs = [...new Set(read.filter((e) => e.status !== "D" && SHA.test(e.newBlob) && e.newMode !== "160000").map((e) => e.newBlob))];
@@ -397,6 +431,8 @@ async function summarize(
   const flag = (f: PushFlag, path: string) => flagged.set(`${f}\0${path}`, { flag: f, path });
   for (const e of read) {
     if (isCiConfig(e.path)) flag("ci-config", e.path);
+    // By name only: a hint that the tests or what runs them changed, never a proof they didn't.
+    if (isCheckFile(e.path, named)) flag("check", e.path);
     if (e.history && e.status !== "D" && !held.has(`${e.path}\0${e.newBlob}`)) flag("in-history", e.path);
     if (e.status === "D") continue;
     if (e.newMode === "160000" || e.path === ".gitmodules") flag("submodule", e.path);
@@ -406,6 +442,19 @@ async function summarize(
     if (size > PUSH_LIMITS.largeFile) flag("large-file", e.path);
     else if (pointers.has(e.newBlob)) flag("lfs-pointer", e.path);
   }
+  // A package.json decides what a check runs only through its scripts: flagged when a commit or the result changes them.
+  const manifests = read.filter((e) => e.path === "package.json" || e.path.endsWith("/package.json"));
+  const texts = await manifestTexts(
+    git,
+    repo,
+    manifests.flatMap((e) => [e.oldBlob, e.newBlob]),
+  );
+  // No blob is no file, so no scripts; one not read (too big, past the total, or not a blob) counts as changed.
+  const textOf = (blob: string) => (!blob || /^0+$/.test(blob) ? null : (texts.get(blob) ?? ""));
+  // Each blob's scripts read once, however often it appears.
+  const scripts = new Map<string, string | null>();
+  const scriptsAt = (blob: string) => (scripts.has(blob) ? scripts.get(blob)! : (scripts.set(blob, scriptsOf(textOf(blob))), scripts.get(blob)!));
+  for (const e of manifests) if (scriptsChanged(scriptsAt(e.oldBlob), scriptsAt(e.newBlob))) flag("check", e.path);
   // Every flag is on the card, or the push is refused: none is cut.
   if (flagged.size > PUSH_LIMITS.summaryFiles)
     throw new Refusal(`The push has more than ${PUSH_LIMITS.summaryFiles} files to look at twice: split the work into smaller pushes.`);

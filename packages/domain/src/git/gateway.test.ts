@@ -26,7 +26,9 @@ import {
   toolSignInAgents,
   tools,
   type JobCheckProof,
+  type JobProof,
 } from "../db/schema.ts";
+import { addProof } from "../jobs/proof.ts";
 import { seenPrint } from "../agents/tool-ask.ts";
 import { toolingOf } from "../engine/tooling.ts";
 import { removeRunContent } from "../retention/runs.ts";
@@ -858,7 +860,32 @@ test("a push is staged on the server, not sent to the host: one branch from its 
       commits: [expect.objectContaining({ subject: "Again" }), expect.objectContaining({ subject: "Say hello" })],
     }),
     pullRequest: { base: "main", title: "Say hello", body: "", draft: true },
+    checkedAt: null,
   });
+  // A runner's check that passed on exactly that commit marks it checked; one on another commit, a failed one, or GitHub's, doesn't.
+  const check = (sha: string, passed: boolean, at: string, more: object = {}): JobProof => ({
+    ...{ kind: "check", requestId: `req_${at}`, runnerId: s.runnerId, repository: "https://github.com/acme/api", branch: "dispand/hello" },
+    ...{ sha, passed, startedAt: at, at },
+    ...more,
+  });
+  const T = (m: number) => new Date(Date.UTC(2026, 11, 30, 10, m)).toISOString();
+  const [kept] = await s.context.db.select({ proof: runs.proof }).from(runs).where(eq(runs.id, s.runId));
+  await s.context.db.transaction((tx) =>
+    addProof(tx, s.runId, [
+      check(rows[0]!.newSha, true, T(1)),
+      check("f".repeat(40), true, T(2)),
+      check(rows[0]!.newSha, true, T(3), { branch: "main" }),
+      check(rows[0]!.newSha, true, T(4), { repository: "https://github.com/acme/other" }),
+      check(rows[0]!.newSha, true, T(5), { runnerId: null, github: { until: T(9) } }),
+      check(rows[0]!.newSha, true, T(6), { passed: null, at: null }),
+      check(rows[0]!.newSha, true, T(8), { imported: true }),
+    ]),
+  );
+  expect(await asking({ repository: "acme/api", branch: "dispand/hello", staged: rows[0]!.id })).toMatchObject({ checkedAt: T(1) });
+  // A later failure on the same commit takes the pass back.
+  await s.context.db.transaction((tx) => addProof(tx, s.runId, [check(rows[0]!.newSha, false, T(7))]));
+  expect(await asking({ repository: "acme/api", branch: "dispand/hello", staged: rows[0]!.id })).toMatchObject({ checkedAt: null });
+  await s.context.db.update(runs).set({ proof: kept!.proof }).where(eq(runs.id, s.runId));
   expect(await asking({ repository: "acme/api", branch: "dispand/hello", staged: row!.id })).toEqual({ gone: true });
   expect(await asking({ repository: "acme/api.git", branch: "dispand/hello", staged: rows[0]!.id })).toEqual({ gone: true });
   // On an Approval, the card reaches only the person it is addressed to: a colleague's Inbox lists neither.

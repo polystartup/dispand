@@ -341,6 +341,7 @@ test("a publish_branch Approval shows the staged commits, files and flags it lan
     branch: "dispand/hello",
     oldSha: null,
     newSha: "b".repeat(40),
+    checkedAt: null,
     summary: {
       commits: [{ sha: "a".repeat(40), subject: "Say hello", author: "Agent" }],
       commitCount: 3,
@@ -365,6 +366,10 @@ test("a publish_branch Approval shows the staged commits, files and flags it lan
   // Remembering it says what that means for the pushes after this one.
   expect(screen.getByText("If you remember it, the agent's later pushes go to GitHub without anyone seeing their commits first.")).toBeTruthy();
   expect(screen.getByText("Creates the branch dispand/hello on acme/api with 3 new commits.")).toBeTruthy();
+  // No check of the Job passed on this commit: said so, not left out.
+  expect(screen.getByText("Not checked for this commit")).toBeTruthy();
+  // No test-looking file: nothing said about the tests, rather than that they weren't touched.
+  expect(screen.queryByText(/changes the tests/)).toBeNull();
   expect(
     screen.getByText(
       "It grows from release, not the default branch: it also carries what release changed, which isn't listed below except its CI configuration.",
@@ -386,6 +391,13 @@ test("a publish_branch Approval shows the staged commits, files and flags it lan
   await userEvent.setup().click(screen.getByRole("button", { name: "Allow" }));
   expect(onAnswer).toHaveBeenCalledWith({ kind: "permission", decision: "allow" });
 
+  // One that passed on exactly this commit: when. And one that changes the tests: read them first.
+  const withCheck = [...publish.summary.flags, { flag: "check" as const, path: "src/a.test.ts" }];
+  const checked = { ...publish, checkedAt: "2026-12-30T10:00:00.000Z", summary: { ...publish.summary, flags: withCheck } };
+  rerender(<QuestionForm question={{ payload, about, publish: checked, remember }} onAnswer={onAnswer} />);
+  expect(screen.getByText(/^The Job's check passed on this commit \(checked by Dispand, /)).toBeTruthy();
+  expect(screen.getByText("This commit changes the tests or the check itself: read those files before you approve.")).toBeTruthy();
+  expect(screen.getAllByRole("note")[1]!.textContent).toContain("Test, or what runs the check: src/a.test.ts");
   rerender(<QuestionForm question={{ payload, about, publish: { gone: true } }} onAnswer={onAnswer} />);
   expect(screen.getByRole("alert").textContent).toContain("This push isn't staged any more");
   expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();
@@ -401,6 +413,7 @@ test("a publish_branch Approval that replaces a branch says what it replaces, an
     branch: "dispand/hello",
     oldSha: "c".repeat(40),
     newSha: "d".repeat(40),
+    checkedAt: null,
     summary: {
       commits: [{ sha: "d".repeat(40), subject: "Say hello", author: "Agent" }],
       commitCount: 1,
@@ -433,6 +446,7 @@ test("a publish_branch Approval of a stack shows each branch in its own section,
     branch,
     oldSha: null,
     newSha: "d".repeat(40),
+    checkedAt: null,
     summary: { commits: [], commitCount: 1, files: [], fileCount: 0, flags: [] },
     pullRequest: { base, title: `Open ${branch}`, body: "", draft: false },
   });

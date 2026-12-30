@@ -47,7 +47,7 @@ function setup() {
   // As git push makes it: thin, against what the host has.
   const thinPack = (newSha: string, against: string[]) =>
     git(work, ["pack-objects", "--thin", "--stdout", "--revs", "-q"], `${newSha}\n${against.map((a) => `^${a}`).join("\n")}\n`);
-  const stage = (o: { tip: string | null; newSha: string; pack: Buffer; replacing?: Parameters<typeof stagePush>[0]["replacing"] }) =>
+  const stage = (o: { tip: string | null; newSha: string; pack: Buffer; replacing?: Parameters<typeof stagePush>[0]["replacing"]; checkPaths?: string[] }) =>
     stagePush({
       remote: `file://${join(root, "host.git")}`,
       authorization: "Basic eA==",
@@ -83,6 +83,46 @@ test("every changed path of a push is on the card with its own line counts: name
       { path: "docs.md", from: "README.md", added: 0, removed: 0, status: "R" },
     ]),
   );
+});
+
+test("a push that changes the tests or what runs them is flagged `check`, by file names only", async () => {
+  const s = setup();
+  s.commit("Scripts", { "package.json": '{"scripts":{"test":"vitest"},"version":"1"}\n', "web/package.json": '{"version":"1"}\n' });
+  git(s.work, ["push", "-q", "origin", "HEAD:main"]);
+  const main = sha(s.work, "HEAD");
+  git(s.work, ["checkout", "-qb", "dispand/tests"]);
+  s.commit("Change the tests", {
+    "src/a.test.ts": "x\n",
+    "tests/fixture.json": "{}\n",
+    Makefile: "test:\n",
+    "web/vitest.config.ts": "x\n",
+    "scripts/check.sh": "x\n",
+    "src/app.ts": "x\n",
+    "package.json": '{"scripts":{"test":"vitest"},"version":"2"}\n',
+    "web/package.json": '{"version":"1","scripts":{"test":"true"}}\n',
+    // Past what is read for its scripts: counted as changed.
+    "big/package.json": `{"scripts":{},"pad":"${"x".repeat(256 * 1024)}"}\n`,
+  });
+  // A script changed in one commit and put back in the next still lands in the history.
+  s.commit("Change a script", { "api/package.json": '{"scripts":{"test":"true"}}\n' });
+  const tip = s.commit("Put it back", { "api/package.json": "{}\n" });
+  const staged = await s.stage({ tip: null, newSha: tip, pack: s.thinPack(tip, [main]), checkPaths: ["scripts/check.sh"] });
+  if ("refused" in staged) throw new Error(staged.refused);
+  expect(
+    staged.summary.flags
+      .filter((f) => f.flag === "check")
+      .map((f) => f.path)
+      .sort((a, b) => a.localeCompare(b)),
+  ).toEqual([
+    "api/package.json",
+    "big/package.json",
+    "Makefile",
+    "scripts/check.sh",
+    "src/a.test.ts",
+    "tests/fixture.json",
+    "web/package.json",
+    "web/vitest.config.ts",
+  ]);
 });
 
 test("a staging git fails names its command for the log, never git's words, and git runs no maintenance of its own", async () => {
