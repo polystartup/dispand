@@ -17,6 +17,7 @@ import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import { withAdditional } from "../agents/template.ts";
 import { servedFor, serves } from "../runners/serves.ts";
 import { openAgent, runReader } from "../triggers/access.ts";
+import { everyone } from "../access/kinds.ts";
 
 const WORKSPACE: Placement = { kind: "workspace" };
 
@@ -66,8 +67,8 @@ export async function sessionHarness(
 > {
   // A snapshot no writer makes (a bug, a migration) fails the step rather than run on a guess.
   if (run.snapshot && !AgentSnapshot.safeParse(run.snapshot).success) return { problem: STATE_UNREADABLE };
-  // A Job runs the agent as it was when the Job was created; a workflow run, as it is now, while its person may open it,
-  // read in the one statement that checks it.
+  // A Job runs the agent as it was when the Job was created, while its person may open it; a workflow run, as it is now,
+  // while everyone may: its runs are the workspace's, its chat included. Read in the one statement that checks it.
   const [current] = run.snapshot
     ? []
     : await db
@@ -80,7 +81,13 @@ export async function sessionHarness(
           modelRule: agents.modelRule,
         })
         .from(agents)
-        .where(and(eq(agents.id, node.agentId ?? ""), eq(agents.workspaceId, run.workspaceId), openAgent(runReader(db, run))));
+        .where(
+          and(
+            eq(agents.id, node.agentId ?? ""),
+            eq(agents.workspaceId, run.workspaceId),
+            run.source === "workflow" ? everyone("agent") : openAgent(runReader(db, run)),
+          ),
+        );
   if (!run.snapshot && !current && node.agentId && (await agentThere(db, run.workspaceId, node.agentId))) return { problem: stored("agent.closed") };
   // A Job of a deleted agent never runs again: its step fails as one whose agent is gone.
   const baseAgent =

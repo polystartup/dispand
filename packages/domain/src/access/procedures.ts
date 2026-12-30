@@ -313,7 +313,9 @@ async function checksOf(context: Context, tx: Tx, changes: ChangeInput[]) {
       notes: await notesOf(tx, { workspaceId, actorId: context.actorId }, item, { from: row.access, to: change.access }),
     });
   }
-  for (const { item, change } of read) await apply(tx, workspaceId, item, change.access, change.grants);
+  // Tried in the order `set` locks them, whatever the request's: a preview never holds one row a save waits on while waiting on another.
+  const locking = read.toSorted((a, b) => `${a.item.kind}:${a.item.id}`.localeCompare(`${b.item.kind}:${b.item.id}`));
+  for (const { item, change } of locking) await apply(tx, workspaceId, item, change.access, change.grants);
   const checks = [];
   for (const { change, item, version, before, owner, notes } of read) {
     const after = new Set(await holders(tx, workspaceId, item, "view"));
