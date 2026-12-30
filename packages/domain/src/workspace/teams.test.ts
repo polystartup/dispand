@@ -9,6 +9,7 @@ import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { ORGANIZATION_HEADER } from "./authorize.ts";
+import { holdPeople } from "./teams.ts";
 
 type Person = Awaited<ReturnType<typeof ownerContext>>;
 
@@ -248,12 +249,29 @@ test.skipIf(!onPostgres)("a person whose removal is under way when they are adde
   const s = await setup();
   const { id } = await s.create({ name: "Support", people: [] });
   let added!: Promise<unknown>;
+  // As a removal does: the person's row, then their hold (`leaveTeams`).
   await s.db.transaction(async (tx) => {
     await tx.delete(workspaceMembers).where(eq(workspaceMembers.userId, "lea"));
+    await holdPeople(tx, ["lea"], "alone");
     added = settled(s.update({ id, add: ["lea"] }));
     await vi.waitFor(async () => expect(await waitingSessions(s.db)).toBe(1));
   });
   expect(await added).toMatchObject({ code: "BAD_REQUEST" });
+  expect(await s.stored()).toEqual([]);
+});
+
+test.skipIf(!onPostgres)("a removal of a person waits for an add of the same person under way, then ends their teams", async () => {
+  const s = await setup();
+  const { id } = await s.create({ name: "Support", people: [] });
+  let removed!: Promise<unknown>;
+  // As an add does: the person's hold, then the team's row.
+  await s.db.transaction(async (tx) => {
+    await holdPeople(tx, ["lea"], "share");
+    await tx.insert(teamMembers).values({ teamId: id, userId: "lea" });
+    removed = settled(call(router.workspace.removePerson, { organizationId: s.organizationId, workspaceId: s.workspaceId, userId: "lea" }, { context: s.mia }));
+    await vi.waitFor(async () => expect(await waitingSessions(s.db)).toBe(1));
+  });
+  expect(await removed).toBeNull();
   expect(await s.stored()).toEqual([]);
 });
 
@@ -282,8 +300,52 @@ test("every file that deletes a workspace's or an organization's members also en
       readFileSync(join(src, f), "utf8"),
     ),
   );
-  // The scan sees what it guards.
-  expect(deleting.sort()).toEqual(["workspace/organization.ts", "workspace/people.ts"]);
+  // The scan sees what it guards. `roles.ts` replaces a role's row in the same transaction: the person stays, and so do their teams.
+  expect(deleting.sort()).toEqual(["workspace/organization.ts", "workspace/people.ts", "workspace/roles.ts"]);
   const without = deleting.filter((f) => !/\b(leaveTeams\(|teamMembers\b|team_members\b)/.test(readFileSync(join(src, f), "utf8")));
   expect(without.sort()).toEqual(Object.keys(FINE_WITHOUT).sort());
+});
+
+test("every path takes its locks in one order: the owner, a team's row, the person's hold, then their workspace row", () => {
+  const src = join(import.meta.dirname, "..");
+  /** The text of the declaration `name` in `file`, up to the next one at the top level. */
+  const body = (file: string, name: string) => {
+    const text = readFileSync(join(src, file), "utf8");
+    const at = [`function ${name}(`, `const ${name} =`].map((d) => text.indexOf(d)).find((i) => i >= 0) ?? -1;
+    const start = at < 0 ? -1 : text.lastIndexOf("\n", at) + 1;
+    expect(start, `${file}#${name}`).toBeGreaterThanOrEqual(0);
+    const next = text.slice(start + 1).search(/^(export |async |const |function |\/\*\*)/m);
+    return text.slice(start, next < 0 ? undefined : start + 1 + next);
+  };
+  const ORDER: [string, string, string[]][] = [
+    ["workspace/teams.ts", "createTeam", ["lockOwner(", "add("]],
+    ["workspace/teams.ts", "updateTeam", ["lockOwner(", '.for("update")', "add("]],
+    ["workspace/teams.ts", "updateAdmins", ["lockOwner(", "builtinRow(", "add("]],
+    ["workspace/teams.ts", "add", ['holdPeople(tx, ids, "share")', "insert(teamMembers)"]],
+    ["workspace/teams.ts", "leaveTeams", ['holdPeople(tx, [userId], "alone")', "delete(teamMembers)"]],
+    ["workspace/roles.ts", "setRole", ["builtinRow(", "holdPeople(", "delete(workspaceMembers)", "roleChanged("]],
+    ["workspace/people.ts", "removeAssignments", ["holdPeople(", "delete(workspaceMembers)", "leaveTeams("]],
+    ["workspace/hand-over.ts", "handOver", ["holdPeople(", "giveAway("]],
+    ["workspace/people.ts", "removePerson", ["handOver(", "removeAssignments("]],
+    ["workspace/organization.ts", "unassign", ["handingOver(", "removeAssignments("]],
+    ["workspace/organization.ts", "removeMember", ["handingOver(", "removeFromOrganization("]],
+    ["workspace/organization.ts", "assign", ["holdPeople(", "insert(workspaceMembers)", "handingOver(", "roleChanged("]],
+  ];
+  for (const [file, name, markers] of ORDER) {
+    const text = body(file, name);
+    const at = markers.map((m) => text.indexOf(m));
+    expect(
+      at.every((i) => i >= 0),
+      `${file}#${name} takes ${markers.join(", ")}`,
+    ).toBe(true);
+    expect(
+      [...at].sort((a, b) => a - b),
+      `${file}#${name} in order`,
+    ).toEqual(at);
+  }
+  // The hold is taken nowhere else, so no path holds a person after writing their row.
+  const holding = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts") && /holdPeople\(/.test(readFileSync(join(src, f), "utf8")))
+    .sort();
+  expect(holding).toEqual(["workspace/hand-over.ts", "workspace/organization.ts", "workspace/people.ts", "workspace/roles.ts", "workspace/teams.ts"]);
 });

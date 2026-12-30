@@ -51,6 +51,11 @@ function People() {
     await router.invalidate();
     setNewOwner(name);
   };
+  // As with a handover: a role that stays Read-only is said by the role-changed notice.
+  const ownRole = (role: string) => {
+    if (role !== "reader") applyRoles();
+    void router.invalidate();
+  };
   return (
     <>
       <PageHeader title={t("people.title")} />
@@ -70,7 +75,7 @@ function People() {
         <>
           {listed && <Names workspaceName={listed.workspaceName} organizationName={listed.organizationName} owner={owner} />}
           {/* The teams stay mounted as Invite and remove people comes or goes: an open team dialog keeps its changes. */}
-          {directory && <Directory key={`directory-${current.workspaceId}`} scope={here} owner={owner} />}
+          {directory && <Directory key={`directory-${current.workspaceId}`} scope={here} owner={owner} viewerId={teams.viewerId} onOwnRole={ownRole} />}
           <TeamsSection scope={here} {...teams} />
           {directory && (
             <WorkspaceInvitations
@@ -109,8 +114,11 @@ function OwnerSections({
   );
 }
 
-/** `owner`: the reader owns the organization, so may turn a member's two-factor off. */
-function Directory({ scope, owner }: { scope: Scope; owner: boolean }) {
+/**
+ * `owner`: the reader owns the organization, so may turn a member's two-factor off. `onOwnRole`: the reader changed their own
+ * role, so the next read of it applies at once.
+ */
+function Directory({ scope, owner, viewerId, onOwnRole }: { scope: Scope; owner: boolean; viewerId?: string; onOwnRole: (role: Role) => void }) {
   const { t } = useTranslation("settings");
   const people = useQuery(
     orpc.workspace.people.queryOptions({
@@ -128,8 +136,9 @@ function Directory({ scope, owner }: { scope: Scope; owner: boolean }) {
   const me = useQuery(orpc.auth.me.queryOptions());
   const leftSaid = useLeftSaid();
   const disable = useMutation(orpc.organization.disableTwoFactor.mutationOptions());
-  // The organization's owner changes a role, as it gives one (`OrganizationPeople`): `assign` also changes an existing one.
-  const assign = useMutation(orpc.organization.assign.mutationOptions());
+  // An Admin, the organization's owner included, changes the role of someone already here.
+  const admin = useQuery(orpc.workspace.builtinTeams.queryOptions({ gcTime: 0, retry: false })).data?.viewerIsAdmin;
+  const assign = useMutation(orpc.workspace.setRole.mutationOptions());
   const [name, setName] = useState("");
   const [role, setRole] = useState<Role>("member");
   // One outcome is said at a time: the last action's.
@@ -171,12 +180,21 @@ function Directory({ scope, owner }: { scope: Scope; owner: boolean }) {
         })}
         onRemove={(person, items) => act(person, () => remove.mutate({ ...scope, userId: person.userId, items }))}
         onDisableTwoFactor={(person) => act(person, () => disable.mutate({ userId: person.userId }))}
+        viewerId={viewerId}
         onRole={
-          owner
+          admin
             ? (person, next, onSuccess, items) =>
                 act(person, () => {
                   setRole(next);
-                  assign.mutate({ userId: person.userId, workspaceId: scope.workspaceId, role: next, items }, { onSuccess });
+                  assign.mutate(
+                    { userId: person.userId, role: next, items },
+                    {
+                      onSuccess: () => {
+                        onSuccess();
+                        if (person.userId === viewerId) onOwnRole(next);
+                      },
+                    },
+                  );
                 })
             : undefined
         }
@@ -198,17 +216,20 @@ type Role = "manager" | "member" | "reader";
 const ROLE_CHOICES = ["manager", "member", "reader"] as const;
 
 /**
- * The role a person has, for the organization's owner to pick another and save it: Read-only asks first. The selector
- * stays enabled while it saves, so it can hold the focus.
+ * The role a person has, for an Admin to pick another and save it: Read-only asks first, and so does lowering one's own role
+ * (`self`), which only another Admin or the organization's owner gives back. The selector stays enabled while it saves, so it
+ * can hold the focus.
  */
 function RoleForm({
   person,
+  self,
   busy,
   saving,
   handOver,
   onRole,
 }: {
   person: Person;
+  self: boolean;
   busy: boolean;
   saving: boolean;
   handOver: HandOverAsk;
@@ -276,12 +297,14 @@ function RoleForm({
             select.current?.focus();
           }}
         >
-          <DialogTitle>{t("people.readOnlyConfirm", { name: person.name })}</DialogTitle>
-          <DialogDescription>{t("people.readOnlyEffect")}</DialogDescription>
+          <DialogTitle>
+            {self ? t("people.lowerOwnConfirm", { role: t(`people.role.${picked ?? person.role}`) }) : t("people.readOnlyConfirm", { name: person.name })}
+          </DialogTitle>
+          <DialogDescription>{self ? t("people.lowerOwnReadOnlyEffect") : t("people.readOnlyEffect")}</DialogDescription>
           <HandOver state={ask} {...handOver} />
           <div className="flex flex-wrap justify-end gap-2">
             <DialogClose asChild>
-              <Button variant="outline">{t("people.keepRole", { role: t(`people.role.${person.role}`) })}</Button>
+              <Button variant="outline">{self ? t("people.keepOwnRole") : t("people.keepRole", { role: t(`people.role.${person.role}`) })}</Button>
             </DialogClose>
             <Button
               variant="destructive"
@@ -292,7 +315,11 @@ function RoleForm({
                 save("reader", ask.items);
               }}
             >
-              {ask.missing ? t("handOver.missing") : t("people.makeReadOnly")}
+              {ask.missing
+                ? t("handOver.missing")
+                : self
+                  ? t("people.lowerOwn", { role: t(`people.role.${picked ?? person.role}`) })
+                  : t("people.makeReadOnly")}
             </Button>
           </div>
         </DialogContent>
@@ -311,6 +338,7 @@ function PeopleList({
   onRemove,
   onDisableTwoFactor,
   onRole,
+  viewerId,
 }: {
   people: Person[];
   /** Whose two-factor the viewer may turn off: the organization's members who belong to no other, for its owner; nobody, for a manager. */
@@ -323,8 +351,9 @@ function PeopleList({
   handOver: (person: Person) => HandOverAsk;
   onRemove: (person: Person, items?: Items) => void;
   onDisableTwoFactor: (person: Person) => void;
-  /** Only for the organization's owner. */
+  /** Only for an Admin. */
   onRole?: (person: Person, role: Role, onSuccess: () => void, items?: Items) => void;
+  viewerId?: string;
 }) {
   const { t } = useTranslation(["settings", "common"]);
   const { person: target } = Route.useSearch();
@@ -355,6 +384,7 @@ function PeopleList({
             {onRole && person.role !== "owner" ? (
               <RoleForm
                 person={person}
+                self={person.userId === viewerId}
                 busy={busy}
                 saving={saving === person.userId}
                 handOver={handOver(person)}

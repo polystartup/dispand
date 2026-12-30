@@ -17,6 +17,7 @@ import { deleteTriggers } from "../spending/kept.ts";
 import { privateUse } from "../triggers/private-use.ts";
 import { authorize } from "./authorize.ts";
 import { can } from "./permissions.ts";
+import { holdPeople } from "./teams.ts";
 
 // What a removed person owned, as their access ends: handed to someone who stays, themselves included, or their private items
 // deleted and the rest taken by whoever removes them. Each kind with an owner (`access/kinds.ts`: agents and triggers) and the
@@ -51,6 +52,15 @@ type Remover = { engine: Engine; actorId: string };
 type Here = Remover & { access: { workspaceId: string } };
 
 /**
+ * Who a hand-over holds (`holdPeople`), before any of their items, as every path holds a person before their rows: the one
+ * leaving and the one who takes what they own, who can't be removed meanwhile. A path that holds before it hands over holds
+ * these, all at once.
+ */
+export const handOverPeople = (from: string, choice: HandOver | undefined, actorId: string) => [
+  ...new Set([from, ...(choice ? ["to" in choice ? choice.to : actorId] : [])]),
+];
+
+/**
  * Hands over what `from` owns in `workspaceIds` as `choice` says, in the removal's transaction, before its access ends; each workspace
  * in its own scope. Whoever takes them keeps a role other than Read-only in every one of them, and isn't `from`. Gives what it did by
  * workspace; `out` gets what the engine reports once committed.
@@ -62,6 +72,7 @@ export async function handOver(
   out: Out[],
 ): Promise<Map<string, HandedOver>> {
   const to = "to" in choice ? choice.to : remover.actorId;
+  await holdPeople(tx, handOverPeople(from, choice, remover.actorId), "alone");
   // Whoever takes them stays: a manager removing themselves names someone else.
   for (const workspaceId of workspaceIds)
     if (to === from || !(await authorize(tx, to, organizationId, workspaceId))) throw new ORPCError("BAD_REQUEST", message("workspace.handOverRecipient"));

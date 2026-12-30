@@ -74,6 +74,15 @@ test("removing a person may hand everything they own to someone who stays: agent
   expect(keys.map((k) => k.key)).toEqual([true, true, true]);
 });
 
+test("an Admin making someone Read-only hands over what they own as chosen, as a removal does", async () => {
+  const s = await setup();
+  const made = await call(router.workspace.setRole, { userId: "pat", role: "reader", items: { to: "sam" } }, { context: s.owner });
+  expect(made).toEqual({ changed: true, left: NONE_LEFT });
+  expect(Object.values(await s.owners())).toEqual(["sam", "sam", "sam", "sam", "sam"]);
+  const [row] = await s.owner.db.select().from(audit).where(eq(audit.action, "workspace.memberAssigned"));
+  expect(row?.details).toMatchObject({ userId: "pat", role: "reader", handOver: "to", to: "sam", agents: 2, triggers: 3 });
+});
+
 test("a manager who removes themselves names someone else to take what they own", async () => {
   const s = await setup();
   const mia = await personContext(s.owner, "mia", "manager");

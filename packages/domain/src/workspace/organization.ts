@@ -4,20 +4,7 @@ import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { AuditAction, AuditDetails } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
-import {
-  account,
-  cases,
-  organizationMembers,
-  organizations,
-  session,
-  teamMembers,
-  teams,
-  twoFactor,
-  user,
-  WORKSPACE_ROLES,
-  workspaceMembers,
-  workspaces,
-} from "../db/schema.ts";
+import { account, cases, organizationMembers, organizations, session, twoFactor, user, WORKSPACE_ROLES, workspaceMembers, workspaces } from "../db/schema.ts";
 import { withIdentity } from "../auth.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { message } from "../messages/index.ts";
@@ -36,10 +23,11 @@ import { endPersonSignIns, removeAssignments } from "./people.ts";
 import { type EndedSignIn, revokeEnded } from "../tools/grants.ts";
 import type { Engine } from "../engine/engine.ts";
 import type { Out } from "../engine/views.ts";
-import { type HandedOver, HandOver, handOver, leftOf, ownedBy } from "./hand-over.ts";
+import { type HandedOver, HandOver, handOver, handOverPeople, leftOf, ownedBy } from "./hand-over.ts";
 import type { ToolConnector } from "../tools/mcp.ts";
 import type { SecretBox } from "../secrets.ts";
-import { leaveTeams } from "./teams.ts";
+import { holdPeople, leaveTeams } from "./teams.ts";
+import { roleChanged } from "./roles.ts";
 import { inviteToWorkspaces } from "./invitations.ts";
 import { EngineError } from "../engine/errors.ts";
 import { confirm, confirmation, requireConfirmed } from "../exports/confirm.ts";
@@ -204,26 +192,16 @@ const assign = orgOwnerProcedure.input(Assignment.extend({ role: z.enum(WORKSPAC
         .innerJoin(organizationMembers, and(eq(organizationMembers.organizationId, workspaces.organizationId), eq(organizationMembers.userId, input.userId)))
         .where(and(eq(workspaces.id, input.workspaceId), eq(workspaces.organizationId, organizationId)));
       if (!placed) throw missing();
+      await holdPeople(tx, handOverPeople(input.userId, input.items, context.ownerId), "alone");
       await tx
         .insert(workspaceMembers)
         .values({ workspaceId: input.workspaceId, userId: input.userId, role: input.role })
         .onConflictDoUpdate({ target: [workspaceMembers.workspaceId, workspaceMembers.userId], set: { role: input.role } });
-      // Someone left to read only starts nothing: what they own is handed over as chosen, and their personal subscriptions and tool sign-ins
-      // there end, as with a removal. The owner stays one.
+      // Someone left to read only: what they own is handed over as chosen, as with a removal.
       let handed: HandedOver | undefined;
-      if (!(await authorize(tx, input.userId, organizationId, input.workspaceId))) {
+      if (!(await authorize(tx, input.userId, organizationId, input.workspaceId)))
         handed = (await handingOver(tx, context, { userId: input.userId, workspaceIds: [input.workspaceId], items: input.items }, out)).get(input.workspaceId);
-        await endPersonSubscriptions(tx, [input.workspaceId], input.userId, context.ownerId);
-        ended.push(...(await endPersonSignIns(tx, [input.workspaceId], input.userId)));
-      }
-      // A Read-only person is no Admin: made a member again, they aren't one either.
-      if (input.role === "reader") {
-        const admins = tx
-          .select({ id: teams.id })
-          .from(teams)
-          .where(and(eq(teams.workspaceId, input.workspaceId), eq(teams.builtin, "admins")));
-        await tx.delete(teamMembers).where(and(eq(teamMembers.userId, input.userId), inArray(teamMembers.teamId, admins)));
-      }
+      ended.push(...(await roleChanged(tx, { organizationId, workspaceId: input.workspaceId, userId: input.userId, role: input.role }, context.ownerId)));
       await audited(tx, context, input.workspaceId, "workspace.memberAssigned", { userId: input.userId, role: input.role, ...handed });
       return { assigned: true, ...leftOf([handed]) };
     }),

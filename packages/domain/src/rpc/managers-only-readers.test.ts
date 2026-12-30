@@ -249,7 +249,7 @@ const OTHERS: Record<string, string[]> = {
       "workspace",
       "people removePerson ownedBy checkpoint filesLimit setFilesLimit strictPermissions create rename teams createTeam updateTeam deleteTeam",
     ),
-    ...paths("workspace", "builtinTeams teamCandidates setTeamPermission updateAdmins"),
+    ...paths("workspace", "builtinTeams teamCandidates setTeamPermission updateAdmins setRole"),
     ...paths("organization", "directory workspaceDeletion deleteWorkspace rename assign unassign invite removeMember ownedBy archiveMember archived"),
     ...paths("organization", "restoreMember transferOwnership retention setRetention"),
     "workspace.invitationEmail",

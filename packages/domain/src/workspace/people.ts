@@ -24,7 +24,7 @@ import { authorize, listMine, roleIn } from "./authorize.ts";
 import { can, isAdmin } from "./permissions.ts";
 import { refuseOrganization } from "./gate.ts";
 import { permissionsOf } from "./permissions.ts";
-import { leaveTeams, teamPeople } from "./teams.ts";
+import { holdPeople, leaveTeams, teamPeople } from "./teams.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 import { endPersonTokens } from "../tokens/tokens.ts";
 import { endedSignIns, type EndedSignIn, revokeEnded } from "../tools/grants.ts";
@@ -200,6 +200,7 @@ export async function removeAssignments(
     .select({ id: organizationMembers.userId })
     .from(organizationMembers)
     .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.role, "member")));
+  await holdPeople(tx, [userId], "alone");
   const removed = await tx
     .delete(workspaceMembers)
     .where(and(inArray(workspaceMembers.workspaceId, workspaceIds), eq(workspaceMembers.userId, userId), inArray(workspaceMembers.userId, ordinaryMembers)))

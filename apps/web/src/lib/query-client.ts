@@ -65,6 +65,7 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "workspace.holdAutomations": ["workspace.held", "questions", "spending.waits"],
   "workspace.releaseAutomations": ["workspace.held", "questions", "spending.waits", "triggers"],
   "workspace.removePerson": ["workspace", "organization"],
+  "workspace.setRole": ["workspace", "organization"],
   "organization.assign": ["organization", "workspace"],
   "organization.unassign": ["organization", "workspace"],
   "organization.archiveMember": ["organization", "workspace"],

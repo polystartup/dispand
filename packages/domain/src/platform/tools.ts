@@ -2047,6 +2047,7 @@ export const NOT_TOOLS: string[] = [
   "workspace.teamCandidates",
   "workspace.setTeamPermission",
   "workspace.updateAdmins",
+  "workspace.setRole",
   // The organization's directory and ownership: its owner's only, never a Job's.
   "organization.directory",
   "organization.rename",
