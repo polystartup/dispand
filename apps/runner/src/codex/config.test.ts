@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import { codexDenied } from "../boundary.ts";
 import clis from "../../clis/package.json" with { type: "json" };
+import { MAX_WORKING_HELPERS } from "../helpers.ts";
 import { codexConfig } from "./config.ts";
 import { RESTRICTED_CODEX } from "./version.ts";
 
@@ -44,6 +45,7 @@ test("every denied path is denied; skill packages are readable only", async () =
       },
     },
     features: OUTSIDE,
+    agents: { max_threads: MAX_WORKING_HELPERS },
     shell_environment_policy: { exclude: ["DISPAND_*"] },
   });
 });
@@ -55,6 +57,14 @@ test.each([{}, { bypass: true }, { steered: true }, { restricted: true }])(
   },
 );
 
+test.each([{}, { bypass: true }, { steered: true }])("a session (%o) runs at most MAX_WORKING_HELPERS of Codex's helpers at once", (o) => {
+  expect(codexConfig({ denied: [], bypass: false, ...o }).agents).toEqual({ max_threads: MAX_WORKING_HELPERS });
+});
+
+test("a restricted session has no helpers at all", () => {
+  expect(codexConfig({ denied: [], bypass: false, restricted: true }).agents).toEqual({ enabled: false });
+});
+
 test("the image's Codex is the one the offered tools were checked on: after an update, run restricted-tools.test.ts on it, then move RESTRICTED_CODEX", () => {
   expect(clis.dependencies["@openai/codex"]).toBe(RESTRICTED_CODEX);
 });
@@ -63,6 +73,7 @@ test("bypass selects Codex's unsandboxed profile, still without DISPAND_* in she
   expect(codexConfig({ denied: ["/x"], bypass: true })).toEqual({
     default_permissions: ":danger-full-access",
     features: OUTSIDE,
+    agents: { max_threads: MAX_WORKING_HELPERS },
     shell_environment_policy: { exclude: ["DISPAND_*"] },
   });
 });
