@@ -2,9 +2,9 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import "../../test/jsdom-shims.ts";
-import { Dialog, DialogContent, DialogTitle } from "./dialog.tsx";
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "./dialog.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./dropdown-menu.tsx";
 import { Sheet, SheetContent, SheetTitle } from "./sheet.tsx";
 
@@ -91,4 +91,29 @@ test("a sheet gives the focus back to its button, also once another took its pla
   expect(screen.getByRole("dialog").contains(document.activeElement)).toBe(true);
   await user.keyboard("{Escape}");
   await focused("Add");
+});
+
+test("a dialog ignores an outside press that began before it last opened, and closes on one after", async () => {
+  // A modal dialog makes the page inert to the pointer: the press is what is tested, not that check.
+  const user = userEvent.setup({ pointerEventsCheck: 0 });
+  render(
+    <>
+      <button>Outside</button>
+      <Dialog>
+        <DialogTrigger>Open</DialogTrigger>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Sure?</DialogTitle>
+        </DialogContent>
+      </Dialog>
+    </>,
+  );
+  await user.click(screen.getByRole("button", { name: "Open" }));
+  await screen.findByRole("dialog");
+  // A press whose start the clock puts before the opening: the one that reopened a closing dialog.
+  const now = vi.spyOn(performance, "now").mockReturnValue(-1);
+  await user.click(screen.getByRole("button", { name: "Outside", hidden: true }));
+  now.mockRestore();
+  expect(screen.getByRole("dialog")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Outside", hidden: true }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
