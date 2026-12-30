@@ -92,7 +92,8 @@ export async function itemDrops(reader: TriggerReader & { ownerId: string }, wor
     const { row, owned } = found;
     const leaves = row.access === "private" ? access === "workspace" : takeOver === true || !owned;
     // Or its owner's change of who has access, as it ends the use of the account its poll reads.
-    const reset = !leaves && (access === "private" || access === "workspace") && access !== row.access ? await pollResetDrops(db, row, ownerId) : null;
+    // Asked at all, even as it is: the save works out again which accounts it may use (`privateUseAfter`).
+    const reset = !leaves && (access === "private" || access === "workspace") ? await pollResetDrops(db, row, ownerId) : null;
     const drops = leaves ? await dropsOf(db, row, ownerId) : reset?.waiting ? reset : null;
     if (drops) dropping.set(index, drops);
   }

@@ -151,6 +151,29 @@ test("a proposal making a poll Private as its owner's sign-in stopped working sa
   expect([(await s.row(s.id)).access, await s.waiting()]).toEqual(["private", 0]);
 });
 
+test("a proposal's own count of what waits never stands for the approver's: a sign-in that stops working after approval drops nothing", async () => {
+  const s = await setup();
+  await s.update(s.pat, s.id, { access: "workspace" });
+  await s.more();
+  const waiting = await s.waiting();
+  const p = await s.propose(s.pat, { id: s.id, access: "private", expected: 999 });
+  expect(await p.card()).toEqual([undefined]);
+  await p.answer("allow");
+  await s.db.update(toolSignIns).set({ oauthStatus: "reauthorize" }).where(eq(toolSignIns.toolId, s.toolIds.mail));
+  expect(await p.apply()).toMatchObject({ ok: true, output: { items: [{ outcome: "refused" }] } });
+  expect([(await s.row(s.id)).access, await s.waiting()]).toEqual(["workspace", waiting]);
+});
+
+test("a proposal that keeps a poll's access as it is still says what waits goes once that ends the use of its account", async () => {
+  const s = await setup();
+  await s.update(s.pat, s.id, { access: "workspace" });
+  await s.more();
+  const waiting = await s.waiting();
+  await s.db.update(toolSignIns).set({ oauthStatus: "reauthorize" }).where(eq(toolSignIns.toolId, s.toolIds.mail));
+  const p = await s.propose(s.pat, { id: s.id, name: "Mail", access: "workspace" });
+  expect(await p.card()).toEqual([{ waiting, polls: false }]);
+});
+
 test("a proposal that takes over a poll of a private account says what waits goes, to who approves it", async () => {
   const s = await setup();
   await s.update(s.pat, s.id, { access: "workspace" });
