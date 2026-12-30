@@ -236,6 +236,11 @@ function fired(kind: "workflow" | "trigger" | "event" | "job" | "poll" | "webhoo
 const BATCH = 20;
 /** When a schedule whose times can't be read now (`dueTimes`) is tried again: not each tick, nor holding a claim slot. */
 const UNREADABLE_RETRY_MS = 5 * 60_000;
+/**
+ * How often the sweep looks again at what a run that used restricted items asks, for an addressee who may no longer open them
+ * (`escalationScopes`): such a question waiting as it should names its workspace this often, never every tick.
+ */
+export const LIMITS_SWEEP_MS = 5 * 60_000;
 /** The most events of a workspace one batch takes, and the most triggers whose deferred fires or items one tick tries again. */
 const EVENT_BATCH = 100;
 /** How long a tick goes on taking batches of events past each workspace's first; the rest wait for the next tick. */
@@ -347,6 +352,8 @@ export class Scheduler {
   /** Runs created whose `continueRun` failed: retried every tick (a restart's `recover()` covers the rest). */
   private readonly stalled = new Set<string>();
   private readonly polls: PollCaller;
+  /** When the sweep last looked at the questions of runs that used restricted items (`LIMITS_SWEEP_MS`). */
+  private limitsSwept = -Infinity;
 
   constructor(
     private readonly db: Db,
@@ -441,9 +448,11 @@ export class Scheduler {
       logError("engine.askCheckpointsAgain failed", err),
     );
     // Routed questions whose 72 h lapsed move on (`sweepEscalations`), in each workspace with one, and those whose addressee is gone.
+    const limits = now.getTime() - this.limitsSwept >= LIMITS_SWEEP_MS;
+    if (limits) this.limitsSwept = now.getTime();
     await eachScope(
       this.db,
-      (db) => escalationScopes(db, now),
+      (db) => escalationScopes(db, now, limits),
       async () => {
         await this.engine.sweepEscalations(now);
       },

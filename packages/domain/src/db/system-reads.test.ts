@@ -40,8 +40,7 @@ const ALSO = new Set([
   "import_parts.size", // a count of bytes
   "access_grants.item_type", // a kind of item
   "access_grants.everyone", // whether a list names everyone (`everyone`, `access/kinds.ts`)
-  "access_grants.level", // a kind: how far a grant opens its item, as who may still be asked reads it (`limitsOpenTo`)
-  "run_limits.item_type", // a kind of item a run used, the same
+  "run_limits.item_type", // a kind of item a run used
   "organization_members.role", // a kind
   "workspace_members.role", // a kind
   "user.archived_by", // a person's id
@@ -94,8 +93,12 @@ const ALSO = new Set([
   "waits.match", // all or any, a kind
   "waits.floor", // a version, from a sequence
 ]);
+/** Who is in which team, and whom each access list names and how far: who may open a run is checked in its workspace, never across them. */
+const PEOPLE = new Set(["teams", "team_members", "team_permissions"]);
+const WHOM = new Set(["access_grants.user_id", "access_grants.team_id", "access_grants.level"]);
 /** Whether SYSTEM may read `table.column`. */
-const allowed = (table: string, column: string) => ALLOWED.test(column) || ALSO.has(`${table}.${column}`);
+const allowed = (table: string, column: string) =>
+  !PEOPLE.has(table) && !WHOM.has(`${table}.${column}`) && (ALLOWED.test(column) || ALSO.has(`${table}.${column}`));
 
 const TABLES = new Map(Object.entries(schema).flatMap(([name, t]) => (isTable(t) ? [[name, t as Table] as const] : [])));
 
