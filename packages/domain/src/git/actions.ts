@@ -6,6 +6,7 @@ import type { ToolAction } from "../tools/mcp.ts";
 export const CHECKOUT_REPOSITORY = "checkout_repository";
 export const PUBLISH_BRANCH = "publish_branch";
 export const QUEUE_MERGE = "queue_merge";
+export const WAIT_FOR_PULL_REQUEST = "wait_for_pull_request";
 /** What Dispand serves that asks a person every time, whatever the tool's permissions, its limits or a remembered answer say. */
 export const ALWAYS_ASKS = [QUEUE_MERGE];
 
@@ -91,9 +92,28 @@ const merge: ToolAction = {
   },
 };
 
+const waitForPull: ToolAction = {
+  name: WAIT_FOR_PULL_REQUEST,
+  // It changes nothing on the host: it runs unasked by default, as the server's reads do.
+  readOnly: true,
+  description:
+    "Waits, holding nothing, until the checks on a pull request's current head finish, then goes on in this same Job, told whether they passed, which failed, or that it closed or merged first. Dispand looks at GitHub for you, with the access checkout_repository gives this Job: sooner at first, then every 10 minutes. Calling it ends your turn: stop working after it. Every wait has a deadline, 7 days by default and at most 90 days away. Use it instead of checking again and again.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      repository: { type: "string", description: "The repository as owner/name, such as octo-org/api." },
+      pull_request: { type: "integer", description: "The pull request's number." },
+      until: { type: "string", enum: ["checks"], description: "checks: until every check on its current head finished." },
+      deadline: { type: "string", description: "When to go on anyway (ISO 8601). By default in 7 days, at most 90." },
+    },
+    required: ["repository", "pull_request", "until"],
+    additionalProperties: false,
+  },
+};
+
 /** What Dispand serves on a tool of the catalog entry `catalogId`. */
 export function servedActions(catalogId: string | null): ToolAction[] {
-  return catalogId === "github" ? [checkout, publish, merge] : [];
+  return catalogId === "github" ? [checkout, publish, merge, waitForPull] : [];
 }
 
 /** Whether `action` of a tool of `catalogId` is Dispand's to answer. */

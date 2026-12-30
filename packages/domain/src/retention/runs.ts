@@ -224,10 +224,11 @@ export const RUN_ROWS = [
   ),
   // What the agent asked its person to do goes; that it did, and whether it was done, stays.
   rows(setupSteps, ["title", "note", "instructions", "otherwise", "manager"], ["id", "position", "runId", "required", "state", "createdAt", "changedAt"]),
-  // A wait's filters hold values a person or the agent wrote; the rest are ids, kinds, versions and times.
+  // A wait's filters hold values a person or the agent wrote, a pull request wait's repository and what GitHub showed of it
+  // (`seen`) GitHub's words; the rest are ids, kinds, numbers, versions and times.
   rows(
     waits,
-    ["filters"],
+    ["filters", "repository", "seen"],
     [
       "id",
       "stepRunId",
@@ -244,6 +245,9 @@ export const RUN_ROWS = [
       "snapshot",
       "systemId",
       "delivered",
+      "pullRequest",
+      "until",
+      "lookAt",
       "dueAt",
       "state",
       "metBy",
@@ -339,7 +343,7 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
       .set({ outcome: null, difference: null, groups: null, items: itemsKept, notes: null, setupNotes: null })
       .where(eq(proposals.runId, runId));
     await tx.update(setupSteps).set({ title: "", note: null, instructions: [], otherwise: null, manager: null }).where(eq(setupSteps.runId, runId));
-    await tx.update(waits).set({ filters: null }).where(eq(waits.runId, runId));
+    await tx.update(waits).set({ filters: null, repository: null, seen: null }).where(eq(waits.runId, runId));
     await tx.delete(cloudSessions).where(inArray(cloudSessions.stepRunId, steps));
     await tx.delete(notes).where(eq(notes.runId, runId));
     await tx.delete(jobRepositories).where(eq(jobRepositories.runId, runId));

@@ -252,6 +252,12 @@ test("a step waiting for linked Jobs or a time says so and until when, in a <tim
   const [event, changed] = screen.getAllByRole("region", { name: /./ });
   expect(event!.querySelector("time")!.closest("span")!.textContent).toMatch(/^Waiting for an event · Until /);
   expect(changed!.querySelector("time")!.closest("span")!.textContent).toMatch(/^Waiting for a row to change · Until /);
+  // A pull request: its number, which its agent named.
+  cleanup();
+  show([row("s0", "n_brief", 0, { wait: { id: "wait_p", kind: "pull_request", pullRequest: 7, on: "checks", until }, status: "waiting", finishedAt: null })]);
+  expect(screen.getByRole("region", { name: /./ }).querySelector("time")!.closest("span")!.textContent).toMatch(
+    /^Waiting for the checks on pull request #7 · Until /,
+  );
   cleanup();
   show([row("s0", "n_brief", 0, { waitOver: true, queuedAt: new Date(), status: "waiting", finishedAt: null })]);
   expect(screen.getByText("The wait is over. Waiting in the queue for a place to go on.")).toBeTruthy();

@@ -162,6 +162,7 @@ export function stepView(s: StepRow) {
             id: wait.id,
             ...(wait.jobs ? { jobs: wait.jobs } : {}),
             ...(wait.kind ? { kind: wait.kind } : {}),
+            ...(wait.pullRequest ? { pullRequest: wait.pullRequest, on: wait.on } : {}),
             until: wait.until,
             ...(wait.made ? { made: wait.made } : {}),
           },

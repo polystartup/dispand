@@ -96,7 +96,7 @@ export function JobWait({
                     </>
                   ) : wait.kind ? (
                     <>
-                      {t(`wait.${wait.kind}`)} · <Trans t={t} i18nKey="wait.until" values={{ date }} components={[until!]} />
+                      {t(`wait.${wait.kind}`, { number: wait.pullRequest })} · <Trans t={t} i18nKey="wait.until" values={{ date }} components={[until!]} />
                     </>
                   ) : (
                     <Trans t={t} i18nKey="wait.time" values={{ date }} components={[until!]} />

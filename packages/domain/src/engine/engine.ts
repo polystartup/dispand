@@ -13,6 +13,10 @@ import { begun, READY_MS, readying, readyingLapsed, stopReadying, waitsToStart }
 import { liveSessions } from "../workspace/at-work.ts";
 import { closeSession, leftRunning } from "../workspace/open-sessions.ts";
 import { heldRefusal, notHeld } from "../workspace/gate.ts";
+import { lookPull, PULL_REFUSALS, type PullSeen, pullToken } from "../git/pull-wait.ts";
+import type { GithubMemo } from "../git/github-checks.ts";
+import { repositoryKey } from "../git/open.ts";
+import { GITHUB } from "../git/publish.ts";
 import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../db/scope.ts";
 import {
   ACTIVE_RUN,
@@ -220,6 +224,12 @@ import { withAdditional } from "../agents/template.ts";
 type EndedBy = { userId: string; why: "goOn" | "message" };
 
 const traces = tracer("engine");
+/** The most pull request waits one tick looks at, how many at once, and the longest one look lasts (`lookPullRequests`). */
+const PULL_LOOKS = 40;
+const PULL_LOOKS_AT_ONCE = 8;
+const PULL_LOOK_MS = 2 * 60_000;
+/** The most waits whose GitHub requirements this process remembers (`pullMemos`): past it the oldest go, which costs only a full read. */
+const PULL_MEMOS = 1000;
 const counts = meter("engine");
 
 /**
@@ -370,6 +380,10 @@ export class Engine {
   private readonly background = new Set<Promise<void>>();
   /** Aborted by `stop()`: tool calls under way are cut, and their steps left for `recover` to fail. */
   private readonly stopping = new AbortController();
+  /** The round of pull request looks under way in this process (`lookPullRequests`). */
+  private looking: Promise<void> | null = null;
+  /** What each pull request wait's last look left for its next (`GithubMemo`), so a look reads the requirements again only when due. */
+  private readonly pullMemos = new Map<string, GithubMemo>();
   /** A root's checkpoints: the Approvals `createJob` asks, and the answers to them. */
   private readonly checkpoints: Checkpoints;
   /** What budgets and limits per Job hold, and their release. */
@@ -1872,6 +1886,9 @@ export class Engine {
                     id,
                     ...(condition.runIds ? { jobs: condition.runIds.length } : {}),
                     ...(condition.kind === "event" || condition.kind === "row" ? { kind: condition.kind } : {}),
+                    ...(condition.kind === "pull_request" && condition.pullRequest && condition.until
+                      ? { kind: condition.kind, pullRequest: condition.pullRequest, on: condition.until }
+                      : {}),
                     until: condition.dueAt.toISOString(),
                     made: now.toISOString(),
                   },
@@ -2036,6 +2053,83 @@ export class Engine {
     for (const { id, runId } of await dueWaits(this.db, now))
       await inRunScope(this.db, runId, () => this.settleWait(id, runId, now)).catch((err: unknown) => logError("wait settle failed", err, { ref: id }));
     await openGauge(this.db);
+  }
+
+  /**
+   * The scheduler's tick: the open pull request waits whose next look is due (`git/pull-wait.ts`), claimed by moving it on (sooner at
+   * first, then every 10 minutes), so another server or the next tick doesn't look at them too; a held workspace's, or one getting
+   * ready to move, wait as `dueWaits` leaves them. GitHub is read outside any transaction, a few at once, with the grant of the
+   * repository the Job opened, else anonymously, read again before each request (`pullToken`); what it saw is written on the wait, which settles from it.
+   * Kept in the background, never holding the tick, one round at a time in this process: one under way is what a call returns.
+   */
+  lookPullRequests(now: Date): Promise<void> {
+    if (this.looking) return this.looking;
+    const work = this.lookDue(now).finally(() => (this.looking = null));
+    this.looking = work;
+    this.keep(work);
+    return work;
+  }
+
+  /**
+   * A pull request look's round (`lookPullRequests`): the due waits' ids read under SYSTEM, then each claimed in its run's scope by
+   * moving its next look on, only while it is due, so another server's round finds it claimed.
+   */
+  private async lookDue(now: Date): Promise<void> {
+    const due = await inScope(SYSTEM, () =>
+      this.db
+        .select({ id: waits.id, runId: waits.runId })
+        .from(waits)
+        .where(
+          and(
+            eq(waits.kind, "pull_request"),
+            eq(waits.state, "waiting"),
+            lte(waits.lookAt, now),
+            notHeld(waits.workspaceId),
+            sql`not ${readying(waits.workspaceId, now)}`,
+          ),
+        )
+        .orderBy(waits.lookAt)
+        .limit(PULL_LOOKS),
+    );
+    const claim = (w: { id: string; runId: string }) =>
+      inRunScope(this.db, w.runId, async () => {
+        const [claimed] = await this.db
+          .update(waits)
+          // From the claim's own time, not the round's: a slow batch before it doesn't shorten its lease.
+          .set({ lookAt: sql`now() + least(interval '10 minutes', greatest(interval '2 minutes', now() - ${waits.createdAt}))` })
+          .where(and(eq(waits.id, w.id), eq(waits.state, "waiting"), lte(waits.lookAt, now)))
+          .returning();
+        if (claimed) await this.lookPull(claimed);
+      }).catch((err: unknown) => logError("pull request look failed", err, { ref: w.id }));
+    // A few at once: each read may wait on GitHub for its timeouts.
+    for (let i = 0; i < due.length; i += PULL_LOOKS_AT_ONCE) await Promise.all(due.slice(i, i + PULL_LOOKS_AT_ONCE).map(claim));
+  }
+
+  /** One look at a pull request wait's GitHub (`lookPull`), then what it saw written on the wait, and its settle when that decides it. */
+  private async lookPull(wait: typeof waits.$inferSelect): Promise<void> {
+    const repo = wait.repository ? repositoryKey(wait.repository) : null;
+    const seen: PullSeen = await inSpan(traces, "git.pull.look", { "dispand.job.id": wait.runId }, errorKind, async () => {
+      if (!repo || !wait.pullRequest || !this.secrets) return { state: "refused", error: PULL_REFUSALS.access };
+      const memo = this.pullMemos.get(wait.id) ?? {};
+      this.pullMemos.delete(wait.id);
+      this.pullMemos.set(wait.id, memo);
+      for (const old of this.pullMemos.keys()) if (this.pullMemos.size > PULL_MEMOS) this.pullMemos.delete(old);
+      return lookPull(
+        GITHUB.api,
+        // Read again before each request: its organization refused, or the Job's access gone, stops the look there.
+        pullToken({ db: this.db, secrets: this.secrets }, wait.runId, repo, () => refusedRun(this.db, wait.runId, this.refused)),
+        { repo, number: wait.pullRequest, memo },
+        AbortSignal.any([AbortSignal.timeout(PULL_LOOK_MS), this.stopping.signal]),
+      );
+    });
+    counts.counter("dispand.git.pull_looks", { description: "Looks at a pull request a Job waits for" }).add(1, { "dispand.result": seen.state });
+    await this.db
+      .update(waits)
+      .set({ seen })
+      .where(and(eq(waits.id, wait.id), eq(waits.state, "waiting")));
+    if (seen.state === "waiting") return;
+    this.pullMemos.delete(wait.id);
+    await this.settleWait(wait.id, wait.runId, new Date());
   }
 
   /** The run `endedId` ended: the open linked waits that name it are settled if they may be now (the tick's sweep catches one missed). */

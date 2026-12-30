@@ -44,6 +44,10 @@ export const METRICS = {
   "dispand.git.merges": ["dispand.result"],
   // A queue_merge card's read of its pull request (`git/card.ts`): read, shared (within the minute, no read), or unread.
   "dispand.git.merge_card_reads": ["dispand.result"],
+  // A wait_for_pull_request call (`git/pull-wait.ts`): waiting, already (nothing to wait for), refused, invalid, full or not-here.
+  "dispand.git.pull_waits": ["dispand.result"],
+  // A look at a pull request a Job waits for (`Engine.lookPullRequests`): passed, failed, waiting, closed or refused.
+  "dispand.git.pull_looks": ["dispand.result"],
   // A read of GitHub's checks for a Done when check (`engine/runner-check.ts`): passed, failed, waiting, moved, refused, or late (past its time, not read).
   "dispand.checks.github": ["dispand.result"],
   // A Word or Excel file opened by the reader (`data/office.ts`): ok, not-office, protected, old-format, too-complex or unreadable, and for one sheet no-sheet, too-many-rows or too-many-columns; its kind, when known.

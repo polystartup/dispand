@@ -41,6 +41,7 @@ import type { Harness, StartParams } from "../engine/harness.ts";
 import { CLOUD_KINDS, EFFORTS, type ChatSelection } from "../harnesses/model.ts";
 import { type Cell, type Choice, FIELD_TYPES } from "../data/fields.ts";
 import type { MemoryTarget } from "../memory/model.ts";
+import type { PullSeen } from "../git/pull-wait.ts";
 import type { PushSummary } from "../git/stage.ts";
 import type { Bundle } from "../platform/bundles.ts";
 import type { DoneWhen, TriggerConfig } from "../triggers/model.ts";
@@ -2334,8 +2335,11 @@ export const setupSteps = pgTable(
   (t) => [index("setup_steps_run_idx").on(t.runId, t.position), oneOf(t.state, SETUP_STEP_STATES)],
 );
 
-/** What a wait waits for (`engine/conditions.ts`): a moment, given Jobs ending, a change or item on a source, or a row meeting filters. */
-export const WAIT_KINDS = ["time", "linked", "event", "row"] as const;
+/**
+ * What a wait waits for (`engine/conditions.ts`): a moment, given Jobs ending, a change or item on a source, a row meeting filters,
+ * or a pull request on GitHub (`git/pull-wait.ts`).
+ */
+export const WAIT_KINDS = ["time", "linked", "event", "row", "pull_request"] as const;
 export type WaitKind = (typeof WAIT_KINDS)[number];
 /**
  * `met` and `timedOut` settle it; `unmet`: a linked Job its Job may no longer read; `ended`: its Job stopped; `cancelled`: a
@@ -2344,6 +2348,8 @@ export type WaitKind = (typeof WAIT_KINDS)[number];
 /** A linked wait's: met once all its Jobs are over, or any one. */
 export const WAIT_MATCHES = ["all", "any"] as const;
 export const WAIT_STATES = ["waiting", "met", "timedOut", "unmet", "ended", "cancelled"] as const;
+/** What a pull request wait waits for (`wait_for_pull_request`): its checks finished on its current head. */
+export const PULL_UNTIL = ["checks", "review", "merged"] as const;
 export type WaitState = (typeof WAIT_STATES)[number];
 
 /**
@@ -2385,6 +2391,16 @@ export const waits = pgTable(
     // An event wait that goes on from earlier ones of its Job (`since`): what met each, already told, never counted again. The
     // chain keeps its first wait's floor and snapshot (`floorSince`).
     delivered: text("delivered").array(),
+    // A pull request wait (`git/pull-wait.ts`): the repository (`repositoryKey`), the number and what it waits for. It reads with
+    // the grant of the repository its Job opened, read at each look (`pullToken`).
+    repository: text("repository"),
+    pullRequest: integer("pull_request"),
+    until: text("until", { enum: PULL_UNTIL }),
+    // What its last look saw (`PullSeen`): states, and the names of the checks that failed, GitHub's words, content, removed with
+    // its run's. The settle decides from it, never from GitHub (`verdict`).
+    seen: jsonb("seen").$type<PullSeen>(),
+    // When its next look is due (`Engine.lookPullRequests`): claimed by moving it on before GitHub is read.
+    lookAt: timestamp("look_at", { withTimezone: true }),
     // Its deadline: a time wait's moment, or when it times out.
     dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
     state: text("state", { enum: WAIT_STATES }).notNull().default("waiting"),
@@ -2419,10 +2435,15 @@ export const waits = pgTable(
     index("waits_trigger_idx")
       .on(t.triggerId)
       .where(sql`${t.state} = 'waiting'`),
+    // The open pull request waits by their next look (`Engine.lookPullRequests`).
+    index("waits_look_idx")
+      .on(t.lookAt)
+      .where(sql`${t.state} = 'waiting' and ${t.kind} = 'pull_request'`),
     oneOf(t.kind, WAIT_KINDS),
     oneOf(t.match, WAIT_MATCHES),
     oneOf(t.state, WAIT_STATES),
     oneOf(t.operation, ["created", "updated"]),
+    oneOf(t.until, PULL_UNTIL),
   ],
 );
 

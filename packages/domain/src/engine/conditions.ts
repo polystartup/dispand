@@ -13,7 +13,24 @@ import { type Found, sourceMatch } from "./source-waits.ts";
 /** A wait as `verdict` reads it: its kind and what that kind names (an event's or a row's source, filters and floor, `source-waits.ts`). */
 export type Condition = Pick<typeof waits.$inferSelect, "kind" | "dueAt" | "runIds" | "match"> &
   Partial<
-    Pick<typeof waits.$inferSelect, "stepRunId" | "tableId" | "rowId" | "triggerId" | "operation" | "filters" | "floor" | "snapshot" | "systemId" | "delivered">
+    Pick<
+      typeof waits.$inferSelect,
+      | "stepRunId"
+      | "tableId"
+      | "rowId"
+      | "triggerId"
+      | "operation"
+      | "filters"
+      | "floor"
+      | "snapshot"
+      | "systemId"
+      | "delivered"
+      | "repository"
+      | "pullRequest"
+      | "until"
+      | "seen"
+      | "lookAt"
+    >
   >;
 
 /** Why a condition isn't met yet: not yet, or (for the kinds that watch a source) what it watched is gone or can't be read. */
@@ -72,6 +89,13 @@ export async function verdict(db: Db | Tx, condition: Condition, now: Date, runI
     case "row": {
       const found = await sourceMatch(db, condition, runId);
       return typeof found === "object" ? { why: null, by: found.by, found } : { why: found, by: null };
+    }
+    // What its last look on GitHub saw (`Engine.lookPullRequests`), never GitHub itself: a settle reads no network. Read no more
+    // (its tool, its account or a rule refuses it now) can't meet it, told.
+    case "pull_request": {
+      const seen = condition.seen;
+      if (!seen || seen.state === "waiting") return { why: "notYet", by: null };
+      return seen.state === "refused" ? { why: "noAccess", by: null } : { why: null, by: null };
     }
   }
 }

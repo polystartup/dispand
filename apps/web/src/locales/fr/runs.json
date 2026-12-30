@@ -100,6 +100,7 @@
     "until": "Jusqu’au <0>{{date}}</0>",
     "event": "En attente d’un événement",
     "row": "En attente qu’une ligne change",
+    "pull_request": "En attente des vérifications de la pull request #{{number}}",
     "time": "En attente jusqu’au <0>{{date}}</0>",
     "over": "L’attente est terminée. En file d’attente pour une place où continuer.",
     "overDeadline": "L’échéance est passée. En file d’attente pour une place où continuer.",

@@ -591,6 +591,7 @@ export function createEngine(db: Db, hub: RunnerHub, secrets: SecretBox, dataEve
         changed: (runId) => engine.effectsChanged(runId),
         files: deps.files,
         narrow: (runId) => narrowJob(db, hub, runId),
+        wait: (runId, condition) => engine.waitFor(runId, condition),
       })
     : undefined;
   // A cloud session's tools: the caller's (Dispand's own, in the app) and its agent's HTTP tools, called through the connector.
