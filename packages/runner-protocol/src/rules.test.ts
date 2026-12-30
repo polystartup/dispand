@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { matchesRule, parseRule } from "./rules.ts";
 
-test.each(["Bash", "Edit", "Write", "NotebookEdit", "Bash(npm test)", "Bash(npm test:*)", "WebFetch(domain:example.test)"])(
+test.each(["Bash", "Edit", "Write", "NotebookEdit", "Workflow", "Bash(npm test)", "Bash(npm test:*)", "WebFetch(domain:example.test)"])(
   "Claude rule %s has a checked shape",
   (source) => {
     expect(parseRule("claude-code", source)).not.toBeNull();

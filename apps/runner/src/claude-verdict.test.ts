@@ -3,7 +3,7 @@
 import { ClaudePermissionMode, TOOL_TEXTS } from "@dispand/runner-protocol";
 import { expect, test } from "vitest";
 import { PROTECTED_DENIAL, READ_ASK, READ_DENIAL } from "./boundary.ts";
-import { PERSONAL_WEB_FETCH, type ToolVerdict, toolVerdict } from "./claude.ts";
+import { PERSONAL_WEB_FETCH, type ToolVerdict, toolVerdict, WORKFLOW_SCRIPT_ONLY } from "./claude.ts";
 import { TOOL_DISABLED } from "./tool-policy.ts";
 import { asRun } from "./native-permissions.ts";
 
@@ -143,6 +143,33 @@ test.each(["Agent", "Task"])(
     }
   },
 );
+
+test("SendMessage and Workflow are off where the session has no workflows: outside a container worker, or a personal session", async () => {
+  for (const mode of MODES)
+    for (const name of ["SendMessage", "Workflow"])
+      expect(await verdict(mode, name, { native: "allow" }, false, { script: "export const meta = {}" })).toEqual(deny(OUTSIDE_TOOL));
+});
+
+test("in a container worker, a message to a helper goes as any call, and a workflow runs from its script alone, then asks in every mode but where a rule says", async () => {
+  const ctx = (mode: (typeof MODES)[number], facts: Facts = {}) => ({ ...context(mode, facts), workerTools: true });
+  const script = { script: "export const meta = { name: 'w', description: 'd' }" };
+  const ASK: ToolVerdict = { decision: "ask", reason: "Dispand asks the owner about every workflow, showing its script.", question: "tool" };
+  for (const mode of MODES) {
+    expect(await toolVerdict(ctx(mode, { native: "allow" }), "SendMessage", { to: "t1" }, "/work")).toEqual(ALLOW);
+    for (const input of [
+      {},
+      { script: "" },
+      { ...script, scriptPath: "/x.js" },
+      { ...script, name: "review" },
+      { ...script, resumeFromRunId: "wf_1" },
+      { name: "review" },
+    ])
+      expect(await toolVerdict(ctx(mode, { native: "allow" }), "Workflow", input, "/work")).toEqual(deny(WORKFLOW_SCRIPT_ONLY));
+    expect(await toolVerdict(ctx(mode), "Workflow", { ...script, args: { q: 1 }, description: "x", title: "y" }, "/work")).toEqual(ASK);
+    expect(await toolVerdict(ctx(mode, { native: "allow" }), "Workflow", script, "/work")).toEqual(ALLOW);
+    expect(await toolVerdict(ctx(mode, { native: "deny" }), "Workflow", script, "/work")).toEqual(deny(NATIVE_DENIAL));
+  }
+});
 
 test("a steered session's edit inside the boundary asks the owner, whatever else would allow it; its reads stay free", async () => {
   const ask = { decision: "ask", reason: "Dispand asks the owner about every file edit in this conversation.", question: "tool" };

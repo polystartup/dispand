@@ -36,7 +36,7 @@ export function nativeRuleForCall(call: CliRuleCall, suggestions: string[] = [])
   const candidates = [...suggestions];
   if (call.cli === "claude-code") {
     if (call.tool === "Bash" && call.command !== undefined) candidates.push(`Bash(${call.command})`);
-    else if (["Edit", "Write", "NotebookEdit"].includes(call.tool)) candidates.push(call.tool);
+    else if (["Edit", "Write", "NotebookEdit", "Workflow"].includes(call.tool)) candidates.push(call.tool);
     else if (call.tool === "WebFetch" && call.url) {
       try {
         candidates.push(`WebFetch(domain:${new URL(call.url).hostname})`);

@@ -68,7 +68,7 @@ A Job that started before the Audit period of your [retention](../workspace/rete
 
 On Claude Code and Codex, the agent can start helpers: subagents that work on part of the Job inside its session. A helper is part of its Job, not an agent of your workspace. It uses the Job's tools and asks the same approvals, its network is the Job's, and its cost counts in the Job's spending and budget. It ends with the Job.
 
-Dispand sets no number limit on helpers: a Job's spending limit, time limit and the limits of its runner's container bound them, along with whatever the CLI itself limits.
+Dispand sets no number limit on helpers: a Job's spending limit, time limit and the limits of its runner's container bound them, along with whatever the CLI itself limits. On a container runner, a Claude Code agent can also send a message to one of its helpers.
 
 On Claude Code, a helper can also work in the background while the agent goes on. A Job that runs without a conversation waits for its background helpers before it ends, and the agent reads what they found. The Job's limits apply while it waits: its time limit, spending limit and budget can pause or end it, and **Stop** ends it with its helpers.
 
@@ -77,6 +77,15 @@ On Claude Code, the Job page lists them under **Helpers**, each with its state (
 To stop one helper still running, select **Stop** on its row: the Job and its other helpers go on. Anyone who can stop the Job can stop its helpers, and Audit records who asked. A runner older than this version can't stop one helper alone: stop the Job instead.
 
 When your [retention](../workspace/retention.md) settings remove a Job's content, its helpers go with it.
+
+### Workflows
+
+On a container runner, a Claude Code agent can run a workflow: a short script that starts several agents and gathers what they found. Its agents are part of the Job, like helpers: they use the Job's tools, ask the same approvals, and their cost counts in the Job's spending and budget.
+
+- You're asked before each workflow, and the Approval shows its whole script. Choose "Remember this for this and all future runs" to let the agent's workflows run without asking (**Allow**) or to turn them off for the agent (**Deny**). **Remembered CLI permissions** on the agent's page lists that rule; remove it to be asked again. Either way, each call a workflow's agents make is checked and asked about like any other.
+- A workflow runs only from the script given in its call: a saved workflow, a script file or a resumed run is refused.
+- A Job that runs without a conversation waits for its workflows before it ends, as for background helpers, within the same limits.
+- A bare runner and a session on a person's own subscription don't offer workflows.
 
 A Job that belongs to someone else opens read-only: "Read-only: this run belongs to {name}."
 

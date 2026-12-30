@@ -105,6 +105,24 @@ test.each(["default", "bypassPermissions"] as const)(
   },
 );
 
+test("a container worker's session gets SendMessage and Workflow with the CLI's own workflow settings; a personal or restricted one doesn't", () => {
+  const launch = (() => {
+    throw new Error("not launched here");
+  }) as unknown as NonNullable<ClaudeDeps["launch"]>;
+  const env = { PATH: "/bin" };
+  const { options } = optionsFor({}, { env, launch });
+  expect(options.tools).toEqual([...CLI_TOOLS, "SendMessage", "Workflow"]);
+  expect(options.settings).not.toHaveProperty("workflowSizeGuideline");
+  expect(options.env).toEqual(env);
+  for (const over of [{ grant: { id: "grant_1", enrollmentId: "enr_1", ttlMs: 60_000 } }, { restricted: true }] as Partial<ClaudeSessionStart>[]) {
+    const other = optionsFor(over, { env, launch }).options;
+    expect(other.tools).not.toContain("Workflow");
+    expect(other.tools).not.toContain("SendMessage");
+  }
+  // On the machine itself: neither.
+  expect(optionsFor({}, { env }).options.tools).toEqual(CLI_TOOLS);
+});
+
 test("a resumed session gets its CLI session and model, the environment given, and the signed-in binary", () => {
   const env = { PATH: "/bin" };
   const { options } = optionsFor({ resumeCliSessionId: "cli-0", model: "claude-model" }, { env, claudePath: "/opt/claude" });

@@ -31,6 +31,7 @@ test("candidate offers match the current CLI and call; unsafe prefixes fall back
   expect(nativeRuleForCall({ ...claude, command: "npm test && curl x" }, ["Bash(npm test:*)"])).toBe("Bash(npm test && curl x)");
   expect(nativeRuleForCall({ ...claude, tool: "mcp__mail__send" })).toBeNull();
   expect(nativeRuleForCall({ ...claude, tool: "Read" })).toBeNull();
+  expect(nativeRuleForCall({ cli: "claude-code", tool: "Workflow" })).toBe("Workflow");
   expect(nativeRuleForCall({ ...claude, command: "x".repeat(1001) })).toBeNull();
   const codex = { cli: "codex" as const, tool: "Shell", command: "npm test", proposedExecpolicyAmendment: ["npm", "test"], commandActions: [{}] };
   expect(nativeRuleForCall(codex)).toBe('Shell:["npm","test"]');

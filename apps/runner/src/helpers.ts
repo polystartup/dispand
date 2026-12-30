@@ -22,7 +22,7 @@ type Helper = {
   calls: Map<string, { model: string; usage: CallUsage }>;
 };
 
-/** The task types that are helpers: a subagent. A workflow (off, `claude.ts`) and a shell command aren't. */
+/** The task types that are helpers: a subagent. A workflow (`claude.ts`) and a shell command aren't. */
 const HELPER_TASK = "local_agent";
 const MAIN_SESSION = "main-session";
 const ENDS: Record<string, Exclude<HelperStatus, "running">> = { completed: "completed", failed: "failed", stopped: "stopped", killed: "stopped" };
