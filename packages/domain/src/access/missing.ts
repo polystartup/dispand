@@ -101,7 +101,8 @@ const USED_BY: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>>
   harness: async (db, id) =>
     (await db.select({ id: agents.id }).from(agents).where(eq(agents.harnessId, id))).map((r) => ({ kind: "agent" as const, id: r.id })),
   runner: async (db, id) =>
-    (await db.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.runnerId, id))).map((r) => ({ kind: "harness" as const, id: r.id })), // The agents that use an account, by their own tools or their skill packages', and the triggers that poll it.
+    (await db.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.runnerId, id))).map((r) => ({ kind: "harness" as const, id: r.id })),
+  // The agents that use an account, by their own tools or their skill packages', and the triggers that poll it.
   account: async (db, id) => {
     const own = await db.select({ id: agentTools.agentId }).from(agentTools).where(eq(agentTools.toolId, id));
     const brought = await db

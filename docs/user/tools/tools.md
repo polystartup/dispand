@@ -152,7 +152,7 @@ Under **Your account**, the state reads **Not connected**, **Connecting…**, **
 
 A person's private account serves only their own work: their own chats, their triggers that they allowed to use it, open to the workspace or [private](../automate/triggers.md#private-triggers), and the agents those consult. A workflow never uses a private account, whoever starts it, and neither does a shared conversation. In a shared conversation, others aren't told whether your account is connected.
 
-A manager's **Refresh** on a tool of private accounts lists the actions with their own account, and everyone in the workspace sees their names and descriptions. It first asks "Refresh the actions with your account?": **Refresh with my account** goes ahead, **Keep the current list** (the default; Escape does the same) changes nothing. A member's **Refresh** asks nothing and only checks their own account: the page says "Your account works.", or says why it doesn't, and the list stays as it is.
+A **Refresh** by someone with the **Set up tools** permission, on a tool of private accounts, lists the actions with their own account, and everyone in the workspace sees their names and descriptions. It first asks "Refresh the actions with your account?": **Refresh with my account** goes ahead, **Keep the current list** (the default; Escape does the same) changes nothing. Anyone else's **Refresh** asks nothing and only checks their own account: the page says "Your account works.", or says why it doesn't, and the list stays as it is.
 
 ### Share this account
 

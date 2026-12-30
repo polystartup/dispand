@@ -360,7 +360,7 @@ export async function readinessOf(
     .where(inArray(runs.id, runIds));
   const personOf = (runId: string) => people.find((p) => p.runId === runId && (p.unshared || p.ownerId === readerId))?.ownerId;
   // Its agents, but someone's private one: neither it nor what it uses is told to anyone else.
-  const persons = runIds.flatMap((runId) => personOf(runId) ?? []);
+  const persons = [...new Set(runIds.flatMap((runId) => personOf(runId) ?? []))];
   await keepOpen(db, setups, persons);
   // Its agents' tools: chosen, and those their skill packages bring.
   const agentIds = [...new Set(setups.flatMap((s) => [...s.agentIds]))];

@@ -1026,11 +1026,11 @@ const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
 });
 
 /** Refuses a change to what an agent may do with an account the caller can't use: it reads as missing. */
-async function refuseClosedAccount(context: Parameters<typeof triggerReader>[0], toolId: string) {
+async function refuseClosedAccount(context: Parameters<typeof triggerReader>[0], workspaceId: string, toolId: string) {
   const [open] = await context.db
     .select({ id: toolsTable.id })
     .from(toolsTable)
-    .where(and(eq(toolsTable.id, toolId), openAccount(triggerReader(context))));
+    .where(and(eq(toolsTable.id, toolId), eq(toolsTable.workspaceId, workspaceId), openAccount(triggerReader(context))));
   if (!open) throw new ORPCError("NOT_FOUND", message("agent.toolNotFound"));
 }
 
@@ -1043,7 +1043,7 @@ const setToolPermission = memberProcedure
   .handler(async ({ input, context }) => {
     // The caller's agent, as the other agent procedures find it; the write then checks its workspace.
     const agent = await find(context, input.agentId);
-    await refuseClosedAccount(context, input.toolId);
+    await refuseClosedAccount(context, agent.workspaceId, input.toolId);
     await context.db.transaction(async (tx) => {
       await refuseChange(tx, context, { agentIds: [agent.id] });
       const written = await setPermission(tx, agent.workspaceId, { ...input, seenAs: context.permissionSeen });
@@ -1065,7 +1065,7 @@ const setToolLimits = memberProcedure
   .input(z.object({ agentId: z.string(), toolId: z.string(), action: z.string(), schema: z.string(), runWhen: LimitRules, neverWhen: LimitRules }))
   .handler(async ({ input, context }) => {
     const agent = await find(context, input.agentId);
-    await refuseClosedAccount(context, input.toolId);
+    await refuseClosedAccount(context, agent.workspaceId, input.toolId);
     await context.db.transaction(async (tx) => {
       await refuseChange(tx, context, { agentIds: [agent.id] });
       if (!(await setLimits(tx, agent.workspaceId, input))) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
