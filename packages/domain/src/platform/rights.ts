@@ -138,11 +138,14 @@ export async function callerReaches(
  * `MAX_AGENT_TABLES`. On a plugin's agent, the tables become the owner's override.
  */
 export async function joinCreatedTable(tx: Tx, job: JobIdentity, tableId: string): Promise<void> {
+  // A consulted Job opens its agent as the conversation it was consulted from (`opensOwnAgent`).
+  const [opening] = await tx.select({ conversationId: runs.conversationId }).from(runs).where(eq(runs.id, job.runId));
+  const reader = runReader(tx, { id: opening?.conversationId ?? job.runId, ownerId: job.ownerId });
   const [agent] = await tx
     .select()
     .from(agents)
     // Read again under its lock: a Job that may no longer open its agent (made private since) changes nothing of it.
-    .where(and(eq(agents.id, job.agentId), eq(agents.workspaceId, job.workspaceId), openAgent(runReader(tx, { id: job.runId, ownerId: job.ownerId }))))
+    .where(and(eq(agents.id, job.agentId), eq(agents.workspaceId, job.workspaceId), openAgent(reader)))
     .for("update");
   const [run] = await tx
     .select({ snapshot: runs.snapshot })

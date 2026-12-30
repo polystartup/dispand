@@ -460,6 +460,18 @@ test("a table a Job creates once its agent was made private joins only that Job'
   expect(await tool("rows_list", { tableId: made })).toEqual(notFound);
 });
 
+test("a table a Job consulted from its owner's own conversation creates joins their private agent's tables", async () => {
+  const { context, agent, t1, job, tool, anotherJob } = await setup(["data", "configure"], (t1) => [t1]);
+  await context.db.update(agents).set({ access: "private" }).where(eq(agents.id, agent.id));
+  // The owner's unshared conversation, and the Job it consulted: a run of its own, in that conversation.
+  const conversation = (await anotherJob()).job.runId;
+  await context.db.update(runs).set({ conversationId: conversation, sharedAt: null }).where(eq(runs.id, conversation));
+  await context.db.update(runs).set({ conversationId: conversation }).where(eq(runs.id, job.runId));
+  const made = idOf(await tool("tables_create", { name: "Invoices" }));
+  expect(await savedTables(context, agent.id)).toEqual([t1.id, made]);
+  expect(await tool("rows_list", { tableId: made })).toMatchObject({ ok: true });
+});
+
 test("a table an every-table Job creates leaves its agent's rights as they are", async () => {
   const { context, agent, tool } = await setup(["data", "configure"], () => "all");
   expect(await tool("tables_create", { name: "Invoices" })).toMatchObject({ ok: true });
