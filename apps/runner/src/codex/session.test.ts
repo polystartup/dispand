@@ -2297,6 +2297,23 @@ describe("codex › an unattended session whose turn ends while a subagent's tur
     ]);
   });
 
+  test("held meanwhile with its outputs accepted, hands them back once the subagent's cut turn has ended", async () => {
+    const submit = request("item/tool/call", { callId: "c1", namespace: null, tool: "submit_outputs", arguments: { summary: "Short" } });
+    const s = await run({
+      start: { expectedOutputs: [{ name: "summary", description: "One line", type: "string" }] },
+      turns: [[subStarted, submit, message("Started a helper")]],
+      env: { FAKE_CODEX_INTERRUPT_NOTIFY: JSON.stringify([subEnded("interrupted")]) },
+    });
+    await waitFor(async () => expect(await s.replyTo("r0")).toMatchObject({ success: true }));
+    await new Promise((r) => setTimeout(r, 100));
+    await s.session.hold();
+    await s.ended();
+    expect(s.events.filter((e) => e.type === "outputs-accepted" || e.type === "result")).toEqual([
+      { type: "outputs-accepted", values: { summary: "Short" } },
+      { type: "result", text: "Started a helper" },
+    ]);
+  });
+
   test("held meanwhile, is held once the subagent's cut turn has ended, never ended", async () => {
     const s = await run({
       turns: [[subStarted, message("Started a helper")]],

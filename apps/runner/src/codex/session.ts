@@ -753,7 +753,8 @@ function codexNotifications(ctx: {
       usage.ended(n.params.threadId, n.params.turn.status);
       if (n.params.threadId === state.threadId) turnCompleted(n.params.turn);
       else if (state.others.delete(n.params.threadId)) {
-        if (state.held) heldOnceIdle(state, emit);
+        // Held while it waited for them: its deferred end, now held, goes through the outcome (its outputs kept).
+        if (state.held && !state.deferredEnd) heldOnceIdle(state, emit);
         else subagentDone();
       }
     } else if (n.method === "serverRequest/resolved") {
@@ -1109,11 +1110,11 @@ async function chatGptLogin(codex: CodexRpc): Promise<boolean> {
 /** A hold: every running turn is cut, the session's and its subagents'; held at once when none runs. */
 async function holdSession(state: CodexState, emit: (e: HarnessEvent) => void) {
   state.held = true;
-  // Held instead, once its subagents' cut turns have ended.
-  state.deferredEnd = undefined;
+  // Waiting for its subagents: that end, held, once their cut turns have ended.
+  if (state.deferredEnd) state.deferredEnd = { ...state.deferredEnd, held: true, queued: false };
   for (const [threadId, turnId] of state.others) void state.rpc?.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
   if (state.running) await cutTurn(state);
-  else heldOnceIdle(state, emit);
+  else if (!state.deferredEnd) heldOnceIdle(state, emit);
 }
 
 /** Cuts the running turn (an interrupt asked before its id is known goes once it is, `learnTurn`). */
