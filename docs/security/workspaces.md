@@ -223,7 +223,10 @@
   its approver's) and whatever the Job may open by then. Reading a run then takes access to the limits of the run and
   of its conversation, so a later Job of the conversation, whose agent reads what an earlier one did, is read only as the earlier one is
   (`limits.ts`). Not kept, the call's answer isn't given, though what it changed stays done. Its own agent and trigger are kept at its start
-  (`limitStart`), and every Job's at a deletion (`limitJobsOf`). Keeping them takes its conversation's row for share and sharing takes it for
+  (`limitStart`), and every Job's at a deletion (`limitJobsOf`). What a run used goes with what it gives, in the transaction that gives it
+  (`inheritLimits`): to the Job it consults or that a trigger on Jobs starts for it, back to its asker with a consult's answer, to its rerun,
+  to a case run from it, to a Job a Take next list starts on a row whose values it wrote, and to a Job whose call names it (a run read or listed
+  with `jobs_get`, `jobs_list` and the like) with what its conversation used. Keeping them takes its conversation's row for share and sharing takes it for
   update, so a share waits for a call's limits and is then refused, or ended first and the conversation is then read only by those who may open
   them (`agents/access.test.ts`).
   Their private memory with the agent is recorded alike, as one thing (`memory`), by `memory_read` and by a start whose prompt holds an entry the conversation

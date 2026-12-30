@@ -1,3 +1,4 @@
+import { inheritLimits } from "../access/limit-writes.ts";
 import { type Answer, TEXT } from "@dispand/runner-protocol";
 import { and, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
@@ -262,6 +263,8 @@ export class Consulting {
     const problem = (await deliveryProblem(tx, { ...q, answeredBy })) ?? (steering && !(await takesSteering(tx, q.runId)) ? STEERING_ON_CLI : null);
     // What a managers' record says may hold what it read: its asker becomes one before it is told.
     if (!problem && (await isManagersOnly(tx, by.id))) await markManagersOnly(tx, q.runId, { questionId: q.id, consultedJobId: by.id });
+    // And what it used: whoever reads the asker then needs access to each.
+    if (!problem) await inheritLimits(tx, q.runId, by.id);
     return this.settleConsult(tx, q.id, problem ? failed(problem) : given, out, {
       by: answeredBy,
       outcome: problem && outcome === "answered" ? "failed" : outcome,

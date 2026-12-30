@@ -38,6 +38,12 @@ export async function limitUsed(db: Db, job: JobRef, used: { input: string[]; an
     const [conversation] = await tx.select({ id: runs.id }).from(runs).where(conversationOf(tx, job.runId)).for("share");
     // The run, and its conversation's first, whose limits each of its runs takes too (`limits.ts`).
     const holders = strings([...new Set([job.runId, ...(conversation ? [conversation.id] : [])])]);
+    // A run it names, read or listed, gives what it used too: its transcript may be in the answer.
+    const named = sql`(select ${runs.id} from ${runs} where ${runs.id} in ${given} and ${runs.workspaceId} = ${job.workspaceId})`;
+    await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id)
+      select holder, l.item_type, l.item_id from ${runLimits} l cross join ${holders} as held(holder)
+      where l.run_id in ${withConversation(named)}
+      on conflict do nothing`);
     for (const kind of CHECKED) {
       const { table, workspaceId } = KINDS[kind];
       await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id)
@@ -90,6 +96,23 @@ export async function limitStart(tx: Tx, runId: string, agentId: string, trigger
   };
   const trigger = triggerId ? sql` union all ${of("trigger", triggerId)}` : sql``;
   await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id) ${of("agent", agentId)}${trigger} on conflict do nothing`);
+}
+
+/** A run and the first run of its conversation, whose limits every run of the conversation takes too (`limits.ts`). */
+const withConversation = (ids: SQL) =>
+  sql`(select ${runs.id} from ${runs} where ${runs.id} in ${ids} union select ${runs.conversationId} from ${runs} where ${runs.id} in ${ids} and ${runs.conversationId} is not null)`;
+
+/**
+ * What runs `from` used, theirs and their conversation's, kept as limits of the run `runId` and of its conversation, in
+ * one statement, in the transaction that gives it what they hold: a Job they started or answered, a rerun, a case, a row
+ * they wrote. A source since deleted has none left to give.
+ */
+export async function inheritLimits(tx: Tx, runId: string, from: string | SQL): Promise<void> {
+  const sources = typeof from === "string" ? sql`(select ${from}::text)` : from;
+  await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id)
+    select holder.id, l.item_type, l.item_id from ${runLimits} l cross join ${withConversation(sql`(select ${runId}::text)`)} as holder(id)
+    where l.run_id in ${withConversation(sources)}
+    on conflict do nothing`);
 }
 
 /** Before agents or triggers are deleted: each restricted one kept as a limit of every Job of theirs, in one statement. */

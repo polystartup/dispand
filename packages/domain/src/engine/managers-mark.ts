@@ -1,3 +1,4 @@
+import { inheritLimits } from "../access/limit-writes.ts";
 import { and, eq, not } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -48,9 +49,10 @@ export async function isManagersOnly(db: Db | Tx, runId: string): Promise<boolea
 
 /**
  * Marks a Job that a managers' record started, in the transaction that makes it: what it is given may hold what that run read.
- * A starter that is gone, its mark with it, counts as one.
+ * A starter that is gone, its mark with it, counts as one. It keeps what its starter used too (`inheritLimits`).
  */
 export async function inheritMark(tx: Tx, runId: string, starterId: string, by: { questionId: string } | { eventId: string }): Promise<void> {
   const [starter] = await tx.select({ marked: runs.managersOnly }).from(runs).where(eq(runs.id, starterId));
   if (starter?.marked ?? true) await markManagersOnly(tx, runId, by);
+  await inheritLimits(tx, runId, starterId);
 }

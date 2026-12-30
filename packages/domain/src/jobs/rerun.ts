@@ -1,3 +1,4 @@
+import { inheritLimits } from "../access/limit-writes.ts";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, pollItems, roots, runs, takeRows, triggers } from "../db/schema.ts";
@@ -161,6 +162,8 @@ export async function rerunJob(
           .where(and(eq(takeRows.triggerId, triggerId), eq(takeRows.runId, run.id)));
         // A managers' record stays one: what marked it (a managers-only Job's value in the row a list took) isn't all read again from its change.
         if (failed.managersOnly && kept.kind === "event") await markManagersOnly(tx, id, { eventId: kept.eventId });
+        // What the failed Job used, as the input it is given again may hold it.
+        await inheritLimits(tx, id, run.id);
         const seen = await tx
           .update(runs)
           .set({ failureAcknowledgedAt: now, failureAcknowledgedBy: actorId })

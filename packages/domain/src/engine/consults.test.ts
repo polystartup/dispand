@@ -2,7 +2,21 @@ import { call } from "@orpc/server";
 import { type Answer, type HarnessEvent, SESSION_NOT_RUNNING, consultAnswer } from "@dispand/runner-protocol";
 import { and, asc, eq, isNotNull } from "drizzle-orm";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
-import { agentConsults, audit, agents, eventFires, events, questions, roots, runs, stepRuns, user, workspaceMembers, workspaceSettings } from "../db/schema.ts";
+import {
+  agentConsults,
+  audit,
+  agents,
+  eventFires,
+  events,
+  questions,
+  roots,
+  runLimits,
+  runs,
+  stepRuns,
+  user,
+  workspaceMembers,
+  workspaceSettings,
+} from "../db/schema.ts";
 import { takeApproval } from "../platform/approvals.ts";
 import { message, rendered, storedSentence } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
@@ -1195,6 +1209,22 @@ test("a consult works in its asker's conversation, any depth down; a button's Jo
   await new Scheduler(s.context.db, s.engine()).tick();
   const [job] = await s.context.db.select().from(runs).where(eq(runs.triggerId, next.id));
   expect(job).toMatchObject({ cause: { kind: "event", jobId: expertRun }, conversationId: null });
+});
+
+test("run limits › a consulted Job starts with what its asker used, and what it used comes back with its answer", async () => {
+  const s = await setup();
+  const limitsOf = async (runId: string) =>
+    (await s.context.db.select().from(runLimits).where(eq(runLimits.runId, runId))).map((l) => `${l.itemType}:${l.itemId}`).sort();
+  const runId = await s.engine().startJob(s.trigger.id, s.context.ownerId);
+  await s.context.db.insert(runLimits).values({ runId, itemType: "agent", itemId: "agent_gone" });
+  const asker = { runId, sessionId: await s.sessionOf(runId) };
+  const q = await s.consult(asker.sessionId, s.expert.id);
+  const consultedId = await s.consulted(q.id);
+  expect(await limitsOf(consultedId)).toContain("agent:agent_gone");
+  await s.context.db.insert(runLimits).values({ runId: consultedId, itemType: "trigger", itemId: "trigger_gone" });
+  await s.emit(await s.sessionOf(consultedId), { type: "result", text: "Plan A." });
+  expect(await s.answered(asker.sessionId)).toEqual([{ kind: "consult", outcome: "answered", text: "Plan A." }]);
+  expect(await limitsOf(runId)).toEqual(expect.arrayContaining(["agent:agent_gone", "trigger:trigger_gone"]));
 });
 
 test("managers only › an answer from a managers' record makes its asker one, and isn't told to a person who no longer manages the workspace", async () => {

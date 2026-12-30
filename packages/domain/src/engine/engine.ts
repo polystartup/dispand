@@ -100,7 +100,7 @@ import { JOB_STEP, jobDef, NOTES_PROPOSE_NAME } from "./job-def.ts";
 import { MAX_CONTEXT, MAX_CONTEXT_BYTES, takesContext } from "../jobs/context.ts";
 import { caseOf, currentCaseRun, type KeptInput, startOf } from "./kept-input.ts";
 import { inheritMark, markManagersOnly } from "./managers-mark.ts";
-import { limitJobsOf, limitStart } from "../access/limit-writes.ts";
+import { inheritLimits, limitJobsOf, limitStart } from "../access/limit-writes.ts";
 import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
 import { markSteered } from "./steering.ts";
 import { closeStemJob } from "../plugins/resolve.ts";
@@ -758,7 +758,7 @@ export class Engine {
   async startCases(
     agentId: string,
     ownerId: string,
-    choose: (tx: Tx) => Promise<{ caseId: string; triggerId: string; input: KeptInput; marked?: boolean }[]>,
+    choose: (tx: Tx) => Promise<{ caseId: string; triggerId: string; input: KeptInput; marked?: boolean; sourceRunId?: string }[]>,
   ): Promise<string[]> {
     const ids = await this.db.transaction(async (tx) => {
       // Two presses at once: the second finds the first's Jobs.
@@ -766,10 +766,12 @@ export class Engine {
       if (!agent) throw new EngineError("NOT_FOUND", message("agent.notFound"));
       if (await currentCaseRun(tx, agentId)) throw new EngineError("INVALID", message("cases.going"));
       const made: string[] = [];
-      for (const { caseId, triggerId, input, marked } of await choose(tx)) {
+      for (const { caseId, triggerId, input, marked, sourceRunId } of await choose(tx)) {
         const id = await this.createFromInput(tx, triggerId, ownerId, input, { trial: true, caseId });
         // A managers' record's case replays as one: what marked it (a managers-only Job's value in the row a list took) isn't all read again from its change.
         if (marked && input.kind === "event") await markManagersOnly(tx, id, { eventId: input.eventId });
+        // What its source Job used, as its input may hold it.
+        if (sourceRunId) await inheritLimits(tx, id, sourceRunId);
         // Their order: a transaction's `now()` is one time for them all.
         await tx
           .update(runs)

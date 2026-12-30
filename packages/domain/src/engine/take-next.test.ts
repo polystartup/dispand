@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, audit, eventFires, events, harnesses, roots, rows as rowsTable, runs, takeDecisions, takeRows, triggers } from "../db/schema.ts";
+import { agents, audit, eventFires, events, harnesses, roots, rows as rowsTable, runLimits, runs, takeDecisions, takeRows, triggers } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
 import { wouldDrop } from "../triggers/procedures.ts";
@@ -1170,6 +1170,28 @@ test("a managers-only Job a list took, failed and run again by a manager, makes 
   await s.end(first!, "error");
   const { runId } = await call(router.jobs.rerun, { runId: first! }, { context: s.context });
   expect((await s.context.db.select({ m: runs.managersOnly }).from(runs).where(eq(runs.id, runId)))[0]!.m).toBe(true);
+});
+
+test("what a Job used goes to the Job a list starts on a row it wrote, and to its rerun", async () => {
+  const s = await setup(1);
+  await s.list();
+  const row = await s.create("Lead", 1);
+  const [first] = await s.scheduler.tick();
+  await s.context.db.insert(runLimits).values({ runId: first!, itemType: "agent", itemId: "agent_gone" });
+  const limitsOf = async (runId: string) => (await s.context.db.select().from(runLimits).where(eq(runLimits.runId, runId))).map((l) => l.itemId);
+  // Its value written in the row, still there when a person's edit of another field puts the row back: the next Job the
+  // list starts on it works on what it wrote.
+  await s.jobWrite(first!, row.id, { [s.priority.id]: 9 });
+  await s.end(first!);
+  expect(await s.scheduler.tick()).toEqual([]);
+  await s.update(row.id, { [s.name.id]: "Lead, again" });
+  const [next] = await s.scheduler.tick();
+  expect(next).toBeDefined();
+  expect(await limitsOf(next!)).toEqual(["agent_gone"]);
+  // Run again: its input may hold what it read.
+  await s.end(next!, "error");
+  const { runId: again } = await call(router.jobs.rerun, { runId: next! }, { context: s.context });
+  expect(await limitsOf(again)).toEqual(["agent_gone"]);
 });
 
 test("a failed Job's row is retried once: Take again refuses a Job run again, and Run again a row taken again", async () => {

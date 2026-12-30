@@ -1,3 +1,4 @@
+import { inheritLimits } from "../access/limit-writes.ts";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -295,6 +296,11 @@ function carriesMark(tableId: string, rowId: string): SQL {
   // The writer's mark by its column: a deleted writer's counts (fail-closed).
   return sql`exists (select 1 from ${events} d left join ${runs} on ${runs.id} = d.actor_run_id
     where d.table_id = ${tableId} and d.row_id = ${rowId} and d.actor_run_id is not null and coalesce(${runs.managersOnly}, true) and ${stillIn})`;
+}
+
+/** The Jobs whose values the row still holds, no later change replacing them. */
+function writersOf(tableId: string, rowId: string): SQL {
+  return sql`(select d.actor_run_id from ${events} d where d.table_id = ${tableId} and d.row_id = ${rowId} and d.actor_run_id is not null and ${stillIn})`;
 }
 
 /** The row's latest change, by version: the one whose chain its Job goes on. */
@@ -832,8 +838,9 @@ async function takeOne(
   // Chosen elsewhere or nowhere now, this harness takes nothing of it.
   const connection = agent.modelRule ? (await placeByRule(tx, current, agent.modelRule, agent.workspaceId, { online, free, now })).chosen : undefined;
   if (agent.modelRule && connection?.harnessId !== harnessId) return "trigger";
+  const writers = sql<string[]>`coalesce((select jsonb_agg(w) from ${writersOf(of.tableId, task.rowId)} as x(w)), '[]'::jsonb)`;
   const [entry] = await tx
-    .select({ values: rowsTable.values, version: rowsTable.version, table: tableMark, marked: sql<boolean>`${carriesMark(of.tableId, task.rowId)}` })
+    .select({ values: rowsTable.values, version: rowsTable.version, table: tableMark, marked: sql<boolean>`${carriesMark(of.tableId, task.rowId)}`, writers })
     .from(rowsTable)
     .leftJoin(takeRows, entryOn(current.id))
     .innerJoin(tables, eq(tables.id, rowsTable.tableId))
@@ -881,6 +888,8 @@ async function takeOne(
       if (connection && agent.modelRule) await pinStep(sp, id, connection, agent.modelRule);
       if (table.managersOnly) await markManagersOnly(sp, id, { tableId: of.tableId });
       else if (entry.marked) await markManagersOnly(sp, id, { eventId: event.id });
+      // What the Jobs whose values the row held, read with them, used.
+      await inheritLimits(sp, id, sql`(select jsonb_array_elements_text(${JSON.stringify(entry.writers)}::jsonb))`);
       await sp
         .update(takeRows)
         .set({ runId: id })
