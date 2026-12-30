@@ -1,11 +1,12 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { agentIdsOf } from "../workflows/model.ts";
 import { accessible } from "../access/check.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { closedAgents, privateTo } from "../engine/problems.ts";
 import { agents, triggers, user, workflowVersions, workflows } from "../db/schema.ts";
 import { type AccessHeldPayload, closeAccessHeld, openAccessHeld } from "../spending/items.ts";
-import { hasRole } from "../workspace/authorize.ts";
+import { hasRole, isManager } from "../workspace/authorize.ts";
 import { type AccessHeld, openAgent, openTrigger, recordedName } from "./access.ts";
 
 // A trigger whose owner, still in the workspace, may no longer open it or its agent: its work waits (`Scheduler.room`, a schedule's
@@ -65,6 +66,13 @@ export async function scheduleWaits(tx: Tx, schedule: { workflowId: string; owne
   if (w.access === "private" && !w.here) return true;
   const source = { kind: "workflow" as const, workflowId: schedule.workflowId };
   // The workflow itself, else an agent of the version it would run made private by someone else, as that run's check finds it.
+  // Its agents held as they are until the fire, which checks them again (`runRefusal`): one made private meanwhile waits for that.
+  if (w.here && w.opens)
+    await tx
+      .select({ id: agents.id })
+      .from(agents)
+      .where(inArray(agents.id, agentIdsOf(w.def)))
+      .for("share");
   // Their own private agent waits on nobody else: its run is refused, as one started by hand.
   const agent = !w.here || !w.opens ? undefined : (await closedAgents(tx, w.workspaceId, w.def, privateTo(w))).find((a) => a.ownerId !== schedule.ownerId);
   const held =
@@ -96,7 +104,7 @@ export async function scheduleWaits(tx: Tx, schedule: { workflowId: string; owne
 
 /**
  * What an access item tells `readerId`, read now: its trigger's or workflow's name, the agent's only while they may open it, and
- * whom to ask while that person may still open the workspace. Null for a name they may not read.
+ * whom to ask while that person may still open the workspace and the reader may know whose it is. Null for a name they may not read.
  */
 export async function accessWords(db: Db | Tx, workspaceId: string, p: AccessHeldPayload, readerId: string) {
   const reader = { db, ownerId: readerId };
@@ -124,13 +132,22 @@ export async function accessWords(db: Db | Tx, workspaceId: string, p: AccessHel
             .where(and(eq(agents.id, p.closed.id), openAgent(reader))),
         )
       : null;
-  const ask = p.ask
-    ? await one(
-        db
-          .select({ name: user.name })
-          .from(user)
-          .where(and(eq(user.id, p.ask), hasRole(db, p.ask, workspaceId))),
-      )
-    : null;
+  // Whose a private agent or workflow is, only to who may open it or oversees the workspace: anyone else is told to ask a manager.
+  const opens = p.closed.kind === "agent" ? agent !== null : p.closed.kind === "workflow" ? name !== null : true;
+  const [manages] = opens
+    ? []
+    : await db
+        .select({ yes: sql<boolean>`${isManager(db, readerId, workspaceId)}` })
+        .from(user)
+        .where(eq(user.id, readerId));
+  const ask =
+    p.ask && (opens || manages?.yes)
+      ? await one(
+          db
+            .select({ name: user.name })
+            .from(user)
+            .where(and(eq(user.id, p.ask), hasRole(db, p.ask, workspaceId))),
+        )
+      : null;
   return { name, agent, ask };
 }

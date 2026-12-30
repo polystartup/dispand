@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
+import { retireAccessHeld } from "../spending/items.ts";
+import { and, asc, count, desc, eq, inArray, isNull, min, ne, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { refuseChange, refuseNaming, shownConfig, shownDoneWhen, triggerTables } from "../data/managers-only.ts";
@@ -1190,6 +1191,8 @@ export async function wouldDrop(
  */
 async function dropLost(tx: Tx, context: InitialContext & Admitted, previous: Row, config: TriggerConfig, enabled: boolean) {
   const off = previous.enabled && !enabled;
+  // Off, it waits for nothing: so is what told its owner it waited for access.
+  if (off) await retireAccessHeld(tx, "trigger", [previous.id]);
   if (takes(previous)) {
     // As `wouldDrop` counts: leaving Take next or its table, its waiting rows go (`clearList` forgets them as it leaves).
     const dropped = !takes({ config }) || tableOf(config) !== tableOf(previous.config) ? await dropTakeWaiting(tx, previous, context.access.workspaceId) : 0;

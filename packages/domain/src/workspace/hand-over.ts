@@ -392,7 +392,7 @@ async function deletePrivateWorkflows(tx: Tx, here: Here, from: string): Promise
   if (ids.length) {
     await tx.update(workflows).set({ archivedAt: new Date() }).where(inArray(workflows.id, ids));
     await tx.delete(schedules).where(inArray(schedules.workflowId, ids));
-    await retireAccessHeld(tx, ids);
+    await retireAccessHeld(tx, "workflow", ids);
     await tx.delete(widgets).where(inArray(widgets.workflowId, ids));
   }
   // By id alone: a Private workflow's name is its owner's.

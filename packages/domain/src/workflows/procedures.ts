@@ -439,7 +439,7 @@ async function syncSchedule(
 ) {
   if (def.trigger.type !== "schedule") {
     await tx.delete(schedules).where(eq(schedules.workflowId, workflowId));
-    await retireAccessHeld(tx, [workflowId]);
+    await retireAccessHeld(tx, "workflow", [workflowId]);
     await stopWaiting(tx, workflowId);
     return;
   }
@@ -457,7 +457,7 @@ async function syncSchedule(
       .set({ ...own, ...times, enabled })
       .where(eq(schedules.workflowId, workflowId));
     // Its missed times are given up (`lastCheckedAt` from now): so is what told of them.
-    if ("lastCheckedAt" in times) await retireAccessHeld(tx, [workflowId]);
+    if ("lastCheckedAt" in times) await retireAccessHeld(tx, "workflow", [workflowId]);
     const owned = ownershipChanges(existing, own);
     if (Object.keys(owned).length)
       await recordAudit(tx, { ...calledBy(context), action: "trigger.workflowSchedule", resource: { type: "workflow", id: workflowId }, details: owned });
@@ -479,7 +479,7 @@ const setScheduleEnabled = memberProcedure.input(z.object({ id: z.string(), enab
     if (s.enabled === input.enabled) return;
     await checkWaiting(tx, input.id, { enabled: input.enabled });
     const resumed = input.enabled ? { nextFireAt: nextFireAfter(s.cron, s.timezone, now), lastCheckedAt: now } : {};
-    if (input.enabled) await retireAccessHeld(tx, [input.id]);
+    if (input.enabled) await retireAccessHeld(tx, "workflow", [input.id]);
     await tx
       .update(schedules)
       .set({ enabled: input.enabled, ...resumed })
@@ -508,7 +508,7 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
     if (active && active.n > 0) throw new ORPCError("CONFLICT", message("workflows.runGoing"));
     await tx.update(workflowsTable).set({ archivedAt: new Date() }).where(eq(workflowsTable.id, input.id));
     await tx.delete(schedules).where(eq(schedules.workflowId, input.id));
-    await retireAccessHeld(tx, [input.id]);
+    await retireAccessHeld(tx, "workflow", [input.id]);
     await tx.delete(widgets).where(eq(widgets.workflowId, input.id));
     // By id alone: who deleted it, someone who oversees another person's Private one included, never its name.
     await recordAudit(tx, {

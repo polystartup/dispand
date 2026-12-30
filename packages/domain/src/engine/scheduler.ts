@@ -702,17 +702,6 @@ export class Scheduler {
       return [];
     }
     const { at, next } = times;
-    // Held at a budget: checked again at its next time, as its work may cost nothing by then, or at the hold's end if
-    // sooner. It then fires once, for its latest time since `lastCheckedAt`, which stays.
-    const held = await triggerHold(tx, t, now);
-    if (held) {
-      await tx
-        .update(triggers)
-        .set({ nextFireAt: held.until < next ? held.until : next })
-        .where(eq(triggers.id, t.id));
-      spanEvent("scheduler.held", { "dispand.trigger.id": t.id });
-      return [];
-    }
     // Its owner, still here, may no longer open it or its agent: checked again soon, it then fires once, for its latest time.
     const lost = await accessHeld(tx, t);
     if (lost) {
@@ -726,6 +715,17 @@ export class Scheduler {
       return [];
     }
     await accessBack(tx, t, now);
+    // Held at a budget: checked again at its next time, as its work may cost nothing by then, or at the hold's end if
+    // sooner. It then fires once, for its latest time since `lastCheckedAt`, which stays.
+    const held = await triggerHold(tx, t, now);
+    if (held) {
+      await tx
+        .update(triggers)
+        .set({ nextFireAt: held.until < next ? held.until : next })
+        .where(eq(triggers.id, t.id));
+      spanEvent("scheduler.held", { "dispand.trigger.id": t.id });
+      return [];
+    }
     let runId: string | null = null;
     if (at) {
       try {

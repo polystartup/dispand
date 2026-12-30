@@ -811,9 +811,10 @@ test("access wait › a delivery to a trigger whose owner lost its agent waits, 
     payload: { notice: "accessHeld", source: { kind: "trigger", triggerId: trigger.id }, closed: { kind: "agent", id: s.agent.id }, ask: s.context.ownerId },
   });
   expect(await audited()).toEqual([["trigger.held", "accessLost"]]);
-  // Pat reads whom to ask, never the agent's name nor the trigger's while its agent is closed to them; and can't close it.
+  // Pat reads neither the agent's name nor the trigger's while its agent is closed to them, nor whose the agent is: a manager
+  // is whom they ask. And they can't close it.
   const [told] = await call(router.questions.notices, { status: "all" }, { context: pat });
-  expect(told).toMatchObject({ notice: { notice: "accessHeld", closed: "agent" }, access: { name: null, agent: null, ask: expect.any(String) } });
+  expect(told).toMatchObject({ notice: { notice: "accessHeld", closed: "agent" }, access: { name: null, agent: null, ask: null } });
   expect(JSON.stringify(told!.notice)).not.toContain(s.agent.id);
   // Pat's alone: no manager is told.
   expect((await call(router.questions.notices, { status: "all" }, { context: s.context })).filter((n) => n.notice.notice === "accessHeld")).toEqual([]);

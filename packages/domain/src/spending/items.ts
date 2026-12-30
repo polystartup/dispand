@@ -244,10 +244,15 @@ const opensRun = (db: Db | Tx, userId: string | Column) =>
     limitsOpenTo(db, userId, questions.runId),
   );
 /** An export's or an import's notice (`toldEach`): one for each member, theirs alone to read and to close. */
-/** An access item while its trigger or its workflow's schedule is there and on: one deleted or turned off, which waits for nothing, leaves it closed to everyone. */
+/**
+ * An access item while its trigger or its workflow's schedule is there, on and still its addressee's: one deleted, turned off (which
+ * waits for nothing) or handed to someone else leaves it closed to everyone, so it tells nothing of what they no longer have.
+ */
 const sourceThere = sql`(${questions.payload}->>'notice' is distinct from 'accessHeld'
-  or exists (select 1 from ${triggers} where ${triggers.id} = ${questions.payload}->'source'->>'triggerId' and ${triggers.enabled})
-  or exists (select 1 from ${schedules} where ${schedules.workflowId} = ${questions.payload}->'source'->>'workflowId' and ${schedules.enabled}))`;
+  or exists (select 1 from ${triggers} where ${triggers.id} = ${questions.payload}->'source'->>'triggerId' and ${triggers.enabled}
+    and ${triggers.ownerId} = ${questions.addresseeId})
+  or exists (select 1 from ${schedules} where ${schedules.workflowId} = ${questions.payload}->'source'->>'workflowId' and ${schedules.enabled}
+    and ${schedules.ownerId} = ${questions.addresseeId}))`;
 /** A notice its addressee alone reads: an export's or an import's, each member's own, and an access item, the person's whose work waits. */
 const toOne = sql`${questions.payload}->>'notice' in ('exported', 'imported', 'accessHeld')`;
 
@@ -634,9 +639,12 @@ export async function openAccessHeld(tx: Tx, workspaceId: string, addressee: str
   return true;
 }
 
-/** Takes away a schedule's item that waits for nothing any more, its schedule removed with what it missed: never shown again, even to a new schedule. */
-export async function retireAccessHeld(tx: Tx, workflowIds: string[]): Promise<void> {
-  if (workflowIds.length === 0) return;
+/**
+ * Takes away the items of triggers or workflow schedules that wait for nothing any more: a trigger turned off, which refuses what
+ * waited, or a schedule removed, reset or resumed, which gives up what it missed. Never shown again, even once it is back.
+ */
+export async function retireAccessHeld(tx: Tx, kind: "trigger" | "workflow", ids: string[]): Promise<void> {
+  if (ids.length === 0) return;
   const gone = await tx
     .delete(questions)
     .where(
@@ -644,7 +652,8 @@ export async function retireAccessHeld(tx: Tx, workflowIds: string[]): Promise<v
         eq(questions.kind, "notice"),
         eq(questions.status, "pending"),
         sql`${questions.payload}->>'notice' = 'accessHeld'`,
-        inArray(sql`${questions.payload}->'source'->>'workflowId'`, workflowIds),
+        sql`${questions.payload}->'source'->>'kind' = ${kind}`,
+        inArray(sql`${questions.payload}->'source'->>${kind === "trigger" ? "triggerId" : "workflowId"}`, ids),
       ),
     )
     .returning({ spendingId: questions.spendingId, addresseeId: questions.addresseeId, payload: questions.payload });
@@ -652,13 +661,14 @@ export async function retireAccessHeld(tx: Tx, workflowIds: string[]): Promise<v
   for (const q of gone) {
     const [row] = await tx.select({ workspaceId: spending.workspaceId }).from(spending).where(eq(spending.id, q.spendingId!));
     const source = (q.payload as AccessHeldPayload).source;
-    if (row && source.kind === "workflow")
+    const resource = source.kind === "trigger" ? { type: "trigger" as const, id: source.triggerId } : { type: "workflow" as const, id: source.workflowId };
+    if (row)
       await recordAudit(tx, {
         workspaceId: row.workspaceId,
         ownerId: q.addresseeId,
         actor: { type: "scheduler" },
         action: "trigger.released",
-        resource: { type: "workflow", id: source.workflowId },
+        resource,
         details: { reason: "accessLost" },
       });
   }
