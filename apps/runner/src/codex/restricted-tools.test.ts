@@ -14,6 +14,7 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, afterEach, expect, test } from "vitest";
 import { atLeast } from "@dispand/runner-protocol";
+import { connectTools, type SessionTools } from "../sandbox/tools.ts";
 import { type CodexSessionStart, ITEM_TOOLS, startCodexSession, SUBAGENT_CALLS } from "./session.ts";
 import { RESTRICTED_MIN_CODEX } from "./version.ts";
 
@@ -93,7 +94,7 @@ type Tool = { type: string; name?: string; tools?: Tool[] };
 const names = (tools: Tool[]): string[] => tools.flatMap((t) => (t.tools ? names(t.tools) : [t.name ?? t.type]));
 
 /** A session on the real Codex whose model runs `probe`, then ends: the requests Codex made. */
-async function requests(probe: string, restricted: boolean, signedIn: boolean) {
+async function requests(probe: string, restricted: boolean, signedIn: boolean, sessionTools?: SessionTools) {
   const dir = await realpath(await mkdtemp(join(tmpdir(), "codex-restricted-")));
   made.push(dir);
   const cwd = join(dir, "work");
@@ -157,6 +158,7 @@ async function requests(probe: string, restricted: boolean, signedIn: boolean) {
       env: { ...process.env, CODEX_HOME: home },
       secrets: [],
       jobServer: "job",
+      ...(sessionTools ? { sessionTools } : {}),
       mcp: { servers: { job: { command: process.execPath, args: [resolve("src/fixtures/echo-mcp.ts")], default_tools_approval_mode: "prompt" } }, env: {} },
     });
     await session.done;
@@ -199,6 +201,25 @@ test.skipIf(!codexPath).each(ACCOUNTS)("an ordinary session on the real Codex, %
   expect(all).toEqual(expect.arrayContaining(["exec_command", "apply_patch", "mcp__job__echo"]));
   expect(all.includes("image_gen__imagegen")).toBe(signedIn);
 });
+
+test.skipIf(!codexPath).each(ACCOUNTS)(
+  "an ordinary session in a worker on the real Codex, %s, whose helpers get its tools, offers only tools known to stay inside it",
+  async (_, signedIn) => {
+    const sessionTools = await connectTools(
+      { tools: { type: "stdio", command: process.execPath, args: [resolve("src/fixtures/echo-mcp.ts")] } },
+      async () => fetch,
+    );
+    try {
+      const { offered, all } = await requests(LIST, false, signedIn, sessionTools);
+      expect([...offered, ...all].filter((name) => !INSIDE.includes(name) && name !== "tools__echo")).toEqual([]);
+      // Codex's second helpers (`HELPER_TOOLS`), and the session's own tools.
+      expect(offered).toContain("followup_task");
+      expect(all).toContain("tools__echo");
+    } finally {
+      await sessionTools.close();
+    }
+  },
+);
 
 test.skipIf(!codexPath).each(ACCOUNTS)(
   "a restricted session on the real Codex, %s, offers only the Job's tools, and apply_patch reaches no file",

@@ -226,8 +226,8 @@ export type CodexState = {
   heldTurn: string | undefined;
   /** The text of the turn's last agent message: its result. */
   lastText: string;
-  /** The session thread's tool calls still waiting for their answer: its turn's end drops them all. */
-  toolCalls: Set<RequestId>;
+  /** Tool calls still waiting for their answer, by thread (the session's or a subagent's): its turn's end drops them. */
+  toolCalls: Map<RequestId, string>;
 };
 
 /** A session's state before Codex starts. */
@@ -245,7 +245,7 @@ function initialState(): CodexState {
     others: new Map(),
     heldTurn: undefined,
     lastText: "",
-    toolCalls: new Set(),
+    toolCalls: new Map(),
   };
 }
 
@@ -453,9 +453,9 @@ function codexRequests(ctx: RequestContext) {
   return async function onServerRequest(r: ServerRequest): Promise<unknown> {
     const withdrawn = new AbortController();
     requestAborts.set(r.id, withdrawn);
-    // A subagent's calls are answered at once: only the session's own thread waits for a person.
-    const waits = r.method === "item/tool/call" && r.params.threadId === state.threadId;
-    if (waits) state.toolCalls.add(r.id);
+    // Any thread's call to the session's tools may wait for a person, a subagent's too (`HELPER_TOOLS`).
+    const waits = r.method === "item/tool/call";
+    if (waits) state.toolCalls.set(r.id, r.params.threadId);
     // Not awaited: the call is handled at once, with the turn it came in, whatever arrives meanwhile.
     const pause = waits && state.rpc ? paused(state.rpc, r.params.threadId) : undefined;
     try {
@@ -605,9 +605,9 @@ async function handleRequest(
     }
     case "item/tool/call": {
       const p = r.params;
-      // A sandboxed session's tool: asked about as an MCP call, run by the supervisor only once allowed.
+      // A sandboxed session's tool, its helpers' calls too: asked about as an MCP call, run by the supervisor only once allowed.
       const own = deps.sessionTools;
-      if (own && p.namespace !== null && p.threadId === state.threadId && own.has(p.namespace, p.tool) && (!restricted || p.namespace === deps.jobServer)) {
+      if (own && p.namespace !== null && own.has(p.namespace, p.tool) && (!restricted || p.namespace === deps.jobServer)) {
         const input = isObject(p.arguments) ? p.arguments : {};
         const decision = await tools.decide({ name: `mcp__${p.namespace}__${p.tool}`, server: p.namespace, input }, ask, signal);
         // In the decision's own words: the owner's refusal, a disabled action, or grants waiting for a reconnect.
@@ -742,7 +742,7 @@ function codexNotifications(ctx: {
     } else if (n.method === "turn/completed") {
       // Codex drops the tool calls its thread's turn ends without answering, whatever turn a call came in (a code-mode
       // script can outlive its turn), and says nothing of them: their questions are withdrawn.
-      if (n.params.threadId === state.threadId) for (const id of state.toolCalls) requestAborts.get(id)?.abort();
+      for (const [id, threadId] of state.toolCalls) if (threadId === n.params.threadId) requestAborts.get(id)?.abort();
       // Before the turn's end: a cut response is reported with the turn.
       usage.ended(n.params.threadId, n.params.turn.status);
       if (n.params.threadId === state.threadId) turnCompleted(n.params.turn);
@@ -831,6 +831,7 @@ export function codexThreadOptions(ctx: {
         bypass,
         restricted,
         ...(start.steered ? { steered: true } : {}),
+        ...(deps.sessionTools ? { helperTools: true } : {}),
         mcpServers,
       }),
       ...(start.effort ? { model_reasoning_effort: start.effort } : {}),
