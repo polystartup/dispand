@@ -2199,6 +2199,13 @@
       "when": 1798585729477,
       "tag": "0377_native_manifest_review",
       "breakpoints": true
+    },
+    {
+      "idx": 314,
+      "version": "7",
+      "when": 1798596641843,
+      "tag": "0378_oauth_grant",
+      "breakpoints": true
     }
   ]
 }

@@ -683,7 +683,7 @@ const WRITERS: Record<string, string[] | string> = {
 const MIGRATIONS = [
   "0186_one_stem_per_workspace",
   // `oauth_grant` alone: a sign-in that may hold tokens is read again at start-up (`markOAuthGrants`).
-  "0381_oauth_grant",
+  "0378_oauth_grant",
 ];
 
 test("every writer of what allows a person's private account is listed, with the paths that go through it", () => {
