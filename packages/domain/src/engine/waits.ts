@@ -228,17 +228,16 @@ const PULL_HEAD = "[Dispand, not the person] You called wait_for_pull_request, w
  */
 const PULL_AWAITED = { checks: "its checks finished", review: "anyone reviewed or commented on it", merged: "it merged or closed" } as const;
 // A wait still open at its deadline: the pull request was open at its last look (closed, it would have ended).
-const PULL_TIMED_OUT = {
-  checks: (pr: string) => `before the checks on ${pr} finished.`,
-  review: (pr: string) => `with ${pr} still open, and no review or comment on it since you waited.`,
-  merged: (pr: string) => `with ${pr} still open: it didn't merge.`,
-} as const;
+function pullTimedOut(until: Condition["until"], pr: string): string {
+  if (until === "review") return `with ${pr} still open, and no review or comment on it since you waited.`;
+  if (until === "merged") return `with ${pr} still open: it didn't merge.`;
+  return `before the checks on ${pr} finished.`;
+}
 
 function pullOverText(wait: Condition, state: "met" | "timedOut" | "unmet"): string {
   const pr = `pull request #${wait.pullRequest} of ${wait.repository}`;
   const seen = wait.seen;
-  if (state === "timedOut")
-    return `${PULL_HEAD} Its deadline passed (${wait.dueAt.toISOString()}) ${PULL_TIMED_OUT[wait.until ?? "checks"](pr)} Decide what to do next.`;
+  if (state === "timedOut") return `${PULL_HEAD} Its deadline passed (${wait.dueAt.toISOString()}) ${pullTimedOut(wait.until, pr)} Decide what to do next.`;
   if (seen?.state === "refused") return `${PULL_HEAD} It can't be met: ${seen.error} Decide what to do next.`;
   if (seen?.state === "closed" && wait.until === "merged")
     return `${PULL_HEAD} The ${pr} was ${closedWords(seen)}. ${seen.merged ? "Go on with your work." : "Decide what to do next."}`;

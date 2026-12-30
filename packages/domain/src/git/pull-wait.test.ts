@@ -13,6 +13,7 @@ import { InstalledTools } from "../tools/executor.ts";
 import type { ToolConnector } from "../tools/mcp.ts";
 import { GITHUB } from "./publish.ts";
 import { PULL_REFUSALS, pullWaitCall, waitForPullRequest } from "./pull-wait.ts";
+import { SAID_MAX, saidText } from "./pull-words.ts";
 
 const GITHUB_API = GITHUB.api;
 const sha = "a".repeat(40);
@@ -252,6 +253,43 @@ test("a review wait is met by what others said after it was made, told as data w
   ]);
   expect(told).not.toContain("Pushed a fix.");
   expect(told).not.toContain("from before");
+});
+
+test("read anonymously, a review wait counts every account; GitHub not answering is looked at again; past its deadline, it says the pull request is still open", async () => {
+  const at = (ms: number) => new Date(Date.now() + ms).toISOString();
+  let talk: Answer = [503, {}];
+  const s = await setup(() => ({
+    [`${R}/pulls/7/reviews`]: [200, [{ user: null, state: "PENDING", body: null, submitted_at: null }]],
+    [`${R}/pulls/7/comments`]: [200, []],
+    [`${R}/issues/7/comments`]: talk,
+  }));
+  await s.waiting("review");
+  await s.engine.lookPullRequests(new Date(Date.now() + 2 * 60_000));
+  expect((await s.waitsOf())[0]).toMatchObject({ state: "waiting", seen: { state: "waiting" } });
+  // Not opened: no token, so GitHub isn't asked whose account the tool is.
+  expect(s.github.asked).not.toContain("/user");
+  talk = [200, [{ user: null, body: null, created_at: at(60_000) }]];
+  await s.engine.lookPullRequests(new Date(Date.now() + 30 * 60_000));
+  await s.engine.idle();
+  expect((await s.waitsOf())[0]).toMatchObject({ state: "met", seen: { state: "reviewed", said: [{ by: "ghost", role: "none", kind: "comment", text: "" }] } });
+  expect(await s.told()).toContain("New on pull request #7 of acme/shop since you waited: 1 review or comment.");
+  const late = await setup(() => ({ [`${R}/pulls/7/reviews`]: [200, []], [`${R}/pulls/7/comments`]: [200, []], [`${R}/issues/7/comments`]: [200, []] }));
+  await late.waiting("review");
+  await late.engine.settleWaits(new Date(Date.now() + 8 * 24 * 3600_000));
+  await late.engine.idle();
+  expect(await late.told()).toMatch(
+    /with pull request #7 of acme\/shop still open, and no review or comment on it since you waited\. Decide what to do next\.$/,
+  );
+});
+
+test("what reviewers said: at most 20 told, and the rest left on GitHub", () => {
+  const one = { by: "bob", role: "member" as const, kind: "approved" as const, text: "Fine." };
+  expect(
+    saidText(
+      Array.from({ length: SAID_MAX }, () => one),
+      "pull request #7 of acme/shop",
+    ),
+  ).toContain("since you waited: 20 reviews or comments, the first 20 (read the rest on GitHub).");
 });
 
 test("a merged wait reads only the pull request, and is told its merge commit, or that it closed without merging", async () => {
