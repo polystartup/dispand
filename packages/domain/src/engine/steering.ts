@@ -2,7 +2,7 @@ import { STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
 import { and, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { runners, runs, stepRuns } from "../db/schema.ts";
+import { agents, runners, runs, stepRuns } from "../db/schema.ts";
 import { emitLog, meter, spanEvent } from "../telemetry/index.ts";
 import { CLOUD_SOURCE, type Harness, isCloud } from "./harness.ts";
 import type { StepRow } from "./views.ts";
@@ -48,18 +48,36 @@ export async function isSteered(db: Db | Tx, runId: string): Promise<boolean> {
 /**
  * Marks the Job steered, in the transaction that records the outside text it receives: once, with
  * its Audit row (ids and kinds only), its metric and a span event. Later text finds it marked.
+ * `byConsult`: only a consulted agent's words reached it (`Consulting.deliverConsult`), which its agent's
+ * `keepsOwnSettings` may let its tools follow their own settings after (`toolsAskAlways`). Any other text
+ * received later clears that, with a row of its own.
  */
-export async function markSteered(tx: Tx, runId: string, kind: SteerKind, from: { questionId?: string; consultedJobId?: string } = {}): Promise<void> {
+export async function markSteered(
+  tx: Tx,
+  runId: string,
+  kind: SteerKind,
+  from: { questionId?: string; consultedJobId?: string } = {},
+  byConsult = false,
+): Promise<void> {
   const [marked] = await tx
     .update(runs)
-    .set({ steeredAt: new Date() })
+    .set({ steeredAt: new Date(), steeredByConsult: byConsult })
     .where(and(eq(runs.id, runId), isNull(runs.steeredAt)))
     .returning({ ownerId: runs.ownerId, agentId: runs.agentId });
-  if (!marked) return;
+  const [widened] =
+    marked || byConsult
+      ? []
+      : await tx
+          .update(runs)
+          .set({ steeredByConsult: false })
+          .where(and(eq(runs.id, runId), eq(runs.steeredByConsult, true)))
+          .returning({ ownerId: runs.ownerId, agentId: runs.agentId });
+  const done = marked ?? widened;
+  if (!done) return;
   await recordAudit(tx, {
-    ownerId: marked.ownerId,
+    ownerId: done.ownerId,
     actor: { type: "job", runId },
-    agentId: marked.agentId,
+    agentId: done.agentId,
     jobId: runId,
     action: "job.steered",
     resource: { type: "job", id: runId },
@@ -68,6 +86,18 @@ export async function markSteered(tx: Tx, runId: string, kind: SteerKind, from: 
   counts.counter("dispand.jobs.steered").add(1, { "dispand.steer.kind": kind });
   spanEvent("engine.job.steered", { "dispand.job.id": runId, "dispand.steer.kind": kind });
   emitLog("engine", "info", "job steered", { "dispand.job.id": runId, "dispand.steer.kind": kind });
+}
+
+/**
+ * Whether the steered Job's tools ask before every action: steered, unless only consults steered it and its agent, as it
+ * is now and while it has `configure`, keeps its own settings then. Read at each use (`toolingOf`). What a steered Job
+ * changes through Dispand, whom it may consult and how its session starts read `steeredAt` alone.
+ */
+export async function toolsAskAlways(db: Db | Tx, run: { steeredAt?: Date | null; steeredByConsult?: boolean }, agentId: string): Promise<boolean> {
+  if (!run.steeredAt) return false;
+  if (!run.steeredByConsult) return true;
+  const [agent] = await db.select({ keeps: agents.keepsOwnSettings, bundles: agents.bundles }).from(agents).where(eq(agents.id, agentId));
+  return !(agent?.keeps && agent.bundles.includes("configure"));
 }
 
 /** Whether `runnerId` takes a steered start: its protocol, as it last said, knows them (`STEERED_START_PROTOCOL`). */

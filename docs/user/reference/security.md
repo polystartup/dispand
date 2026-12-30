@@ -74,7 +74,7 @@ A page that an agent builds runs only after a person approves that version, and 
 
 Anything an agent reads that someone else wrote (a mail, a table row, a tool result, a skill's files) can try to steer it. Dispand puts such text into a prompt as data, in a block it can't close, but no model is bound by that. Assume the author of a text can influence any Job that reads it. What contains the damage is the list above: what the agent was given, and the actions that ask.
 
-Some outside text makes a Job **steered**: a community skill, results from the skill directory or a marketplace, or an answer from a consulted agent with fewer rights than its own. A steered Job's tools ask before every action, and nothing is remembered. Mail, table rows and other tool results don't make a Job steered: the limits above are what contain them. An entry that an agent wrote in memory isn't read by agents that configure the workspace until a person accepts it.
+Some outside text makes a Job **steered**: a community skill, results from the skill directory or a marketplace, or an answer from a consulted agent with fewer rights than its own. A steered Job's tools ask before every action, and nothing is remembered. A person can let an agent that changes the workspace keep its tools' own settings after a consult only; its changes through Dispand still wait for approval. Mail, table rows and other tool results don't make a Job steered: the limits above are what contain them. An entry that an agent wrote in memory isn't read by agents that configure the workspace until a person accepts it.
 
 Two settings add care for sensitive work:
 

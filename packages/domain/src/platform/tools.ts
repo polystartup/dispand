@@ -1891,6 +1891,8 @@ export const NOT_TOOLS: string[] = [
   "agents.removeCliRule",
   // What lets a call run with nobody asked: a person sets it on the agent's page, never a Job, whoever approved it.
   "agents.setToolLimits",
+  // Whether a consult's steering leaves its tools their own settings: a person sets it on the agent's page, never a Job.
+  "agents.setConsultSteering",
   // Native plugins run whole in a conversation: a manager grants them, never a Job.
   "agents.setNativePlugins",
   "agents.nativePlugins",

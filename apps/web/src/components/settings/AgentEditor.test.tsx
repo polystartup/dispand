@@ -446,3 +446,17 @@ test("an agent's accounts: each shared one by name, and the private one as that 
   }
   expect(within(list).queryByText("Gmail (private)")).toBeNull();
 });
+
+test("what an agent does after a consult is offered only for one that changes the workspace, as saved, and each choice saves at once", async () => {
+  const user = mount({ ...agent, builtIn: undefined, keepsOwnSettings: false });
+  const group = await screen.findByRole("group", { name: "After consulting an agent that can't change the workspace" });
+  const keepAsking = within(group).getByRole<HTMLInputElement>("radio", { name: "Keep asking" });
+  expect(keepAsking.checked).toBe(true);
+  fake.agents.setConsultSteering.mockResolvedValue({ ok: true });
+  await user.click(within(group).getByRole("radio", { name: "Keep its own settings" }));
+  expect(fake.agents.setConsultSteering.mock.calls[0]![0]).toEqual({ agentId: "agent_1", keepsOwnSettings: true });
+  cleanup();
+  mount({ ...agent, builtIn: undefined, bundles: ["data"], keepsOwnSettings: false } as unknown as Agent);
+  expect(await screen.findByLabelText("Name")).toBeTruthy();
+  expect(screen.queryByRole("group", { name: "After consulting an agent that can't change the workspace" })).toBeNull();
+});

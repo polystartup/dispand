@@ -250,6 +250,12 @@ test("in each kind, an id that names nothing, a value over its limit and a key t
   }
 });
 
+test("an agent's keeping its own settings after a consult steers it never travels: a file that says so is refused, so a loaded agent keeps asking", async () => {
+  expect(await forged("agents", "ag1", (r) => (r.keepsOwnSettings = true))).toEqual([
+    { key: "archive.unknownKey", values: { record: "ag1", key: "keepsOwnSettings" } },
+  ]);
+});
+
 test("an unknown key is refused at any depth, and an id of another kind isn't one", async () => {
   expect(await forged("workflows", "w1", (r) => put(r, "def.steps.4.inputs.0.rowId", "r1"))).toEqual([
     { key: "archive.unknownKey", values: { record: "w1", key: "rowId" } },

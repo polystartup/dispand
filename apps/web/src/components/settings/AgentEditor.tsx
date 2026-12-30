@@ -29,6 +29,7 @@ import { CliRules } from "./CliRules.tsx";
 import { NativePlugins } from "./NativePlugins.tsx";
 import { CanWait } from "./CanWait.tsx";
 import { PushDefaultBranch } from "./PushDefaultBranch.tsx";
+import { ConsultSteering } from "./ConsultSteering.tsx";
 import { type Access, AccessChoice, AgentAccess } from "./AgentAccess.tsx";
 import { AgentSpending } from "./AgentSpending.tsx";
 import { JobRights, type Rights } from "./JobRights.tsx";
@@ -710,6 +711,8 @@ function SavedAgentSettings({ agent }: { agent: Agent }) {
   return (
     <>
       <CanWait agentId={agent.id} canWait={agent.canWait} />
+      {/* As saved: only an agent that changes the workspace is steered by a consult. */}
+      {agent.bundles.includes("configure") && <ConsultSteering agentId={agent.id} keepsOwnSettings={agent.keepsOwnSettings} />}
       <NativePlugins agentId={agent.id} />
       <AgentCliRules agentId={agent.id} />
     </>

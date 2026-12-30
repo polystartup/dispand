@@ -24,6 +24,7 @@ export const agentRow = (given: Partial<Outputs["agents"]["list"][number]> = {})
   preferAgents: false,
   canWait: true,
   pushDefaultBranch: false,
+  keepsOwnSettings: false,
   ...given,
 });
 

@@ -52,7 +52,14 @@ export async function credentialOf(
   { toolId, mark, repository }: { toolId: string; mark: string; repository: string },
 ): Promise<string | { refused: string }> {
   const [run] = await app.db
-    .select({ id: runs.id, workspaceId: runs.workspaceId, snapshot: runs.snapshot, remembered: runs.remembered, steeredAt: runs.steeredAt })
+    .select({
+      id: runs.id,
+      workspaceId: runs.workspaceId,
+      snapshot: runs.snapshot,
+      remembered: runs.remembered,
+      steeredAt: runs.steeredAt,
+      steeredByConsult: runs.steeredByConsult,
+    })
     .from(runs)
     .where(and(eq(runs.id, job.runId), eq(runs.agentId, job.agentId), inArray(runs.status, ["running", "waiting"])));
   if (!run) return { refused: "This Job has ended." };

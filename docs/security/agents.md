@@ -371,7 +371,15 @@
   entry made so is still the Job's own: approving the write doesn't accept the entry for Jobs that
   configure. Its
   agent's tools (`toolingOf`): every action asks, whatever its saved permission or what the Job
-  remembered, and "always allow" isn't offered. Consults: `consultProblem` refuses every ask, and
+  remembered, and "always allow" isn't offered. One exception, for an agent with `configure` whose "Keep its own settings"
+  (`agents.keeps_own_settings`) a person chose on its page: while only consults' answers steered the Job
+  (`runs.steered_by_consult`, cleared by any other outside text, and passed on by an answer only when the answering Job was
+  itself steered by consults alone), its tools keep their saved permissions and limits (`toolsAskAlways`, reading the
+  agent's setting and `configure` at each use). Everything else above still holds for it: changes through Dispand need an
+  approved item, it consults nobody, nothing is remembered, and its runner sessions start steered. Only a person sets it
+  (`agents.setConsultSteering`: a member, a manager for an agent that names a Managers only table, never a Job, a
+  proposal or a page; never a tool); `agents.create` and `agents.update` don't take it, so no draft, template or import
+  carries it, and losing `configure` turns it off. Consults: `consultProblem` refuses every ask, and
   only at the ask, so the answer that steered it is never taken back. On a runner, steering text
   reaches only a session started steered, the strictest the runner has, so nothing granted before
   outlives the switch ([sessions.md](sessions.md)): every start of a steered Job's runner session is
