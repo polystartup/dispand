@@ -158,7 +158,11 @@ const HELD_LEFT_OUT: Record<string, (s: Setup) => unknown[]> = {
 const OTHERS: Record<string, string[]> = {
   "a plugin's install, its marketplaces, its servers and the notes on its updates: a table it makes or changes goes through that table's own procedure, and the notes leave out one the person who asked for them may not open":
     [...paths("plugins", "install addServer resetOverride approveNative setReleaseNotes"), ...paths("marketplaces", "add remove sync")],
-  "which private agents, triggers and pages others closed: ids, owners, and a page's kind and date": ["agents.closed", "triggers.closed", "pages.closed"],
+  "which private agents, triggers and pages others closed: ids, owners, an agent's and a page's date, and a page's kind": [
+    "agents.closed",
+    "triggers.closed",
+    "pages.closed",
+  ],
   "the Jobs still going their overseer can't open, a managers' record only to who manages: ids, status and cost": ["runs.closed"],
   "a table of its own that it makes, which every member opens": ["tables.create", "rows.importNew"],
   "an agent, with its tables by id alone": paths("agents", "list get toolAsk nativePlugins cliRules people assistant ensureAssistant chat draft opening"),

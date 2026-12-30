@@ -840,8 +840,8 @@ const list = memberProcedure.handler(async ({ context }) => {
 });
 
 /**
- * To who manages the workspace, the agents they can't open, other people's private ones: that each is there, and whose (`owner` null once they
- * may no longer open the workspace). What it costs is in `spending.month`, by its id; they may delete it. Never a Job's read.
+ * To who manages the workspace, the agents they can't open, other people's private ones: that each is there, whose (`owner` null once they
+ * may no longer open the workspace) and when it was made, so one person's several are told apart. What it costs is in `spending.month`, by its id; they may delete it. Never a Job's read.
  */
 const closed = permittedTo("oversee")
   .use(notJob)
@@ -862,9 +862,9 @@ const closed = permittedTo("oversee")
             ),
           )
       : [];
-    return rows.map(({ id, ownerId }) => {
+    return rows.map(({ id, ownerId, createdAt }) => {
       const owner = owners.find((o) => o.id === ownerId);
-      return { id, owner: owner ? { name: owner.name } : null };
+      return { id, owner: owner ? { name: owner.name } : null, createdAt };
     });
   });
 

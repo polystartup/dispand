@@ -120,7 +120,13 @@ export const agentNameFor = (reader: TriggerReader) =>
 /** The workspace's agents that aren't open to everyone, each with its owner and whether `reader` may open it. */
 export const privateAgents = ({ db, ...reader }: TriggerReader, workspaceId: string) =>
   db
-    .select({ id: agents.id, name: agents.name, ownerId: agents.ownerId, open: sql<boolean>`(${openAgent({ db, ...reader })}) is true` })
+    .select({
+      id: agents.id,
+      name: agents.name,
+      ownerId: agents.ownerId,
+      createdAt: agents.createdAt,
+      open: sql<boolean>`(${openAgent({ db, ...reader })}) is true`,
+    })
     .from(agents)
     .where(and(eq(agents.workspaceId, workspaceId), restricted("agent")))
     .orderBy(agents.createdAt, agents.id);

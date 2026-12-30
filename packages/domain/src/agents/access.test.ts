@@ -524,7 +524,7 @@ test("agent access › once its owner left, a private agent runs nothing and sta
   s.time.add(10 * MINUTE);
   await s.scheduler.tick();
   expect(await s.jobsOf(schedule.id)).toEqual([]);
-  expect(await call(router.agents.closed, undefined, { context: s.mia })).toEqual([{ id: s.made.id, owner: null }]);
+  expect(await call(router.agents.closed, undefined, { context: s.mia })).toEqual([{ id: s.made.id, owner: null, createdAt: expect.any(Date) }]);
   await s.db.insert(workspaceMembers).values({ workspaceId, userId: "pat", role: "member" });
   s.time.add(10 * MINUTE);
   await s.scheduler.tick();
