@@ -122,7 +122,7 @@ const REFUSED: Record<string, (s: Setup) => unknown[]> = {
   "triggers.workList": (s) => [{ id: s.trigger }],
   "triggers.takeAgain": (s) => [{ id: s.trigger, rowId: "row_x" }],
   "triggers.listCount": (s) => [{ tableId: s.table }],
-  "triggers.allowAccount": (s) => [{ id: s.ownTrigger, accounts: [] }],
+  "triggers.allowAccount": (s) => [{ id: s.ownTrigger, accounts: [], access: "workspace" }],
   "agents.privateCopy": (s) => [{ id: s.agent, name: "x" }],
   "agents.duplicate": (s) => [{ id: s.agent, name: "x" }],
 };

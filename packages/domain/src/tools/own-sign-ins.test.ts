@@ -283,7 +283,7 @@ async function triggerOf(owner: Ctx, pat: Ctx, id: string, accounts: AccountShow
   return {
     opened: async () => openedTo(owner.db, (await owner.db.select().from(triggers).where(eq(triggers.id, trigger.id)))[0]!, id),
     without: async () => (await call(router.triggers.get, { id: trigger.id }, { context: pat })).withoutAccount,
-    allow: (accounts: AccountShown[]) => call(router.triggers.allowAccount, { id: trigger.id, accounts }, { context: pat }),
+    allow: (accounts: AccountShown[]) => call(router.triggers.allowAccount, { id: trigger.id, accounts, access: "private" }, { context: pat }),
     shown: () => connectedOn(owner.db, "pat", [id]),
   };
 }

@@ -111,9 +111,10 @@ export async function privateMail(holds: ("mail" | "shared")[] = ["mail", "share
     call(router.triggers.create, { agentId: agent.id, name: "Morning", instructions: "Work.", config, ...(await sent(by, extra)) }, { context: by });
   const update = async (by: Context, id: string, change: Opens & Record<string, unknown>) =>
     call(router.triggers.update, { id, ...(await sent(by, change)) }, { context: by });
-  const allowAccount = async (by: Context, id: string, accounts?: (string | AccountShown)[]) =>
-    call(router.triggers.allowAccount, { id, accounts: await sentAs(by, accounts) }, { context: by });
   const row = async (id: string) => (await db.select().from(triggers).where(eq(triggers.id, id)))[0]!;
+  /** As the page sends it: for the access it shows, as saved unless given. */
+  const allowAccount = async (by: Context, id: string, accounts?: (string | AccountShown)[], access?: "private" | "workspace") =>
+    call(router.triggers.allowAccount, { id, accounts: await sentAs(by, accounts), access: access ?? (await row(id)).access }, { context: by });
 
   const mailbox: { id: string }[] = [];
   /** The tool and trigger of each poll's call, what happens while it is under way, and what it answers in place of `mailbox`. */

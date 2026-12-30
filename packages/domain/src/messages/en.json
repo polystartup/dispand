@@ -658,6 +658,7 @@
     "notEnded": "This row's Job hasn't failed or stopped: there is nothing to take again.",
     "notHeld": "This trigger is no longer on hold: nothing was dropped.",
     "heldByPerson": "A person put this trigger on hold: propose this change, for a person to approve.",
+    "accessChanged": "Who can open this trigger changed since you loaded it: look at it again, then allow it.",
     "moved": "This trigger changed since this change was proposed: read it again, then propose the change again.",
     "moreWaiting": "More arrived since you looked, so nothing was changed: check how many wait now, then choose again.",
     "droppedOnHold": "it was dropped while its trigger was on hold",
