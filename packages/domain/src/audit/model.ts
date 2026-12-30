@@ -421,7 +421,7 @@ export const AuditDetails = z
     schedules: n,
     deletedAgents: n,
     deletedTriggers: n,
-    /** Private ones it left closed and stopped, as they were: the remover doesn't oversee private items, or may not delete them. */
+    /** What stayed the person's, by kind; of those, the private ones a remover without Oversee couldn't touch (the rest name a table only managers open). */
     leftAgents: n,
     leftTriggers: n,
     leftSchedules: n,
