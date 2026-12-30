@@ -334,7 +334,7 @@ async function hiddenFrom(db: Db | Tx, caller: Parameters<typeof hiddenTables>[1
 }
 
 /** What a page the reader may not open is called in a record that outlives their check. */
-export const PRIVATE_PAGE = "Private page";
+export const PRIVATE_PAGE = "A restricted page";
 
 /** The shared check's caller for a table caller: a Job by its run, an agent by its person, if any. */
 const pageCaller = (db: Db | Tx, caller: Parameters<typeof hiddenTables>[1]): Caller =>
@@ -363,7 +363,7 @@ export async function requestsFor(db: Db, caller: Parameters<typeof hiddenTables
         requesterId: pageRequests.requesterId,
         requesterName: requester.name,
         pageId: pageRequests.pageId,
-        // Named only while they may open it: one made Private since is `PRIVATE_PAGE`.
+        // Named only while they may open it: one closed to them since is `PRIVATE_PAGE`.
         pageTitle: sql<string>`case when ${accessible("page", pageCaller(db, caller), "view")} then ${pages.title} else ${PRIVATE_PAGE} end`,
         // The team it asks the caller among, by its name now; and who settled it, when someone else of it did.
         teamName: teams.name,

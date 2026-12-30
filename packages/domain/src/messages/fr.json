@@ -29,7 +29,10 @@
     "readying": "{{workspace}} se prépare à être déplacé. Les nouveaux Jobs attendent, ceux en cours continuent.",
     "atWork": "{{workspace}} travaille encore. Attendez la fin du travail en cours, ou arrêtez-le.",
     "exportedNotice": "{{workspace}} a été exporté le {{date}} pour être déplacé. Cette copie est en lecture seule.",
-    "handOverRecipient": "Choisissez une personne qui garde un rôle autre que Lecture seule dans chaque espace de travail concerné."
+    "handOverRecipient": "Choisissez une personne qui garde un rôle autre que Lecture seule dans chaque espace de travail concerné.",
+    "teamInLists": "Cette équipe figure dans qui a accès à {{items}}. Retirez-la d’abord de ces listes.",
+    "teamInListsAndHidden": "Cette équipe figure dans qui a accès à {{items}}, et à quelque chose de {{owners}} que vous ne pouvez pas ouvrir. Retirez-la d’abord de ces listes.",
+    "teamInHiddenLists": "Cette équipe figure dans qui a accès à quelque chose de {{owners}} que vous ne pouvez pas ouvrir : demandez-leur de l’en retirer."
   },
   "organization": {
     "refused": "Cette organisation ne peut pas être utilisée pour le moment.",
@@ -1456,6 +1459,9 @@
   "access": {
     "notFound": "Cet élément n'existe pas.",
     "fixed": "Qui a accès à cet élément ne peut pas encore être changé ici.",
-    "notManager": "Seule une personne qui gère l'accès à cet élément peut le changer."
+    "notManager": "Seule une personne qui gère l'accès à cet élément peut le changer.",
+    "namedTwice": "Une liste nomme chaque personne ou équipe une seule fois.",
+    "notOfWorkspace": "Une liste ne nomme que des personnes et des équipes de l’espace de travail.",
+    "readOnlyViews": "Une personne en lecture seule peut seulement consulter."
   }
 }

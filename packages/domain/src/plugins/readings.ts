@@ -1,3 +1,4 @@
+import { accessible } from "../access/check.ts";
 import { everyone } from "../access/kinds.ts";
 import { and, count, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
@@ -5,6 +6,7 @@ import type { Db, Tx } from "../db/client.ts";
 import {
   agents,
   audit,
+  pages,
   pluginReadings,
   plugins,
   proposals,
@@ -214,8 +216,8 @@ async function privateNow(db: Db, readings: (typeof pluginReadings.$inferSelect)
 
 /**
  * What Stem found for each plugin's newer version on offer (`availableSha`), for a manager's row and update sheet: its
- * reading, the uses of what changed, and whose fixes wait. A page is named only to its owner: someone else's widget page
- * is out of a manager's reach. Names, kinds and counts.
+ * reading, the uses of what changed, and whose fixes wait. A page is named only to whoever may open it (`accessible`).
+ * Names, kinds and counts.
  */
 export async function notesFound(db: Db, pluginIds: string[], readerId: string) {
   const found = new Map<
@@ -244,6 +246,18 @@ export async function notesFound(db: Db, pluginIds: string[], readerId: string) 
     db,
     rows.map((r) => r.reading),
   );
+  const pageIds = [...new Set(rows.flatMap((r) => r.reading.facts.uses.filter((u) => u.use.kind === "page").map((u) => u.use.id)))];
+  // Named by its title now: one it had while closed to the reader stays unsaid.
+  const openPages = new Map(
+    pageIds.length
+      ? (
+          await db
+            .select({ id: pages.id, title: pages.title })
+            .from(pages)
+            .where(and(inArray(pages.id, pageIds), accessible("page", { db, ownerId: readerId }, "view")))
+        ).map((p) => [p.id, p.title])
+      : [],
+  );
   const names = new Map(
     (ids.size
       ? await db
@@ -266,10 +280,14 @@ export async function notesFound(db: Db, pluginIds: string[], readerId: string) 
       status: reading.status,
       reason: reading.reason,
       uses: reading.facts.uses
-        .filter((u) => u.use.kind !== "page" || u.use.ownerId === readerId)
+        .filter((u) => u.use.kind !== "page" || openPages.has(u.use.id))
         .filter((u) => !closed.has(u.use.id))
         .filter((u) => !seen.has(`${u.use.kind}:${u.use.id}`) && seen.add(`${u.use.kind}:${u.use.id}`))
-        .map((u) => ({ kind: u.use.kind, name: u.use.name, owner: u.use.ownerId ? (names.get(u.use.ownerId) ?? null) : null })),
+        .map((u) => ({
+          kind: u.use.kind,
+          name: u.use.kind === "page" ? openPages.get(u.use.id)! : u.use.name,
+          owner: u.use.ownerId ? (names.get(u.use.ownerId) ?? null) : null,
+        })),
       people: drafts
         .filter((d) => d.notes!.readingId === reading.id)
         .map((d) => (d.notes!.to ? (names.get(d.notes!.to) ?? "") : ""))

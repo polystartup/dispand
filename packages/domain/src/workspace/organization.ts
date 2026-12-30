@@ -4,7 +4,19 @@ import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { AuditAction, AuditDetails } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { account, cases, organizationMembers, organizations, session, twoFactor, user, WORKSPACE_ROLES, workspaceMembers, workspaces } from "../db/schema.ts";
+import {
+  accessGrants,
+  account,
+  cases,
+  organizationMembers,
+  organizations,
+  session,
+  twoFactor,
+  user,
+  WORKSPACE_ROLES,
+  workspaceMembers,
+  workspaces,
+} from "../db/schema.ts";
 import { withIdentity } from "../auth.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { message } from "../messages/index.ts";
@@ -404,6 +416,9 @@ const transferOwnership = orgOwnerProcedure.input(UserId).handler(async ({ conte
         context.ownerId,
         context.ownerId,
       );
+      const out = unassigned.filter((w) => w.role === null).map((w) => w.id);
+      // Off every list where they can no longer open the workspace, as anyone who leaves it (`removeAssignments`).
+      if (out.length) await tx.delete(accessGrants).where(and(inArray(accessGrants.workspaceId, out), eq(accessGrants.userId, context.ownerId)));
       const left = unassigned.map((w) => w.id);
       ended.push(...(await endPersonSignIns(tx, left, context.ownerId)));
       await endPersonSubscriptions(tx, left, context.ownerId, context.ownerId);

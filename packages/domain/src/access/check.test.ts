@@ -2,7 +2,9 @@ import { and, eq, sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { accessGrants, ACCESS_LEVELS, agents, harnesses, runLimits, runners, runs, teamMembers, teams, user, workspaceMembers } from "../db/schema.ts";
 import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
+import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 import { accessible, type Caller } from "./check.ts";
+import { holders } from "./items.ts";
 import { everyone, restricted } from "./kinds.ts";
 import { itemRow } from "./items.ts";
 import { limitsOpen } from "./limits.ts";
@@ -202,4 +204,35 @@ test("access check › a Workspace runner or harness gives everyone view and its
     .from(runs)
     .where(and(eq(runs.id, "run_on"), limitsOpen({ db, ownerId: "sam" }, runs, sql`select ${s.workspaceId}`)));
   expect(open).toHaveLength(1);
+});
+
+test("access check › a list may name a built-in team: Managers and Members by role, read when used, Admins by its rows and the organization's owner", async () => {
+  const s = await setup();
+  await personContext(s, "mia", "manager");
+  await ensureBuiltinTeams(s.db, s.workspaceId);
+  const rows = await s.db.select({ id: teams.id, builtin: teams.builtin }).from(teams).where(eq(teams.workspaceId, s.workspaceId));
+  const team = (builtin: string) => rows.find((r) => r.builtin === builtin)!.id;
+  const managers = await s.agent("pat", "custom");
+  await s.grant(managers, { teamId: team("managers") }, "edit");
+  expect(await s.levels(managers, { ownerId: "mia" })).toEqual(["view", "edit"]);
+  expect(await s.levels(managers, { ownerId: s.ownerId })).toEqual(["view", "edit"]);
+  expect(await s.levels(managers, { ownerId: "sam" })).toEqual([]);
+  const members = await s.agent("pat", "custom");
+  await s.grant(members, { teamId: team("members") }, "view");
+  expect(await s.levels(members, { ownerId: "sam" })).toEqual(["view"]);
+  for (const ownerId of ["mia", "rae"]) expect(await s.levels(members, { ownerId })).toEqual([]);
+  const admins = await s.agent("pat", "custom");
+  await s.grant(admins, { teamId: team("admins") }, "manage");
+  expect(await s.levels(admins, { ownerId: s.ownerId })).toEqual(ALL);
+  expect(await s.levels(admins, { ownerId: "sam" })).toEqual([]);
+  await s.db.insert(teamMembers).values({ teamId: team("admins"), userId: "sam" });
+  expect(await s.levels(admins, { ownerId: "sam" })).toEqual(ALL);
+  // Who holds a level reads each person's own role, never another's.
+  const held = async (id: string, level: "view" | "edit") => (await holders(s.db, s.workspaceId, { kind: "agent", id }, level)).sort();
+  expect(await held(managers, "edit")).toEqual(["mia", "pat", s.ownerId].sort());
+  expect(await held(members, "view")).toEqual(["gus", "pat", "sam"]);
+  // A role changed counts at once: nothing of it was copied.
+  await s.db.update(workspaceMembers).set({ role: "manager" }).where(eq(workspaceMembers.userId, "gus"));
+  expect(await s.levels(managers, { ownerId: "gus" })).toEqual(["view", "edit"]);
+  expect(await s.levels(members, { ownerId: "gus" })).toEqual([]);
 });

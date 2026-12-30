@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, inArray, isNull, not, sql } from "drizzle-or
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import {
+  accessGrants,
   type AccessLevel,
   agents,
   fields as fieldsTable,
@@ -245,6 +246,10 @@ const removePage = memberProcedure.input(z.object({ id: z.string() })).handler(a
       throw error;
     });
     await tx.delete(pagesTable).where(eq(pagesTable.id, input.id));
+    // Its list goes with it: nothing else holds a grant to its id.
+    await tx
+      .delete(accessGrants)
+      .where(and(eq(accessGrants.workspaceId, context.access.workspaceId), eq(accessGrants.itemType, "page"), eq(accessGrants.itemId, input.id)));
     if (!own || own.built) await recordAudit(tx, { ...calledBy(context), action: "page.deleted", resource: { type: "page", id: input.id } });
   });
 });
@@ -337,7 +342,7 @@ const create = memberProcedure
       const row = await context.db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:widgets:${input.pageId}`}))`);
         // Read again under the lock `access.set` takes: shared meanwhile, it is checked as shared.
-        const locked = await lockedPage(tx, context, input.pageId);
+        await lockedPage(tx, context, input.pageId);
         const existing = await tx.select().from(widgetsTable).where(eq(widgetsTable.pageId, input.pageId));
         const already = existing.find((w) => w.triggerId === input.triggerId);
         if (already) return already;
@@ -356,9 +361,9 @@ const create = memberProcedure
             ),
           })
           .returning();
-        // Shared, the page opens only for people who can open what its forms start: as `access.set` refuses it, nothing kept.
+        // The page opens only for people who can open what its forms start, whoever its list names: as `access.set` refuses it, nothing kept.
         const item = { kind: "page" as const, id: input.pageId };
-        const viewers = locked.access === "private" ? [] : await holders(tx, page.workspaceId, item, "view");
+        const viewers = await holders(tx, page.workspaceId, item, "view");
         if (viewers.length && (await missingAccess(tx, page.workspaceId, item, viewers)).people.length)
           throw new ORPCError("BAD_REQUEST", message("pages.triggerFormClosed"));
         return inserted!;

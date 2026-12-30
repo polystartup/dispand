@@ -14,6 +14,7 @@ import {
   triggers,
   workflows,
   workflowVersions,
+  widgets,
 } from "../db/schema.ts";
 import { type MessageKey, message } from "../messages/index.ts";
 import { tableIdsOf as tablesOfPowers } from "../pages/powers.ts";
@@ -151,8 +152,8 @@ export function shownDef(def: WorkflowDef, hidden: Set<string>): WorkflowDef {
 }
 
 /**
- * What names the table now, for the manager who marks it: ids and names. People's own pages aren't told: they are theirs alone, as are the
- * private agents and triggers `reader` may not open.
+ * What names the table now, for the manager who marks it: ids and names, of what `reader` may open: a page that shows it by its
+ * powers or its widgets, as the agents and triggers.
  */
 export async function usesOf(reader: TriggerReader, workspaceId: string, tableId: string) {
   const { db } = reader;
@@ -187,6 +188,11 @@ export async function usesOf(reader: TriggerReader, workspaceId: string, tableId
     .innerJoin(pageVersions, eq(pageVersions.pageId, pages.id))
     .where(and(eq(pages.workspaceId, workspaceId), accessible("page", reader, "view")))
     .orderBy(pages.id, desc(pageVersions.version));
+  const showing = await db
+    .selectDistinct({ id: pages.id, name: pages.title })
+    .from(pages)
+    .innerJoin(widgets, and(eq(widgets.pageId, pages.id), eq(widgets.tableId, tableId)))
+    .where(and(eq(pages.workspaceId, workspaceId), accessible("page", reader, "view")));
   const links = await db
     .select({ id: fields.id, name: fields.name, tableId: tables.id, table: tables.name })
     .from(fields)
@@ -200,7 +206,9 @@ export async function usesOf(reader: TriggerReader, workspaceId: string, tableId
       const steps = def.steps.flatMap((s) => (stepTable(s) === tableId ? [{ id: s.id, name: s.name }] : []));
       return steps.length ? [{ id, name, steps }] : [];
     }),
-    pages: built.filter((p) => tablesOfPowers(p.powers).includes(tableId)).map(({ id, name }) => ({ id, name })),
+    pages: [...built.filter((p) => tablesOfPowers(p.powers).includes(tableId)).map(({ id, name }) => ({ id, name })), ...showing].filter(
+      (p, i, all) => all.findIndex((q) => q.id === p.id) === i,
+    ),
     fields: links,
   };
 }

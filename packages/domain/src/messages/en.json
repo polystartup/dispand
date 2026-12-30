@@ -29,7 +29,10 @@
     "readying": "{{workspace}} is getting ready to be moved. New Jobs wait, and those at work go on.",
     "atWork": "{{workspace}} is still at work. Wait until it ends, or stop it.",
     "exportedNotice": "{{workspace}} was exported to move on {{date}}. This copy is read-only.",
-    "handOverRecipient": "Choose someone who keeps a role other than Read-only in every workspace concerned."
+    "handOverRecipient": "Choose someone who keeps a role other than Read-only in every workspace concerned.",
+    "teamInLists": "This team is in who has access to {{items}}. Take it off those lists first.",
+    "teamInListsAndHidden": "This team is in who has access to {{items}}, and to something of {{owners}} that you can't open. Take it off those lists first.",
+    "teamInHiddenLists": "This team is in who has access to something of {{owners}} that you can't open: ask them to take it off."
   },
   "organization": {
     "refused": "This organization can't be used right now.",
@@ -1456,6 +1459,9 @@
   "access": {
     "notFound": "This item doesn't exist.",
     "fixed": "Who has access to this item can't be changed here yet.",
-    "notManager": "Only someone who manages access to this item can change it."
+    "notManager": "Only someone who manages access to this item can change it.",
+    "namedTwice": "A list names each person or team once.",
+    "notOfWorkspace": "A list names only people and teams of this workspace.",
+    "readOnlyViews": "A read-only person can only view."
   }
 }
