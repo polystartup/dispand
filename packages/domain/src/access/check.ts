@@ -84,27 +84,18 @@ function granted(
     .from(teamMembers)
     .innerJoin(teams, eq(teams.id, teamMembers.teamId))
     .where(and(eq(teamMembers.userId, person), eq(teams.workspaceId, item.workspaceId)));
-  // Aliased: `person` may be the outer statement's own `workspace_members.user_id` (`holders`).
+  // Aliased: `person` may be the outer statement's own `workspace_members.user_id` (`holders`). Managers and Members match the role
+  // by name ("manager" + "s"); the organization's owner is in Managers and Admins, and never in Members.
   const roleOf = alias(workspaceMembers, "role_of");
-  const role = (r: "manager" | "member") =>
-    exists(
-      db
-        .select({ one: sql`1` })
-        .from(roleOf)
-        .where(and(eq(roleOf.userId, person), eq(roleOf.workspaceId, item.workspaceId), eq(roleOf.role, r))),
-    );
   const owner = isOrganizationOwner(db, person, item.workspaceId);
   const byRole = db
     .select({ id: teams.id })
     .from(teams)
+    .leftJoin(roleOf, and(eq(roleOf.userId, person), eq(roleOf.workspaceId, teams.workspaceId)))
     .where(
       and(
         eq(teams.workspaceId, item.workspaceId),
-        or(
-          and(eq(teams.builtin, "managers"), or(role("manager"), owner)),
-          and(eq(teams.builtin, "members"), role("member"), not(owner)),
-          and(eq(teams.builtin, "admins"), owner),
-        ),
+        sql`case when ${owner} then ${teams.builtin} in ('managers', 'admins') else ${teams.builtin} = ${roleOf.role} || 's' end`,
       ),
     );
   return and(

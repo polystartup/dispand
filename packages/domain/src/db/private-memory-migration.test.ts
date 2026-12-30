@@ -94,6 +94,8 @@ test("0181 makes each Stem's own memory its person's private memory with it, wha
   await db.execute(sql`create table access_grants (workspace_id text, item_type text, item_id text, user_id text, team_id text, everyone boolean, level text)`);
   await db.execute(sql`create table if not exists teams (id text, workspace_id text)`);
   await db.execute(sql`create table if not exists team_members (team_id text, user_id text)`);
+  // A list may name a built-in team, read from the role (`teams.builtin`, 0374).
+  await db.execute(sql`alter table teams add column if not exists builtin text`);
   // The store takes them as any private memory: a full one refuses another entry, a removed one comes back once there is room, a write reverts.
   const ana = { scope: "person" as const, personId: "ana", agentId: "stem_ana" };
   expect(await listMemory(db, "space", ana)).toHaveLength(100);
