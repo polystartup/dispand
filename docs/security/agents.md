@@ -74,6 +74,10 @@
   whose change it was (`shownEntry`, shared by the work list and Take again), and for nobody once either Job is gone; Take again refuses a deleted row. Its
   `job.skipped` Audit row names both Jobs (`jobId`, `writerJobId`): a Job reads it only if it may read both (`readableRows`), and no one reads it who may not
   open both Jobs' agents (`openAgents`). Tested in `engine/take-next.test.ts` and `triggers/take-again.test.ts`.
+- **Reading the names in a Job's Audit rows takes access to each restricted item the Job used.** A person who may read the
+  Audit still sees such a row; where they can't open an item the run used (`limitsOpen`, decided once for the statement), or the run
+  is gone with its limits, each name in its details and a tool call's action read "A restricted item" (`audit/list.ts`, `heldBack`).
+  Tested in `audit/list-limits.test.ts`.
   An agent placed by a "Match tags" rule takes the place its rule chooses for the trigger owner's Job (`ruleCandidates`, the same reading as `resolveRule`),
   read again under those locks; the Job's step is pinned to that connection with the credential `availableNow` finds for it, so a list spends only a
   subscription the Job itself may use, and never API money a subscription-only rule rules out.
