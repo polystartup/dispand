@@ -15,7 +15,7 @@ The runner needs a Linux machine. On a Mac or Windows computer, run it in a Linu
 
 A runner belongs to one workspace. Several harnesses can use the same runner, for example a Claude Code harness and a Codex harness, or two Claude Code harnesses with different permission modes.
 
-To see the runners, open the account menu, then **Harnesses**, then the **Runners** tab. Every member can see them. Adding, renaming, updating, moving and deleting runners is for managers and the organization owner.
+To see the runners, open the account menu, then **Harnesses**, then the **Runners** tab. Every member can see them. Adding, renaming, updating, moving and deleting runners is for managers and the organization owner. Whoever holds this machine can read everything that runs on it, private conversations included.
 
 :::hosted
 On app.dispand.com you still run the runner yourself, on a machine you control.

@@ -1,10 +1,11 @@
-import { and, type Column, eq, isNotNull, isNull, notExists, or, type SQL, sql } from "drizzle-orm";
+import { and, type Column, eq, isNotNull, isNull, not, notExists, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { accessible, type Caller } from "../access/check.ts";
 import { limitsOpen } from "../access/limits.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, runners, runs, stepRuns, triggers } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
+import { isManager } from "../workspace/authorize.ts";
 import { ownWork, type RunFacts } from "./grants.ts";
 
 // A Private runner or harness (a model key, or a CLI on a runner) serves only its owner's own work, private to them, as their
@@ -103,11 +104,12 @@ export async function heldWhereItRuns(db: Db | Tx, runId: string, before: readon
 
 /**
  * Of `run`'s row, whether `caller` may open its agent and trigger, a chat's own trigger too (a deleted one holds nothing),
- * and its limits (`limitsOpen`).
+ * and its limits (`limitsOpen`); and, once it used a table only managers open (`managersOnly`), whether they manage its
+ * workspace now. Whose conversation it is isn't asked: the work itself is no item it uses (`docs/security/runner.md`).
  */
 function opens(
   caller: Caller & { ownerId: string },
-  run: { id: Column; ownerId: Column; conversationId: Column; agentId: Column; triggerId: Column; workspaceId: Column },
+  run: { id: Column; ownerId: Column; conversationId: Column; agentId: Column; triggerId: Column; workspaceId: Column; managersOnly: Column },
 ): SQL {
   const { db } = caller;
   const closed = (table: typeof agents | typeof triggers, kind: "agent" | "trigger", id: Column) =>
@@ -117,7 +119,12 @@ function opens(
         .from(table)
         .where(and(eq(table.id, id), sql`(${accessible(kind, caller, "view")}) is not true`)),
     );
-  return and(closed(agents, "agent", run.agentId), closed(triggers, "trigger", run.triggerId), limitsOpen(caller, run, sql`${run.workspaceId}`))!;
+  return and(
+    closed(agents, "agent", run.agentId),
+    closed(triggers, "trigger", run.triggerId),
+    limitsOpen(caller, run, sql`${run.workspaceId}`),
+    or(not(run.managersOnly), isManager(db, caller.ownerId, run.workspaceId)),
+  )!;
 }
 
 /**

@@ -248,6 +248,13 @@ test("a Take next list's next Job is held as it will be, and an answer a Job now
   const { runId, step } = await job();
   expect(step.status).toBe("running");
   expect(await heldWhereItRuns(db, runId)).toBe(true);
+  // Once it used a table only managers open, only a runner a manager holds gets it: Mia is a member.
+  await db.update(runs).set({ managersOnly: true }).where(eq(runs.id, runId));
+  expect(await heldWhereItRuns(db, runId)).toBe(false);
+  await db.update(runners).set({ ownerId: context.ownerId }).where(eq(runners.id, runnerId));
+  expect(await heldWhereItRuns(db, runId)).toBe(true);
+  await db.update(runners).set({ ownerId: "mia" }).where(eq(runners.id, runnerId));
+  await db.update(runs).set({ managersOnly: false }).where(eq(runs.id, runId));
   const closed = await call(
     router.agents.create,
     { name: "Closed", harnessId: (await db.select().from(agents))[0]!.harnessId, systemPrompt: "Hi." },

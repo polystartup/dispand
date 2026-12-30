@@ -131,6 +131,17 @@
   Private one, and an agent is saved only on a harness and runner its saver may use. The table test of
   `runners/serves.test.ts` lists each case; no Private runner or key can be made yet.
 
+- **A runner is given a run only if whoever registered it may open each restricted item the run uses**, a Workspace
+  runner too, read at each use (`holdsRun`, `runners/serves.ts`): its agent, its trigger (a chat's own included) and the
+  limits of the run and its conversation (`limitsOpen`), and once the run read a table only managers open, that they
+  manage the workspace now. A tool's answer that leaves the run with a new limit goes to no runner its steps are on, or
+  were on as the call began, that this refuses; the call itself stands in the Audit.
+  Decided: whose conversation the run is in is not asked. The conversation is the work itself, not an item it uses, and
+  a Workspace runner is there to serve everyone's own chats. Whoever holds the machine can read everything that runs on
+  it, private conversations included; pairing or widening a Workspace runner takes Manage runners, and whoever wants a
+  machine nobody else holds adds their own Private runner or a model key. Later reviews: a registrant reading another
+  person's unshared chat on such a runner is this decision, not a finding.
+
 ## Runner updates
 
 Installer-managed runners poll the authenticated `/runner/update` control channel independently
