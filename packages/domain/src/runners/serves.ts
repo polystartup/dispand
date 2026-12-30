@@ -1,10 +1,9 @@
-import { and, type Column, eq, inArray, isNotNull, isNull, notExists, or, type SQL, sql } from "drizzle-orm";
+import { and, type Column, eq, isNotNull, isNull, notExists, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { accessible, type Caller } from "../access/check.ts";
 import { limitsOpen } from "../access/limits.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, runners, runs, stepRuns, triggers } from "../db/schema.ts";
-import { ACTIVE_STEP } from "../engine/step-status.ts";
 import { stored } from "../messages/index.ts";
 import { ownWork, type RunFacts } from "./grants.ts";
 
@@ -74,23 +73,26 @@ export async function holdsRun(db: Db | Tx, run: string | RunFacts, runnerId: st
     return !closed;
   }
   const conversation = alias(runs, "holder_conversation");
+  // The chat triggers the work is in: the run's own and its conversation's, none other it used.
+  const own = sql`${runs.triggerId}, ${conversation.triggerId}`;
   const [held] = await db
     .select({ id: runs.id })
     .from(runs)
     .leftJoin(conversation, eq(conversation.id, runs.conversationId))
-    .where(and(eq(runs.id, runId), opens(caller, runs), or(isNull(conversation.id), opens(caller, conversation))));
+    .where(and(eq(runs.id, runId), opens(caller, runs, own), or(isNull(conversation.id), opens(caller, conversation, own))));
   return !!held;
 }
 
 /**
- * Whether every runner the run's live steps run on holds it now (`holdsRun`): read after a call kept a new limit on the run,
- * before its answer goes to the session, as the answer may hold what the runner's registrant may not open.
+ * Whether every runner any step of the run ran on holds it now (`holdsRun`): read after a call kept a new limit on the run,
+ * before its answer goes back, as the answer may hold what the runner's registrant may not open. Its token names the run,
+ * not the runner calling: one whose step ended or was replaced while the call ran is still one it may go to.
  */
 export async function heldWhereItRuns(db: Db | Tx, runId: string): Promise<boolean> {
   const on = await db
     .selectDistinct({ runnerId: stepRuns.runnerId })
     .from(stepRuns)
-    .where(and(eq(stepRuns.runId, runId), inArray(stepRuns.status, ACTIVE_STEP), isNotNull(stepRuns.runnerId)));
+    .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.runnerId)));
   for (const { runnerId } of on) if (runnerId && !(await holdsRun(db, runId, runnerId))) return false;
   return true;
 }
@@ -98,10 +100,14 @@ export async function heldWhereItRuns(db: Db | Tx, runId: string): Promise<boole
 // A chat's own trigger (`isChat`) is its person's alone by its kind, not a restricted item: what their chat may run on is a matter of its agent.
 const NOT_CHAT = sql`not (${triggers.config}->>'kind' = 'manual' and ${triggers.config}->>'placement' = 'chat')`;
 
-/** Of `run`'s row, whether `caller` may open its agent and trigger (a deleted one holds nothing) and its limits (`limitsOpen`). */
+/**
+ * Of `run`'s row, whether `caller` may open its agent and trigger (a deleted one holds nothing) and its limits (`limitsOpen`),
+ * but for the chat triggers of `own`, the work's own.
+ */
 function opens(
   caller: Caller & { ownerId: string },
   run: { id: Column; ownerId: Column; conversationId: Column; agentId: Column; triggerId: Column; workspaceId: Column },
+  own: SQL,
 ): SQL {
   const { db } = caller;
   const closed = (table: typeof agents | typeof triggers, kind: "agent" | "trigger", id: Column, also?: SQL) =>
@@ -114,7 +120,7 @@ function opens(
   return and(
     closed(agents, "agent", run.agentId),
     closed(triggers, "trigger", run.triggerId, NOT_CHAT),
-    limitsOpen(caller, run, sql`${run.workspaceId}`, { exceptChats: true }),
+    limitsOpen(caller, run, sql`${run.workspaceId}`, { exceptChats: own }),
   )!;
 }
 

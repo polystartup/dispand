@@ -197,6 +197,13 @@ test("a runner serves only work whose agent, trigger and restricted items its re
   // Their chat's own trigger is theirs alone by its kind, no restricted item: a chat with a Workspace agent runs on anyone's.
   await db.update(agents).set({ access: "workspace" }).where(eq(agents.id, agentId));
   expect(await holdsRun(db, runId, runnerId)).toBe(true);
+  // Another chat's trigger it read is no trigger of its own: that one still holds it back.
+  const other = await call(router.agents.create, { name: "Other", harnessId, systemPrompt: "Hi.", access: "private" }, { context });
+  const { triggerId: elsewhere } = await call(router.agents.chat, { agentId: other.id }, { context });
+  await db.insert(runLimits).values({ runId, itemType: "trigger", itemId: elsewhere });
+  expect(await holdsRun(db, runId, runnerId)).toBe(false);
+  await db.delete(runLimits).where(and(eq(runLimits.runId, runId), eq(runLimits.itemId, elsewhere)));
+  expect(await holdsRun(db, runId, runnerId)).toBe(true);
   // A Job of its person's private trigger, started as made, fails at its start, saying what to do.
   await db.update(runners).set({ ownerId: "mia" }).where(eq(runners.id, runnerId));
   await db.update(triggers).set({ access: "private" }).where(eq(triggers.id, triggerId));
@@ -210,7 +217,10 @@ test("a runner serves only work whose agent, trigger and restricted items its re
   expect(held.step.error).toContain("engine.fail.notHeld");
   // The Runners page names the agents on it whose work it can't run, only to those who may open them.
   const unheld = async (as: typeof context) => (await call(router.runners.list, undefined, { context: as })).find((r) => r.id === runnerId)!.unheld;
-  expect(await unheld(context)).toEqual([{ id: closed.id, name: "Closed" }]);
+  expect(await unheld(context)).toEqual([
+    { id: closed.id, name: "Closed" },
+    { id: other.id, name: "Other" },
+  ]);
   expect(await unheld(await personContext(context, "bo", "member"))).toEqual([]);
 });
 

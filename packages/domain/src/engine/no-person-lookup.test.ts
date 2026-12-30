@@ -46,7 +46,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "access/limits.ts",
     "limitsOpen",
-    "return heldBy(db, run, workspaces, open, { gone: sql`(${run.ownerId} = ${person}) is not true`, kept: exceptChats ? chat : undefined });",
+    "return heldBy(db, run, workspaces, open, { gone: sql`(${run.ownerId} = ${person}) is not true`, kept: kept || undefined });",
     1,
     "identity",
   ],
