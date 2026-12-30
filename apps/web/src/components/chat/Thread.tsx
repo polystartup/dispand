@@ -680,6 +680,8 @@ function FollowHolder({ onHeld, children }: { onHeld: (held: boolean) => void; c
     const hidden = () => document.visibilityState === "hidden" && release();
     element.addEventListener("pointerdown", down, true);
     element.addEventListener("scroll", keep);
+    // The person scrolls on purpose: the thread is theirs to move.
+    element.addEventListener("wheel", release, { passive: true });
     window.addEventListener("pointerup", up, true);
     // A touch that starts a scroll cancels its pointer: the scroll is the person's.
     window.addEventListener("pointercancel", release, true);
@@ -689,6 +691,7 @@ function FollowHolder({ onHeld, children }: { onHeld: (held: boolean) => void; c
     return () => {
       element.removeEventListener("pointerdown", down, true);
       element.removeEventListener("scroll", keep);
+      element.removeEventListener("wheel", release);
       window.removeEventListener("pointerup", up, true);
       window.removeEventListener("pointercancel", release, true);
       window.removeEventListener("pointermove", move, true);
@@ -869,10 +872,11 @@ function ChatThreadView({
                   </div>
                 </ThreadPrimitive.Viewport>
                 {!empty && (
+                  // Over the thread's bottom, so showing or hiding it doesn't shrink the thread under a pointer.
                   <ThreadPrimitive.ScrollToBottom
                     aria-label={t("jump")}
                     title={t("jump")}
-                    className="mx-auto grid size-11 shrink-0 place-items-center rounded-full bg-surface text-fg shadow-card disabled:hidden"
+                    className="relative z-10 mx-auto -mt-11 grid size-11 shrink-0 place-items-center rounded-full bg-surface text-fg shadow-card disabled:hidden"
                   >
                     <ArrowDown size={18} aria-hidden />
                   </ThreadPrimitive.ScrollToBottom>
