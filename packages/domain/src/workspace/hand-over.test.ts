@@ -11,6 +11,7 @@ import { ensureBuiltinTeams } from "./permissions.ts";
 
 // What a removed person owned: handed to someone who stays, or their private items deleted and the rest the remover's.
 
+const NONE_LEFT = { private: { agents: 0, triggers: 0 }, restricted: { agents: 0, triggers: 0, schedules: 0 } };
 const BUTTON: TriggerConfig = { kind: "manual", placement: "button" };
 
 /** Pat owns a workspace agent with a trigger, and a private agent with one; Sam is a member, Rea Read-only. */
@@ -55,7 +56,7 @@ async function setup() {
 
 test("removing a person may hand everything they own to someone who stays: agents and triggers, private ones too", async () => {
   const s = await setup();
-  expect(await s.remove({ to: "sam" })).toEqual({ removed: true, left: { agents: 0, triggers: 0, schedules: 0 } });
+  expect(await s.remove({ to: "sam" })).toEqual({ removed: true, left: NONE_LEFT });
   expect(Object.values(await s.owners())).toEqual(["sam", "sam", "sam", "sam", "sam"]);
   expect(await s.removedRow()).toMatchObject({
     userId: "pat",
@@ -122,7 +123,7 @@ test("removed from the organization, they hand over in every workspace, to someo
   const { harnessId } = await harnessIn(s.owner.db, b.workspaceId, s.owner.ownerId);
   const there = await call(router.agents.create, { name: "Pat's other", harnessId, systemPrompt: "" }, { context: { ...s.owner, ...b } });
   await s.owner.db.update(agents).set({ ownerId: "pat" }).where(eq(agents.id, there.id));
-  expect(await removeMember({ to: "sam" })).toEqual({ removed: true, left: { agents: 0, triggers: 0, schedules: 0 } });
+  expect(await removeMember({ to: "sam" })).toEqual({ removed: true, left: NONE_LEFT });
   expect((await s.owner.db.select({ ownerId: agents.ownerId }).from(agents).where(eq(agents.id, there.id)))[0]!.ownerId).toBe("sam");
   expect(Object.values(await s.owners())).toEqual(["sam", "sam", "sam", "sam", "sam"]);
   const rows = await s.owner.db
@@ -167,20 +168,22 @@ test("made Read-only, they hand over what they own there as when removed; a role
           leftAgents: 0,
           leftTriggers: 0,
           leftSchedules: 0,
+          leftPrivateAgents: 0,
+          leftPrivateTriggers: 0,
         }),
       ),
     );
   expect(row).toBeDefined();
 });
 
-/** Sam, a member, given People by the built-in Members team, without Oversee. */
-async function samHasPeople(s: Awaited<ReturnType<typeof setup>>) {
+/** Sam, a member, given People by the built-in Members team, without Oversee unless named. */
+async function samHasPeople(s: Awaited<ReturnType<typeof setup>>, also: "oversee"[] = []) {
   await ensureBuiltinTeams(s.owner.db, s.owner.workspaceId);
   const [members] = await s.owner.db
     .select({ id: teams.id })
     .from(teams)
     .where(and(eq(teams.workspaceId, s.owner.workspaceId), eq(teams.builtin, "members")));
-  await s.owner.db.insert(teamPermissions).values({ teamId: members!.id, permission: "people" });
+  await s.owner.db.insert(teamPermissions).values(["people" as const, ...also].map((permission) => ({ teamId: members!.id, permission })));
   return (items: unknown) =>
     call(router.workspace.removePerson, { organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId, userId: "pat", items } as never, {
       context: s.sam,
@@ -190,7 +193,10 @@ async function samHasPeople(s: Awaited<ReturnType<typeof setup>>) {
 test("someone with People but not Oversee removes them all the same: the Workspace items go, the private ones stay closed, counted", async () => {
   const s = await setup();
   const remove = await samHasPeople(s);
-  expect(await remove({ deletePrivate: true })).toEqual({ removed: true, left: { agents: 1, triggers: 2, schedules: 0 } });
+  expect(await remove({ deletePrivate: true })).toEqual({
+    removed: true,
+    left: { private: { agents: 1, triggers: 2 }, restricted: { agents: 0, triggers: 0, schedules: 0 } },
+  });
   expect(await s.owners()).toEqual({
     [s.open.id]: "sam",
     [s.mine.id]: "pat",
@@ -211,7 +217,7 @@ test("whoever oversees may take them themselves: a private trigger comes without
   await s.owner.db
     .insert(pollItems)
     .values({ id: "item_1", triggerId: s.triggered.aside.id, itemId: "mail_1", content: "Pat's letter", firstSeen: new Date(), status: "deferred" });
-  expect(await s.remove({ to: s.owner.ownerId })).toEqual({ removed: true, left: { agents: 0, triggers: 0, schedules: 0 } });
+  expect(await s.remove({ to: s.owner.ownerId })).toEqual({ removed: true, left: NONE_LEFT });
   expect(new Set(Object.values(await s.owners()))).toEqual(new Set([s.owner.ownerId]));
   const [aside] = await s.owner.db.select().from(triggers).where(eq(triggers.id, s.triggered.aside.id));
   expect(aside).toMatchObject({ access: "private", workspaceKey: true, webhookFiltered: {} });
@@ -227,8 +233,24 @@ test("an item naming a table only managers open is handed over only by a manager
   await s.owner.db.insert(agentTables).values({ agentId: s.open.id, tableId: salaries.id });
   const remove = await samHasPeople(s);
   // Its trigger names no table, but goes with its agent's: both stay.
-  expect(await remove({ to: "sam" })).toEqual({ removed: true, left: { agents: 2, triggers: 3, schedules: 0 } });
+  expect(await remove({ to: "sam" })).toEqual({
+    removed: true,
+    left: { private: { agents: 1, triggers: 2 }, restricted: { agents: 1, triggers: 1, schedules: 0 } },
+  });
   expect((await s.owners())[s.open.id]).toBe("pat");
+});
+
+test("someone who oversees but isn't a manager: a private item naming a managers-only table stays for that table, not for being private", async () => {
+  const s = await setup();
+  const salaries = await call(router.tables.create, { name: "Salaries" }, { context: s.owner });
+  await call(router.tables.setManagersOnly, { id: salaries.id, managersOnly: true }, { context: s.owner });
+  await s.owner.db.insert(agentTables).values({ agentId: s.mine.id, tableId: salaries.id });
+  const remove = await samHasPeople(s, ["oversee"]);
+  expect(await remove({ to: "sam" })).toEqual({
+    removed: true,
+    left: { private: { agents: 0, triggers: 0 }, restricted: { agents: 1, triggers: 1, schedules: 0 } },
+  });
+  expect((await s.owners())[s.mine.id]).toBe("pat");
 });
 
 test("a Workspace poll of the person's own account, handed over: what waits from it is refused, and it starts from the present", async () => {

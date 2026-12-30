@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, count, eq, inArray, or } from "drizzle-orm";
+import { and, count, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { beforeRemoval } from "../agents/audit.ts";
 import { calledBy } from "../audit/record.ts";
@@ -40,6 +40,9 @@ export type HandedOver = {
   leftAgents: number;
   leftTriggers: number;
   leftSchedules: number;
+  /** Of those left, the private ones a remover without Oversee couldn't touch: the others name a table the remover may not open. */
+  leftPrivateAgents: number;
+  leftPrivateTriggers: number;
 };
 
 /** Who removes the person: they take what isn't handed to someone else. */
@@ -80,6 +83,9 @@ export async function handOver(
           leftAgents: left.agents,
           leftTriggers: left.triggers,
           leftSchedules: left.schedules,
+          // Whoever oversees tried the private ones too: what stayed of them names a table they may not open.
+          leftPrivateAgents: oversees ? 0 : left.privateAgents,
+          leftPrivateTriggers: oversees ? 0 : left.privateTriggers,
         };
       }),
     );
@@ -134,11 +140,11 @@ async function giveAway(tx: Tx, here: Here, { from, to, withPrivate }: { from: s
 async function stillTheirs(tx: Tx, workspaceId: string, from: string) {
   const there = tx.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId));
   const [a] = await tx
-    .select({ n: count() })
+    .select({ n: count(), closed: count(sql`case when ${agents.access} = 'private' then 1 end`) })
     .from(agents)
     .where(and(eq(agents.workspaceId, workspaceId), eq(agents.ownerId, from)));
   const [t] = await tx
-    .select({ n: count() })
+    .select({ n: count(), closed: count(sql`case when ${triggers.access} = 'private' then 1 end`) })
     .from(triggers)
     .where(and(inArray(triggers.agentId, there), eq(triggers.ownerId, from)));
   const [s] = await tx
@@ -146,7 +152,7 @@ async function stillTheirs(tx: Tx, workspaceId: string, from: string) {
     .from(schedules)
     .innerJoin(workflows, eq(workflows.id, schedules.workflowId))
     .where(and(eq(schedules.ownerId, from), eq(workflows.workspaceId, workspaceId)));
-  return { agents: a!.n, triggers: t!.n, schedules: s!.n };
+  return { agents: a!.n, triggers: t!.n, schedules: s!.n, privateAgents: a!.closed, privateTriggers: t!.closed };
 }
 
 /** Whether `check` lets the remover make the change: a refusal leaves the item as it is. */
@@ -221,10 +227,24 @@ async function deletePrivate(tx: Tx, here: Here, from: string, out: Out[]): Prom
   return { agents: agentIds.length, triggers: gone.length };
 }
 
-/** What a removal tells its caller it left closed, by kind, across its workspaces: never which, nor their names. Nothing without a choice. */
-export function leftOf(handed: Iterable<HandedOver | undefined>): { left: { agents: number; triggers: number; schedules: number } } | Record<string, never> {
+/** What a removal left with the person, by reason. */
+export type Left = {
+  /** Private ones, closed and stopped: only someone who oversees private items hands them over. */
+  private: { agents: number; triggers: number };
+  /** Ones that name a table only managers open: a manager takes them over. */
+  restricted: { agents: number; triggers: number; schedules: number };
+};
+
+/** What a removal tells its caller it left with the person, by reason and kind, across its workspaces: never which, nor their names. Nothing without a choice. */
+export function leftOf(handed: Iterable<HandedOver | undefined>): { left: Left } | Record<string, never> {
   const all = [...handed].filter((h): h is HandedOver => h !== undefined);
   if (!all.length) return {};
-  const sum = (key: "leftAgents" | "leftTriggers" | "leftSchedules") => all.reduce((n, h) => n + h[key], 0);
-  return { left: { agents: sum("leftAgents"), triggers: sum("leftTriggers"), schedules: sum("leftSchedules") } };
+  const sum = (key: "leftAgents" | "leftTriggers" | "leftSchedules" | "leftPrivateAgents" | "leftPrivateTriggers") => all.reduce((n, h) => n + h[key], 0);
+  const closed = { agents: sum("leftPrivateAgents"), triggers: sum("leftPrivateTriggers") };
+  return {
+    left: {
+      private: closed,
+      restricted: { agents: sum("leftAgents") - closed.agents, triggers: sum("leftTriggers") - closed.triggers, schedules: sum("leftSchedules") },
+    },
+  };
 }
