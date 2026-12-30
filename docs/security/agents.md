@@ -697,7 +697,9 @@
   whether it had `configure`. `memory_add` never replaces an entry and `memory_update` never
   creates one, and the owner can revert or restore any write. A memory write may also be an
   item of a proposal, refused when proposed outside the Job's targets; an approval never widens
-  them. The built-in agent writes the workspace's memory by default (its `workspace` target,
+  them. A Job whose run used a restricted item (`run_limits`, and its conversation's first run's) writes to no memory others
+  read (`heldLimits`): only to that item's own memory when it is the only one, or to its person's in a private conversation.
+  The refusal tells the agent why, without the item's name. Tested in `memory/limits.test.ts`. The built-in agent writes the workspace's memory by default (its `workspace` target,
   which the owner may untick): the business it writes on day one is an item the owner approves.
 - **What an agent learns in a private conversation goes to its person's private memory with that agent, which nobody else reads.**
   The scope names both (`person`, `person_id` with `agent_id`), and one function says where a Job stands to it, at each start and each call
