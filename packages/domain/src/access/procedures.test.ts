@@ -216,6 +216,24 @@ test("access › letting in someone who can't open what the item uses is refused
   expect((await s.read(s.sam, consulted)).access).toBe("custom");
 });
 
+test("access › agents that consult each other are each followed once", async () => {
+  const s = await setup();
+  await settable(s.owner.db);
+  const [one, two] = [await s.agent("pat", "private"), await s.agent("pat", "private")];
+  await s.owner.db.update(agents).set({ consultMode: "whitelist" });
+  await s.owner.db.insert(agentConsults).values([
+    { agentId: one, consultedId: two },
+    { agentId: two, consultedId: one },
+  ]);
+  const { version } = await s.read(s.pat, one);
+  const refused = await call(
+    router.access.set,
+    { kind: "agent", id: one, version, access: "custom", grants: [{ subject: { userId: "sam" }, level: "view" }] },
+    { context: s.pat },
+  );
+  expect(refused).toMatchObject({ refused: { items: [{ kind: "agent", id: two }] } });
+});
+
 test("access › a trigger names its agent", async () => {
   const s = await setup();
   const agent = await s.agent("pat", "workspace");
