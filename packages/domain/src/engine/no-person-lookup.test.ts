@@ -154,6 +154,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "caller",
   ],
+  // Whether a Job may still change its agent's tables: while it may open the agent, read under its lock.
+  [
+    "platform/rights.ts",
+    "joinCreatedTable",
+    'const [agent] = await tx .select() .from(agents) .where(and(eq(agents.id, job.agentId), eq(agents.workspaceId, job.workspaceId), openAgent(runReader(tx, { id: job.runId, ownerId: job.ownerId })))) .for("update");',
+    1,
+    "caller",
+  ],
   // Whether a Job may still open its own agent, as its conversation's person may: never whose runs.
   ["triggers/access.ts", "opensOwnAgent", "const reader = runReader(db, { id: run?.conversationId ?? job.runId, ownerId: job.ownerId });", 1, "caller"],
   // Whether a Job reads its agent's memory: while it may still open that agent (`opensOwnAgent`).

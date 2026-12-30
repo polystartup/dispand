@@ -1,3 +1,4 @@
+import { openAgent, runReader } from "../triggers/access.ts";
 import { ORPCError } from "@orpc/server";
 import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import { recordAgentUpdated } from "../agents/audit.ts";
@@ -140,7 +141,8 @@ export async function joinCreatedTable(tx: Tx, job: JobIdentity, tableId: string
   const [agent] = await tx
     .select()
     .from(agents)
-    .where(and(eq(agents.id, job.agentId), eq(agents.workspaceId, job.workspaceId)))
+    // Read again under its lock: a Job that may no longer open its agent (made private since) changes nothing of it.
+    .where(and(eq(agents.id, job.agentId), eq(agents.workspaceId, job.workspaceId), openAgent(runReader(tx, { id: job.runId, ownerId: job.ownerId }))))
     .for("update");
   const [run] = await tx
     .select({ snapshot: runs.snapshot })
