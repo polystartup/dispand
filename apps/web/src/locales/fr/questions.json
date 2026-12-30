@@ -915,7 +915,7 @@
         "deleteRows": "supprimer des lignes de {{tables}}"
       },
       "manager": "Utilise des droits de gestionnaire",
-      "managerOnlyNote": "Seule une personne qui gère l'espace de travail peut approuver cette page. Ce qui utilise des droits de gestionnaire n'affiche rien pour les autres.",
+      "managerOnlyNote": "Seule une personne qui détient toutes les permissions qu'utilise cette page peut l'approuver. Ce qui utilise une permission n'affiche rien pour qui ne la détient pas.",
       "readsUnasked": "Sans clic, son code peut aussi lire {{reads}}.",
       "unclicked": {
         "triggers_status": "les déclencheurs qu'elle peut activer ou désactiver, et s'ils sont actifs",
@@ -942,7 +942,7 @@
       "roles": { "manager": "gestionnaire", "member": "membre", "reader": "lecture seule" },
       "agentsInstructions": "Elle peut réécrire les instructions des agents de l'espace de travail : ils les suivent dès leur prochain Job, et tout le monde dans l'espace de travail peut les lire.",
       "agentsInstructionsAudit": "Elle peut réécrire les instructions des agents de l'espace de travail, que tout le monde dans l'espace de travail peut lire, et elle lit aussi l'Audit : sur votre clic, elle pourrait y recopier ce que dit l'Audit. Ne l'approuvez que si vous confiez les deux à cette page.",
-      "managerNote": "Seule une personne qui gère l'espace de travail peut approuver cette page. Pour les autres, ces parties n'affichent rien.",
+      "managerNote": "Seule une personne qui détient toutes les permissions qu'utilisent ces parties peut approuver cette page. Pour qui n'en détient pas une, sa partie n'affiche rien.",
       "allTables": "toutes les tables de cet espace de travail, y compris celles créées plus tard",
       "onlyReads": "Elle ne peut rien modifier, supprimer ni lancer.",
       "examples": "Cet aperçu utilise des exemples. La page agira sur vos tables une fois approuvée.",

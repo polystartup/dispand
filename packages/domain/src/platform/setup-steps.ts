@@ -13,7 +13,6 @@ import { setupAsksAgain } from "./setup-inbox.ts";
 import { isConversation } from "./manager-items.ts";
 import { managerNames, managersOf, settleInterrupted } from "./proposals.ts";
 import { english } from "../messages/index.ts";
-import { itemsPermissions } from "../questions/receive.ts";
 
 // What a conversation's agent needs its person to do themselves, outside Dispand (turn a setting on in
 // another service): the agent lists it (`setup_steps`), the setup card shows it, the person ticks it. It
@@ -125,7 +124,7 @@ export function askSteps(app: PlatformApp, job: JobIdentity, input: AskSteps): P
         .where(and(eq(setupSteps.id, send.stepId), eq(setupSteps.runId, job.runId)));
       // No such manager's step of this conversation: refused as its send would, naming nobody.
       if (!step?.manager) return { ok: false, error: english("tools.managerStep.notFound") };
-      const needs = await itemsPermissions(step.manager.items);
+      const needs = await (await import("./manager-steps.ts")).stepPermissions(app.db, step.manager);
       const to = (await managersOf(app.db, job.runId, needs)).filter((p) => p.name.toLowerCase() === send.to.toLowerCase());
       if (to.length !== 1)
         return {

@@ -145,7 +145,7 @@ test("a page whose only manager power destroys still says only a manager approve
       "Delete the workspace's agents with their triggers, everyone's private triggers and private memory with them included, and stop their Jobs, on your click in the page (uses manager rights)",
     ),
   ).toBeTruthy();
-  expect(screen.getByText(/^Only a manager can approve this page\. What uses manager rights/)).toBeTruthy();
+  expect(screen.getByText(/^Only someone who holds every permission this page uses can approve it\. What uses a permission shows nothing/)).toBeTruthy();
   expect(screen.getByText(/do all of this that their own rights allow/)).toBeTruthy();
 });
 

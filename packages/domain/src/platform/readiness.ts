@@ -33,7 +33,6 @@ import { refusedListing } from "../tools/mcp.ts";
 import { signInsOf } from "../tools/store.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import { CREATES, generatedName, managersOf } from "./proposals.ts";
-import { itemsPermissions } from "../questions/receive.ts";
 
 // Whether what a conversation's applied proposals made can run (`setup_readiness`, the setup
 // card). Read from the workspace's rows and which runners are connected, so the card says the
@@ -92,15 +91,16 @@ async function askedSteps(db: PlatformApp["db"], runIds: string[]): Promise<(Ask
   );
   // Each manager's step offered to whoever holds every permission its items need, read once per set of them.
   const byNeeds = new Map<string, Promise<{ userId: string; name: string }[]>>();
-  const holders = async (runId: string, items: Parameters<typeof itemsPermissions>[0]) => {
-    const needs = await itemsPermissions(items);
+  const holders = async (runId: string, held: ManagerStep) => {
+    // Loaded here: the step's module reads this one.
+    const needs = await (await import("./manager-steps.ts")).stepPermissions(db, held);
     const key = `${runId} ${needs.join(",")}`;
     if (!byNeeds.has(key)) byNeeds.set(key, managersOf(db, runId, needs));
     return byNeeds.get(key)!;
   };
   return Promise.all(
     rows.map(async ({ manager, ...r }) => {
-      const managing = manager ? await holders(r.runId, manager.items) : [];
+      const managing = manager ? await holders(r.runId, manager) : [];
       return {
         ...r,
         manager: manager
