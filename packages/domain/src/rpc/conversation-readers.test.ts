@@ -106,6 +106,7 @@ const OTHERS: Record<string, string[]> = {
   ],
   "what a page asked of the caller or for them, a click of its person that no run writes into: `pages/requests.ts`": ["questions.pageRequests"],
   "what is at work, by an agent's or a tool's name: of a conversation's Job, not even its id": ["organization.workLeft"],
+  "how many conversations a person has that nobody else reads, before their removal: a count, never which": ["workspace.ownedBy", "organization.ownedBy"],
   "the setups Dispand ships, the same for everyone": ["starters.get"],
   "the user guide this build ships, the same for everyone": ["help.pages", "help.page"],
   "what a provider or a source outside answers": ["harnesses.models", "harnesses.detect", "plugins.discover", "plugins.preview", "triggers.checkPoll"],

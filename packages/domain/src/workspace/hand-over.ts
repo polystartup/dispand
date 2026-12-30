@@ -1,11 +1,11 @@
 import { ORPCError } from "@orpc/server";
-import { and, count, eq, inArray, or, sql } from "drizzle-orm";
+import { and, count, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { beforeRemoval } from "../agents/audit.ts";
 import { calledBy } from "../audit/record.ts";
 import { refuseChange, refuseWorkflow, triggerTables } from "../data/managers-only.ts";
-import type { Tx } from "../db/client.ts";
-import { agents, schedules, triggers, workflows, workflowVersions } from "../db/schema.ts";
+import type { Db, Tx } from "../db/client.ts";
+import { agents, runs, schedules, triggers, workflows, workflowVersions } from "../db/schema.ts";
 import { inScope } from "../db/scope.ts";
 import { lockConsults } from "../engine/consults.ts";
 import type { Engine } from "../engine/engine.ts";
@@ -14,6 +14,7 @@ import type { Out } from "../engine/views.ts";
 import { message } from "../messages/index.ts";
 import { forgetConflicts } from "../plugins/conflicts.ts";
 import { deleteTriggers } from "../spending/kept.ts";
+import { privateUse } from "../triggers/private-use.ts";
 import { authorize } from "./authorize.ts";
 import { can } from "./permissions.ts";
 
@@ -246,5 +247,78 @@ export function leftOf(handed: Iterable<HandedOver | undefined>): { left: Left }
       private: closed,
       restricted: { agents: sum("leftAgents") - closed.agents, triggers: sum("leftTriggers") - closed.triggers, schedules: sum("leftSchedules") },
     },
+  };
+}
+
+/** What a person owns in some workspaces, by kind, Workspace and private, for the removal's question: counts alone, never names. */
+export type Owned = {
+  agents: { workspace: number; private: number };
+  triggers: { workspace: number; private: number };
+  schedules: number;
+  /** Their triggers that use a tool of private accounts, Workspace and private: handed over, each waits until its new owner allows their own account. */
+  waiting: { workspace: number; private: number };
+  /** Their conversations nobody else reads: they stop and stay closed. */
+  conversations: number;
+};
+
+const NONE: Owned = {
+  agents: { workspace: 0, private: 0 },
+  triggers: { workspace: 0, private: 0 },
+  schedules: 0,
+  waiting: { workspace: 0, private: 0 },
+  conversations: 0,
+};
+
+/** What `userId` owns in `workspaceIds` (`Owned`), each workspace read in its own scope, as `readerId`. */
+export async function ownedBy(
+  db: Db | Tx,
+  { organizationId, workspaceIds, readerId }: { organizationId: string; workspaceIds: string[]; readerId: string },
+  userId: string,
+): Promise<Owned> {
+  let all = NONE;
+  for (const workspaceId of workspaceIds) {
+    const here = await inScope({ userId: readerId, organizationId, workspaceId }, () => ownedIn(db, workspaceId, userId));
+    all = {
+      agents: { workspace: all.agents.workspace + here.agents.workspace, private: all.agents.private + here.agents.private },
+      triggers: { workspace: all.triggers.workspace + here.triggers.workspace, private: all.triggers.private + here.triggers.private },
+      schedules: all.schedules + here.schedules,
+      waiting: { workspace: all.waiting.workspace + here.waiting.workspace, private: all.waiting.private + here.waiting.private },
+      conversations: all.conversations + here.conversations,
+    };
+  }
+  return all;
+}
+
+async function ownedIn(db: Db | Tx, workspaceId: string, userId: string): Promise<Owned> {
+  const there = db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId));
+  const byAccess = (rows: { access: string; n: number }[]) => ({
+    workspace: rows.find((r) => r.access === "workspace")?.n ?? 0,
+    private: rows.find((r) => r.access === "private")?.n ?? 0,
+  });
+  const ownAgents = await db
+    .select({ access: agents.access, n: count() })
+    .from(agents)
+    .where(and(eq(agents.workspaceId, workspaceId), eq(agents.ownerId, userId)))
+    .groupBy(agents.access);
+  const theirs = and(inArray(triggers.agentId, there), eq(triggers.ownerId, userId));
+  const ownTriggers = await db.select({ access: triggers.access, n: count() }).from(triggers).where(theirs).groupBy(triggers.access);
+  // Each that uses a tool of private accounts now: handed over, it waits until its new owner allows theirs.
+  const waiting = { workspace: 0, private: 0 };
+  for (const t of await db.select().from(triggers).where(theirs)) if ((await privateUse(db, t)).any) waiting[t.access]++;
+  const flows = db.select({ id: workflows.id }).from(workflows).where(eq(workflows.workspaceId, workspaceId));
+  const [scheduled] = await db
+    .select({ n: count() })
+    .from(schedules)
+    .where(and(eq(schedules.ownerId, userId), inArray(schedules.workflowId, flows)));
+  const [conversations] = await db
+    .select({ n: count() })
+    .from(runs)
+    .where(and(eq(runs.workspaceId, workspaceId), eq(runs.ownerId, userId), eq(runs.conversationId, runs.id), isNull(runs.sharedAt)));
+  return {
+    agents: byAccess(ownAgents),
+    triggers: byAccess(ownTriggers),
+    schedules: scheduled?.n ?? 0,
+    waiting,
+    conversations: conversations?.n ?? 0,
   };
 }

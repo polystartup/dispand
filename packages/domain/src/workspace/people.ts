@@ -29,7 +29,7 @@ import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 import { endPersonTokens } from "../tokens/tokens.ts";
 import { endedSignIns, type EndedSignIn, revokeEnded } from "../tools/grants.ts";
 import type { Out } from "../engine/views.ts";
-import { HandOver, handOver, leftOf } from "./hand-over.ts";
+import { HandOver, handOver, leftOf, ownedBy } from "./hand-over.ts";
 import { endOwn } from "../tools/oauth-store.ts";
 
 export const Scope = z.object({ organizationId: z.string().min(1), workspaceId: z.string().min(1) });
@@ -221,6 +221,27 @@ async function mayRemove(tx: Tx, workspaceId: string, actorId: string, userId: s
   if ((await isAdmin(tx, workspaceId, userId)) && !admin) return false;
   return admin || actor === "manager" || (await roleIn(tx, workspaceId, userId)) !== "manager";
 }
+
+/**
+ * What a person owns in the workspace, by kind, Workspace and private, for the question their removal asks: counts alone, never names.
+ * `oversees`: whether the caller may touch the private ones; without it they stay closed.
+ */
+export const ownedByPerson = signedInProcedure
+  .use(notJob)
+  .input(Scope.extend({ userId: z.string().min(1) }))
+  .handler(({ context, input }) =>
+    asManager(context.db, context.ownerId, input, "people", () =>
+      context.db.transaction(async (tx) => {
+        // Only of someone the caller may remove, as `removePerson` asks.
+        const workspace = await requireManager(tx, context.ownerId, input, "people");
+        if (!(await mayRemove(tx, workspace.id, context.ownerId, input.userId))) throw missing();
+        const owned = await ownedBy(tx, { ...input, workspaceIds: [workspace.id], readerId: context.ownerId }, input.userId);
+        const oversees = await can(tx, workspace.id, context.ownerId, "oversee");
+        // Which private triggers need an account is a private item's setting: only whoever oversees them learns it.
+        return { ...owned, waiting: { workspace: owned.waiting.workspace, private: oversees ? owned.waiting.private : 0 }, oversees };
+      }),
+    ),
+  );
 
 export const removePerson = signedInProcedure
   .use(notJob)

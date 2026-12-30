@@ -91,6 +91,7 @@ const GATES: Record<string, Gate> = {
   "workspace/organization.ts#directory": "owner",
   "workspace/organization.ts#disableTwoFactor": "owner",
   "workspace/organization.ts#markRunnerGone": "owner",
+  "workspace/organization.ts#ownedByMember": "owner",
   "workspace/organization.ts#readyWorkspace": "owner",
   "workspace/organization.ts#removeMember": "owner",
   "workspace/organization.ts#rename": "owner",
