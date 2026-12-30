@@ -863,18 +863,21 @@ test("work under the pointer as its turn ends folds once the pointer leaves its 
   } finally {
     hover.mockRestore();
   }
-  // A finger down on the answer, which a touch screen may not call `:hover`: held until the tap is over.
+  // A finger down on the answer, which a touch screen may not call `:hover` but `:active`: held until the tap is over.
   cleanup();
   const touch = mount(live("running", message("m2", "assistant", "Done.", 40)));
   const tapped = screen.getByText("Done.").closest("[data-message-id]")!;
-  act(() => void tapped.dispatchEvent(new Event("pointerdown")));
-  touch.update(live("idle", message("m2", "assistant", "Done.", 40)));
-  expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("true");
-  act(() => {
-    window.dispatchEvent(new Event("pointerup"));
-    tapped.dispatchEvent(new Event("pointerleave"));
+  const active = vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
+    return selector === ":active" ? this === tapped : matches.call(this, selector);
   });
-  expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("false");
+  try {
+    touch.update(live("idle", message("m2", "assistant", "Done.", 40)));
+    expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("true");
+    act(() => void tapped.dispatchEvent(new Event("pointerleave")));
+    expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("false");
+  } finally {
+    active.mockRestore();
+  }
 });
 
 test("a failed consult remains visible between separate turns of work", async () => {

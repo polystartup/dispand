@@ -189,7 +189,7 @@ export const WorkPart: ToolCallMessagePartComponent<WorkArgs> = ({ args }) => {
     const message = root.current?.closest("[data-message-id]");
     // Pressed too: a touch screen may not say `:hover` until the tap is over, and a thread too short to scroll can't keep
     // the answer still by itself (`FollowHolder`). A touch's `pointerleave` follows its `pointerup`.
-    if (!ended || !message || !message.matches(":hover, :active")) return;
+    if (!ended || !message || !(message.matches(":hover") || message.matches(":active"))) return;
     setHeld(true);
     const leave = () => setHeld(false);
     message.addEventListener("pointerleave", leave, { once: true });
