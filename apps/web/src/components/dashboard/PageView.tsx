@@ -3,12 +3,13 @@ import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { moveFocus } from "../../lib/move-focus.ts";
+import { ItemAccess } from "../access/ItemAccess.tsx";
 import { WidgetDeleted } from "../widgets/WidgetHeader.tsx";
 import type { Widget } from "../widgets/WorkflowFormWidget.tsx";
 import { AddWidgetSheet } from "./AddWidgetSheet.tsx";
 import { Dashboard } from "./Dashboard.tsx";
 
-/** A page: its header (its title, then Add widget and Edit), and its widgets, or what to do when it has none. */
+/** A page: its header (its title and who has access, then Add widget and Edit), and its widgets, or what to do when it has none. */
 export function PageView({ page, heading }: { page: { id: string; widgets: Widget[] }; heading: ReactNode }) {
   const { t } = useTranslation("dashboard");
   const [editing, setEditing] = useState(false);
@@ -27,7 +28,10 @@ export function PageView({ page, heading }: { page: { id: string; widgets: Widge
   return (
     <>
       <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
-        <div className="min-w-0">{heading}</div>
+        <div className="min-w-0 space-y-2">
+          {heading}
+          <ItemAccess item={{ kind: "page", id: page.id }} />
+        </div>
         <div className="flex gap-2">
           <Button ref={addButton} variant="outline" onClick={() => setAdding(true)}>
             <Plus aria-hidden />
