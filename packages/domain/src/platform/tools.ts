@@ -2035,6 +2035,7 @@ export const NOT_TOOLS: string[] = [
   "workspace.invitationProvider",
   "workspace.invitationReturn",
   "workspace.removePerson",
+  "workspace.ownedBy",
   // What each team may do and who is in Admins: an Admin's own act, never an agent's, nor a proposal's.
   "workspace.builtinTeams",
   // Whom a team may take, for the person picking: agents read people through workspace_teams.
@@ -2072,6 +2073,7 @@ export const NOT_TOOLS: string[] = [
   "organization.unassign",
   "organization.invite",
   "organization.removeMember",
+  "organization.ownedBy",
   "organization.transferOwnership",
   "organization.archiveMember",
   "organization.disableTwoFactor",

@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, agentTables, audit, pollItems, teamMembers, teamPermissions, teams, triggers, workspaceMembers } from "../db/schema.ts";
+import { agents, agentTables, audit, runs, pollItems, teamMembers, teamPermissions, teams, triggers, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
@@ -274,4 +274,37 @@ test("a Workspace poll of the person's own account, handed over: what waits from
   await call(router.workspace.removePerson, where, { context: s.owner });
   expect(await s.itemsOf(id)).toEqual({ m1: "started", m2: "refused" });
   expect(await s.row(id)).toMatchObject({ ownerId: "sam", access: "workspace", workspaceKey: true, pollCursor: null, lastCheckedAt: null });
+});
+
+test("before the question, what the person owns, by kind: counts alone, and whether the caller may touch the private ones", async () => {
+  const s = await setup();
+  // A mark of an opening it once had is no need of an account now: it uses no tool of private accounts.
+  await s.owner.db.update(triggers).set({ privateOpenedBy: "pat" }).where(eq(triggers.id, s.triggered.open.id));
+  const chat = { workspaceId: s.owner.workspaceId, ownerId: "pat", source: "workflow" as const, version: 1, status: "running" as const };
+  await s.owner.db.insert(runs).values([
+    { ...chat, id: "chat_1", conversationId: "chat_1" },
+    { ...chat, id: "chat_2", conversationId: "chat_2", sharedAt: new Date() },
+  ]);
+  const owned = { agents: { workspace: 1, private: 1 }, triggers: { workspace: 1, private: 2 }, schedules: 0, waiting: 0, conversations: 1 };
+  const where = { organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId, userId: "pat" };
+  expect(await call(router.workspace.ownedBy, where, { context: s.owner })).toEqual({ ...owned, oversees: true });
+  await expect(call(router.workspace.ownedBy, where, { context: s.sam })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await samHasPeople(s);
+  expect(await call(router.workspace.ownedBy, where, { context: s.sam })).toEqual({ ...owned, oversees: false });
+  // Only of someone they may remove: not a manager.
+  await personContext(s.owner, "mia", "manager");
+  await expect(call(router.workspace.ownedBy, { ...where, userId: "mia" }, { context: s.sam })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  const headers = new Headers([...s.owner.headers, [ORGANIZATION_HEADER, s.owner.organizationId]]);
+  expect(await call(router.organization.ownedBy, { userId: "pat" }, { context: { ...s.owner, headers } })).toEqual({
+    ...owned,
+    workspaces: 1,
+    oversees: true,
+  });
+});
+
+test("a trigger that reads the person's own account is counted as waiting for its new owner's", async () => {
+  const s = await calling();
+  await s.make(s.pat, s.poll("mail"), { access: "workspace" });
+  const where = { organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId };
+  expect(await call(router.workspace.ownedBy, { ...where, userId: "pat" }, { context: s.owner })).toMatchObject({ waiting: 1 });
 });

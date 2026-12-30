@@ -36,7 +36,7 @@ import { endPersonSignIns, removeAssignments } from "./people.ts";
 import { type EndedSignIn, revokeEnded } from "../tools/grants.ts";
 import type { Engine } from "../engine/engine.ts";
 import type { Out } from "../engine/views.ts";
-import { type HandedOver, HandOver, handOver, leftOf } from "./hand-over.ts";
+import { type HandedOver, HandOver, handOver, leftOf, ownedBy } from "./hand-over.ts";
 import type { ToolConnector } from "../tools/mcp.ts";
 import type { SecretBox } from "../secrets.ts";
 import { leaveTeams } from "./teams.ts";
@@ -246,6 +246,15 @@ const unassign = orgOwnerProcedure.input(Assignment.extend({ items: HandOver.opt
       return { removed: true, ...leftOf(handed.values()) };
     }),
   ),
+);
+
+/** What a person owns across the organization's workspaces where they have a role, and in how many: the owner oversees them all. */
+const ownedByMember = orgOwnerProcedure.input(UserId).handler(({ context, input }) =>
+  asOwner(context, async (tx) => {
+    const workspaceIds = await rolesOf(tx, context.access.organizationId, input.userId);
+    const owned = await ownedBy(tx, { organizationId: context.access.organizationId, workspaceIds, readerId: context.ownerId }, input.userId);
+    return { ...owned, workspaces: workspaceIds.length, oversees: true };
+  }),
 );
 
 /**
@@ -719,6 +728,7 @@ export const organization = {
   unassign,
   invite: inviteToWorkspaces,
   removeMember,
+  ownedBy: ownedByMember,
   archiveMember,
   disableTwoFactor,
   archived,

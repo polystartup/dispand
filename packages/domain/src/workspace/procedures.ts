@@ -16,7 +16,7 @@ import {
 } from "./invitations.ts";
 import { lifecycle } from "./lifecycle.ts";
 import { automations, automationsHold } from "./automations.ts";
-import { contacts, managed, mine, people, removePerson } from "./people.ts";
+import { contacts, managed, mine, ownedByPerson, people, removePerson } from "./people.ts";
 import { reviewSignals } from "../assistant/review.ts";
 import { readying } from "./readying.ts";
 import { triggerReader } from "../triggers/access.ts";
@@ -201,6 +201,7 @@ export const workspace = {
   contacts,
   people,
   removePerson,
+  ownedBy: ownedByPerson,
   teams,
   createTeam,
   updateTeam,
