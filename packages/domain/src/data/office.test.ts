@@ -26,12 +26,21 @@ const lowered = (limits: Partial<typeof readLimits>) => {
   onTestFinished(() => void Object.assign(readLimits, was));
 };
 
+/** A file of `/proc`, empty for a thread or process that ended since it was listed. */
+const proc = (path: string) => {
+  try {
+    return readFileSync(`/proc/${path}`, "utf8");
+  } catch {
+    return "";
+  }
+};
+
 /** The first reader child of this process, once it runs (Linux's `/proc`), by its heap's flag: its shell, then node in its place, under one pid. */
 async function reader(): Promise<number> {
   for (;;) {
     for (const task of readdirSync("/proc/self/task"))
-      for (const pid of readFileSync(`/proc/self/task/${task}/children`, "utf8").split(" ").filter(Boolean))
-        if (readFileSync(`/proc/${pid}/cmdline`, "utf8").includes("--max-old-space-size=256")) return Number(pid);
+      for (const pid of proc(`self/task/${task}/children`).split(" ").filter(Boolean))
+        if (proc(`${pid}/cmdline`).includes("--max-old-space-size=256")) return Number(pid);
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
 }
@@ -126,12 +135,14 @@ test("a Word document of 400 pages is read whole", async () => {
   expect("text" in read && read.text.split("\n").at(-2)).toMatch(/^Paragraph 4799, of a plain report/);
 });
 
-test("a reader starved of the processor is still read: only its own processor time counts, not the clock", async () => {
-  lowered({ cpuSeconds: 1 });
+// `reader()` finds the child in Linux's `/proc`, which macOS hasn't.
+test.skipIf(process.platform !== "linux")("a reader starved of the processor is still read: only its own processor time counts, not the clock", async () => {
+  // A small document takes about 0.2 s of processor time.
+  lowered({ cpuSeconds: 2 });
   const read = text(docx(wordP("starved")));
   const pid = await reader();
   process.kill(pid, "SIGSTOP");
-  await new Promise((resolve) => setTimeout(resolve, 2500));
+  await new Promise((resolve) => setTimeout(resolve, 3500));
   process.kill(pid, "SIGCONT");
   expect(await read).toEqual({ kind: "word", text: "starved\n" });
 });
@@ -141,7 +152,7 @@ test("a reader past its processor time is killed, and the file is too complex", 
   expect(await text(docx(REPORT))).toEqual({ kind: "word", reason: "too-complex" });
 });
 
-test("a reader still running past the clock's limit is the busy server's, not the file's", async () => {
+test.skipIf(process.platform !== "linux")("a reader still running past the clock's limit is the busy server's, not the file's", async () => {
   lowered({ wallMs: 1000 });
   const read = text(docx(wordP("x")));
   process.kill(await reader(), "SIGSTOP");

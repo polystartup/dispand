@@ -211,7 +211,7 @@ function inChild(bytes: Uint8Array, want: object): Promise<OfficeText | OfficeSh
     const child = execFile(
       "/bin/sh",
       // Node and its arguments pass as the shell's own (`$0`, `"$@"`), never in its script. Past the limit, Linux kills the child
-      // (SIGKILL: `ulimit -t` sets the hard limit too), macOS sends SIGXCPU, which ends it as well.
+      // (SIGKILL: `ulimit -t` sets the hard limit too); macOS is expected to send SIGXCPU, which ends it as well.
       [
         "-c",
         `ulimit -t ${readLimits.cpuSeconds}; exec "$0" "$@"`,
