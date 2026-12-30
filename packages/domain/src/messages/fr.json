@@ -940,6 +940,8 @@
   },
   "harness": {
     "cliNotReported": "Le runner n’a pas signalé {{cli}}.",
+    "modeManagers": "Seule une personne qui peut gérer les harnais choisit ce mode, sauf sur son propre runner privé. Choisissez Par défaut.",
+    "privateRunner": "Ce runner est privé : il ne sert que le travail de son propriétaire. Rendez ce harnais privé, ou choisissez un runner de l’espace de travail.",
     "detail": {
       "onRunner": "{{kind}}, sur {{runner}}",
       "mode": "{{kind}}, mode d’autorisation {{mode}}",
@@ -950,6 +952,7 @@
     "modelsFailed": "Les modèles n’ont pas pu être listés.",
     "kindFixed": "Un harnais ne peut pas passer de CLI à cloud, ni l’inverse.",
     "cloud": {
+      "addressManagers": "Seule une personne qui peut gérer les harnais connecte un modèle à une adresse de son choix. Choisissez Anthropic ou OpenAI sans URL de base.",
       "needsBaseUrl": "Un fournisseur compatible OpenAI a besoin d’une URL de base.",
       "needsKey": "Une clé d’API est requise.",
       "keyHttps": "Une clé n’est envoyée qu’à une URL de base en https://.",
@@ -1486,6 +1489,8 @@
     "notFound": "Ce jeton d’accès n’existe pas, ou ce n’est pas à vous de le révoquer."
   },
   "access": {
+    "stemHarness": "Stem tourne sur ce harnais, et un harnais privé ne le sert jamais. Donnez d’abord un autre modèle à Stem.",
+    "privateRunnerHarness": "Un harnais ouvert à l’espace de travail tourne sur ce runner. Rendez-le privé dans la même modification, ou déplacez-le d’abord sur un autre runner.",
     "notFound": "Cet élément n'existe pas.",
     "fixed": "Qui a accès à cet élément ne peut pas encore être changé ici.",
     "pluginAgent": "Un agent venu d'un plugin reste celui de l'espace de travail : faites-en une copie privée, ou déliez-le d'abord de son plugin.",

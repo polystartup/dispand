@@ -940,6 +940,8 @@
   },
   "harness": {
     "cliNotReported": "The runner hasn’t reported {{cli}}.",
+    "modeManagers": "Only someone who can manage harnesses sets this mode, except on their own private runner. Choose Default.",
+    "privateRunner": "This runner is Private: it serves only its owner’s own work. Make this harness Private, or choose a Workspace runner.",
     "detail": {
       "onRunner": "{{kind}}, on {{runner}}",
       "mode": "{{kind}}, permission mode {{mode}}",
@@ -950,6 +952,7 @@
     "modelsFailed": "The models couldn't be listed.",
     "kindFixed": "A harness can't change between CLI and cloud.",
     "cloud": {
+      "addressManagers": "Only someone who can manage harnesses connects a model at an address of their own. Choose Anthropic or OpenAI without a base URL.",
       "needsBaseUrl": "An OpenAI-compatible provider needs a base URL.",
       "needsKey": "An API key is required.",
       "keyHttps": "A key is only sent to an https:// base URL.",
@@ -1486,6 +1489,8 @@
     "notFound": "This access token doesn't exist, or isn't yours to revoke."
   },
   "access": {
+    "stemHarness": "Stem runs on this harness, and a private one never serves it. Give Stem another model first.",
+    "privateRunnerHarness": "A harness open to the workspace runs on this runner. Make it private in the same change, or move it to another runner first.",
     "notFound": "This item doesn't exist.",
     "fixed": "Who has access to this item can't be changed here yet.",
     "pluginAgent": "An agent from a plugin stays the workspace's: make a private copy of it, or unlink it from its plugin first.",

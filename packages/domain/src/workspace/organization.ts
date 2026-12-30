@@ -48,7 +48,7 @@ import type { RunnerHub } from "../runners/hub.ts";
 import { importRun } from "../imports/run.ts";
 import { importDiscard, importPart, importReview, importStatus } from "../imports/start.ts";
 import { revokeRunner } from "../runners/pairing.ts";
-import { endPersonSubscriptions } from "../runners/subscriptions.ts";
+import { endPersonSubscriptions, endPrivateServing } from "../runners/subscriptions.ts";
 import { endPersonTokens } from "../tokens/tokens.ts";
 
 // The organization's owner runs these in the organization's scope (`orgOwner`): its people, their
@@ -231,7 +231,7 @@ const unassign = orgOwnerProcedure.input(Assignment.extend({ items: HandOver.opt
         .where(and(eq(workspaces.id, input.workspaceId), eq(workspaces.organizationId, organizationId)));
       if (!placed) throw missing();
       const handed = await handingOver(tx, context, { userId: input.userId, workspaceIds: [placed.id], items: input.items }, out);
-      if (!(await removeAssignments(tx, organizationId, [placed.id], input.userId, { by: context.ownerId, ended })).length) throw missing();
+      if (!(await removeAssignments(tx, organizationId, [placed.id], input.userId, { by: context.ownerId, ended, out })).length) throw missing();
       await audited(tx, context, placed.id, "workspace.memberRemoved", { userId: input.userId, ...handed.get(placed.id) });
       return { removed: true, ...leftOf(handed.values()) };
     }),
@@ -261,7 +261,7 @@ const removeMember = orgOwnerProcedure.input(UserId.extend({ items: HandOver.opt
         { userId: input.userId, workspaceIds: await rolesOf(tx, context.access.organizationId, input.userId), items: input.items },
         out,
       );
-      await removeFromOrganization(tx, context.access.organizationId, input.userId, context.ownerId, ended);
+      await removeFromOrganization(tx, context.access.organizationId, input.userId, context.ownerId, { ended, out });
       await auditedEverywhere(tx, context, "workspace.organizationMemberRemoved", { userId: input.userId }, handed);
       return { removed: true, ...leftOf(handed.values()) };
     }),
@@ -272,12 +272,13 @@ const removeMember = orgOwnerProcedure.input(UserId.extend({ items: HandOver.opt
  * `removeMember`'s deletes: invitations, assignments, then the membership, or NOT_FOUND (rolling them back) for the owner or a
  * non-member. They change who is in every workspace of the organization, held ones too, where they may write no row: so none may be held.
  */
-async function removeFromOrganization(tx: Tx, organizationId: string, userId: string, by: string, ended: EndedSignIn[]) {
+async function removeFromOrganization(tx: Tx, organizationId: string, userId: string, by: string, { ended, out }: { ended: EndedSignIn[]; out: Out[] }) {
   await shareHoldsOf(tx, organizationId);
   await refuseHeld(tx, eq(workspaces.organizationId, organizationId), "workspace.heldCancelMove");
   await removeAssignments(tx, organizationId, tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.organizationId, organizationId)), userId, {
     by,
     ended,
+    out,
   });
   const [removed] = await tx
     .delete(organizationMembers)
@@ -326,7 +327,7 @@ const archiveMember = orgOwnerProcedure.input(UserId.extend({ items: HandOver.op
           { userId: input.userId, workspaceIds: await rolesOf(tx, organizationId, input.userId), items: input.items },
           out,
         );
-        await removeFromOrganization(tx, organizationId, input.userId, context.ownerId, ended);
+        await removeFromOrganization(tx, organizationId, input.userId, context.ownerId, { ended, out });
         await auditedEverywhere(tx, context, "workspace.personArchived", { userId: input.userId }, handed);
         return { archived: true, ...leftOf(handed.values()) };
       },
@@ -383,7 +384,7 @@ const transferOwnership = orgOwnerProcedure.input(UserId).handler(async ({ conte
     .select({ id: account.id })
     .from(account)
     .where(and(eq(account.userId, input.userId), eq(account.providerId, "credential")));
-  return revoking(context, (ended) =>
+  return revoking(context, (ended, events) =>
     asOwner(context, async (tx) => {
       const { organizationId } = context.access;
       // It changes who may do what in each workspace, where it may write no row: no hold comes until it is over.
@@ -422,13 +423,10 @@ const transferOwnership = orgOwnerProcedure.input(UserId).handler(async ({ conte
       const left = unassigned.map((w) => w.id);
       ended.push(...(await endPersonSignIns(tx, left, context.ownerId)));
       await endPersonSubscriptions(tx, left, context.ownerId, context.ownerId);
+      // Only where they are out, as with a removal: Read-only, theirs stop serving at use (`servedFor`) and work again with the role.
+      await endPrivateServing(tx, { organizationId, workspaceIds: out }, context.ownerId, context.ownerId, events);
       // Their access tokens end only where they are out: one of a reader is refused at use (`findAccessToken`).
-      await endPersonTokens(
-        tx,
-        unassigned.filter((w) => !w.role).map((w) => w.id),
-        context.ownerId,
-        context.ownerId,
-      );
+      await endPersonTokens(tx, out, context.ownerId, context.ownerId);
       await auditedEverywhere(tx, context, "workspace.ownershipTransferred", { userId: input.userId });
       return { transferred: true };
     }),

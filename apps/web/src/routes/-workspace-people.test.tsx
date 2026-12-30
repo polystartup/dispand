@@ -656,6 +656,8 @@ const samOwns = (oversees: boolean) => ({
   pages: { workspace: 0, private: 0 },
   waiting: { workspace: 2, private: 1 },
   conversations: 0,
+  runners: 0,
+  harnesses: 0,
   oversees,
 });
 

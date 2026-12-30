@@ -172,7 +172,8 @@ test("HarnessSheet › a new CLI harness is saved at once: no plugin waits for i
   const runner = { ...runnerRow(), clis: { sandboxed: true, codex: { version: "0.5.0", signedIn: true } } };
   const saved = {
     id: "harness_new",
-    ownerId: "owner_1",
+    access: "workspace" as const,
+    mine: true,
     type: "cli" as const,
     name: "Codex",
     kind: "codex" as const,

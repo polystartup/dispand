@@ -1,17 +1,19 @@
 import { PROTOCOL_VERSION, SANDBOX_IMAGE_PROTOCOL, servedProtocol } from "@dispand/runner-protocol";
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
-import { runners as runnersTable, workspaces } from "../db/schema.ts";
+import { RUNNER_ACCESS, runners as runnersTable, user, workspaces } from "../db/schema.ts";
 import type { Db } from "../db/client.ts";
 import type { Auth } from "../auth.ts";
-import { memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
+import { holds, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { newId } from "../ids.ts";
 import { isLoopback } from "../harnesses/model.ts";
 import { type RunnerHub, RunnerRequestFailed } from "./hub.ts";
 import { imageUpdate, moveCommand, pairCommand, runnerImage } from "./image.ts";
 import { approvePairing, findPairing, refusePairing, revokeRunner } from "./pairing.ts";
 import { unheldAgents } from "./serves.ts";
+import { accessible } from "../access/check.ts";
+import { hasRole } from "../workspace/authorize.ts";
 import { moveProcedures } from "./move.ts";
 import { subscriptionProcedures } from "./subscriptions.ts";
 import { message } from "../messages/index.ts";
@@ -30,7 +32,7 @@ export function runnerCommand({ auth }: { auth: Auth }, kind: "pair" | "move"): 
   return (kind === "pair" ? pairCommand : moveCommand)(auth.options.baseURL);
 }
 /**
- * How a manager sets up a machine for a runner: the command that pairs the container runner with this
+ * How someone sets up a machine for a runner: the command that pairs the container runner with this
  * server there (it shows a link to approve it in Dispand), and the runner image built from this server's
  * commit, which the clouds' templates take, with the commit of the setup files.
  */
@@ -39,19 +41,23 @@ function setupOf(context: { auth: Auth; commit?: string }) {
   return { pairCommand: runnerCommand(context, "pair"), image: runnerImage(context.commit), ref: context.commit ?? "main" };
 }
 
-const setup = permittedTo("runners").handler(({ context }) => setupOf(context));
+const setup = memberProcedure.use(notJob).handler(({ context }) => setupOf(context));
 
 const Code = z.string().trim().min(1).max(32);
 
 /** The machine a pairing code finds, for the approval page: pending, or already approved in this workspace (`runnerId`). */
-const pairing = permittedTo("runners")
+const pairing = memberProcedure
+  .use(notJob)
   .input(z.object({ code: Code }))
   .handler(({ input, context }) => findPairing(context.db, input.code, context.access));
 
-/** Approves the machine a pairing code finds into this workspace, as a runner named `name`. `enroll`: the approver's own subscription. */
-const approvePairingProcedure = permittedTo("runners")
+/**
+ * Approves the machine a pairing code finds into this workspace, as a runner named `name`, Private to the approver or the
+ * workspace's (`access`, which takes Manage runners: `approvePairing`). `enroll`: the approver's own subscription.
+ */
+const approvePairingProcedure = memberProcedure
   .use(notJob)
-  .input(z.object({ code: Code, name: Name, enroll: z.boolean().default(false) }))
+  .input(z.object({ code: Code, name: Name, enroll: z.boolean().default(false), access: z.enum(RUNNER_ACCESS).default("workspace") }))
   .handler(({ input, context }) => approvePairing(context.db, context.actorId, input, context.access));
 
 const refusePairingProcedure = permittedTo("runners")
@@ -74,11 +80,13 @@ export function runnerKind(row: { clis: { sandboxed?: boolean }; protocolVersion
  * outdated (refused for another protocol, with what to run instead) or offline, and the protocol it
  * last connected with or was refused for (null if neither). Only the workspace's own runners are asked about.
  */
-export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: Auth; access: { workspaceId: string }; commit?: string }) {
+export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: Auth; access: { workspaceId: string }; commit?: string }, seen?: SQL) {
   const rows = await context.db
     .select({
       id: runnersTable.id,
       name: runnersTable.name,
+      access: runnersTable.access,
+      ownerId: runnersTable.ownerId,
       lastSeenAt: runnersTable.lastSeenAt,
       clis: runnersTable.clis,
       // The MCP servers in its own config, for runner tools.
@@ -90,7 +98,7 @@ export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: 
       drain: runnersTable.drain,
     })
     .from(runnersTable)
-    .where(and(eq(runnersTable.workspaceId, context.access.workspaceId), isNull(runnersTable.revokedAt)))
+    .where(and(eq(runnersTable.workspaceId, context.access.workspaceId), isNull(runnersTable.revokedAt), seen))
     .orderBy(asc(runnersTable.createdAt), asc(runnersTable.id));
   // An outdated runner can't connect (the hub answers 426, or 400 to one ahead of it) until it runs
   // this server's build, updated in place: its config and token stay. The container runner pulls the
@@ -123,48 +131,100 @@ export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: 
   );
 }
 
-// Each with the agents on it whose work it can't run, as its registrant may not open them (`unheldAgents`).
+type Caller = Parameters<typeof holds>[0];
+
+/**
+ * The runners the caller sees, each with the agents on it whose work it can't run, as its registrant may not open them
+ * (`unheldAgents`): those they may use, and for who oversees the workspace, everyone's. `mine`: the caller's own. Who
+ * registered one is never shown to the rest: to who oversees, anyone else's name (`owner`), as for any item.
+ */
+/** The runners the caller sees (`list`): those they may use, and for who oversees the workspace, everyone's. */
+export async function runnersSeen(context: Caller & { actorId: string; job?: { runId: string } | undefined; approvedBy?: string | undefined }) {
+  if (!context.job && (await holds(context, "oversee"))) return undefined;
+  return accessible("runner", { db: context.db, ownerId: context.actorId, job: context.job, approvedBy: context.approvedBy }, "view");
+}
+
 const list = memberProcedure.handler(async ({ context }) => {
-  const unheld = await unheldAgents(context.db, context.access.workspaceId, {
-    db: context.db,
-    ownerId: context.actorId,
-    job: context.job,
-    approvedBy: context.approvedBy,
+  const caller = { db: context.db, ownerId: context.actorId, job: context.job, approvedBy: context.approvedBy };
+  const unheld = await unheldAgents(context.db, context.access.workspaceId, caller);
+  const oversees = !context.job && (await holds(context, "oversee"));
+  const rows = await workspaceRunners(context, await runnersSeen(context));
+  const ownerIds = oversees ? [...new Set(rows.flatMap(({ runner: r }) => (r.ownerId ? [r.ownerId] : [])))] : [];
+  // Only while they may still open the workspace, as `agents.closed` names an owner.
+  const named = ownerIds.length
+    ? await context.db
+        .select({ id: user.id, name: user.name })
+        .from(user)
+        .where(and(inArray(user.id, ownerIds), hasRole(context.db, user.id, context.access.workspaceId)))
+    : [];
+  const names = new Map(named.map((u) => [u.id, u.name]));
+  return rows.map(({ runner: { ownerId, ...runner } }) => {
+    const mine = !context.job && ownerId === context.actorId;
+    const name = ownerId && !mine ? names.get(ownerId) : undefined;
+    return { ...runner, mine, ...(name === undefined ? {} : { owner: { name } }), unheld: unheld.get(runner.id) ?? [] };
   });
-  return (await workspaceRunners(context)).map(({ runner }) => ({ ...runner, unheld: unheld.get(runner.id) ?? [] }));
 });
 
-/** The workspace's live runner, or NOT_FOUND. */
-async function requireRunner(context: { db: Db; access: { workspaceId: string } }, runnerId: string) {
+/**
+ * The live runners the caller may change: all of the workspace's for who manages runners, else their own Private ones, a
+ * person's and never a Job's (`managedRunners` reads it again where a write needs it).
+ */
+async function changeable(context: Caller & { access: { workspaceId: string }; job?: unknown }): Promise<SQL> {
+  const live = and(eq(runnersTable.workspaceId, context.access.workspaceId), isNull(runnersTable.revokedAt))!;
+  if (await holds(context, "runners")) return live;
+  // A Job changes none of its person's own: their runner stays theirs to change.
+  return and(live, eq(runnersTable.access, "private"), eq(runnersTable.ownerId, context.actorId), context.job ? sql`false` : undefined)!;
+}
+
+/**
+ * A live runner the caller may change (`changeable`). One they may only see is FORBIDDEN, as the permission it takes says;
+ * any other, NOT_FOUND, never telling another person's Private one is there.
+ */
+async function requireRunner(
+  context: Parameters<typeof changeable>[0] & { job?: { runId: string } | undefined; approvedBy?: string | undefined },
+  runnerId: string,
+) {
+  const one = eq(runnersTable.id, runnerId);
   const [runner] = await context.db
     .select({ id: runnersTable.id, ownerId: runnersTable.ownerId })
     .from(runnersTable)
-    .where(and(eq(runnersTable.id, runnerId), eq(runnersTable.workspaceId, context.access.workspaceId), isNull(runnersTable.revokedAt)));
-  if (!runner) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
-  return runner;
+    .where(and(one, await changeable(context)));
+  if (runner) return runner;
+  const caller = { db: context.db, ownerId: context.actorId, job: context.job, approvedBy: context.approvedBy };
+  const [seen] = await context.db
+    .select({ id: runnersTable.id })
+    .from(runnersTable)
+    .where(and(one, eq(runnersTable.workspaceId, context.access.workspaceId), isNull(runnersTable.revokedAt), accessible("runner", caller, "view")));
+  throw seen ? new ORPCError("FORBIDDEN", message("workspace.managerOnly")) : new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
 }
 
-const update = permittedTo("runners")
+const update = memberProcedure
+  .use(notJob)
   .input(z.object({ runnerId: z.string(), name: Name }))
   .handler(async ({ input, context }) => {
+    await requireRunner(context, input.runnerId);
     const [row] = await context.db
       .update(runnersTable)
       .set({ name: input.name })
-      .where(and(eq(runnersTable.id, input.runnerId), eq(runnersTable.workspaceId, context.access.workspaceId), isNull(runnersTable.revokedAt)))
+      .where(and(eq(runnersTable.id, input.runnerId), await changeable(context)))
       .returning({ id: runnersTable.id });
     if (!row) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
   });
 
-const revoke = permittedTo("runners")
+const revoke = memberProcedure
+  .use(notJob)
   .input(z.object({ runnerId: z.string() }))
   .handler(async ({ input, context }) => {
+    // One the caller may change (a Job's, only for who manages runners); `revokeRunner` reads the person's right again as it writes.
+    await requireRunner(context, input.runnerId);
     if (!(await revokeRunner(context.db, context.actorId, input.runnerId, context.access))) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
     context.hub.disconnect(input.runnerId);
     // Its open sessions can't come back: fail them rather than leave their runs waiting (in the runner's workspace, as all of this).
     await context.engine.runnerRevoked(input.runnerId);
   });
 
-const refreshClis = permittedTo("runners")
+const refreshClis = memberProcedure
+  .use(notJob)
   .input(z.object({ runnerId: z.string() }))
   .handler(async ({ input, context }) => {
     const runner = await requireRunner(context, input.runnerId);
@@ -177,7 +237,8 @@ const refreshClis = permittedTo("runners")
     }
   });
 
-const installUpdate = permittedTo("runners")
+const installUpdate = memberProcedure
+  .use(notJob)
   .input(z.object({ runnerId: z.string() }))
   .handler(async ({ input, context }) => {
     const runner = await requireRunner(context, input.runnerId);
@@ -189,8 +250,9 @@ const installUpdate = permittedTo("runners")
 /** What is left of a stopping runner's wait. */
 const drainLeft = (until: Date) => Math.max(0, until.getTime() - Date.now());
 
-/** A manager stops waiting for a stopping runner: its turns are held now, each once its calls in flight have finished. */
-const stopWaiting = permittedTo("runners")
+/** Who may change a stopping runner stops waiting for it: its turns are held now, each once its calls in flight have finished. */
+const stopWaiting = memberProcedure
+  .use(notJob)
   .input(z.object({ runnerId: z.string() }))
   .handler(async ({ input, context }) => {
     const runner = await requireRunner(context, input.runnerId);

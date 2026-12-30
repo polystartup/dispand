@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { agentAccessChanged, countAgentAccess, mayBePrivate } from "../agents/access.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
@@ -14,6 +14,9 @@ import {
   BUILTIN_TEAMS,
   type AccessLevel,
   agents,
+  harnesses,
+  type Permission,
+  runners,
   schedules,
   skillPackages,
   teams as teamsTable,
@@ -28,15 +31,16 @@ import { lockConsults } from "../engine/consults.ts";
 import type { Out } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
-import { type Admitted, holds, type InitialContext, memberProcedure, notJob } from "../rpc/context.ts";
+import { type Admitted, allowed, holds, type InitialContext, memberProcedure, notJob } from "../rpc/context.ts";
 import { onStem } from "../skills/stem.ts";
 import { canonicalJson, takesItems } from "../triggers/model.ts";
 import { isChat, usesPrivate } from "../triggers/private-use.ts";
 import { updateIn } from "../triggers/procedures.ts";
 import { canRead, hasRole } from "../workspace/authorize.ts";
-import { workspacePeopleRows } from "../workspace/people.ts";
+import { managesOrMember, workspacePeopleRows } from "../workspace/people.ts";
 import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 import { teamPeople } from "../workspace/teams.ts";
+import { WIDENING } from "../harnesses/procedures.ts";
 import type { Caller } from "./check.ts";
 import { grantsOf, hasLevel, holders, type Item, itemRow, ownerNow, type Setting, versionOf, type Grant } from "./items.ts";
 import { type CheckedKind, everyone, KINDS, restricted } from "./kinds.ts";
@@ -70,13 +74,13 @@ type ChangeInput = z.infer<typeof Change>;
  * The settings `set` accepts for each kind, which `get` tells the dialog: none, while a kind can't be changed. A kind's own
  * PR fills its list, with its refused saves, its Audit row and its tests. The one list both read.
  */
-// Private or Workspace; pages Custom too.
+// Private or Workspace; pages Custom too. A runner's and a harness's: their owner's own, or the workspace's (`HELD`).
 export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = {
   agent: ["private", "workspace"],
   trigger: ["private", "workspace"],
   page: ["private", "workspace", "custom"],
-  runner: [],
-  harness: [],
+  runner: ["private", "workspace"],
+  harness: ["private", "workspace"],
   // A tool's shared account: Workspace, and Custom once it opens, never Private.
   account: ["workspace"],
   workflow: ["private", "workspace"],
@@ -178,8 +182,8 @@ const AUDITED: Record<CheckedKind, AuditAction | null> = {
   agent: "agent.accessChanged",
   trigger: null,
   page: "page.accessChanged",
-  runner: null,
-  harness: null,
+  runner: "workspace.runnerAccessChanged",
+  harness: "harness.updated",
   account: "tool.accessChanged",
   workflow: "workflow.accessChanged",
   skill: "skill.accessChanged",
@@ -206,13 +210,107 @@ async function mayChangeAccess(context: Context, db: Db | Tx, item: Item): Promi
   return hasLevel(callerOf(context, db), context.access.workspaceId, item, "manage");
 }
 
+/**
+ * What serves work, held by whoever added it (a runner's machine, a harness's key or runner): who sees their name, and the
+ * permission it takes to share one with the workspace. Its owner never changes here: taken over or handed to another,
+ * the holder would not be its owner (`runners/serves.ts`).
+ */
+const HELD: Partial<Record<CheckedKind, Permission>> = { runner: "runners", harness: "harnesses" };
+
 type Context = InitialContext & Admitted;
 const callerOf = (context: Context, db: Db | Tx = context.db): Caller => ({ db, ownerId: context.actorId });
 const notFound = () => new ORPCError("NOT_FOUND", message("access.notFound"));
-// shortcut: a runner's or a harness's dialog would name who registered it, which ties them to its CLI login's use; served once
-// its own PR decides what the dialog shows of one.
-const UNSERVED: readonly string[] = ["runner", "harness"];
-const checked = (kind: string): kind is CheckedKind => Object.hasOwn(KINDS, kind) && !UNSERVED.includes(kind);
+const checked = (kind: string): kind is CheckedKind => Object.hasOwn(KINDS, kind);
+
+/**
+ * An item's version, which a save names: never a fingerprint of who added what serves work (`HELD`), whose owner never
+ * changes here, so a member can't find it among the directory's ids.
+ */
+const versionFor = (kind: CheckedKind, row: { access: Setting; ownerId: string | null }, grants: Grant[]) =>
+  versionOf(row.access, HELD[kind] ? null : row.ownerId, grants);
+
+/**
+ * Refused when a save leaves what serves work unusable by those it is for, read after the save is applied, whoever it
+ * lets in: a Workspace harness, or another person's, on a Private runner, which serves its owner alone (a runner made Private takes its harnesses
+ * with it, in the same save, `with`, or they move first; a harness made Workspace needs a Workspace runner), or Stem on a
+ * Private harness, which never serves it (`runners/serves.ts`). A runner made Workspace with a harness in a mode wider than
+ * Default on it takes Manage harnesses, as a move there does (`refuseWider`). Both sides are held first (`lockServing`).
+ */
+async function refuseMismatch(context: Context, tx: Tx, item: Item) {
+  if (item.kind !== "runner" && item.kind !== "harness") return;
+  if (item.kind === "runner") {
+    const [wide] = await tx
+      .select({ id: harnesses.id })
+      .from(harnesses)
+      .innerJoin(runners, eq(runners.id, harnesses.runnerId))
+      .where(
+        and(eq(runners.id, item.id), eq(runners.access, "workspace"), inArray(harnesses.permissionMode, WIDENING as ("acceptEdits" | "bypassPermissions")[])),
+      )
+      .limit(1);
+    if (wide && !(await managesOrMember(tx, context.actorId, context.access, "harnesses"))) throw new ORPCError("FORBIDDEN", message("harness.modeManagers"));
+  }
+  const [wider] = await tx
+    .select({ id: harnesses.id })
+    .from(harnesses)
+    .innerJoin(runners, eq(runners.id, harnesses.runnerId))
+    .where(
+      and(
+        eq(item.kind === "runner" ? runners.id : harnesses.id, item.id),
+        eq(runners.access, "private"),
+        or(eq(harnesses.access, "workspace"), sql`${harnesses.ownerId} is distinct from ${runners.ownerId}`),
+      ),
+    )
+    .limit(1);
+  if (wider) throw new ORPCError("BAD_REQUEST", message(item.kind === "runner" ? "access.privateRunnerHarness" : "harness.privateRunner"));
+  const [stem] = await tx
+    .select({ id: agents.id })
+    .from(agents)
+    // Its own harness, or one its rule names (`requireRuleHarnesses`): either must serve everyone's work.
+    .innerJoin(harnesses, or(eq(harnesses.id, agents.harnessId), sql`(${agents.modelRule} -> 'harness') @> jsonb_build_array(${harnesses.id})`))
+    .leftJoin(runners, eq(runners.id, harnesses.runnerId))
+    .where(
+      and(
+        eq(agents.builtIn, "assistant"),
+        eq(item.kind === "runner" ? runners.id : harnesses.id, item.id),
+        sql`(${harnesses.access} = 'private' or ${runners.access} = 'private')`,
+      ),
+    )
+    .limit(1);
+  if (stem) throw new ORPCError("BAD_REQUEST", message("access.stemHarness"));
+}
+
+/**
+ * Holds a runner and its harnesses, whichever of them a save names, before the save locks or writes either: always the runner
+ * first, so two saves of a pair go one after the other (`refuseMismatch` reads them as the other left them).
+ */
+async function lockServing(tx: Tx, item: Item) {
+  if (item.kind !== "runner" && item.kind !== "harness") return;
+  const [of] =
+    item.kind === "runner" ? [{ runnerId: item.id }] : await tx.select({ runnerId: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, item.id));
+  if (!of?.runnerId) return;
+  await tx.select({ id: runners.id }).from(runners).where(eq(runners.id, of.runnerId)).for("update");
+  if (item.kind === "runner") await tx.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.runnerId, item.id)).for("update");
+}
+
+/** Who registered a runner or harness, while they work in the workspace; else nobody. */
+async function registrant(db: Db | Tx, workspaceId: string, ownerId: string | null) {
+  if (!ownerId) return null;
+  const [found] = await db
+    .select({ userId: user.id, name: user.name })
+    .from(user)
+    .where(and(eq(user.id, ownerId), hasRole(db, user.id, workspaceId)));
+  return found ?? null;
+}
+
+/** Refused unless the caller may give the item `access`: sharing what serves work with the workspace takes its permission (`HELD`). */
+async function mayGive(context: Context, db: Db | Tx, kind: CheckedKind, access: Setting, takeOver: boolean) {
+  const permission = HELD[kind];
+  if (!permission) return;
+  if (takeOver) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
+  // Their role read again in `db`, the save's transaction: one just taken away shares nothing.
+  if (access !== "private" && !(await managesOrMember(db, context.actorId, context.access, permission)))
+    throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+}
 
 /** The item, while the caller may open it: anything else, of another workspace or none, is the same "not found". */
 async function opened(context: Context, db: Db | Tx, input: { kind: string; id: string }) {
@@ -246,10 +344,13 @@ const get = memberProcedure
     const { workspaceId } = context.access;
     const { item, row } = await opened(context, db, input);
     const grants = await grantsOf(db, workspaceId, item);
-    const owner = await ownerNow(db, workspaceId, row.ownerId);
+    // What serves work stays its registrant's: named while they may open the workspace, never someone in their place.
+    const found = HELD[item.kind] ? await registrant(db, workspaceId, row.ownerId) : await ownerNow(db, workspaceId, row.ownerId);
+    // Who added what serves work is shown to them, and to who oversees the workspace, alone.
+    const owner = !HELD[item.kind] || found?.userId === context.actorId || (await allowed(context, "oversee")) ? found : null;
     const [workspace] = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, workspaceId));
     return {
-      version: versionOf(row.access, row.ownerId, grants),
+      version: versionFor(item.kind, row, grants),
       name: row.name,
       owner: owner ? { userId: owner.userId, name: owner.name } : null,
       access: row.access,
@@ -340,7 +441,8 @@ async function apply(tx: Tx, workspaceId: string, item: Item, access: Setting, g
   if (access === "custom") await checkSubjects(tx, workspaceId, grants);
   const { table } = KINDS[item.kind];
   // Made Private, an item whose owner is gone becomes the one of whoever owns it now (`ownerNow`): private to nobody, nobody could open it.
-  const [row] = access === "private" ? await tx.select({ ownerId: table.ownerId }).from(table).where(eq(table.id, item.id)) : [];
+  // Never what serves work (`HELD`): its owner holds it.
+  const [row] = access === "private" && !HELD[item.kind] ? await tx.select({ ownerId: table.ownerId }).from(table).where(eq(table.id, item.id)) : [];
   const owner = row ? { ownerId: (await ownerNow(tx, workspaceId, row.ownerId))?.userId ?? row.ownerId } : {};
   await tx
     .update(table)
@@ -395,6 +497,7 @@ async function checksOf(context: Context, tx: Tx, changes: ChangeInput[], takenO
     // Refused as `set` refuses it, before anything is written: only its manager tries a change, and only one `set` would take.
     await refuseSetting(tx, workspaceId, item, change.access);
     if (!(await mayChangeAccess(context, tx, item))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
+    await mayGive(context, tx, item.kind, change.access, false);
     const taken = takenOver?.kind === change.kind && takenOver.id === change.id;
     // What uses it, with who each already misses: the change stops it only for people it newly misses.
     const missedBefore = new Map<Item, Set<string>>();
@@ -405,9 +508,10 @@ async function checksOf(context: Context, tx: Tx, changes: ChangeInput[], takenO
       item,
       // What a trigger's refusal on a private agent is for: a save that opens it, or takes it over.
       widens: (row.access !== "workspace" && change.access === "workspace") || taken,
-      version: versionOf(row.access, row.ownerId, await grantsOf(tx, workspaceId, item)),
+      version: versionFor(item.kind, row, await grantsOf(tx, workspaceId, item)),
       before: await holders(tx, workspaceId, item, "view"),
-      owner: await ownerNow(tx, workspaceId, row.ownerId),
+      // Never who registered what serves work (`HELD`): its dialog names them to few (`get`).
+      owner: HELD[item.kind] ? null : await ownerNow(tx, workspaceId, row.ownerId),
       notes: await notesOf(tx, { workspaceId, actorId: context.actorId }, item, {
         from: row.access,
         to: change.access,
@@ -417,7 +521,9 @@ async function checksOf(context: Context, tx: Tx, changes: ChangeInput[], takenO
   }
   // Tried in the order `set` locks them, whatever the request's: a preview never holds one row a save waits on while waiting on another.
   const locking = read.toSorted((a, b) => `${a.item.kind}:${a.item.id}`.localeCompare(`${b.item.kind}:${b.item.id}`));
+  for (const { item } of locking) await lockServing(tx, item);
   for (const { item, change } of locking) await apply(tx, workspaceId, item, change.access, change.grants);
+  for (const { item } of locking) await refuseMismatch(context, tx, item);
   const checks = [];
   for (const { change, item, version, before, owner, notes, widens, missedBefore } of read) {
     const after = new Set(await holders(tx, workspaceId, item, "view"));
@@ -523,6 +629,7 @@ const set = memberProcedure
         for (const save of saves) {
           const { item } = await opened(context, tx, save);
           await refuseSetting(tx, workspaceId, item, save.access);
+          await mayGive(context, tx, item.kind, save.access, input.takeOver && save === input);
           if (!(await mayChangeAccess(context, tx, item))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
         }
         // Before any row lock, as every change of what an agent may consult takes it (`lockConsults`).
@@ -531,6 +638,7 @@ const set = memberProcedure
           const { table } = KINDS[save.kind as CheckedKind];
           // A workflow's schedule before it, in the order its own changes lock them (`lockSchedule`): its schedule moves below.
           if (save.kind === "workflow") await tx.select({ id: schedules.workflowId }).from(schedules).where(eq(schedules.workflowId, save.id)).for("update");
+          await lockServing(tx, { kind: save.kind as CheckedKind, id: save.id });
           await tx.select({ id: table.id }).from(table).where(eq(table.id, save.id)).for("update");
           const { item, row } = await opened(context, tx, save);
           // Locked, as it is now: a trigger made a conversation's meanwhile takes none.
@@ -569,6 +677,8 @@ const set = memberProcedure
           out.push(...(await agentAccessChanged(tx, context, item.id, from, save.access)));
           if (from !== save.access) agentsTo.push(save.access);
         }
+        // Read again as written: the dialog's check, in a savepoint, kept none of its locks.
+        for (const save of saves) await refuseMismatch(context, tx, { kind: save.kind as CheckedKind, id: save.id });
         if (input.takeOver && main.kind !== "trigger")
           await tx.update(KINDS[main.kind].table).set({ ownerId: context.actorId }).where(eq(KINDS[main.kind].table.id, main.id));
         // A Private workflow's schedule is its owner's, whoever set it: moved with it, on the workspace's key until they take it over.
@@ -601,14 +711,15 @@ const set = memberProcedure
                   ...(added.length ? { addedUserIds: added } : {}),
                   ...(removed.length ? { removedUserIds: removed } : {}),
                 };
-          await recordAudit(tx, {
-            ...calledBy(context),
-            action,
-            resource: { type: item.kind === "account" ? "tool" : (item.kind as AuditResource), id: item.id },
-            details: { access, ...taken, ...people },
-          });
+          // A runner's row is the workspace's, as its other changes are (`workspace.runner*`).
+          const resource =
+            item.kind === "runner"
+              ? { type: "workspace" as const, id: workspaceId }
+              : { type: item.kind === "account" ? ("tool" as const) : (item.kind as AuditResource), id: item.id };
+          const runner = item.kind === "runner" ? { runnerId: item.id } : {};
+          await recordAudit(tx, { ...calledBy(context), action, resource, details: { access, ...taken, ...people, ...runner } });
         }
-        return { version: versionOf(row.access, row.ownerId, await grantsOf(tx, workspaceId, main)) };
+        return { version: versionFor(main.kind, row, await grantsOf(tx, workspaceId, main)) };
       });
       context.engine.settled(out);
       for (const to of agentsTo) countAgentAccess(to);

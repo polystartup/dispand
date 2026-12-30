@@ -1,9 +1,10 @@
 import { OLDEST_PROTOCOL_VERSION, PROTOCOL_VERSION } from "@dispand/runner-protocol";
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import type { Db } from "../db/client.ts";
-import { agents, polls, runners, triggers, type PollStatus } from "../db/schema.ts";
+import { agents, PERMISSIONS, polls, runners, teamPermissions, teams, triggers, type PollStatus } from "../db/schema.ts";
+import { ensureBuiltinTeams } from "./permissions.ts";
 import { STALE_TICK_MS } from "../engine/scheduler.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
@@ -101,4 +102,27 @@ test("system › how long ago this process's scheduler ticked, stale past the he
   expect((await at(undefined)).scheduler).toBeNull();
   expect((await at(12_000)).scheduler).toEqual({ sinceTickMs: 12_000, stale: false });
   expect((await at(STALE_TICK_MS + 1)).scheduler).toEqual({ sinceTickMs: STALE_TICK_MS + 1, stale: true });
+});
+
+/** Gives the workspace's built-in Members team `permissions`. */
+async function membersMay(context: Awaited<ReturnType<typeof ownerContext>>, permissions: (typeof PERMISSIONS)[number][]) {
+  await ensureBuiltinTeams(context.db, context.workspaceId);
+  const [members] = await context.db
+    .select({ id: teams.id })
+    .from(teams)
+    .where(and(eq(teams.workspaceId, context.workspaceId), eq(teams.builtin, "members")));
+  await context.db.insert(teamPermissions).values(permissions.map((permission) => ({ teamId: members!.id, permission })));
+}
+
+test("system › another person's Private runner is listed only to who oversees the workspace, as on the Runners page", async () => {
+  const owner = await ownerContext();
+  const pat = await personContext(owner, "pat", "member");
+  await personContext(owner, "sam", "member");
+  await membersMay(owner, ["settings"]);
+  const open = await runnerWithClis(owner, "Open");
+  const sams = await runnerWithClis(owner, "Sam's");
+  await owner.db.update(runners).set({ access: "private", ownerId: "sam" }).where(eq(runners.id, sams.runnerId));
+  const ids = async (context: typeof owner) => (await call(router.system.status, undefined, { context })).runners.map((r) => r.id).sort();
+  expect(await ids(pat)).toEqual([open.runnerId]);
+  expect(await ids(owner)).toEqual([open.runnerId, sams.runnerId].sort());
 });

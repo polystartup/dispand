@@ -28,11 +28,6 @@ const GATES: Record<string, Gate> = {
   "exports/confirm.ts#confirmation": "owner",
   "exports/start.ts#exportPlan": "owner",
   "exports/start.ts#startExport": "owner",
-  "harnesses/procedures.ts#create": "harnesses",
-  "harnesses/procedures.ts#detect": "harnesses",
-  "harnesses/procedures.ts#remove": "harnesses",
-  "harnesses/procedures.ts#setLimit": "harnesses",
-  "harnesses/procedures.ts#update": "harnesses",
   "imports/run.ts#importRun": "owner",
   "imports/start.ts#importDiscard": "owner",
   "imports/start.ts#importPart": "owner",
@@ -56,16 +51,8 @@ const GATES: Record<string, Gate> = {
   "plugins/update-procedures.ts#update": "plugins",
   "questions/procedures.ts#letGoOn": "budgets",
   "runners/move.ts#move": "runners",
-  "runners/procedures.ts#approvePairingProcedure": "runners",
-  "runners/procedures.ts#installUpdate": "runners",
-  "runners/procedures.ts#pairing": "runners",
-  "runners/procedures.ts#refreshClis": "runners",
   "runners/procedures.ts#refusePairingProcedure": "runners",
-  "runners/procedures.ts#revoke": "runners",
   "runners/procedures.ts#setPlanLimit": "budgets",
-  "runners/procedures.ts#setup": "runners",
-  "runners/procedures.ts#stopWaiting": "runners",
-  "runners/procedures.ts#update": "runners",
   "skills/procedures.ts#closed": "oversee",
   "spending/procedures.ts#dropItems": "budgets",
   "spending/procedures.ts#setBudget": "budgets",
@@ -144,5 +131,6 @@ test("gates › every gated procedure is classed: a permission, an admin right, 
 });
 
 test("gates › every permission takes over some of today's gates", () => {
-  expect(PERMISSIONS.filter((p) => !Object.values(GATES).includes(p))).toEqual(["people"]);
+  // Manage harnesses gates no procedure whole: anyone adds and changes their own Private harness, the permission the rest (`harnesses/procedures.ts`).
+  expect(PERMISSIONS.filter((p) => !Object.values(GATES).includes(p))).toEqual(["people", "harnesses"]);
 });

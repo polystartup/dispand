@@ -170,13 +170,11 @@ test("an agents refusal and a tools refusal show in French, the agent's name as 
 test("an auth refusal and a runners refusal show in French", async () => {
   expect(await refusal((await client("fr")).fails.setup())).toBe("La configuration initiale n’est pas autorisée.");
   expect(await refusal((await client("fr")).fails.runnerUsed())).toBe("Un harnais utilise ce runner.");
-  // Through the real router: a Job is a member at most, and can't ask a runner to update.
+  // Through the real router: changing a runner is a person's act, never a Job's.
   expect(await refusal((await client("fr", await jobContext())).runners.installUpdate({ runnerId: "r" }))).toBe(
-    "Seul un gestionnaire de cet espace de travail peut faire cela.",
+    "Seule une personne peut faire cela, pas un agent.",
   );
-  expect(await refusal((await client("en", await jobContext())).runners.installUpdate({ runnerId: "r" }))).toBe(
-    "Only a manager of this workspace can do this.",
-  );
+  expect(await refusal((await client("en", await jobContext())).runners.installUpdate({ runnerId: "r" }))).toBe("Only a person can do this, not an agent.");
 });
 
 test("an input its Zod schema rejects shows a validation message in French", async () => {

@@ -12,6 +12,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { PUSH_LIMITS } from "./stage.ts";
 import {
   agentTools,
+  agents,
   audit,
   jobNarrowings,
   jobRepositories,
@@ -441,6 +442,40 @@ test("a runner's check fetches what its Job opened with a token of its own, only
 });
 
 /** What a runner's check of `branch` clones through the gateway with its own token, as the runner reads it: that commit alone. */
+test("a fetch goes to no runner that can't hold the run: with the Job's token or its check's, as every answer that leaves for a runner", async () => {
+  const s = await setup();
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  await s.context.db
+    .update(runs)
+    .set({
+      proof: [
+        {
+          kind: "check",
+          requestId: "req_held",
+          runnerId: s.runnerId,
+          repository: "https://github.com/acme/api",
+          branch: "main",
+          sha: null,
+          passed: null,
+          startedAt: new Date().toISOString(),
+          at: null,
+        },
+      ],
+    })
+    .where(eq(runs.id, s.runId));
+  const check = checkTokenOf(s.context.secrets, s.runId, "req_held");
+  // Its runner registered by someone who can't open its agent, Private to the owner.
+  await personContext(s.context, "pat", "member");
+  await s.context.db.update(agents).set({ access: "private" }).where(eq(agents.id, s.agentId));
+  await s.context.db.update(runners).set({ ownerId: "pat" }).where(eq(runners.id, s.runnerId));
+  const seen = s.upstream.seen.length;
+  for (const token of [undefined, check]) expect((await s.clone("acme/api", token)).out).toContain("This runner can't be sent this repository");
+  // The host was never asked.
+  expect(s.upstream.seen).toHaveLength(seen);
+  await s.context.db.update(runners).set({ ownerId: s.context.ownerId }).where(eq(runners.id, s.runnerId));
+  for (const token of [undefined, check]) expect((await s.clone("acme/api", token)).ok).toBe(true);
+});
+
 async function checkedCommit(s: Awaited<ReturnType<typeof setup>>, branch: string, requestId: string): Promise<string> {
   const check: JobCheckProof = {
     ...{ kind: "check", requestId, runnerId: s.runnerId, repository: "https://github.com/acme/api", branch },

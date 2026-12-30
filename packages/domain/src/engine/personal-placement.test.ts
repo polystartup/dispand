@@ -953,7 +953,7 @@ describe("a grant that ends mid-turn", () => {
     [
       "she loses her access to the workspace",
       (s: Awaited<ReturnType<typeof setup>>) =>
-        s.context.db.transaction((tx) => removeAssignments(tx, s.context.organizationId, [s.context.workspaceId], "mia", { by: s.context.ownerId })),
+        s.context.db.transaction((tx) => removeAssignments(tx, s.context.organizationId, [s.context.workspaceId], "mia", { by: s.context.ownerId, out: [] })),
     ],
   ])("%s: her action pauses, holding no slot, instead of failing, and moves to no other credential", async (_, end) => {
     const s = await setup();

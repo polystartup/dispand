@@ -1,11 +1,12 @@
 import { createHash, randomBytes } from "node:crypto";
 import type { SubscriptionStatus } from "@dispand/runner-protocol";
 import { ORPCError } from "@orpc/server";
-import { and, eq, inArray, isNull, lt, or, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, lt, notInArray, or, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { runners, subscriptionChallenges, subscriptionEnrollments } from "../db/schema.ts";
+import { agents, harnesses, runners, subscriptionChallenges, subscriptionEnrollments } from "../db/schema.ts";
+import type { Out } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { allowed, memberProcedure, notJob } from "../rpc/context.ts";
@@ -63,6 +64,68 @@ export async function endPersonSubscriptions(tx: Tx, workspaceIds: string[], use
   if (!workspaceIds.length) return;
   await tx.delete(subscriptionChallenges).where(and(inArray(subscriptionChallenges.workspaceId, workspaceIds), eq(subscriptionChallenges.userId, userId)));
   await endEnrollments(tx, and(inArray(subscriptionEnrollments.workspaceId, workspaceIds), eq(subscriptionEnrollments.userId, userId)), "access-lost", by);
+}
+
+/**
+ * Ends what serves `userId`'s own work in these workspaces, as their access there ends: their Private runners are unpaired
+ * (revoked, as `revokeRunner` does, whatever harness is on them), and their Private harnesses deleted, or, where an agent still
+ * names one, its saved key erased. Each recorded as `by`'s; `out` gets each revoked runner, to close and fail once committed.
+ * Counts by kind.
+ */
+export async function endPrivateServing(
+  tx: Tx,
+  { organizationId, workspaceIds }: { organizationId: string; workspaceIds: string[] },
+  userId: string,
+  by: string,
+  out: Out[],
+) {
+  if (!workspaceIds.length) return { runners: 0, harnesses: 0 };
+  const actor = { type: "user" as const, userId: by };
+  const unpaired = await tx
+    .update(runners)
+    .set({ revokedAt: new Date(), tokenHash: null })
+    .where(and(inArray(runners.workspaceId, workspaceIds), eq(runners.ownerId, userId), eq(runners.access, "private"), isNull(runners.revokedAt)))
+    .returning({ id: runners.id, workspaceId: runners.workspaceId });
+  for (const { id, workspaceId } of unpaired) {
+    // Of one of `workspaceIds`, as the update read it.
+    const scope = { organizationId, workspaceId: workspaceId! };
+    await endRunnerSubscriptions(tx, id, by);
+    const resource = { type: "workspace" as const, id: scope.workspaceId };
+    await recordAudit(tx, { workspaceId: scope.workspaceId, ownerId: by, actor, action: "workspace.runnerRevoked", resource, details: { runnerId: id } });
+    out.push({ type: "runnerRevoked", runnerId: id, scope });
+  }
+  const theirs = and(inArray(harnesses.workspaceId, workspaceIds), eq(harnesses.ownerId, userId), eq(harnesses.access, "private"))!;
+  const named = tx.select({ id: agents.harnessId }).from(agents);
+  const gone = await tx
+    .delete(harnesses)
+    .where(and(theirs, notInArray(harnesses.id, named)))
+    .returning({ id: harnesses.id, workspaceId: harnesses.workspaceId, name: harnesses.name, kind: harnesses.kind });
+  const erased = await tx
+    .update(harnesses)
+    .set({ apiKeySealed: null })
+    .where(and(theirs, isNotNull(harnesses.apiKeySealed)))
+    .returning({ id: harnesses.id, workspaceId: harnesses.workspaceId, kind: harnesses.kind });
+  for (const h of gone)
+    await recordAudit(tx, {
+      workspaceId: h.workspaceId,
+      ownerId: by,
+      actor,
+      action: "harness.deleted",
+      resource: { type: "harness", id: h.id },
+      details: { harnessName: h.name, harnessKind: h.kind },
+    });
+  for (const h of erased)
+    await recordAudit(tx, {
+      workspaceId: h.workspaceId,
+      ownerId: by,
+      actor,
+      action: "harness.updated",
+      resource: { type: "harness", id: h.id },
+      details: { harnessKind: h.kind, apiKey: "changed" },
+    });
+  const ended = { runners: unpaired.length, harnesses: gone.length + erased.length };
+  if (ended.runners || ended.harnesses) emitLog("runners", "info", "private serving ended", { "dispand.count": ended.runners + ended.harnesses });
+  return ended;
 }
 
 /** Ends what a revoked runner held. */

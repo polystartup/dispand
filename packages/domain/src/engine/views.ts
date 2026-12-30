@@ -298,4 +298,6 @@ export type Out =
   /** A run ended: the open waits of other Jobs on it may be met (`Engine.settleLinked`). */
   | { type: "linked"; runId: string }
   /** A check its Job's stop ended: its runner is told to remove it (`check.stop`). */
-  | { type: "checkStop"; runnerId: string; requestId: string };
+  | { type: "checkStop"; runnerId: string; requestId: string }
+  /** A runner revoked in the transaction: its connection closes, and its open sessions fail (`Engine.runnerRevoked`). */
+  | { type: "runnerRevoked"; runnerId: string; scope: { organizationId: string; workspaceId: string } };

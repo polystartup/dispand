@@ -6,8 +6,10 @@ import {
   agents,
   agentTables,
   audit,
+  harnesses,
   pages,
   pageVersions,
+  runners,
   runs,
   pollItems,
   teamMembers,
@@ -17,6 +19,7 @@ import {
   workspaceMembers,
 } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
+import { servedFor } from "../runners/serves.ts";
 import { harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import { calling, MINUTE } from "../triggers/test-support-private.ts";
@@ -357,6 +360,8 @@ test("before the question, what the person owns, by kind: counts alone, and whet
     waiting: { workspace: 0, private: 0 },
     workflows: { workspace: 0, private: 0 },
     conversations: 1,
+    runners: 0,
+    harnesses: 0,
   };
   const where = { organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId, userId: "pat" };
   expect(await call(router.workspace.ownedBy, where, { context: s.owner })).toEqual({ ...owned, oversees: true });
@@ -416,4 +421,65 @@ test("a removed person's pages go as their agents do: the Workspace ones to whoe
   const remove = await samHasPeople(s);
   expect(await remove({ deletePrivate: true })).toMatchObject({ left: { private: { pages: 1 }, restricted: { pages: 0 } } });
   expect(await owners()).toEqual({ page_open: "sam", page_mine: "pat" });
+});
+
+test("a removed person's Private runners are unpaired and their Private harnesses go, a key an agent still names erased; their Workspace runner stays", async () => {
+  const s = await setup();
+  const { db, workspaceId, organizationId } = s.owner;
+  const { runnerId, harnessId } = await harnessIn(db, workspaceId, "pat", "harness_pat");
+  await db.update(runners).set({ access: "private" }).where(eq(runners.id, runnerId));
+  await db.update(harnesses).set({ access: "private" }).where(eq(harnesses.id, harnessId));
+  const key = (id: string) =>
+    ({ id, workspaceId, ownerId: "pat", name: id, type: "cloud", kind: "anthropic", model: "m", apiKeySealed: "sealed", access: "private" }) as never;
+  await db.insert(harnesses).values([key("harness_unused"), key("harness_named")]);
+  // Pat's agents name two of them: their harness stays for whoever takes the agent, without a key.
+  await db.update(agents).set({ harnessId }).where(eq(agents.id, s.mine.id));
+  await db.update(agents).set({ harnessId: "harness_named" }).where(eq(agents.id, s.open.id));
+  await db.insert(runners).values({ id: "runner_shared", workspaceId, ownerId: "pat", name: "Shared" });
+  const where = { organizationId, workspaceId, userId: "pat" };
+  expect(await call(router.workspace.ownedBy, where, { context: s.owner })).toMatchObject({ runners: 1, harnesses: 3 });
+
+  await s.remove({ to: "sam" });
+  const live = await db
+    .select({ id: runners.id, revoked: runners.revokedAt, token: runners.tokenHash })
+    .from(runners)
+    .where(eq(runners.workspaceId, workspaceId));
+  expect(live.find((r) => r.id === runnerId)).toMatchObject({ revoked: expect.any(Date), token: null });
+  expect(live.find((r) => r.id === "runner_shared")).toMatchObject({ revoked: null });
+  const left = await db.select({ id: harnesses.id, key: harnesses.apiKeySealed }).from(harnesses).where(eq(harnesses.ownerId, "pat"));
+  expect(left.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+    { id: "harness_named", key: null },
+    { id: harnessId, key: null },
+  ]);
+  const rows = await db
+    .select({ action: audit.action, details: audit.details })
+    .from(audit)
+    .where(inArray(audit.action, ["workspace.runnerRevoked", "harness.deleted", "harness.updated"]));
+  expect(rows).toEqual(
+    expect.arrayContaining([
+      { action: "workspace.runnerRevoked", details: { runnerId } },
+      { action: "harness.deleted", details: { harnessName: "harness_unused", harnessKind: "anthropic" } },
+      { action: "harness.updated", details: { harnessKind: "anthropic", apiKey: "changed" } },
+    ]),
+  );
+  expect(rows).toHaveLength(3);
+});
+
+test("someone made Read-only keeps their Private runners and harnesses, which serve none of their work until the role comes back", async () => {
+  const s = await setup();
+  const { db, workspaceId } = s.owner;
+  const { runnerId, harnessId } = await harnessIn(db, workspaceId, "pat", "harness_pat");
+  await db.update(runners).set({ access: "private" }).where(eq(runners.id, runnerId));
+  await db.update(harnesses).set({ access: "private" }).where(eq(harnesses.id, harnessId));
+  const next = { triggerId: s.triggered.mine.id, ownerId: "pat", workspaceId } as never;
+  expect(await servedFor(db, next)).toBe("pat");
+  // Still working in another workspace changes nothing here.
+  const { a } = await secondWorkspace(s.owner);
+  await db.insert(workspaceMembers).values({ workspaceId: "ws_b", userId: "pat", role: "member" });
+  await call(router.workspace.setRole, { userId: "pat", role: "reader" }, { context: a });
+  expect(await servedFor(db, next)).toBeNull();
+  expect(await db.select({ revoked: runners.revokedAt }).from(runners).where(eq(runners.id, runnerId))).toEqual([{ revoked: null }]);
+  expect(await db.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.id, harnessId))).toEqual([{ id: harnessId }]);
+  await call(router.workspace.setRole, { userId: "pat", role: "member" }, { context: a });
+  expect(await servedFor(db, next)).toBe("pat");
 });

@@ -68,7 +68,17 @@ export async function jobOfCheckToken(
       .where(and(eq(runners.id, check.runnerId!), isNull(runners.revokedAt))),
   );
   if (!runner) return null;
-  const job = { runId, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId, scope, traceId: run.traceId, spanId: run.spanId };
+  // `runners`: the one the check runs on, which fetches with this token (`answerHeld`).
+  const job = {
+    runId,
+    ownerId: run.ownerId,
+    workspaceId: run.workspaceId,
+    agentId: run.agentId,
+    scope,
+    traceId: run.traceId,
+    spanId: run.spanId,
+    runners: [runner.id],
+  };
   return { job, repository: check.repository, branch: check.branch };
 }
 

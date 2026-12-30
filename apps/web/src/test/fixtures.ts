@@ -44,6 +44,8 @@ export const runnerRow = (
 ): Outputs["runners"]["list"][number] => ({
   id: "runner_1",
   name: "Workstation",
+  access: "workspace",
+  mine: false,
   status: "online",
   kind: "container",
   sandboxImages: true,
@@ -109,7 +111,8 @@ type CloudHarness = Extract<Outputs["harnesses"]["list"][number], { type: "cloud
 
 export const cloudHarness = (given: Partial<CloudHarness> = {}): CloudHarness => ({
   id: "harness_1",
-  ownerId: "user_1",
+  access: "workspace",
+  mine: false,
   name: "Claude API",
   type: "cloud",
   kind: "anthropic",
@@ -180,7 +183,8 @@ type CliHarness = Extract<Outputs["harnesses"]["list"][number], { kind: "claude-
 
 export const cliHarness = (given: Partial<CliHarness> = {}): CliHarness => ({
   id: "harness_cli",
-  ownerId: "user_1",
+  access: "workspace",
+  mine: false,
   name: "Claude Code",
   type: "cli",
   kind: "claude-code",

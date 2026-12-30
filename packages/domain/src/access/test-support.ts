@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import type { InitialContext } from "../rpc/context.ts";
 import { router } from "../rpc/router.ts";
 
-type Settable = "agent" | "trigger" | "page" | "workflow" | "skill";
+type Settable = "agent" | "trigger" | "page" | "workflow" | "skill" | "runner" | "harness";
 type Subject = { userId: string } | { teamId: string } | { everyone: true };
 type Change = { kind: Settable; id: string; access: "private" | "workspace" | "custom"; grants: { subject: Subject; level: "view" | "edit" | "manage" }[] };
 

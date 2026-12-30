@@ -3116,6 +3116,12 @@ export class Engine {
 
   /** Tells a CLI session its step is held at a limit (`holdCli`), without waiting for it. */
   /** Has a stopped Job's runner remove its check's worker (`RunnerChecks.stopped`), once that stop commits. */
+  /** A runner revoked in a committed transaction: its connection closes, and its open sessions fail in its workspace, as a revoke from its page does. */
+  private revokedRunner(runnerId: string, scope: { organizationId: string; workspaceId: string }) {
+    this.adapter.disconnect?.(runnerId);
+    this.keep(inScope(scope, () => this.runnerRevoked(runnerId)).catch((err: unknown) => logError("revoked runner's sessions failed", err, { ref: runnerId })));
+  }
+
   private stopCheck(runnerId: string, requestId: string) {
     if (!this.adapter.stopCheck) return;
     this.keep(
@@ -4163,6 +4169,7 @@ export class Engine {
         this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId })));
       } else if (e.type === "attention") this.attentionChanged(e.workspaceId, e.ownerId);
       else if (e.type === "checkStop") this.stopCheck(e.runnerId, e.requestId);
+      else if (e.type === "runnerRevoked") this.revokedRunner(e.runnerId, e.scope);
       else this.events.publish(runOf(e), e);
     }
     // A run that failed by itself needs its person: their streams, read in the run's own scope.

@@ -23,6 +23,8 @@ test("harness create, get, list, update, delete", async () => {
   expect(created).toEqual({
     id: expect.stringMatching(/^harness_/),
     ownerId: context.ownerId,
+    access: "workspace",
+    mine: true,
     type: "cli",
     runnerId,
     ...fields,
@@ -170,6 +172,8 @@ test("no procedure returns the key", async () => {
   expect(created).toEqual({
     id: expect.stringMatching(/^harness_/),
     ownerId: context.ownerId,
+    access: "workspace",
+    mine: true,
     name: "Claude API",
     type: "cloud",
     kind: "anthropic",
@@ -335,8 +339,9 @@ test("detect presets a new harness from a key not saved yet, for a manager, and 
   try {
     outcomes.push(await call(router.harnesses.detect, input, { context }));
     for (let i = 1; i < replies.length; i++) outcomes.push(await call(router.harnesses.detect, input, { context }).catch((e: unknown) => e));
-    const member = await personContext(context, "pat", "member");
-    await expect(call(router.harnesses.detect, input, { context: member })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    // A Read-only person adds none, so presets none.
+    const reader = await personContext(context, "rita", "reader");
+    await expect(call(router.harnesses.detect, input, { context: reader })).rejects.toMatchObject({ code: "FORBIDDEN" });
   } finally {
     vi.unstubAllGlobals();
   }
@@ -376,6 +381,8 @@ test("a CLI row stored without a type reads back as a CLI harness", async () => 
   expect(await call(router.harnesses.get, { id: "harness_old" }, { context })).toEqual({
     id: "harness_old",
     ownerId: context.ownerId,
+    access: "workspace",
+    mine: true,
     name: "Old",
     type: "cli",
     runnerId,
@@ -513,4 +520,100 @@ test("an edit of a harness is in the Audit with ids and kinds alone: whether its
     [compatible.id, { harnessKind: "openai-compatible", address: "changed" }],
   ]);
   expect(rows.map((r) => r.actor)).toEqual(rows.map(() => ({ type: "user", userId: context.ownerId })));
+});
+
+test("a member adds their own Private harness and key: theirs to change, unseen by others, and never wider than its runner", async () => {
+  const { context, runnerId } = await setup();
+  const pat = await personContext(context, "pat", "member");
+  const sam = await personContext(context, "sam", "member");
+  // A Workspace one takes the permission; their own Private key doesn't.
+  await expect(call(router.harnesses.create, cloud, { context: pat })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  const key = await call(router.harnesses.create, { ...cloud, access: "private" }, { context: pat });
+  expect(key).toMatchObject({ access: "private", mine: true });
+  expect(key).not.toHaveProperty("owner");
+  const shared = await call(router.harnesses.create, { ...fields, runnerId }, { context });
+  const ids = async (who: typeof pat) => (await call(router.harnesses.list, undefined, { context: who })).map((h) => h.id);
+  expect(await ids(pat)).toEqual([key.id, shared.id]);
+  expect(await ids(sam)).toEqual([shared.id]);
+  expect((await call(router.harnesses.limits, undefined, { context: sam })).map((h) => h.id)).toEqual([shared.id]);
+  await expect(call(router.harnesses.get, { id: key.id }, { context: sam })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // Whoever oversees sees it, with its owner's name.
+  expect(await call(router.harnesses.get, { id: key.id }, { context })).toMatchObject({ mine: false, owner: { name: "pat" } });
+  // Its owner changes it; another member doesn't, nor a member the Workspace one.
+  await call(router.harnesses.setLimit, { id: key.id, maxWorking: 2 }, { context: pat });
+  await expect(call(router.harnesses.setLimit, { id: key.id, maxWorking: 3 }, { context: sam })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(router.harnesses.setLimit, { id: shared.id, maxWorking: 3 }, { context: pat })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(call(router.harnesses.delete, { id: shared.id }, { context: pat })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  // A Private runner serves its owner alone: a Workspace harness on it is refused, and only its owner puts one there.
+  await context.db.update(runners).set({ access: "private", ownerId: "pat" }).where(eq(runners.id, runnerId));
+  await expect(call(router.harnesses.create, { ...fields, runnerId }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await context.db.update(runners).set({ ownerId: context.ownerId }).where(eq(runners.id, runnerId));
+  await expect(call(router.harnesses.create, { ...fields, runnerId }, { context })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    data: { key: "harness.privateRunner" },
+  });
+  expect(await call(router.harnesses.create, { ...fields, runnerId, access: "private" }, { context })).toMatchObject({ access: "private" });
+  await call(router.harnesses.delete, { id: key.id }, { context: pat });
+  expect(await ids(pat)).toEqual([shared.id]);
+});
+
+test("without Manage harnesses, a harness reaches nothing past its owner's: no address of their own, no wider mode on someone else's runner", async () => {
+  const { context, runnerId } = await setup();
+  const pat = await personContext(context, "pat", "member");
+  const own = { ...cloud, access: "private" } as const;
+  for (const wider of [{ baseUrl: "http://127.0.0.1:8080/v1" }, { kind: "openai-compatible", baseUrl: "https://models.example.com/v1" }] as const)
+    await expect(call(router.harnesses.create, { ...own, ...wider }, { context: pat })).rejects.toMatchObject({
+      code: "FORBIDDEN",
+      data: { key: "harness.cloud.addressManagers" },
+    });
+  await expect(call(router.harnesses.detect, { kind: "anthropic", baseUrl: "http://127.0.0.1:8080/v1", apiKey: KEY }, { context: pat })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
+  await expect(call(router.harnesses.models, { kind: "openai-compatible", baseUrl: "http://127.0.0.1:8080/v1" }, { context: pat })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+  });
+  // On the workspace's runner: Default only. On their own Private runner: the mode they choose.
+  const bypass = { ...fields, runnerId, permissionMode: "bypassPermissions", access: "private" } as const;
+  await expect(call(router.harnesses.create, bypass, { context: pat })).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "harness.modeManagers" } });
+  const plain = await call(router.harnesses.create, { ...bypass, permissionMode: "default" }, { context: pat });
+  await expect(call(router.harnesses.update, { ...bypass, id: plain.id }, { context: pat })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await context.db.update(runners).set({ access: "private", ownerId: "pat" }).where(eq(runners.id, runnerId));
+  expect(await call(router.harnesses.update, { ...bypass, id: plain.id }, { context: pat })).toMatchObject({ permissionMode: "bypassPermissions" });
+});
+
+test("a Job never adds, changes, tests or removes a harness, whatever its person may do; it sets a limit as before", async () => {
+  const context = await ownerContext();
+  const { runnerId } = await runnerWithClis(context);
+  const harness = await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context });
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context });
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Work.", config: { kind: "manual", placement: "chat" } },
+    { context },
+  );
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context });
+  const asJob = { ...context, job: { runId, ownerId: context.ownerId, workspaceId: context.workspaceId, agentId: agent.id } };
+  await expect(call(router.harnesses.create, { ...cloud, access: "private" }, { context: asJob as never })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  for (const [procedure, input] of [
+    [router.harnesses.update, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default", id: harness.id }],
+    [router.harnesses.delete, { id: harness.id }],
+    [router.harnesses.detect, { kind: cloud.kind, apiKey: "sk-test" }],
+  ] as const)
+    await expect(call(procedure as never, input, { context: asJob as never })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  // Its person may manage harnesses: its tool sets how many sessions work at once, as before anyone could add their own.
+  expect(await call(router.harnesses.setLimit, { id: harness.id, maxWorking: 2 }, { context: asJob as never })).toMatchObject({ maxWorking: 2 });
+});
+
+test("a Private CLI harness moves only to its own owner's Private runner, whoever edits it", async () => {
+  const context = await ownerContext();
+  const pat = await personContext(context, "pat", "member");
+  const { runnerId: patRunner } = await runnerWithClis(context, "Pat's");
+  const { runnerId: ownRunner } = await runnerWithClis(context, "Mine");
+  await context.db.update(runners).set({ access: "private", ownerId: "pat" }).where(eq(runners.id, patRunner));
+  await context.db.update(runners).set({ access: "private", ownerId: context.ownerId }).where(eq(runners.id, ownRunner));
+  const fields = { name: "Claude", runnerId: patRunner, kind: "claude-code", permissionMode: "default", access: "private" } as const;
+  const made = await call(router.harnesses.create, fields, { context: pat });
+  await expect(call(router.harnesses.update, { ...fields, id: made.id, runnerId: ownRunner }, { context })).rejects.toMatchObject({
+    data: { key: "harness.privateRunner" },
+  });
 });

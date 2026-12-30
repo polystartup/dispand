@@ -5,7 +5,7 @@ import { limitsOpen } from "../access/limits.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, runners, runs, stepRuns, triggers } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
-import { isManager } from "../workspace/authorize.ts";
+import { isManager, roleIn } from "../workspace/authorize.ts";
 import { ownWork, type RunFacts } from "./grants.ts";
 import { meter } from "../telemetry/index.ts";
 
@@ -23,6 +23,7 @@ const counts = meter("platform");
  * - A Job of their private trigger, whether or not they opened it for a private account on a tool: theirs.
  * - A Job of a Workspace trigger, even one they opened so (that consent is for the tool alone), or started by hand: nobody's.
  * - Stem's, which works for everyone: nobody's.
+ * - Theirs while they are Read-only there (`works`): nobody's.
  */
 export async function servedFor(db: Db | Tx, run: string | RunFacts | undefined): Promise<string | null> {
   const id = typeof run === "string" ? run : run?.id;
@@ -31,15 +32,25 @@ export async function servedFor(db: Db | Tx, run: string | RunFacts | undefined)
     if (own.trigger === "workspace") return null;
     const person = own.person ?? (own.trigger === "private" ? (own.unopened ?? null) : null);
     if (!person) return null;
-    const [made] = await db.select({ agentId: runs.agentId }).from(runs).where(eq(runs.id, id));
-    return (await ofStem(db, made?.agentId ?? null)) ? null : person;
+    const [made] = await db.select({ agentId: runs.agentId, workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, id));
+    return made && !(await ofStem(db, made.agentId)) && (await works(db, person, made.workspaceId)) ? person : null;
   }
   if (typeof run !== "object" || !run.triggerId || !run.ownerId) return null;
   const [t] = await db
     .select({ access: triggers.access, ownerId: triggers.ownerId, agentId: triggers.agentId })
     .from(triggers)
     .where(eq(triggers.id, run.triggerId));
-  return t?.access === "private" && t.ownerId === run.ownerId && !(await ofStem(db, t.agentId)) ? run.ownerId : null;
+  return t?.access === "private" && t.ownerId === run.ownerId && !(await ofStem(db, t.agentId)) && (await works(db, run.ownerId, run.workspaceId))
+    ? run.ownerId
+    : null;
+}
+
+/**
+ * Whether `person` works in the workspace now, read at each use: someone made Read-only keeps their Private runners and
+ * harnesses, which serve none of their work until the role comes back, as their access tokens (`findAccessToken`).
+ */
+async function works(db: Db | Tx, person: string, workspaceId: string): Promise<boolean> {
+  return (await roleIn(db, workspaceId, person)) !== null;
 }
 
 /** Whether the agent `agentId` is Stem, which works for everyone: no Private runner or harness serves it. */

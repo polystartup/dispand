@@ -6,7 +6,20 @@ import { beforeRemoval } from "../agents/audit.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { refuseChange, refuseWorkflow, triggerTables } from "../data/managers-only.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { accessGrants, agents, pages, pageVersions, runs, schedules, triggers, widgets, workflows, workflowVersions } from "../db/schema.ts";
+import {
+  accessGrants,
+  agents,
+  harnesses,
+  pages,
+  pageVersions,
+  runners,
+  runs,
+  schedules,
+  triggers,
+  widgets,
+  workflows,
+  workflowVersions,
+} from "../db/schema.ts";
 import { inScope } from "../db/scope.ts";
 import { lockConsults } from "../engine/consults.ts";
 import type { Engine } from "../engine/engine.ts";
@@ -27,6 +40,8 @@ import { holdPeople } from "./teams.ts";
 // and the schedules they set (a Private workflow's goes with it), and pages; their conversations stay theirs. Other kinds join as
 // they get an owner who decides their access. An item not open to the workspace (Private, or Custom) is handed over only by someone
 // who oversees private items; only a Private one is deleted.
+// Their Private runners and harnesses are never handed over: they serve their own work alone, and end with a removal
+// (`endPrivateServing`), counted here for its question; made Read-only, they keep them, serving nothing.
 // Their private items are touched only by someone who oversees private items, each deleted as its own delete is allowed; and an
 // item is handed over only as the remover may change it. The others stay as they were, the private ones closed and stopped, and are
 // counted left. A removal is never refused for them.
@@ -446,6 +461,9 @@ export type Owned = {
   waiting: { workspace: number; private: number };
   /** Their conversations nobody else reads: they stop and stay closed. */
   conversations: number;
+  /** Their Private runners and harnesses, which serve their own work alone: unpaired and deleted with a removal (`endPrivateServing`); Read-only, kept and serving nothing (`servedFor`). */
+  runners: number;
+  harnesses: number;
 };
 
 const NONE: Owned = {
@@ -456,6 +474,8 @@ const NONE: Owned = {
   pages: { workspace: 0, private: 0 },
   waiting: { workspace: 0, private: 0 },
   conversations: 0,
+  runners: 0,
+  harnesses: 0,
 };
 
 /** What `userId` owns in `workspaceIds` (`Owned`), each workspace read in its own scope, as `readerId`. */
@@ -475,6 +495,8 @@ export async function ownedBy(
       pages: { workspace: all.pages.workspace + here.pages.workspace, private: all.pages.private + here.pages.private },
       waiting: { workspace: all.waiting.workspace + here.waiting.workspace, private: all.waiting.private + here.waiting.private },
       conversations: all.conversations + here.conversations,
+      runners: all.runners + here.runners,
+      harnesses: all.harnesses + here.harnesses,
     };
   }
   return all;
@@ -514,6 +536,14 @@ async function ownedIn(db: Db | Tx, workspaceId: string, userId: string): Promis
     .select({ n: count() })
     .from(runs)
     .where(and(eq(runs.workspaceId, workspaceId), eq(runs.ownerId, userId), eq(runs.conversationId, runs.id), isNull(runs.sharedAt)));
+  const [ownRunners] = await db
+    .select({ n: count() })
+    .from(runners)
+    .where(and(eq(runners.workspaceId, workspaceId), eq(runners.ownerId, userId), eq(runners.access, "private"), isNull(runners.revokedAt)));
+  const [ownHarnesses] = await db
+    .select({ n: count() })
+    .from(harnesses)
+    .where(and(eq(harnesses.workspaceId, workspaceId), eq(harnesses.ownerId, userId), eq(harnesses.access, "private")));
   return {
     agents: byAccess(ownAgents),
     triggers: byAccess(ownTriggers),
@@ -522,5 +552,7 @@ async function ownedIn(db: Db | Tx, workspaceId: string, userId: string): Promis
     pages: { workspace: ownPages!.n - ownPages!.closed, private: ownPages!.closed },
     waiting,
     conversations: conversations?.n ?? 0,
+    runners: ownRunners?.n ?? 0,
+    harnesses: ownHarnesses?.n ?? 0,
   };
 }

@@ -9,6 +9,7 @@ import { message, storedText } from "../messages/index.ts";
 import { allowed, memberProcedure, permittedTo } from "../rpc/context.ts";
 import { emitLog } from "../telemetry/index.ts";
 import { moveRunnerTools } from "./move-tools.ts";
+import { WIDENING } from "../harnesses/procedures.ts";
 import { readableRun } from "../workspace/access.ts";
 
 const CLI = { "claude-code": ["claude", "Claude Code"], codex: ["codex", "Codex"] } as const;
@@ -38,7 +39,16 @@ const move = permittedTo("runners")
     const moved = await context.db.transaction(async (tx) => {
       // Both rows locked, in id order: no enrollment, revoke or pairing lands on either mid-move.
       const rows = await tx
-        .select({ id: runners.id, name: runners.name, clis: runners.clis, tools: runners.tools, lastSeenAt: runners.lastSeenAt, revokedAt: runners.revokedAt })
+        .select({
+          id: runners.id,
+          name: runners.name,
+          clis: runners.clis,
+          tools: runners.tools,
+          lastSeenAt: runners.lastSeenAt,
+          revokedAt: runners.revokedAt,
+          access: runners.access,
+          ownerId: runners.ownerId,
+        })
         .from(runners)
         .where(and(inArray(runners.id, [input.runnerId, input.targetId]), eq(runners.workspaceId, workspaceId)))
         .orderBy(asc(runners.id))
@@ -63,12 +73,30 @@ const move = permittedTo("runners")
         .then((rows) => rows.filter((t) => !target.tools.includes(t.runnerTool!)));
       if (missing) throw new ORPCError("BAD_REQUEST", message("tools.runnerNoServer", { runnerTool: missing.runnerTool! }));
       const list = await tx
-        .select({ id: harnesses.id, name: harnesses.name, kind: harnesses.kind, permissionMode: harnesses.permissionMode })
+        .select({
+          id: harnesses.id,
+          name: harnesses.name,
+          kind: harnesses.kind,
+          permissionMode: harnesses.permissionMode,
+          access: harnesses.access,
+          ownerId: harnesses.ownerId,
+        })
         .from(harnesses)
         .where(and(eq(harnesses.runnerId, source.id), eq(harnesses.workspaceId, workspaceId)))
         // Locked, so an edit of one (its CLI, its mode) waits: the target is checked against what moves.
         .for("update");
       for (const h of list) {
+        // A Private runner serves its owner alone: only their own Private harnesses go there (`harness.privateRunner`).
+        if (target.access === "private" && (h.access !== "private" || h.ownerId !== target.ownerId))
+          throw new ORPCError("BAD_REQUEST", message("harness.privateRunner"));
+        // A mode wider than Default saved on its owner's own Private runner goes to a Workspace one only as Manage harnesses would let it (`refuseWider`).
+        if (
+          h.access === "private" &&
+          target.access !== "private" &&
+          WIDENING.includes(h.permissionMode ?? "default") &&
+          !(await allowed({ ...context, db: tx }, "harnesses"))
+        )
+          throw new ORPCError("FORBIDDEN", message("harness.modeManagers"));
         const [cli, label] = CLI[h.kind as keyof typeof CLI];
         if (!target.clis[cli]) throw new ORPCError("BAD_REQUEST", message("harness.cliNotReported", { cli: label }));
         const problem = cliProblem(h.kind, target);

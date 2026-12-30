@@ -28,7 +28,8 @@ async function created(modelKeys: ("anthropic" | "openai")[]) {
   fake.harnesses.models.mockResolvedValue([]);
   fake.harnesses.create.mockResolvedValue({
     id: "harness_new",
-    ownerId: "owner_1",
+    access: "workspace",
+    mine: true,
     type: "cli",
     name: "Claude",
     kind: "claude-code",
