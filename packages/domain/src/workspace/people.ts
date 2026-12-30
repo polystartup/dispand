@@ -28,6 +28,8 @@ import { leaveTeams, teamPeople } from "./teams.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 import { endPersonTokens } from "../tokens/tokens.ts";
 import { endedSignIns, type EndedSignIn, revokeEnded } from "../tools/grants.ts";
+import type { Out } from "../engine/views.ts";
+import { HandOver, handOver, leftOf } from "./hand-over.ts";
 import { endOwn } from "../tools/oauth-store.ts";
 
 export const Scope = z.object({ organizationId: z.string().min(1), workspaceId: z.string().min(1) });
@@ -222,13 +224,25 @@ async function mayRemove(tx: Tx, workspaceId: string, actorId: string, userId: s
 
 export const removePerson = signedInProcedure
   .use(notJob)
-  .input(Scope.extend({ userId: z.string().min(1) }))
+  .input(Scope.extend({ userId: z.string().min(1), items: HandOver.optional() }))
   .handler(async ({ context, input }) => {
     const ended: EndedSignIn[] = [];
+    const out: Out[] = [];
     const removed = await asManager(context.db, context.ownerId, input, "people", () =>
       context.db.transaction(async (tx) => {
         const workspace = await requireManager(tx, context.ownerId, input, "people");
         if (!(await mayRemove(tx, workspace.id, context.ownerId, input.userId))) throw missing();
+        // What they own, handed over as chosen while they still have their role: the recipient is read beside them.
+        const handed = input.items
+          ? (
+              await handOver(
+                tx,
+                { engine: context.engine, actorId: context.ownerId },
+                { ...input, workspaceIds: [workspace.id], from: input.userId, choice: input.items },
+                out,
+              )
+            ).get(workspace.id)
+          : undefined;
         if (!(await removeAssignments(tx, input.organizationId, [workspace.id], input.userId, { by: context.ownerId, ended })).length) throw missing();
         await recordAudit(tx, {
           workspaceId: workspace.id,
@@ -236,12 +250,13 @@ export const removePerson = signedInProcedure
           actor: { type: "user", userId: context.ownerId },
           action: "workspace.memberRemoved",
           resource: { type: "workspace", id: workspace.id },
-          details: { userId: input.userId },
+          details: { userId: input.userId, ...handed },
         });
         await context.pageAct?.(tx, input.userId);
-        return { removed: true };
+        return { removed: true, ...leftOf([handed]) };
       }),
     );
+    context.engine.settled(out);
     await revokeEnded(context, ended);
     return removed;
   });

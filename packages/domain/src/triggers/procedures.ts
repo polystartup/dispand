@@ -829,6 +829,31 @@ async function leavePrivatePeriod(tx: Tx, triggerId: string, now: Date): Promise
   await tx.delete(polls).where(endedPolls(triggerId));
 }
 
+/** A private trigger, held, opened or given another owner: what waits on it goes, counted (`countWaiting`), with what it took (`leavePrivatePeriod`). */
+async function leavePrivate(tx: Tx, previous: Row, now: Date): Promise<number> {
+  const gone = takesItems(previous.kind) ? await countWaiting(tx, previous) : 0;
+  await leavePrivatePeriod(tx, previous.id, now);
+  return gone;
+}
+
+/**
+ * A removed person's private trigger `id`, held, given to `ownerId` as a take-over's save gives it (`workspace/hand-over.ts`): what its
+ * workspace held for it first, then what it took and what waits on it go (`leavePrivate`), its filtered counts too, and a poll of a private
+ * account starts from the present. The new owner gets none of it. On the workspace's key until they take it over.
+ */
+export async function handPrivateTrigger(tx: Tx, context: Parameters<typeof calledBy>[0], id: string, ownerId: string, now: Date): Promise<void> {
+  const [previous] = await tx.select().from(triggersTable).where(eq(triggersTable.id, id));
+  if (!previous) return;
+  await replayHeld(tx, context.access.workspaceId, previous);
+  const pollTaken = (await privatePolled(tx, previous.config)) !== null;
+  const gone = await leavePrivate(tx, previous, now);
+  if (previous.heldAt && gone) await recordTrigger(tx, context, "trigger.dropped", previous, { items: gone });
+  await tx
+    .update(triggersTable)
+    .set({ ownerId, workspaceKey: true, webhookFiltered: {}, ...(pollTaken ? { pollCursor: null, lastCheckedAt: null } : {}), updatedAt: now })
+    .where(eq(triggersTable.id, id));
+}
+
 const update = memberProcedure
   .input(
     z.object({
@@ -924,8 +949,7 @@ const update = memberProcedure
         canonicalJson(filterFieldsOf(config).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
       let gone = 0;
       if (leaves) {
-        gone = takesItems(previous.kind) ? await countWaiting(tx, previous) : 0;
-        await leavePrivatePeriod(tx, previous.id, now);
+        gone = await leavePrivate(tx, previous, now);
       } else if (pollTaken || rebaselines(previous, config, enabled)) {
         // Items a poll found waiting under the trigger's old source are never told under the new one.
         gone = await refuseWaiting(tx, previous.id);

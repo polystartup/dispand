@@ -28,7 +28,8 @@
     "holdBusy": "Something is still being written in this workspace. Try again in a moment.",
     "readying": "{{workspace}} is getting ready to be moved. New Jobs wait, and those at work go on.",
     "atWork": "{{workspace}} is still at work. Wait until it ends, or stop it.",
-    "exportedNotice": "{{workspace}} was exported to move on {{date}}. This copy is read-only."
+    "exportedNotice": "{{workspace}} was exported to move on {{date}}. This copy is read-only.",
+    "handOverRecipient": "Choose someone who keeps a role other than Read-only in every workspace concerned."
   },
   "organization": {
     "refused": "This organization can't be used right now.",

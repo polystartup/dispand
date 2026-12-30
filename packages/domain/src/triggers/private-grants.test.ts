@@ -678,6 +678,12 @@ const WRITERS: Record<string, string[] | string> = {
   "workflows/sharing.ts | setShared | update runs":
     "Its person's own chat, by them alone, never a trigger's Job: shared, it uses none of their accounts; no longer shared, it is as it was before.",
   "workspace/people.ts | endPersonSignIns | update triggers": pathsOf("leaves"),
+  // In the removal's transaction, after `endPersonSignIns` ended what the person opened: a handed-over trigger is opened for nothing.
+  "workspace/hand-over.ts | giveAway | update agents": "Whose a removed person's agent is now: who may open a private one, never a yes to an account.",
+  "workspace/hand-over.ts | giveAway | update triggers":
+    "Whose a removed person's Workspace trigger is now, its opening already ended with their access: it waits for its new owner to open it again.",
+  "triggers/procedures.ts | handPrivateTrigger | update triggers":
+    "Whose a removed person's private trigger is now, its opening already ended with their access and what it took gone: it waits for its new owner.",
 };
 /** The migrations that write what a trigger was opened for, its owner, a sign-in, or an agent's yes. */
 const MIGRATIONS = [

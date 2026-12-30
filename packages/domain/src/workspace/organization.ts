@@ -34,6 +34,9 @@ import { heldSince, holding, lockHold, markHeld, pastHold, shareHoldsOf } from "
 import { emitLog, meter } from "../telemetry/index.ts";
 import { endPersonSignIns, removeAssignments } from "./people.ts";
 import { type EndedSignIn, revokeEnded } from "../tools/grants.ts";
+import type { Engine } from "../engine/engine.ts";
+import type { Out } from "../engine/views.ts";
+import { type HandedOver, HandOver, handOver, leftOf } from "./hand-over.ts";
 import type { ToolConnector } from "../tools/mcp.ts";
 import type { SecretBox } from "../secrets.ts";
 import { leaveTeams } from "./teams.ts";
@@ -67,12 +70,46 @@ function asOwner<T>(context: Caller & { db: Db }, work: (tx: Tx) => Promise<T>):
   });
 }
 
-/** Runs `work`, then revokes at their providers the sign-ins it ended (`revokeEnded`), once its transaction committed. */
-async function revoking<T>(context: { db: Db; secrets: SecretBox; tools: ToolConnector }, work: (ended: EndedSignIn[]) => Promise<T>): Promise<T> {
+/**
+ * Runs `work`, then, once its transaction committed, tells the engine what deleting a person's private items did (`handOver`) and
+ * revokes at their providers the sign-ins it ended (`revokeEnded`).
+ */
+async function revoking<T>(
+  context: { db: Db; secrets: SecretBox; tools: ToolConnector; engine: Engine },
+  work: (ended: EndedSignIn[], out: Out[]) => Promise<T>,
+): Promise<T> {
   const ended: EndedSignIn[] = [];
-  const done = await work(ended);
+  const out: Out[] = [];
+  const done = await work(ended, out);
+  context.engine.settled(out);
   await revokeEnded(context, ended);
   return done;
+}
+
+/** What a removal does with what the person owns in `workspaceIds`, when its caller chose (`handOver`); nothing otherwise. */
+async function handingOver(
+  tx: Tx,
+  context: Caller & { engine: Engine },
+  { userId, workspaceIds, items }: { userId: string; workspaceIds: string[]; items: HandOver | undefined },
+  out: Out[],
+) {
+  if (!items) return new Map<string, HandedOver>();
+  return handOver(
+    tx,
+    { engine: context.engine, actorId: context.ownerId },
+    { organizationId: context.access.organizationId, workspaceIds, from: userId, choice: items },
+    out,
+  );
+}
+
+/** The workspaces of the organization where `userId` has a role now. */
+async function rolesOf(tx: Tx, organizationId: string, userId: string): Promise<string[]> {
+  const rows = await tx
+    .select({ id: workspaceMembers.workspaceId })
+    .from(workspaceMembers)
+    .innerJoin(workspaces, eq(workspaces.id, workspaceMembers.workspaceId))
+    .where(and(eq(workspaceMembers.userId, userId), eq(workspaces.organizationId, organizationId)));
+  return rows.map((r) => r.id);
 }
 
 function audited(tx: Tx, context: Caller, workspaceId: string, action: AuditAction, details: AuditDetails) {
@@ -87,11 +124,11 @@ function audited(tx: Tx, context: Caller, workspaceId: string, action: AuditActi
 }
 
 /** A change to the organization as a whole: one row in each of its workspaces, whose owner it changes, but a held one's, which takes none. */
-export async function auditedEverywhere(tx: Tx, context: Caller, action: AuditAction, details: AuditDetails) {
+export async function auditedEverywhere(tx: Tx, context: Caller, action: AuditAction, details: AuditDetails, there?: Map<string, AuditDetails>) {
   await shareHoldsOf(tx, context.access.organizationId);
   const taking = and(eq(workspaces.organizationId, context.access.organizationId), isNull(workspaces.heldAt));
   for (const { id } of await tx.select({ id: workspaces.id }).from(workspaces).where(taking)) {
-    await audited(tx, context, id, action, details);
+    await audited(tx, context, id, action, { ...details, ...there?.get(id) });
   }
 }
 
@@ -157,8 +194,8 @@ const directory = orgOwnerProcedure.handler(async ({ context }) => {
  * Gives a person of the organization a role in one of its workspaces, or changes it. Both are
  * checked live in the transaction: the workspace is the organization's, the person is in it.
  */
-const assign = orgOwnerProcedure.input(Assignment.extend({ role: z.enum(WORKSPACE_ROLES) })).handler(({ context, input }) =>
-  revoking(context, (ended) =>
+const assign = orgOwnerProcedure.input(Assignment.extend({ role: z.enum(WORKSPACE_ROLES), items: HandOver.optional() })).handler(({ context, input }) =>
+  revoking(context, (ended, out) =>
     asOwner(context, async (tx) => {
       const { organizationId } = context.access;
       const [placed] = await tx
@@ -171,8 +208,11 @@ const assign = orgOwnerProcedure.input(Assignment.extend({ role: z.enum(WORKSPAC
         .insert(workspaceMembers)
         .values({ workspaceId: input.workspaceId, userId: input.userId, role: input.role })
         .onConflictDoUpdate({ target: [workspaceMembers.workspaceId, workspaceMembers.userId], set: { role: input.role } });
-      // Someone left to read only starts nothing: their personal subscriptions and tool sign-ins there end, as with a removal. The owner stays one.
+      // Someone left to read only starts nothing: what they own is handed over as chosen, and their personal subscriptions and tool sign-ins
+      // there end, as with a removal. The owner stays one.
+      let handed: HandedOver | undefined;
       if (!(await authorize(tx, input.userId, organizationId, input.workspaceId))) {
+        handed = (await handingOver(tx, context, { userId: input.userId, workspaceIds: [input.workspaceId], items: input.items }, out)).get(input.workspaceId);
         await endPersonSubscriptions(tx, [input.workspaceId], input.userId, context.ownerId);
         ended.push(...(await endPersonSignIns(tx, [input.workspaceId], input.userId)));
       }
@@ -184,24 +224,26 @@ const assign = orgOwnerProcedure.input(Assignment.extend({ role: z.enum(WORKSPAC
           .where(and(eq(teams.workspaceId, input.workspaceId), eq(teams.builtin, "admins")));
         await tx.delete(teamMembers).where(and(eq(teamMembers.userId, input.userId), inArray(teamMembers.teamId, admins)));
       }
-      await audited(tx, context, input.workspaceId, "workspace.memberAssigned", { userId: input.userId, role: input.role });
-      return { assigned: true };
+      await audited(tx, context, input.workspaceId, "workspace.memberAssigned", { userId: input.userId, role: input.role, ...handed });
+      return { assigned: true, ...leftOf([handed]) };
     }),
   ),
 );
 
 /** Takes a person off one of the organization's workspaces, as `workspace.removePerson` does. */
-const unassign = orgOwnerProcedure.input(Assignment).handler(({ context, input }) =>
-  revoking(context, (ended) =>
+const unassign = orgOwnerProcedure.input(Assignment.extend({ items: HandOver.optional() })).handler(({ context, input }) =>
+  revoking(context, (ended, out) =>
     asOwner(context, async (tx) => {
       const { organizationId } = context.access;
       const [placed] = await tx
         .select({ id: workspaces.id })
         .from(workspaces)
         .where(and(eq(workspaces.id, input.workspaceId), eq(workspaces.organizationId, organizationId)));
-      if (!placed || !(await removeAssignments(tx, organizationId, [placed.id], input.userId, { by: context.ownerId, ended })).length) throw missing();
-      await audited(tx, context, placed.id, "workspace.memberRemoved", { userId: input.userId });
-      return { removed: true };
+      if (!placed) throw missing();
+      const handed = await handingOver(tx, context, { userId: input.userId, workspaceIds: [placed.id], items: input.items }, out);
+      if (!(await removeAssignments(tx, organizationId, [placed.id], input.userId, { by: context.ownerId, ended })).length) throw missing();
+      await audited(tx, context, placed.id, "workspace.memberRemoved", { userId: input.userId, ...handed.get(placed.id) });
+      return { removed: true, ...leftOf(handed.values()) };
     }),
   ),
 );
@@ -211,12 +253,18 @@ const unassign = orgOwnerProcedure.input(Assignment).handler(({ context, input }
  * workspaces, their assignments there, then their membership. Never the owner, who leaves only
  * by a transfer.
  */
-const removeMember = orgOwnerProcedure.input(UserId).handler(({ context, input }) =>
-  revoking(context, (ended) =>
+const removeMember = orgOwnerProcedure.input(UserId.extend({ items: HandOver.optional() })).handler(({ context, input }) =>
+  revoking(context, (ended, out) =>
     asOwner(context, async (tx) => {
+      const handed = await handingOver(
+        tx,
+        context,
+        { userId: input.userId, workspaceIds: await rolesOf(tx, context.access.organizationId, input.userId), items: input.items },
+        out,
+      );
       await removeFromOrganization(tx, context.access.organizationId, input.userId, context.ownerId, ended);
-      await auditedEverywhere(tx, context, "workspace.organizationMemberRemoved", { userId: input.userId });
-      return { removed: true };
+      await auditedEverywhere(tx, context, "workspace.organizationMemberRemoved", { userId: input.userId }, handed);
+      return { removed: true, ...leftOf(handed.values()) };
     }),
   ),
 );
@@ -258,10 +306,10 @@ async function requireOnlyHere(db: Db, organizationId: string, userId: string, r
  * they made stays. Never the owner. A person who belongs to another organization too is refused
  * for now: archiving them would end their access there.
  */
-const archiveMember = orgOwnerProcedure.input(UserId).handler(async ({ context, input }) => {
+const archiveMember = orgOwnerProcedure.input(UserId.extend({ items: HandOver.optional() })).handler(async ({ context, input }) => {
   const { organizationId } = context.access;
   await requireOnlyHere(context.db, organizationId, input.userId, new ORPCError("CONFLICT", message("workspace.otherOrganization")));
-  return revoking(context, (ended) =>
+  return revoking(context, (ended, out) =>
     withIdentity(
       context,
       async (authTx) => {
@@ -273,9 +321,15 @@ const archiveMember = orgOwnerProcedure.input(UserId).handler(async ({ context, 
       },
       async (tx) => {
         if (!(await authorizeOrganization(tx, context.ownerId, organizationId))) throw missing();
+        const handed = await handingOver(
+          tx,
+          context,
+          { userId: input.userId, workspaceIds: await rolesOf(tx, organizationId, input.userId), items: input.items },
+          out,
+        );
         await removeFromOrganization(tx, organizationId, input.userId, context.ownerId, ended);
-        await auditedEverywhere(tx, context, "workspace.personArchived", { userId: input.userId });
-        return { archived: true };
+        await auditedEverywhere(tx, context, "workspace.personArchived", { userId: input.userId }, handed);
+        return { archived: true, ...leftOf(handed.values()) };
       },
       "domainFirst",
     ),

@@ -416,6 +416,14 @@ export const AuditDetails = z
     tables: n,
     triggers: n,
     kept: n,
+    /** What a person's removal did with what they owned (`workspace/hand-over.ts`): `to` someone (`to`), or `delete` the private ones; how many of each kind went to them, and how many private ones it deleted. */
+    handOver: kind,
+    schedules: n,
+    deletedAgents: n,
+    deletedTriggers: n,
+    /** Private ones it left closed and stopped, as they were: the remover doesn't oversee private items, or may not delete them. */
+    leftAgents: n,
+    leftTriggers: n,
     /** What an export of the setup (`setup.exported`) carried beside those, what it left behind, and its values that look like a key. */
     workflows: n,
     leftBehind: n,
