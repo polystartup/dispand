@@ -53,3 +53,19 @@ test("a run that used a restricted item writes no memory others read: only that 
   await context.db.update(agents).set({ access: "workspace" }).where(eq(agents.id, job.agentId));
   expect(await tool("memory_add", { scope: "workspace", ...entry("shared.md") })).toMatchObject({ ok: true });
 });
+
+test("a run that read a page not everyone may open writes no memory others read, nor its agent's own; deleted, the page still holds it", async () => {
+  const context = await ownerContext();
+  const { runnerId } = await runnerWithClis(context);
+  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", selfLearning: ["agent", "workspace"] }, { context });
+  const job = await jobIdentity(context, agent.id);
+  const tool = (name: string, input: unknown) => callPlatformTool(context, job, name, input);
+  // A page of widgets is its owner's alone until they open it.
+  const page = await call(router.pages.create, { title: "Payroll" }, { context });
+  await context.db.insert(runLimits).values({ runId: job.runId, itemType: "page", itemId: page.id });
+  expect(await tool("memory_add", { scope: "workspace", ...entry("shared.md") })).toEqual({ ok: false, error: LIMITED });
+  expect(await tool("memory_add", { scope: "agent", ...entry("own.md") })).toEqual({ ok: false, error: LIMITED });
+  await call(router.pages.delete, { id: page.id }, { context });
+  expect(await tool("memory_add", { scope: "workspace", ...entry("shared.md") })).toEqual({ ok: false, error: LIMITED });
+});
