@@ -46,7 +46,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "access/limits.ts",
     "limitsOpen",
-    "return and(eq(runLimits.itemType, kind), or(item(openTo(kind, caller)), and(not(item()), sql`${run.ownerId} = ${person}`)));",
+    'const closed = or(\n    and(isNull(agents.id), isNull(triggers.id), sql`(${run.ownerId} = ${person}) is not true`),\n    and(isNotNull(agents.id), sql`(${openAgent(caller)}) is not true`),\n    and(isNotNull(triggers.id), sql`(${accessible("trigger", caller, "view")}) is not true`),\n  );',
     1,
     "identity",
   ],

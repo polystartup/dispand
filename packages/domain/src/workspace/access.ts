@@ -105,10 +105,16 @@ export function readableRun(context: RunReader) {
   const within = inArray(runs.workspaceId, accessibleWorkspaces(context));
   const limits = limitsOpen({ db: context.db, ownerId: context.ownerId, job }, runs);
   if (!job) {
-    const open = and(or(not(runs.managersOnly), isManager(context.db, context.ownerId, runs.workspaceId)), limits);
+    const open = or(not(runs.managersOnly), isManager(context.db, context.ownerId, runs.workspaceId));
+    // The conversation's own person reads it whatever it used; anyone else, once they may open each item. Once per statement.
+    const theirs = or(
+      and(eq(runs.conversationId, runs.id), eq(runs.ownerId, context.ownerId)),
+      and(ne(runs.conversationId, runs.id), ofConversation(eq(conversation.ownerId, context.ownerId))),
+    );
     // A chat reads its own row; a consulted run, its conversation's, by its key.
     return and(
       within,
+      or(theirs, limits),
       or(
         and(isNull(runs.conversationId), open),
         and(eq(runs.conversationId, runs.id), or(eq(runs.ownerId, context.ownerId), and(isNotNull(runs.sharedAt), open))),
