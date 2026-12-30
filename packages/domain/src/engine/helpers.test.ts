@@ -90,6 +90,15 @@ test("a helper's cost takes its CLI's provider's prices: a Codex one's unlisted 
   }
 });
 
+test("a helper's prompt told after its start is kept once", async () => {
+  const s = await setup("codex");
+  await s.report({ type: "helper", helperId: "t1", status: "running", description: "/root/a" });
+  await s.report({ type: "helper", helperId: "t1", status: "running", prompt: "Read the tests." });
+  await s.report({ type: "helper", helperId: "t1", status: "running", prompt: "Something else." });
+  const [t1] = await s.helpers(s.ana);
+  expect(t1).toMatchObject({ description: "/root/a", prompt: "Read the tests." });
+});
+
 test("a helper keeps only the end of what it wrote", async () => {
   const s = await setup();
   await s.report({ type: "helper", helperId: "t1", status: "running" });

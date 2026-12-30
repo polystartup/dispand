@@ -1,7 +1,7 @@
 import type { HarnessEvent, HelperStatus, ModelUsage } from "@dispand/runner-protocol";
 
 type Ended = Exclude<HelperStatus, "running">;
-type CodexHelper = { startedAt: number; toolCalls: number; ended?: Ended; durationMs?: number };
+type CodexHelper = { startedAt: number; toolCalls: number; ended?: Ended; durationMs?: number; prompted?: boolean };
 
 /** A subagent's turn's end, as its helper's: cut by an interrupt (a hold, a stop) it was stopped. */
 const ENDS: Record<string, Ended> = { completed: "completed", failed: "failed", interrupted: "stopped" };
@@ -30,10 +30,17 @@ export function codexHelpers(emit: (e: HarnessEvent) => void, usageOf: (threadId
     return helper && !helper.ended ? helper : undefined;
   };
   return {
-    /** A subagent the session started: from its spawn call (its prompt), or its activity (its path, newer Codex). Told once. */
+    /** A subagent the session started: from its spawn call (its prompt), or its activity (its path, newer Codex), whichever comes first; the prompt also when it comes after. */
     started(threadId: string, parentId: string | undefined, description: string | undefined, prompt: string | undefined) {
-      if (helpers.has(threadId)) return;
-      const helper: CodexHelper = { startedAt: Date.now(), toolCalls: 0 };
+      const known = helpers.get(threadId);
+      if (known) {
+        if (prompt && !known.prompted) {
+          known.prompted = true;
+          report(threadId, known, { prompt });
+        }
+        return;
+      }
+      const helper: CodexHelper = { startedAt: Date.now(), toolCalls: 0, ...(prompt ? { prompted: true } : {}) };
       helpers.set(threadId, helper);
       report(threadId, helper, {
         ...(parentId && helpers.has(parentId) ? { parentId } : {}),
