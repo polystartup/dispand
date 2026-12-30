@@ -137,7 +137,8 @@ test("a chat whose content retention removed stays closed for good", async () =>
     code: "CLOSED",
     message: expect.stringContaining("Retention removed"),
   });
-  // Nor does the owner's message reach it, checked on the locked run.
+  // Nor does the owner's message reach it, checked on the locked run: read once the earlier one's delivery settled.
+  await engine.idle();
   const messagesBefore = await context.db.select().from(messages).where(eq(messages.runId, runId));
   await expect(engine.sendChat(runId, "More", undefined, [], true)).rejects.toMatchObject({
     code: "CLOSED",
