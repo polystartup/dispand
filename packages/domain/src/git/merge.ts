@@ -278,8 +278,13 @@ export async function queueMerge(api: string, token: string | undefined, work: W
       return (
         counted("retargeted"),
         {
-          ...refusal(`GitHub ${way} #${call.pullRequest}, but into ${base ?? "a branch it didn't name"}, not ${call.base}: it was retargeted. Tell a person.`),
-          retargeted: true,
+          ...refusal(
+            base
+              ? `GitHub ${way} #${call.pullRequest}, but into ${base}, not ${call.base}: it was retargeted. Tell a person.`
+              : `GitHub ${way} #${call.pullRequest} without naming the branch: check on GitHub that it went into ${call.base}, and tell a person if not.`,
+          ),
+          // Audited as retargeted only when GitHub named the other base.
+          ...(base ? { retargeted: true as const } : {}),
         }
       );
     return (counted(way), done(call, pull, way));

@@ -291,6 +291,12 @@ test("a lost answer to queue_merge is settled only by GitHub showing it queued a
   const r = await setup();
   r.api.pr.wentTo = "release";
   expect(await r.merge(ARGS)).toMatchObject({ result: { isError: true, retargeted: true, text: expect.stringContaining("into release, not main") } });
+  // GitHub's answer names no base: said as unknown, never audited as a retarget.
+  const n = await setup();
+  n.api.pr.wentTo = undefined as unknown as string;
+  const unnamed = await n.merge(ARGS);
+  expect(unnamed).toMatchObject({ result: { isError: true, text: expect.stringContaining("without naming the branch") } });
+  expect(unnamed.ok && unnamed.result).not.toHaveProperty("retargeted");
 
   const t = await setup();
   // Lost and not shown: whether it went is unknown, and nothing is sent again.
