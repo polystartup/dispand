@@ -1,6 +1,6 @@
 import { call } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { hasLevel } from "../access/items.ts";
 import { missingAccess } from "../access/missing.ts";
 import { accessGrants, agents, agentTools, audit, runs, tools, triggers } from "../db/schema.ts";
@@ -22,6 +22,12 @@ async function setup() {
   const sam = await personContext(owner, "sam", "member");
   const { harnessId } = await harnessIn(db, workspaceId, owner.ownerId);
   await db.execute(sql`alter table tools drop constraint if exists tools_access_check`);
+  // Put back as 0385 has it, for the tests after this one: its rows Workspace first, since every check must hold for every row.
+  onTestFinished(async () => {
+    await db.execute(sql`update tools set access = 'workspace' where access <> 'workspace'`);
+    await db.execute(sql`alter table tools drop constraint if exists tools_access_check`);
+    await db.execute(sql`alter table tools add constraint tools_access_check check ("tools"."access" in ('workspace'))`);
+  });
   let n = 0;
   const tool = async (values: Partial<typeof tools.$inferInsert> = {}) => {
     const id = `tool_${++n}`;

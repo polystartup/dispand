@@ -1,6 +1,6 @@
 import { and, type Column, eq, exists, getTableName, inArray, not, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import type { Db, Tx } from "../db/client.ts";
 import {
   ACCESS_LEVELS,
@@ -124,8 +124,6 @@ const ROLES = { mia: "manager", pat: "member", sam: "member", rae: "reader", lew
 async function fixture() {
   const owner = await ownerContext();
   const { db, workspaceId } = owner;
-  // No account may be Private or Custom yet (its column's check): lifted, to try each.
-  await db.execute(sql`alter table tools drop constraint if exists tools_access_check`);
   for (const [id, role] of Object.entries(ROLES)) await personContext(owner, id, role);
   await secondWorkspace(owner, "ws_other");
   await ensureBuiltinTeams(db, workspaceId);
@@ -165,6 +163,12 @@ async function fixture() {
     const name = getTableName(table);
     await db.execute(sql.raw(`alter table ${name} drop constraint if exists ${name}_access_check`));
   }
+  // Put back as 0385 has it, for the tests after this one: its rows Workspace first, since every check must hold for every row.
+  onTestFinished(async () => {
+    await db.execute(sql`update tools set access = 'workspace' where access <> 'workspace'`);
+    await db.execute(sql`alter table tools drop constraint if exists tools_access_check`);
+    await db.execute(sql`alter table tools add constraint tools_access_check check ("tools"."access" in ('workspace'))`);
+  });
   const base = await harnessIn(db, workspaceId, owner.ownerId);
   await db.insert(agents).values({ id: "agent_base", workspaceId, ownerId: owner.ownerId, name: "base", harnessId: base.harnessId, systemPrompt: "" });
 
