@@ -187,7 +187,7 @@ test("an agent that keeps its own settings after a consult: its session started 
   expect(resumed.start.prompt).toContain("sentinel-after-outside-text");
 });
 
-test("an agent that keeps its own settings after a consult resumes its conversation as an ordinary session; switched off, the resume is steered", async () => {
+test("an agent that keeps its own settings after a consult resumes its conversation as an ordinary session; switched off, the resume is steered, and on again it is ordinary again", async () => {
   const s = await startedJob();
   await s.context.db
     .update(agents)
@@ -205,4 +205,7 @@ test("an agent that keeps its own settings after a consult resumes its conversat
   expect((await resume(1)).steered).toBeUndefined();
   await s.context.db.update(agents).set({ keepsOwnSettings: false }).where(eq(agents.id, s.agentId));
   expect((await resume(2)).steered).toBe(true);
+  // On again, the next fresh start is an ordinary one once more.
+  await s.context.db.update(agents).set({ keepsOwnSettings: true }).where(eq(agents.id, s.agentId));
+  expect((await resume(3)).steered).toBeUndefined();
 });
