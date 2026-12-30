@@ -45,6 +45,7 @@
     "effortUnavailable": "This harness does not support a reasoning effort setting.",
     "tablesFull": "This agent already works on {{max}} tables, the most it may have: ask the owner to take one away before you create another.",
     "notFound": "This agent doesn't exist.",
+    "closed": "This agent is private now, so it runs only for the person it is private to.",
     "harnessNotFound": "This harness doesn't exist.",
     "skillNotFound": "This skill doesn't exist.",
     "toolNotFound": "This tool doesn't exist.",
@@ -1459,6 +1460,7 @@
   "access": {
     "notFound": "This item doesn't exist.",
     "fixed": "Who has access to this item can't be changed here yet.",
+    "pluginAgent": "An agent from a plugin stays the workspace's: make a private copy of it, or unlink it from its plugin first.",
     "notManager": "Only someone who manages access to this item can change it.",
     "namedTwice": "A list names each person or team once.",
     "notOfWorkspace": "A list names only people and teams of this workspace.",

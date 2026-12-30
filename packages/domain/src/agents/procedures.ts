@@ -66,7 +66,7 @@ import { managing, recordTrigger } from "../triggers/procedures.ts";
 import { openAgent, privateAgents, triggerReader } from "../triggers/access.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { AGENTS, recordingReads } from "../workspace/private-reads.ts";
-import { openingOf, openToWorkspace } from "./access.ts";
+import { openingOf } from "./access.ts";
 import { copyAgent } from "./copy.ts";
 import { unlinkAgent, withAdditional } from "./template.ts";
 
@@ -868,15 +868,6 @@ const closed = permittedTo("oversee")
     });
   });
 
-/** Its owner opens their private agent to the workspace, in their own name, and it alone (`openToWorkspace`): one the workspace has never becomes private. */
-const access = memberProcedure
-  .use(notJob)
-  .input(z.object({ id: z.string().max(64), access: z.literal("workspace") }))
-  .handler(async ({ input, context }) => {
-    await openToWorkspace(context, input.id);
-    return { ok: true as const };
-  });
-
 /** Unlinks an agent the caller may edit from the plugin whose template it follows (`unlinkAgent`); a Job proposes it instead. */
 const unlink = memberProcedure.input(z.object({ id: z.string().max(64) })).handler(({ input, context }) => unlinkAgent(context, input.id));
 
@@ -891,7 +882,7 @@ const duplicate = memberProcedure
   .input(z.object({ id: z.string().max(64), name: AgentFields.shape.name }))
   .handler(({ input, context }) => copyAgent(context, { ...input, access: "same" }));
 
-/** What the owner of a private agent is told before they open it: whether it has memory, and how many requests that wait opening drops. */
+/** What the owner of a private agent is told before they open it (`access.set`): whether it has memory, and whether they have private triggers on it. */
 const opening = memberProcedure
   .use(notJob)
   .input(z.object({ id: z.string().max(64) }))
@@ -1206,7 +1197,6 @@ export const agents = {
   create,
   update,
   delete: remove,
-  setAccess: access,
   privateCopy,
   duplicate,
   unlink,

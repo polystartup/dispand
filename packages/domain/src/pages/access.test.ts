@@ -5,6 +5,7 @@ import { usedBy, usesOf } from "../access/missing.ts";
 import { audit, pageVersions, pages, runLimits, triggers, user, widgets } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
+import { checked } from "../access/test-support.ts";
 import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 
 // Who may see and change a page is the shared check's (`access/check.ts`): a page an agent built is its Job's person's,
@@ -40,8 +41,7 @@ async function setup() {
   };
   /** Sets who has access to a page, as `context`. */
   const setAccess = async (context: typeof owner, id: string, access: "private" | "workspace" | "custom") => {
-    const { version } = await call(router.access.get, { kind: "page", id }, { context });
-    return call(router.access.set, { kind: "page", id, access, grants: [], version }, { context });
+    return call(router.access.set, await checked(context, { kind: "page", id, access, grants: [] }), { context });
   };
   const listed = async (context: typeof owner) => (await call(router.pages.list, undefined, { context })).map((p) => p.title);
   const found = async (context: typeof owner, query: string) => (await call(router.search.resources, { query }, { context })).pages.map((p) => p.name);

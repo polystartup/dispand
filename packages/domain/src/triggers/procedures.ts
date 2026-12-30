@@ -861,188 +861,216 @@ export async function handTrigger(tx: Tx, context: Parameters<typeof calledBy>[0
     .where(eq(triggersTable.id, id));
 }
 
-const update = memberProcedure
-  .input(
-    z.object({
-      id: z.string(),
-      name: TriggerFields.shape.name.optional(),
-      enabled: z.boolean().optional(),
-      instructions: TriggerFields.shape.instructions.unwrap().optional(),
-      concurrency: Concurrency.optional(),
-      rateCap: RateCap.optional(),
-      config: TriggerConfig.optional(),
-      expected: Expected.optional().describe("Leave it out: how many waiting items a person was told this change drops."),
-      access: Access,
-      // Those the page showed: a page's, never a Job's, whose tools leave it out (`platform/tools.ts`).
-      accounts: AccountsShown.optional(),
-      ...Ownership,
-      /** Its check; null removes it. */
-      doneWhen: DoneWhen.nullable().optional(),
-    }),
-  )
-  .handler(async ({ input, context }) => {
-    const now = (context.now ?? (() => new Date()))();
-    const { row, moves } = await context.db.transaction(async (tx) => {
-      // Locked: the scheduler moves a schedule's times under the same lock.
-      const previous = await holdTrigger(tx, context, input.id);
-      // What it was sent while its workspace was held is its items first, as it is now: every count and drop below sees them.
-      await replayHeld(tx, context.access.workspaceId, previous);
-      // A write that holds only while a field is as it was read (a Stem decision): checked with the row locked.
-      if (
-        context.expectField &&
-        !sameValue("trigger", context.expectField.field, (previous as Record<string, unknown>)[context.expectField.field], context.expectField.value)
-      ) {
-        throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
-      }
-      await refuseChange(tx, context, { agentIds: [previous.agentId], tableIds: triggerTables(previous.config, previous.doneWhen) });
-      const config = input.config ?? previous.config;
-      await refuseNaming(
-        tx,
-        context,
-        triggerTables(config, input.doneWhen === undefined ? previous.doneWhen : input.doneWhen),
-        "data.table.managersOnlyTrigger",
-      );
-      if (config.kind !== previous.kind) throw new ORPCError("BAD_REQUEST", message("triggers.kindFixed"));
-      const turnsOff = previous.enabled && input.enabled === false && canonicalJson(config) === canonicalJson(previous.config);
-      if (configChecked(config, input.enabled ?? previous.enabled, turnsOff))
-        await checkConfig(tx, await requireAgent(tx, context.access.workspaceId, previous.agentId, triggerReader(context)), config);
-      checkInstructions(config, input.instructions ?? previous.instructions);
-      const doneWhen = input.doneWhen === undefined ? previous.doneWhen : input.doneWhen;
-      const kept = input.doneWhen === undefined || canonicalJson(input.doneWhen) === canonicalJson(previous.doneWhen);
-      await checkPassesBy({ ...context, db: tx }, previous.doneWhen, doneWhen);
-      // Checked when it or the config it applies to changes: one a deletion broke since is kept, and skipped (`done-when.ts`).
-      // Kept as it was, only what the config bears on is checked again: a table deleted since doesn't refuse a new schedule.
-      if (doneWhen && (!kept || canonicalJson(config) !== canonicalJson(previous.config)))
-        await checkDoneWhen(
-          tx,
-          await requireAgent(tx, context.access.workspaceId, previous.agentId, triggerReader(context)),
-          config,
-          kept ? { rowMeets: doneWhen.rowMeets } : doneWhen,
-        );
-      await checkWaiting(tx, previous.id, input);
-      const enabled = input.enabled ?? previous.enabled;
-      // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
-      const owned = await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey });
-      const use = await privateUseAfter(tx, previous, {
-        agentId: previous.agentId,
-        config,
-        ownerId: owned.ownerId,
-        person: personOfCall(context),
-        asked: input.access,
-        shown: context.approvedAccounts ?? input.accounts,
-      });
-      const { access } = use;
-      const opens = previous.access === "private" && access === "workspace";
-      // An approved item drops no kind its card didn't name, whatever the count.
-      if (context.job && (opens || owned.ownerId !== previous.ownerId) && dropsUnnamed(await dropsOf(tx, previous, owned.ownerId), context.approvedDropKinds))
-        throw new ORPCError("CONFLICT", message("triggers.dropsUnnamed"));
-      // A poll of a private account starts from the present once whose it reads changes, or it reads it again, as one that reads something else.
-      const polled = await privatePolled(tx, config);
-      const pollTaken =
-        polled !== null &&
-        (owned.ownerId !== previous.ownerId || (await openedTo(tx, previous, polled)) !== (await openedTo(tx, { ownerId: owned.ownerId, ...use }, polled)));
-      const leaves = opens || (previous.access === "private" && owned.ownerId !== previous.ownerId);
-      const drops = pollTaken || (leaves && takesItems(previous.kind)) || dropsWaiting(previous, config, enabled);
-      if (drops) refuseDropOnPersonsHold(context, previous);
-      if (input.expected !== undefined) await refuseMoreWaiting(tx, previous, input.expected);
-      // The run a schedule on hold missed is no item to count: an edit that skips it is refused unless the person was told of it.
-      if (input.expected === 0 && drops && enabled && previous.kind === "schedule" && previous.heldAt && previous.nextFireAt && previous.nextFireAt <= now)
-        throw new ORPCError("CONFLICT", message("triggers.moreWaiting"));
-      // What the save loses goes with it, as the person was told: a later save or tick brings none of it back.
-      if (drops) await dropLost(tx, context, previous, config, enabled);
-      const relisted = relists(previous.config, config);
-      const refiltered =
-        canonicalJson(filterFieldsOf(previous.config).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))) !==
-        canonicalJson(filterFieldsOf(config).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
-      let gone = 0;
-      if (leaves) {
-        gone = await leavePrivate(tx, previous, now);
-      } else if (pollTaken || rebaselines(previous, config, enabled)) {
-        // Items a poll found waiting under the trigger's old source are never told under the new one.
-        gone = await refuseWaiting(tx, previous.id);
-      } else if (relisted) {
-        // A new event list refuses the waiting deliveries it leaves out now, so they don't keep the places of wanted ones.
-        const left = await leftWaiting(tx, previous.id, config);
-        gone = await refuseWaiting(tx, previous.id, left);
-        if (left.length && !previous.heldAt)
-          // As the scheduler records the ones it refuses; on hold, they are recorded as dropped, below.
-          await recordAudit(tx, {
-            workspaceId: context.access.workspaceId,
-            ownerId: previous.ownerId,
-            actor: { type: "agent", agentId: previous.agentId },
-            action: "job.skipped",
-            resource: { type: "trigger", id: previous.id },
-            result: "refused",
-            details: {
-              triggerId: previous.id,
-              triggerName: recordedName(previous),
-              agentId: previous.agentId,
-              firing: "webhook",
-              reason: "refused",
-              items: left.length,
-            },
-          });
-      }
-      if (previous.heldAt && gone) {
-        await recordTrigger(tx, context, "trigger.dropped", previous, { items: gone });
-      }
-      const upstream = context.pluginUpstream ?? previous.upstream;
-      const [updated] = await tx
-        .update(triggersTable)
-        .set({
-          name: input.name ?? previous.name,
-          instructions: input.instructions ?? previous.instructions,
-          concurrency: input.concurrency ?? previous.concurrency,
-          rateCap: input.rateCap ?? previous.rateCap,
-          enabled,
-          ...use,
-          config,
-          doneWhen,
-          // A plugin's trigger: what now differs from the plugin's values is the owner's override; on or off is their setting.
-          upstream,
-          overridden: overriddenAfter(
-            "trigger",
-            { ...previous, upstream },
-            {
-              name: input.name,
-              instructions: input.instructions,
-              concurrency: input.concurrency,
-              rateCap: input.rateCap,
-              config: input.config,
-              doneWhen: input.doneWhen,
-            },
-          ),
-          ...scheduleColumns(config, previous, enabled, now),
-          // Its filtered counts are those of its event list, and the names in them came to whoever it was private to.
-          ...(relisted || leaves ? { webhookFiltered: {} } : {}),
-          ...(pollTaken ? { pollCursor: null, lastCheckedAt: null } : {}),
-          ...owned,
-          changedBy: personOfCall(context) ?? context.actorId,
-          updatedAt: now,
-        })
-        .where(eq(triggersTable.id, input.id))
-        .returning();
-      // Leaving Take next or its table, its decisions go: back on Take next, its table's rows wait as they are then.
-      if (takes(previous) && (!takes(updated!) || tableOf(updated!.config) !== tableOf(previous.config))) await clearList(tx, previous.id);
-      // How many settings the call gave, never their values.
-      await recordTrigger(tx, context, "trigger.updated", updated!, {
-        instructions: config.kind === "manual" && updated!.instructions !== previous.instructions,
-        fields: Object.keys(input).filter((k) => k !== "id" && k !== "expected" && k !== "accounts" && input[k as keyof typeof input] !== undefined).length,
-        owned: ownershipChanges(previous, owned),
-        ...(access === previous.access ? {} : { access }),
-        ...(refiltered ? { filterFields: filterFieldsOf(config).length } : {}),
-      });
-      // Its open waits are checked again: one whose filters name a field no longer listed can't be met, told so now.
-      if (refiltered) await filtersRelisted(tx, previous.id);
-      // What its plugin's update left to decide of it ends as who may open it changes: a private trigger is in nobody's Approval.
-      const moves = access !== previous.access;
-      if (moves) await forgetConflicts(tx, [previous.id]);
-      await context.pageAct?.(tx, previous.id);
-      return { row: updated!, moves };
+const UpdateInput = z.object({
+  id: z.string(),
+  name: TriggerFields.shape.name.optional(),
+  enabled: z.boolean().optional(),
+  instructions: TriggerFields.shape.instructions.unwrap().optional(),
+  concurrency: Concurrency.optional(),
+  rateCap: RateCap.optional(),
+  config: TriggerConfig.optional(),
+  expected: Expected.optional().describe("Leave it out: how many waiting items a person was told this change drops."),
+  access: Access,
+  // Those the page showed: a page's, never a Job's, whose tools leave it out (`platform/tools.ts`).
+  accounts: AccountsShown.optional(),
+  ...Ownership,
+  /** Its check; null removes it. */
+  doneWhen: DoneWhen.nullable().optional(),
+});
+
+/**
+ * An update's Audit rows: how many settings the call gave, never their values; who may open it is a row of its own, and a call
+ * that changed only that writes no other.
+ */
+async function recordUpdate(
+  tx: Tx,
+  context: Parameters<typeof calledBy>[0],
+  input: z.infer<typeof UpdateInput>,
+  { previous, updated, ownedNow, refiltered }: { previous: Row; updated: Row; ownedNow: ReturnType<typeof ownershipChanges>; refiltered: boolean },
+): Promise<void> {
+  const fields = Object.keys(input).filter((k) => !["id", "expected", "accounts", "access"].includes(k) && input[k as keyof typeof input] !== undefined).length;
+  // Which of its owner's private accounts it may use changed, never which: a setting of its own.
+  const accounts = canonicalJson([previous.privateOpenedBy, previous.privateOpenedFor]) !== canonicalJson([updated.privateOpenedBy, updated.privateOpenedFor]);
+  if (fields || accounts || Object.keys(ownedNow).length || input.access === undefined)
+    await recordTrigger(tx, context, "trigger.updated", updated, {
+      instructions: updated.config.kind === "manual" && updated.instructions !== previous.instructions,
+      fields: fields + Number(accounts),
+      owned: ownedNow,
+      ...(refiltered ? { filterFields: filterFieldsOf(updated.config).length } : {}),
     });
-    if (moves) context.engine.questionChanged(context.access.workspaceId);
-    return (await told(context, () => Promise.resolve([row])))[0]!;
+  if (updated.access !== previous.access)
+    await recordAudit(tx, {
+      ...calledBy(context),
+      action: "trigger.accessChanged",
+      resource: { type: "trigger", id: previous.id },
+      details: { agentId: previous.agentId, triggerName: recordedName(updated), access: updated.access },
+    });
+}
+
+/**
+ * A trigger's update in `tx`, the one path that writes who may open it (`privateUseAfter`), whether from its own form or from
+ * `access.set` (`managed`: the caller manages its access, checked there).
+ */
+export async function updateIn(
+  tx: Tx,
+  context: InitialContext & Admitted,
+  input: z.infer<typeof UpdateInput>,
+  now: Date,
+  { managed = false }: { managed?: boolean } = {},
+): Promise<{ row: Row; moves: boolean }> {
+  // Locked: the scheduler moves a schedule's times under the same lock.
+  const previous = await holdTrigger(tx, context, input.id);
+  // What it was sent while its workspace was held is its items first, as it is now: every count and drop below sees them.
+  await replayHeld(tx, context.access.workspaceId, previous);
+  // A write that holds only while a field is as it was read (a Stem decision): checked with the row locked.
+  if (
+    context.expectField &&
+    !sameValue("trigger", context.expectField.field, (previous as Record<string, unknown>)[context.expectField.field], context.expectField.value)
+  ) {
+    throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
+  }
+  await refuseChange(tx, context, { agentIds: [previous.agentId], tableIds: triggerTables(previous.config, previous.doneWhen) });
+  const config = input.config ?? previous.config;
+  await refuseNaming(tx, context, triggerTables(config, input.doneWhen === undefined ? previous.doneWhen : input.doneWhen), "data.table.managersOnlyTrigger");
+  if (config.kind !== previous.kind) throw new ORPCError("BAD_REQUEST", message("triggers.kindFixed"));
+  const turnsOff = previous.enabled && input.enabled === false && canonicalJson(config) === canonicalJson(previous.config);
+  if (configChecked(config, input.enabled ?? previous.enabled, turnsOff))
+    await checkConfig(tx, await requireAgent(tx, context.access.workspaceId, previous.agentId, triggerReader(context)), config);
+  checkInstructions(config, input.instructions ?? previous.instructions);
+  const doneWhen = input.doneWhen === undefined ? previous.doneWhen : input.doneWhen;
+  const kept = input.doneWhen === undefined || canonicalJson(input.doneWhen) === canonicalJson(previous.doneWhen);
+  await checkPassesBy({ ...context, db: tx }, previous.doneWhen, doneWhen);
+  // Checked when it or the config it applies to changes: one a deletion broke since is kept, and skipped (`done-when.ts`).
+  // Kept as it was, only what the config bears on is checked again: a table deleted since doesn't refuse a new schedule.
+  if (doneWhen && (!kept || canonicalJson(config) !== canonicalJson(previous.config)))
+    await checkDoneWhen(
+      tx,
+      await requireAgent(tx, context.access.workspaceId, previous.agentId, triggerReader(context)),
+      config,
+      kept ? { rowMeets: doneWhen.rowMeets } : doneWhen,
+    );
+  await checkWaiting(tx, previous.id, input);
+  const enabled = input.enabled ?? previous.enabled;
+  // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
+  const owned = await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey });
+  const use = await privateUseAfter(tx, previous, {
+    agentId: previous.agentId,
+    config,
+    ownerId: owned.ownerId,
+    person: personOfCall(context),
+    asked: input.access,
+    shown: context.approvedAccounts ?? input.accounts,
+    managed,
   });
+  const { access } = use;
+  const opens = previous.access === "private" && access === "workspace";
+  // An approved item drops no kind its card didn't name, whatever the count.
+  if (context.job && (opens || owned.ownerId !== previous.ownerId) && dropsUnnamed(await dropsOf(tx, previous, owned.ownerId), context.approvedDropKinds))
+    throw new ORPCError("CONFLICT", message("triggers.dropsUnnamed"));
+  // A poll of a private account starts from the present once whose it reads changes, or it reads it again, as one that reads something else.
+  const polled = await privatePolled(tx, config);
+  const pollTaken =
+    polled !== null &&
+    (owned.ownerId !== previous.ownerId || (await openedTo(tx, previous, polled)) !== (await openedTo(tx, { ownerId: owned.ownerId, ...use }, polled)));
+  const leaves = opens || (previous.access === "private" && owned.ownerId !== previous.ownerId);
+  const drops = pollTaken || (leaves && takesItems(previous.kind)) || dropsWaiting(previous, config, enabled);
+  if (drops) refuseDropOnPersonsHold(context, previous);
+  if (input.expected !== undefined) await refuseMoreWaiting(tx, previous, input.expected);
+  // The run a schedule on hold missed is no item to count: an edit that skips it is refused unless the person was told of it.
+  if (input.expected === 0 && drops && enabled && previous.kind === "schedule" && previous.heldAt && previous.nextFireAt && previous.nextFireAt <= now)
+    throw new ORPCError("CONFLICT", message("triggers.moreWaiting"));
+  // What the save loses goes with it, as the person was told: a later save or tick brings none of it back.
+  if (drops) await dropLost(tx, context, previous, config, enabled);
+  const relisted = relists(previous.config, config);
+  const refiltered =
+    canonicalJson(filterFieldsOf(previous.config).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0))) !==
+    canonicalJson(filterFieldsOf(config).toSorted((a, b) => (a < b ? -1 : a > b ? 1 : 0)));
+  let gone = 0;
+  if (leaves) {
+    gone = await leavePrivate(tx, previous, now);
+  } else if (pollTaken || rebaselines(previous, config, enabled)) {
+    // Items a poll found waiting under the trigger's old source are never told under the new one.
+    gone = await refuseWaiting(tx, previous.id);
+  } else if (relisted) {
+    // A new event list refuses the waiting deliveries it leaves out now, so they don't keep the places of wanted ones.
+    const left = await leftWaiting(tx, previous.id, config);
+    gone = await refuseWaiting(tx, previous.id, left);
+    if (left.length && !previous.heldAt)
+      // As the scheduler records the ones it refuses; on hold, they are recorded as dropped, below.
+      await recordAudit(tx, {
+        workspaceId: context.access.workspaceId,
+        ownerId: previous.ownerId,
+        actor: { type: "agent", agentId: previous.agentId },
+        action: "job.skipped",
+        resource: { type: "trigger", id: previous.id },
+        result: "refused",
+        details: {
+          triggerId: previous.id,
+          triggerName: recordedName(previous),
+          agentId: previous.agentId,
+          firing: "webhook",
+          reason: "refused",
+          items: left.length,
+        },
+      });
+  }
+  if (previous.heldAt && gone) {
+    await recordTrigger(tx, context, "trigger.dropped", previous, { items: gone });
+  }
+  const upstream = context.pluginUpstream ?? previous.upstream;
+  const [updated] = await tx
+    .update(triggersTable)
+    .set({
+      name: input.name ?? previous.name,
+      instructions: input.instructions ?? previous.instructions,
+      concurrency: input.concurrency ?? previous.concurrency,
+      rateCap: input.rateCap ?? previous.rateCap,
+      enabled,
+      ...use,
+      config,
+      doneWhen,
+      // A plugin's trigger: what now differs from the plugin's values is the owner's override; on or off is their setting.
+      upstream,
+      overridden: overriddenAfter(
+        "trigger",
+        { ...previous, upstream },
+        {
+          name: input.name,
+          instructions: input.instructions,
+          concurrency: input.concurrency,
+          rateCap: input.rateCap,
+          config: input.config,
+          doneWhen: input.doneWhen,
+        },
+      ),
+      ...scheduleColumns(config, previous, enabled, now),
+      // Its filtered counts are those of its event list, and the names in them came to whoever it was private to.
+      ...(relisted || leaves ? { webhookFiltered: {} } : {}),
+      ...(pollTaken ? { pollCursor: null, lastCheckedAt: null } : {}),
+      ...owned,
+      changedBy: personOfCall(context) ?? context.actorId,
+      updatedAt: now,
+    })
+    .where(eq(triggersTable.id, input.id))
+    .returning();
+  // Leaving Take next or its table, its decisions go: back on Take next, its table's rows wait as they are then.
+  if (takes(previous) && (!takes(updated!) || tableOf(updated!.config) !== tableOf(previous.config))) await clearList(tx, previous.id);
+  await recordUpdate(tx, context, input, { previous, updated: updated!, ownedNow: ownershipChanges(previous, owned), refiltered });
+  // Its open waits are checked again: one whose filters name a field no longer listed can't be met, told so now.
+  if (refiltered) await filtersRelisted(tx, previous.id);
+  // What its plugin's update left to decide of it ends as who may open it changes: a private trigger is in nobody's Approval.
+  const moves = access !== previous.access;
+  if (moves) await forgetConflicts(tx, [previous.id]);
+  await context.pageAct?.(tx, previous.id);
+  return { row: updated!, moves };
+}
+
+const update = memberProcedure.input(UpdateInput).handler(async ({ input, context }) => {
+  const now = (context.now ?? (() => new Date()))();
+  const { row, moves } = await context.db.transaction((tx) => updateIn(tx, context, input, now));
+  if (moves) context.engine.questionChanged(context.access.workspaceId);
+  return (await told(context, () => Promise.resolve([row])))[0]!;
+});
 
 /**
  * Opens the trigger's private use in its owner's name, for the `accounts` their page showed and no other, whatever it was for before: its Jobs then

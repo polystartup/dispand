@@ -65,7 +65,9 @@ export function AgentAccess({ agent, onOpened }: { agent: { id: string; name: st
   const { t } = useTranslation("agents");
   const [asking, setAsking] = useState(false);
   const box = useRef<HTMLDivElement>(null);
-  const set = useMutation(orpc.agents.setAccess.mutationOptions({ onSuccess: onOpened }));
+  const set = useMutation(orpc.access.set.mutationOptions({ onSuccess: (saved) => "version" in saved && onOpened() }));
+  // Refused, as it consults a private agent not everyone can open, or changed meanwhile: said in the dialog, which stays.
+  const said = set.data && ("refused" in set.data ? t("access.open.refused") : "changed" in set.data ? t("access.failed") : null);
   return (
     <div ref={box} tabIndex={-1} className="space-y-1 outline-none">
       {agent.access === "private" ? (
@@ -81,8 +83,13 @@ export function AgentAccess({ agent, onOpened }: { agent: { id: string; name: st
         <OpenDialog
           agent={agent}
           opening={set.isPending}
-          error={set.error && refusal(set.error, t("access.failed"))}
-          onConfirm={() => set.mutate({ id: agent.id, access: "workspace" }, { onSuccess: () => setAsking(false) })}
+          error={(set.error && refusal(set.error, t("access.failed"))) || said || null}
+          onConfirm={(version) =>
+            set.mutate(
+              { kind: "agent", id: agent.id, access: "workspace", grants: [], version },
+              { onSuccess: (saved) => "version" in saved && setAsking(false) },
+            )
+          }
           onClose={() => {
             set.reset();
             setAsking(false);
@@ -107,15 +114,20 @@ function OpenDialog({
   agent: { id: string; name: string };
   opening: boolean;
   error: string | null;
-  onConfirm: () => void;
+  onConfirm: (version: string) => void;
   onClose: () => void;
   onClosed: () => void;
 }) {
   const { t } = useTranslation("agents");
   const title = useRef<HTMLHeadingElement>(null);
-  // Read at each opening: nobody opens it before they are told what the workspace will read.
-  const read = useQuery({ ...orpc.agents.opening.queryOptions({ input: { id: agent.id } }), gcTime: 0 });
-  const told = read.data;
+  // Checked at each opening, with the version the save sends: nobody opens it before they are told what the workspace will read,
+  // and a change made since is refused.
+  const read = useQuery({
+    ...orpc.access.preview.queryOptions({ input: { kind: "agent", id: agent.id, access: "workspace", grants: [] } }),
+    gcTime: 0,
+    select: (checked) => checked.items[0]!,
+  });
+  const told = read.data?.notes.opening;
   return (
     <Dialog open onOpenChange={(next) => !next && !opening && onClose()}>
       <DialogContent
@@ -144,7 +156,6 @@ function OpenDialog({
             />
           </p>
         )}
-        {!!told?.waiting && <p className="text-[14px] text-muted">{t("access.open.dropped", { count: told.waiting })}</p>}
         {(error || read.isError) && (
           <p role="alert" className="text-[13px] text-danger">
             {error ?? t("access.failed")}
@@ -154,7 +165,7 @@ function OpenDialog({
           <Button type="button" variant="outline" disabled={opening} onClick={onClose}>
             {t("access.open.keep")}
           </Button>
-          <Button type="button" disabled={opening || read.isFetching} onClick={() => (read.data ? onConfirm() : void read.refetch())}>
+          <Button type="button" disabled={opening || read.isFetching} onClick={() => (read.data ? onConfirm(read.data.version) : void read.refetch())}>
             {t("access.open.confirm")}
           </Button>
         </div>

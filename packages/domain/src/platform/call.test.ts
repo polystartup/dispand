@@ -450,6 +450,28 @@ test("a table a limited Job creates joins its agent's tables: the Job writes it 
   expect(await later.tool("rows_list", { tableId: t2.id })).toEqual(notFound);
 });
 
+test("a table a Job creates once its agent was made private joins only that Job's tables, never the agent's", async () => {
+  const { context, agent, t1, tool } = await setup(["data", "configure"], (t1) => [t1]);
+  await context.db.update(agents).set({ access: "private" }).where(eq(agents.id, agent.id));
+  const made = idOf(await tool("tables_create", { name: "Invoices" }));
+  expect(await savedTables(context, agent.id)).toEqual([t1.id]);
+  expect(await context.db.$count(audit, eq(audit.action, "agent.updated"))).toBe(0);
+  // Nor does the Job reach it through the agent it may no longer open.
+  expect(await tool("rows_list", { tableId: made })).toEqual(notFound);
+});
+
+test("a table a Job consulted from its owner's own conversation creates joins their private agent's tables", async () => {
+  const { context, agent, t1, job, tool, anotherJob } = await setup(["data", "configure"], (t1) => [t1]);
+  await context.db.update(agents).set({ access: "private" }).where(eq(agents.id, agent.id));
+  // The owner's unshared conversation, and the Job it consulted: a run of its own, in that conversation.
+  const conversation = (await anotherJob()).job.runId;
+  await context.db.update(runs).set({ conversationId: conversation, sharedAt: null }).where(eq(runs.id, conversation));
+  await context.db.update(runs).set({ conversationId: conversation }).where(eq(runs.id, job.runId));
+  const made = idOf(await tool("tables_create", { name: "Invoices" }));
+  expect(await savedTables(context, agent.id)).toEqual([t1.id, made]);
+  expect(await tool("rows_list", { tableId: made })).toMatchObject({ ok: true });
+});
+
 test("a table an every-table Job creates leaves its agent's rights as they are", async () => {
   const { context, agent, tool } = await setup(["data", "configure"], () => "all");
   expect(await tool("tables_create", { name: "Invoices" })).toMatchObject({ ok: true });
@@ -486,11 +508,11 @@ test("joining a table locks the agent's row and the Job's before it reads them, 
   // Its list read and its row added once the agent is held: a save it waited for is seen whole.
   expect(at(/from "agents".* for update/s)).toBeLessThan(at(/^select .* from "agent_tables"/s));
   expect(at(/from "agents".* for update/s)).toBeLessThan(at(/^insert into "agent_tables"/));
-  expect(at(/from "runs".* for update/s)).toBeGreaterThanOrEqual(0);
-  expect(at(/from "runs".* for update/s)).toBeLessThan(at(/^update "runs"/));
+  expect(at(/^select (?:(?!from ).)*from "runs".* for update/s)).toBeGreaterThanOrEqual(0);
+  expect(at(/^select (?:(?!from ).)*from "runs".* for update/s)).toBeLessThan(at(/^update "runs"/));
   expect(at(/^select .* from "agents"(?!.* for update)/s)).toBe(-1);
   // The agent first, then the run, as an agent's delete does (`deleteAgents`): no deadlock between the two.
-  expect(at(/from "agents".* for update/s)).toBeLessThan(at(/from "runs".* for update/s));
+  expect(at(/from "agents".* for update/s)).toBeLessThan(at(/^select (?:(?!from ).)*from "runs".* for update/s));
 });
 
 test("an agent at the most tables it may have can't create one more; a deleted table frees its place", async () => {

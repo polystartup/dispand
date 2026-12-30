@@ -4,6 +4,7 @@ import { expect, test, vi } from "vitest";
 import { audit, eventFires, events, pushSubscriptions, questions, runs, spending, stepRuns } from "../db/schema.ts";
 import { rendered } from "../messages/index.ts";
 import { type PushPayload, PushSender, pushTargets } from "../push/sender.ts";
+import { setAccess } from "../access/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { launchedStep } from "../runners/test-support.ts";
 import { PRIVATE_NAME } from "../triggers/access.ts";
@@ -281,12 +282,12 @@ test("a private agent's notices › those that wait are its owner's, for a push 
   expect((await push()).map(([to]) => to)).toEqual(["pat"]);
   // Opened, they are the workspace's.
   const told = vi.spyOn(s.pat.engine, "questionChanged");
-  await call(router.agents.setAccess, { id, access: "workspace" }, { context: s.pat });
+  await setAccess(s.pat, "agent", id, "workspace");
   expect(told).toHaveBeenCalledWith(s.workspaceId);
   expect([await kinds(s.mia), await kinds(s.pat)]).toEqual([["jobLimit", "reached"], []]);
   // As it already is: nothing changed, nobody is told.
   told.mockClear();
-  await call(router.agents.setAccess, { id, access: "workspace" }, { context: s.pat });
+  await setAccess(s.pat, "agent", id, "workspace");
   expect(told).not.toHaveBeenCalled();
 });
 

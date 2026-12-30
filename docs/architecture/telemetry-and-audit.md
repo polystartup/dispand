@@ -119,15 +119,15 @@
   servers never reach the server: their permission prompts are its Approvals' rows. A trigger's
   life, in its change's transaction (`triggers/procedures.ts`): `trigger.created`, `trigger.updated`
   (with `fields`, how many settings the call gave, and `owner` `changed` or `workspaceKey` `on`/`off` when a take-over
-  or the schedule's key changed them), `trigger.held`, `trigger.released`, `trigger.dropped` (with `items`, how many), `trigger.takenAgain` (a failed or stopped row of a Take next list put back on it, `items` 1) and `trigger.deleted`, by the person or the Job; `trigger.workflowSchedule` for the
+  or the schedule's key changed them; none for a call that changed only who opens it), `trigger.accessChanged` (who opens it changed, from its
+  form or `access.set`, with its setting, `access`; none when it stays as it was), `trigger.held`, `trigger.released`, `trigger.dropped` (with `items`, how many), `trigger.takenAgain` (a failed or stopped row of a Take next list put back on it, `items` 1) and `trigger.deleted`, by the person or the Job; `trigger.workflowSchedule` for the
   same change of a workflow's schedule, about the workflow;
-  with the agent's id, the trigger's name ("Private trigger" for a private one, here and in every row that names it, each left out of the list of whoever may not open it) and its kind (`triggerKind`), who it is open to as
-  that is set (`status` `private` or `workspace`), never its config or
+  with the agent's id, the trigger's name ("Private trigger" for a private one, here and in every row that names it, each left out of the list of whoever may not open it) and its kind (`triggerKind`), never its config or
   instructions, and `instructions` `changed` when a manual trigger's
   own did or, with `scope` `agent`, when the chat its agent opens on now has others; `trigger.deleted` only
   for the row the call's delete removed, or one a plugin no longer has while its agent stays; and the "Chat" trigger `agents.chat` makes for an agent that has none
   (`ensureChat`), by the person who opened it. An edit of an agent, in its transaction
-  (`agents/audit.ts`): `agent.updated`, with the agent's id (and `status` `workspace` as its owner opens it), for its page's save, a tool's
+  (`agents/audit.ts`): `agent.updated`, with the agent's id, for its page's save, a tool's
   permission, a command rule removed, an answer remembered for its next Jobs and a table its Job made, and for what a removal takes
   from it (a table, an agent it may consult, a plugin's tools and skills). It says which kinds of settings changed, each as `changed`, never
   what they were or became: `instructions`, `access` (its skills, tools, tables and bundles, whom it may consult, its escalation mode and whether it asks agents first) and `permissions` (with the
@@ -154,7 +154,7 @@
   workspaces, by its owner, with `filesLimitMibBefore` (absent for no limit) and `filesLimitMibAfter`. Each is written in the change's transaction, and none when the value is the same. A workspace team (`workspace/teams.ts`): `team.created`,
   `team.updated` and `team.deleted`, with its name (`teamName`), its former one on a rename (`previousName`), and how many people were added and
   removed (`peopleAdded`, `peopleRemoved`) with their ids, never its description; a change that changes nothing, and a person's leaving with their access, write none. A table marked for managers only, or opened again (`tables.setManagersOnly`): `table.updated`, on the table, with `managersOnly` true or false, and none when it was so already. A run that first uses such a table, gets a consult's answer from one that did, or is started by one (`engine/managers-mark.ts`): `job.managersOnly`, on the run, with the table's id, the consult's and the answering Job's, or the id of the consult or event that started it, counted by `dispand.runs.for_managers`. A page the workspace has (`pages/procedures.ts`):
-  `page.renamed`, `page.deleted` and `page.restored` (an earlier version made the page again, `pages/versions.ts`), by the person, with its id; a person's own page writes none, and making or changing one is its call's row. `page.accessChanged` (`access.set`): who opens a page, any page, changed, by the person, with its setting (`access`) and, when they took it over, its new owner (`userId`); a refused save writes none. `page.used` (`pages/use.ts`): a change the code of a built page
+  `page.renamed`, `page.deleted` and `page.restored` (an earlier version made the page again, `pages/versions.ts`), by the person, with its id; a person's own page writes none, and making or changing one is its call's row. `page.accessChanged` (`access.set`): who opens a page, any page, changed, by the person, with its setting (`access`) and, when they took it over, its new owner (`userId`); a refused save writes none, nor one that changed nothing. `agent.accessChanged` is the same row for an agent. `page.used` (`pages/use.ts`): a change the code of a built page
   made, or tried and was refused or failed, by the person who had it open, with the call's name and, once made, the table, the row or how many rows, or the Job or workflow run it started; a change's row in the transaction that makes it (`auditCall`), a refused or failed call's after it. **Budgets** (migration 0147): the `budget` family records a budget's life, on the `budget` resource
   (a limit per Job's rows on its Job): `budget.set` (a person sets, changes or removes a budget, a
   limit per Job, the budget time zone or a model's prices; when an agent applied a proposal, the

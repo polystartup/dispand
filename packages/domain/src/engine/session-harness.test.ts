@@ -1,7 +1,8 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { harnesses, organizationMembers, runners, runs, user, workspaceMembers, workspaces } from "../db/schema.ts";
+import { agents, harnesses, organizationMembers, runners, runs, user, workspaceMembers, workspaces } from "../db/schema.ts";
+import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, jobIdentity, jobStepOf, ownerContext } from "../runners/test-support.ts";
 import { runnerForRun, sessionHarness } from "./session-harness.ts";
@@ -37,6 +38,17 @@ test("a member's Job runs on the workspace's harness and runner, whoever made th
     .from(runs)
     .where(eq(runs.id, run.id));
   expect(placed?.placed).toBe(true);
+});
+
+test("a workflow's agent step runs the agent as it is now, while everyone may open it: made private since, it is refused saying why", async () => {
+  const { context, run, step, node } = await setup();
+  const workflowRun = { ...run, source: "workflow" as const, agentId: null, snapshot: null };
+  expect(await sessionHarness(context.db, workflowRun, node, step)).toHaveProperty("h");
+  await context.db.update(agents).set({ access: "private" }).where(eq(agents.id, node.agentId!));
+  expect(await sessionHarness(context.db, workflowRun, node, step)).toEqual({ problem: stored("agent.closed") });
+  // Even in its owner's own workflow chat, which is no conversation of theirs alone: the workflow's runs are the workspace's.
+  const ownChat = { ...workflowRun, ownerId: context.ownerId, conversationId: run.id, sharedAt: null };
+  expect(await sessionHarness(context.db, ownChat, node, step)).toEqual({ problem: stored("agent.closed") });
 });
 
 test("a harness or runner of another workspace never runs a Job, even its starter's own", async () => {

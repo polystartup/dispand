@@ -819,7 +819,7 @@ test("a push goes while the mail service still takes its time over an e-mail", a
   await s.subscribe("phone");
   await s.context.db.update(user).set({ emailVerified: true }).where(eq(user.id, s.context.ownerId));
   await call(router.notifications.update, { email: true }, { context: { ...s.context, noticeEmail: async () => {} } });
-  let answer = () => {};
+  let answer: (() => void) | undefined;
   const sender = new PushSender(s.context.db, s.context.engine, s.context.secrets, {
     subject: "mailto:push@example.com",
     send: s.send,
@@ -827,11 +827,12 @@ test("a push goes while the mail service still takes its time over an e-mail", a
   });
   onTestFinished(() => sender.stop());
   await s.failed();
-  const flushed = sender.flush();
+  void sender.flush();
+  // The push went, and the e-mail is still being sent: it may start only after the push, on a loaded machine.
   await vi.waitFor(() => expect(s.sent.map((x) => x.endpoint)).toEqual([s.endpoint("phone")]));
-  answer();
-  await flushed;
-  expect(await s.context.db.select().from(emailSends)).toHaveLength(1);
+  await vi.waitFor(() => expect(answer).toBeDefined());
+  answer!();
+  await vi.waitFor(async () => expect(await s.context.db.select().from(emailSends)).toHaveLength(1));
 });
 
 test("an e-mail that couldn't go is tried again, and a French person's e-mail is in French", async () => {

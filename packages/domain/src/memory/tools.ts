@@ -6,7 +6,7 @@ import { agents, pages, runLimits, runs, triggers } from "../db/schema.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { privacyOf, readableIds, writePrivacyOf } from "../workspace/access.ts";
 import { AGENTS, MEMORY, recordingReads } from "../workspace/private-reads.ts";
-import { isPrivate, jobReader } from "../triggers/access.ts";
+import { isPrivate, jobReader, opensOwnAgent } from "../triggers/access.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { type Rights, rightsOf } from "../platform/rights.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
@@ -106,7 +106,9 @@ async function read(app: PlatformApp, job: JobIdentity, input: Read, rights: Rig
     where = { scope: "agent", agentId };
   }
   if (where.scope !== "agent" && !(await scopeExists(app.db, job.workspaceId, where, job))) return { ok: false, error: NOT_FOUND };
-  // Its own agent's is its own to read, one consulted from a private conversation included.
+  // Its own agent's is its own to read, one consulted from a private conversation included, while it may open it: made private
+  // since, it is its owner's alone.
+  if (where.scope === "agent" && where.agentId === job.agentId && !(await opensOwnAgent(app.db, job, job.agentId))) return { ok: false, error: NOT_FOUND };
   if (where.scope !== "agent" || where.agentId === job.agentId) return (await answer(app.db, job, where, input.path)).value;
   const { agentId } = where;
   return recordingReads<ToolResult>({ db: app.db, job }, async (db) => {

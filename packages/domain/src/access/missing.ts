@@ -118,5 +118,5 @@ export async function missingAccess(db: Db | Tx, workspaceId: string, item: Item
     items.push(used);
     for (const u of lacking) missing.add(u);
   }
-  return { people: [...missing], items };
+  return { people: [...missing].sort((a, b) => Number(a > b) - Number(a < b)), items };
 }

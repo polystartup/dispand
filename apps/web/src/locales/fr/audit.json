@@ -131,6 +131,7 @@
     },
     "agent": {
       "updated": "Agent modifié",
+      "accessChanged": "Accès à un agent modifié",
       "deleted": "Agent supprimé"
     },
     "harness": {
@@ -146,6 +147,7 @@
     "trigger": {
       "created": "Déclencheur créé",
       "updated": "Déclencheur modifié",
+      "accessChanged": "Accès à un déclencheur modifié",
       "deleted": "Déclencheur supprimé",
       "urlReplaced": "URL de webhook remplacée",
       "workflowSchedule": "Planification de workflow modifiée",

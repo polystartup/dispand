@@ -50,7 +50,6 @@ const IMPORT = "an import, which writes what is private for its person or holds 
 const LISTED: [string, string][] = [
   ["packages/domain/src/agents/action-counts.ts", COUNTS],
   ["packages/domain/src/agents/record.ts", RULE],
-  ["packages/domain/src/agents/access.ts", "counts the consults that wait of the agent its owner opens, and answers how many"],
   ["packages/domain/src/agents/remember.ts", OWN_JOB],
   ["packages/domain/src/api/router.ts", "`readableRun` (`visibleJobs`), and no run of a conversation at all"],
   ["packages/domain/src/archive/history.ts", "takes the values its columns may have for an archive's schemas, and reads no row"],

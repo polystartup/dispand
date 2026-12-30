@@ -1769,7 +1769,6 @@ export const NOT_TOOLS: string[] = [
   // Whether an agent's Jobs may wait: a manager's switch, never an agent's (a proposal may only turn it off, as it makes one: `agents.create`).
   "agents.setCanWait",
   // Who may open an agent: its owner's own act, on its form, never an agent's.
-  "agents.setAccess",
   "agents.opening",
   // A private agent, which none makes: a person's own.
   "agents.privateCopy",

@@ -57,6 +57,25 @@ async function privateUsed(tx: Db | Tx, agentId: string, config: TriggerConfig):
   return [...(polled === null ? [] : [polled]), ...(await privateHeld(tx, agentId))];
 }
 
+/** The person's sign-ins on the private accounts a trigger uses, by tool name; null for one that uses none. What its dialog names. */
+export async function signInsOn(tx: Db | Tx, agentId: string, config: TriggerConfig, person: string) {
+  const used = await privateUsed(tx, agentId, config);
+  if (!used.length) return null;
+  return tx
+    .select({
+      tool: tools.id,
+      signIn: toolSignIns.id,
+      status: toolSignIns.oauthStatus,
+      name: tools.name,
+      signInMode: tools.signInMode,
+      catalogId: tools.catalogId,
+    })
+    .from(toolSignIns)
+    .innerJoin(tools, eq(tools.id, toolSignIns.toolId))
+    .where(and(inArray(toolSignIns.toolId, used), eq(toolSignIns.userId, person)))
+    .orderBy(tools.name, toolSignIns.id);
+}
+
 /** Whether a trigger uses a private account. */
 export const usesPrivate = async (tx: Db | Tx, agentId: string, config: TriggerConfig): Promise<boolean> => (await privateUsed(tx, agentId, config)).length > 0;
 
@@ -128,7 +147,8 @@ type Opened = Omit<Use, "access"> & { ownerId: string | null };
  * access opens it too. Opened, it is for the accounts their page or card had `shown` alone, of those they still have on a tool it
  * uses now, whatever it was for before: for none when it named none. It ends here as the owner changes or as it polls another account: never as its agent changes, whose
  * calls their owner allows apart (`tools/ask-later.ts`). Only its owner
- * changes its access, or points it at a private account: refused to anyone else, from every door.
+ * points it at a private account, and changes the access of one that reads it; anyone else who manages its access changes another's
+ * through `access.set` (`managed`).
  */
 export async function privateUseAfter(
   tx: Tx,
@@ -140,9 +160,11 @@ export async function privateUseAfter(
     person: string | null;
     asked: TriggerAccess | undefined;
     shown: AccountShown[] | undefined;
+    /** Asked through `access.set`, by someone who manages its access: its refusals are that procedure's. */
+    managed?: boolean;
   },
 ): Promise<Use> {
-  const { agentId, config, ownerId, person, asked, shown } = next;
+  const { agentId, config, ownerId, person, asked, shown, managed = false } = next;
   const owns = person !== null && person === ownerId;
   const polled = await privatePolled(tx, config);
   const moved = previous !== null && polled !== (await privatePolled(tx, previous.config));
@@ -150,11 +172,14 @@ export async function privateUseAfter(
   const uses = await usesPrivate(tx, agentId, config);
   const starts = uses && (!previous || moved || isChat(previous.config));
   const now = previous?.access ?? (uses ? "private" : "workspace");
-  if (asked !== undefined && asked !== now && !owns) throw new ORPCError("FORBIDDEN", message("triggers.ownAccess"));
-  // A private agent's triggers are private, until its owner opens it.
+  // Whoever manages its access changes it, but for one that reads its owner's private account: they alone open that.
+  if (asked !== undefined && asked !== now && !owns && (!managed || uses)) throw new ORPCError("FORBIDDEN", message("triggers.ownAccess"));
+  // A private agent's new triggers are private, and none is opened before it (`access.set` refuses that with its ways out); one
+  // of the workspace's it had before it was made private stays as it is through an edit of anything else.
   const closed = await isPrivate(tx, agentId);
-  if (closed && asked === "workspace") throw new ORPCError("BAD_REQUEST", message("triggers.agentPrivate"));
-  const access = closed ? "private" : (asked ?? (starts && owns ? "private" : now));
+  const opens = managed && asked === "workspace";
+  if (closed && asked === "workspace" && !managed) throw new ORPCError("BAD_REQUEST", message("triggers.agentPrivate"));
+  const access = closed && !opens && (previous === null || asked !== undefined) ? "private" : (asked ?? (starts && owns ? "private" : now));
   const opening = owns && (starts || asked !== undefined);
   if (opening && uses) return { access, ...(await openedNow(tx, agentId, config, person, shown ?? [])) };
   const ended = previous && (ownerId !== previous.ownerId || moved || opening);

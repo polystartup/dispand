@@ -82,6 +82,7 @@ export const AUDIT_ACTIONS = [
   "table.imported",
   "memory.written",
   "agent.updated",
+  "agent.accessChanged",
   "agent.deleted",
   "harness.created",
   "harness.updated",
@@ -95,6 +96,7 @@ export const AUDIT_ACTIONS = [
   "tool.signedIn",
   "trigger.created",
   "trigger.updated",
+  "trigger.accessChanged",
   "trigger.deleted",
   "trigger.urlReplaced",
   "trigger.workflowSchedule",
@@ -395,7 +397,7 @@ export const AuditDetails = z
     harnessTags: n,
     /** What an agent was given or had taken (skills, tools, native plugins, tables, rights, whom it consults), or the tools a skill requires. */
     /** On an `agent.deleted`: who it was open to then, `private` or `workspace`, which decides who reads of it from now on (`openAgents`, `audit/list.ts`). */
-    access: changed.or(z.enum(["private", "workspace"])),
+    access: changed.or(z.enum(["private", "workspace", "custom"])),
     /** Which actions run without asking: of the tool `toolId`, of a tool for every agent, of a CLI (`harnessKind`), or a harness's permission mode. */
     permissions: changed,
     /** Whether polls may read an action of the tool (`toolId`, with the action's name in `action` and the choice, `on` or `off`, in `status`). */

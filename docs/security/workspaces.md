@@ -206,9 +206,11 @@
   never which Jobs paused, what waits, nor since when. The model it runs on they read only while it has no list price, to price it (`harnessPrices`, `spending/settings.ts`).
   Accepted: the workspace's usage shows managers a "Private agent" row with its provider, the kind of credential, and its calls, tokens and cost per day, with no harness, no model and no content.
   Accepted: it shows members an "Other" row, which its use is counted in, so they may guess that something they aren't told of ran.
-  **An agent is private only from the moment it is made, and serves only its owner's own private work** (`openAgent`, `triggers/access.ts`): its Jobs are made for its owner alone, in a conversation of theirs or their private
-  trigger's Job (`createJob`), only their own unshared conversation consults it, no workflow names it, and a conversation it has a Job in is never shared. Its owner may open it (`agents.setAccess`), and nobody makes an agent of the
-  workspace private: none can have work under way, a trigger or a change on it as it closes to them, so a run asks nothing more of its own agent, nor does a colleague's change.
+  **A private agent serves only its owner's own private work** (`openAgent`, `triggers/access.ts`): its Jobs are made for its owner alone, in a conversation of theirs or their private
+  trigger's Job (`createJob`), only their own unshared conversation consults it, no workflow is saved naming it, and a conversation it has a Job in is never shared. Who can open an agent or a trigger is set like any item's (`access.set`), by whoever
+  manages its access: made Private, it is private to its owner. Stem, an agent of a plugin, a conversation's trigger and a trigger with no person are never made Private. What still names an agent made private
+  (a colleague's trigger, a workflow, a page, another agent's list) keeps it, and every use is refused, saying why and nothing of it (`createJob`, the consult's own check); a Job already under way goes on with
+  the agent as it started, as any run does, but reads none of its memory, and a workflow's later step on it is refused. Opening one that names something not all its people can open is refused, with the setting that would fit, nothing written.
   A colleague who deletes a skill it uses, or a shared account they began to connect and never finished, isn't refused for it, which would tell them that it is there: it loses the skill or the tool, as when a plugin is removed (`agents/usage.ts`).
   Only managers delete any other tool, or a harness: they know that private agents exist, so they are told that an agent uses it, not which.
   **In place of that, a person makes a private copy** (`agents.privateCopy`, `copyAgent`, `agents/copy.ts`), of any agent they may open but Stem. In one transaction, with the original held as each save of it holds it, it is decided who may read the
