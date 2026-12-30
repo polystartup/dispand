@@ -29,7 +29,7 @@ import { logError } from "../log.ts";
 import { external, message, type MessageKey, SayError } from "../messages/index.ts";
 import { allowed, holds, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { hasLevel, ownerNow } from "../access/items.ts";
-import { editsAccount, openAccount } from "./access.ts";
+import { editsAccount, fixedAccount, openAccount } from "./access.ts";
 import { blocksSetup, setupReadiness } from "../platform/readiness.ts";
 import { postponeSetup } from "../platform/setup-inbox.ts";
 import { tickStep } from "../platform/setup-steps.ts";
@@ -40,15 +40,17 @@ import type { Db } from "../db/client.ts";
 const seen = (context: Parameters<typeof triggerReader>[0] extends infer C ? Omit<C, "db"> : never, db: Db | Tx) => triggerReader({ ...context, db });
 
 /**
- * Refuses a change to the tool (rename, address, settings) to whoever may not make it: `editsAccount` for a person;
- * a Job, Set up tools as `holds` reads it, on an account it can use. One the caller can't use reads as missing.
+ * Refuses a change to the tool to whoever may not make it, on an account they can use (one they can't reads as missing): Set up
+ * tools, as `holds` reads it. A rename alone, of a shared account, also to a person who connected it or owns it (`editsAccount`):
+ * where its calls go and with which credentials stays with who sets up tools.
  */
-async function refuseEdit(context: Pick<InitialContext, "job" | "approvedBy"> & Admitted & { db: Db | Tx }, toolId: string) {
+async function refuseEdit(context: Pick<InitialContext, "job" | "approvedBy"> & Admitted & { db: Db | Tx }, toolId: string, renameOnly = false) {
   const { workspaceId } = context.access;
   if (!(await hasLevel(seen(context, context.db), workspaceId, { kind: "account", id: toolId }, "view")))
     throw new ORPCError("NOT_FOUND", message("tools.notFound"));
-  const may = context.jobPlace ? await holds(context, "tools") : await editsAccount(context.db, workspaceId, context.actorId, toolId);
-  if (!may) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+  if (await holds(context, "tools")) return;
+  const renames = renameOnly && !context.jobPlace && !(await fixedAccount(context.db, toolId));
+  if (!renames || !(await editsAccount(context.db, workspaceId, context.actorId, toolId))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
 }
 import { readableRun, runNotFound, stillReadable } from "../workspace/access.ts";
 import { can } from "../workspace/permissions.ts";
@@ -482,7 +484,12 @@ const update = memberProcedure
             : [];
         // Locked: what the change keeps (the address, headers, the sign-in) is what is stored now, never what another save just replaced.
         const current = await find(tx, context.access.workspaceId, input.id, true, seen(context, tx));
-        await refuseEdit({ ...context, db: tx }, current.id);
+        const { id: _id, name: _name, reviewed: _reviewed, ...changes } = input;
+        await refuseEdit(
+          { ...context, db: tx },
+          current.id,
+          Object.values(changes).every((v) => v === undefined),
+        );
         unchangedSince(current, input.reviewed);
         if (current.kind === "runner") {
           if (input.url !== undefined || input.transport !== undefined || input.headers !== undefined || input.auth !== undefined) {

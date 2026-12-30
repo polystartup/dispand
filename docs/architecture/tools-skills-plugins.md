@@ -122,8 +122,9 @@
   server's tool of private accounts, whose access, as a runner's or a plugin's tool, never changes (`fixedAccount`). Every list and lookup of a
   tool reads only accounts the caller can use (`openAccount`), and so do search, the Stuck group, setup cards, proposals, drafts, the review and
   pages; the Audit holds back the name of one they can't use, deleted since too when its `tool.deleted` says `custom`. Putting one newly on an
-  agent or a skill takes its use; one it has already stays. Renaming it or changing its settings takes its use and Set up tools, or having
-  connected it, or owning it (`editsAccount`); deleting it, Set up tools, as `tools.closed` lists for them the accounts they can't use, unnamed.
+  agent or a skill takes its use; one it has already stays. Changing it takes its use and Set up tools; renaming a shared one alone, also
+  having connected it or owning it (`editsAccount`): where its calls go and with which credentials stays with Set up tools. Deleting it takes
+  Set up tools, as `tools.closed` lists for them the accounts they can't use, unnamed.
   Signing in again takes its use too, and stays as below: stricter than the use alone, as a new sign-in replaces the account everyone uses.
   Who signs in on a shared tool (`maySignIn`): a manager, or the member who connected its account, connected still or disconnected since, and only a manager where none is recorded (they were deleted, or it was connected before this was kept).
   Where nobody ever connected one, the member who made the tool, or any member where a manager made it, but while another member's sign-in is under way (`tools.notYourSignIn`). Anyone else is refused, told whom to

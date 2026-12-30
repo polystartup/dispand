@@ -948,7 +948,15 @@ const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
     ? await context.db
         .select()
         .from(toolsTable)
-        .where(and(inArray(toolsTable.id, ids), eq(toolsTable.workspaceId, context.access.workspaceId), inArray(toolsTable.kind, ["http", "runner"])))
+        // An account the reader can't use isn't shown, as on the page (`pages/tool-acts.ts`).
+        .where(
+          and(
+            inArray(toolsTable.id, ids),
+            eq(toolsTable.workspaceId, context.access.workspaceId),
+            inArray(toolsTable.kind, ["http", "runner"]),
+            openAccount(triggerReader(context)),
+          ),
+        )
     : [];
   // Shown as sessions get them: under strict permissions, a stale Run asks.
   const saved = await savedPermissions(context.db, { workspaceId: agent.workspaceId, agentId: agent.id, toolRows });

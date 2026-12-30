@@ -141,6 +141,13 @@ test("account access › one who can't use an account doesn't find it: not in th
   // Who connected it renames it while on its list; once off it, it is missing to them.
   await db.update(tools).set({ connectedBy: "pat" }).where(eq(tools.id, listed));
   await call(router.tools.update, { id: listed, name: "Support" }, { context: s.pat });
+  // Its owner renames it too, but where its calls go stays with who sets up tools.
+  const owned = await s.tool({ ownerId: "pat" });
+  await call(router.tools.update, { id: owned, name: "Pat's" }, { context: s.pat });
+  await expect(call(router.tools.update, { id: owned, url: "https://elsewhere.example.com/mcp" }, { context: s.pat })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    data: { key: "workspace.managerOnly" },
+  });
   await db.update(tools).set({ connectedBy: "sam" }).where(eq(tools.id, listed));
   await expect(call(router.tools.update, { id: listed, name: "Mine" }, { context: s.sam })).rejects.toMatchObject(missing);
   await expect(call(router.tools.delete, { id: listed }, { context: s.sam })).rejects.toMatchObject({ code: "FORBIDDEN" });
@@ -151,6 +158,10 @@ test("account access › one who can't use an account doesn't find it: not in th
   await expect(save([open, listed])).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "agent.toolNotFound" } });
   await db.insert(agentTools).values({ agentId, toolId: listed });
   await save([open, listed]);
+  // Its permissions on the agent's page don't name it to Sam either.
+  const asked = async (context: typeof s.pat) => (await call(router.agents.toolAsk, { id: agentId }, { context })).map((t) => t.toolId);
+  expect(await asked(s.sam)).toEqual([open]);
+  expect((await asked(s.pat)).sort()).toEqual([listed, open].sort());
   expect((await db.select().from(agentTools).where(eq(agentTools.agentId, agentId))).map((t) => t.toolId).sort()).toEqual([listed, open].sort());
   // A skill requires it only from one who can use it.
   const skill = (context: typeof s.pat) =>
