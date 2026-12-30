@@ -45,7 +45,7 @@ import { SPENDING_PROPOSALS } from "./spending-proposals.ts";
 import { tellPageMade } from "../pages/build.ts";
 import { caseOf } from "../engine/kept-input.ts";
 import { isSteered, markSteered, onCloudHarness } from "../engine/steering.ts";
-import { heldWhereItRuns } from "../runners/serves.ts";
+import { heldWhereItRuns, runnersOf } from "../runners/serves.ts";
 import { problemsText, setupProposal } from "./setup-propose.ts";
 import { CASE_STOPPED, STEERED_NEEDS_PROPOSAL, STEERED_REFUSED, STEERING_TOOL_ON_CLI, steeredAsks, steeredFree } from "./steered.ts";
 import {
@@ -190,6 +190,8 @@ export async function callPlatformTool(app: PlatformApp, job: JobIdentity, name:
       seen.reason = "unknown-tool";
       return { ok: false, error: "Unknown tool" };
     }
+    // The runners it may have come from, before a step starts again elsewhere while it runs.
+    const before = await runnersOf(app.db, job.runId);
     const result = await attempt(app, job, tool, input, at, seen);
     if (!result.ok) return result;
     // What it used of agents and triggers, kept on its run before the agent reads the answer: whoever reads the run then
@@ -202,7 +204,7 @@ export async function callPlatformTool(app: PlatformApp, job: JobIdentity, name:
     }
     // Nor given to a runner whose registrant may not open what it holds now (`runners/serves.ts`). The call itself
     // happened: its Audit row says what it did, and only the answer is held back.
-    if (!(await heldWhereItRuns(app.db, job.runId))) {
+    if (!(await heldWhereItRuns(app.db, job.runId, before))) {
       counts.counter("dispand.platform.answer_withheld", { description: "Platform tool answers held back from a runner that can't hold the run" }).add(1);
       return { ok: false, error: NOT_HELD };
     }

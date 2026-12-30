@@ -334,7 +334,12 @@ test("a procedure's own refusal comes back as its message, and a crash as a plai
   expect((dup as { error: string }).error).not.toBe("The tool failed");
   const broken = {
     ...context,
-    db: { ...context.db, select: context.db.select.bind(context.db), transaction: () => Promise.reject(new Error("secret internals: connection string")) },
+    db: {
+      ...context.db,
+      select: context.db.select.bind(context.db),
+      selectDistinct: context.db.selectDistinct.bind(context.db),
+      transaction: () => Promise.reject(new Error("secret internals: connection string")),
+    },
   } as unknown as typeof context;
   const failed = await callPlatformTool(broken, job, "rows_create", { tableId: t1.id });
   expect(failed).toEqual({ ok: false, error: "The tool failed" });

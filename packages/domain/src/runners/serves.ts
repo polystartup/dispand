@@ -81,17 +81,23 @@ export async function holdsRun(db: Db | Tx, run: string | RunFacts, runnerId: st
   return !!held;
 }
 
-/**
- * Whether every runner any step of the run ran on holds it now (`holdsRun`): read after a call kept a new limit on the run,
- * before its answer goes back, as the answer may hold what the runner's registrant may not open. Its token names the run,
- * not the runner calling: one whose step ended or was replaced while the call ran is still one it may go to.
- */
-export async function heldWhereItRuns(db: Db | Tx, runId: string): Promise<boolean> {
+/** The runners the run's steps are on now, whatever their status. */
+export async function runnersOf(db: Db | Tx, runId: string): Promise<string[]> {
   const on = await db
     .selectDistinct({ runnerId: stepRuns.runnerId })
     .from(stepRuns)
     .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.runnerId)));
-  for (const { runnerId } of on) if (runnerId && !(await holdsRun(db, runId, runnerId))) return false;
+  return on.flatMap(({ runnerId }) => (runnerId ? [runnerId] : []));
+}
+
+/**
+ * Whether every runner the run's steps are on holds it now (`holdsRun`), and each of `before`: read after a call kept a new
+ * limit on the run, before its answer goes back, as the answer may hold what the runner's registrant may not open. Its token
+ * names the run, not the runner calling: `before` are those its steps were on as the call began (`runnersOf`), as a step
+ * started again elsewhere meanwhile no longer names the one the call came from.
+ */
+export async function heldWhereItRuns(db: Db | Tx, runId: string, before: readonly string[] = []): Promise<boolean> {
+  for (const runnerId of new Set([...before, ...(await runnersOf(db, runId))])) if (!(await holdsRun(db, runId, runnerId))) return false;
   return true;
 }
 

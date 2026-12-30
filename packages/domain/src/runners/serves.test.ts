@@ -7,7 +7,7 @@ import { JOB_STEP } from "../engine/job-def.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { ownWork, type RunFacts } from "./grants.ts";
-import { heldWhereItRuns, holdsRun, servedFor, serveProblem, serves } from "./serves.ts";
+import { heldWhereItRuns, holdsRun, runnersOf, servedFor, serveProblem, serves } from "./serves.ts";
 import { asCli, harnessIn, ownerContext, personContext, runnerWithClis } from "./test-support.ts";
 
 // A Private runner or harness serves only its owner's own work (`ownWork`); a Workspace one anyone's.
@@ -256,6 +256,11 @@ test("a Take next list's next Job is held as it will be, and an answer a Job now
   await db.update(agents).set({ access: "private" }).where(eq(agents.id, closed.id));
   await db.insert(runLimits).values({ runId, itemType: "agent", itemId: closed.id });
   expect(await heldWhereItRuns(db, runId)).toBe(false);
+  // Its step started again elsewhere while the call ran: the runner the call came from still gets no answer.
+  const before = await runnersOf(db, runId);
+  await db.update(stepRuns).set({ runnerId: null }).where(eq(stepRuns.runId, runId));
+  expect(await heldWhereItRuns(db, runId)).toBe(true);
+  expect(await heldWhereItRuns(db, runId, before)).toBe(false);
 });
 
 test("a session's harness is read again at each use: a conversation shared since is nobody's own work", async () => {
