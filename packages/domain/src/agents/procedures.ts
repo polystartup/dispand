@@ -67,6 +67,8 @@ import { openAgent, privateAgents, triggerReader } from "../triggers/access.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { AGENTS, recordingReads } from "../workspace/private-reads.ts";
 import { openingOf } from "./access.ts";
+import type { Caller as Reader } from "../access/check.ts";
+import { openAccount } from "../tools/access.ts";
 import { copyAgent } from "./copy.ts";
 import { unlinkAgent, withAdditional } from "./template.ts";
 
@@ -415,7 +417,10 @@ async function attach(
     harnessRunnerId,
     permissions = [],
     targets,
+    reader,
   }: {
+    /** Who saves: a tool newly named must be one whose shared account they can use (`openAccount`); one it has already stays. */
+    reader: Reader;
     workspaceId: string;
     agentId: string;
     packageIds: string[];
@@ -450,12 +455,15 @@ async function attach(
           pluginId: toolsTable.pluginId,
           actionsError: toolsTable.actionsError,
           refreshedAt: toolsTable.refreshedAt,
+          open: sql<boolean>`${openAccount(reader)}`,
+          had: sql<boolean>`exists (select 1 from ${agentTools} where ${agentTools.agentId} = ${agentId} and ${agentTools.toolId} = ${toolsTable.id})`,
         })
         .from(toolsTable)
         .where(and(inArray(toolsTable.id, toolIds), eq(toolsTable.workspaceId, workspaceId)))
         .for("share")
     : [];
-  if (found.length !== toolIds.length) throw new ORPCError("NOT_FOUND", message("agent.toolNotFound"));
+  // One they can't use reads as missing.
+  if (found.length !== toolIds.length || found.some((t) => !t.open && !t.had)) throw new ORPCError("NOT_FOUND", message("agent.toolNotFound"));
   if (targets && found.some((tool) => targets.find((t) => t.toolId === tool.id)?.target !== toolPermissionTarget(tool)))
     throw new ORPCError("CONFLICT", message("agent.toolChanged"));
   const effective = effectiveTools(toolIds, pkgs).map((t) => t.toolId);
@@ -603,6 +611,7 @@ const create = memberProcedure.input(NewAgent).handler(async ({ input, context }
       harnessRunnerId: row!.modelRule ? undefined : harness.runnerId,
       permissions: toolPermissions,
       targets: context.approvedToolTargets,
+      reader: triggerReader({ ...context, db: tx }),
     });
     await consults(tx, row!.workspaceId, row!.id, entries);
     await escalations(tx, row!.workspaceId, row!.id, people);
@@ -768,6 +777,7 @@ const update = memberProcedure
         harnessRunnerId: row.modelRule ? undefined : harness.runnerId,
         permissions: toolPermissions,
         targets: context.approvedToolTargets,
+        reader: triggerReader({ ...context, db: tx }),
       });
       // Its first tool of private accounts: the triggers of who gave it become private, and wait for them to allow theirs.
       const person = personOfCall(context);

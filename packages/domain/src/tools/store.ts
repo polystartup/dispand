@@ -1,5 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { IMAP_ENTRY, parseMailUrl } from "./mail/address.ts";
+import { openAccount } from "./access.ts";
+import type { Caller } from "../access/check.ts";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAgentUpdated } from "../agents/audit.ts";
@@ -361,11 +363,12 @@ export function checkTarget(url: string, hasSecrets: boolean) {
   if (hasSecrets && parsed.protocol === "http:" && !isLoopback(parsed)) bad("tools.headersHttps");
 }
 
-export async function find(db: Db | Tx, workspaceId: string, id: string, lock = false): Promise<Row> {
+export async function find(db: Db | Tx, workspaceId: string, id: string, lock = false, viewer?: Caller): Promise<Row> {
   const query = db
     .select()
     .from(toolsTable)
-    .where(and(eq(toolsTable.id, id), eq(toolsTable.workspaceId, workspaceId)));
+    // With `viewer`, only one they may use (`access/kinds.ts`): any other is the same "not found".
+    .where(and(eq(toolsTable.id, id), eq(toolsTable.workspaceId, workspaceId), viewer ? openAccount(viewer) : undefined));
   // No stronger than the write itself: a row that only names the tool (a foreign key) never waits for it.
   const [row] = await (lock ? query.for("no key update") : query);
   if (!row) throw new ORPCError("NOT_FOUND", message("tools.notFound"));

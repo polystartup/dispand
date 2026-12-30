@@ -1020,16 +1020,15 @@ test("a tool's view made for a Job names nobody connected, whatever its person's
   expect((await views({ ...reader, job }, rows))[0]).not.toHaveProperty("people");
 });
 
-test("a member can't rename or remove a shared account, their own included; a manager can, and the Audit says so", async () => {
+test("a member renames a shared account they connected, never another's, and removes none; a manager can, and the Audit says so", async () => {
   const { mcp } = await server();
   const { owner, pat, sam } = await people();
   const { id } = await make(owner, mcp.url, "shared");
   await connect(pat, id);
-  for (const context of [sam, pat]) {
-    await expect(call(router.tools.delete, { id }, { context })).rejects.toMatchObject({ code: "FORBIDDEN" });
-    await expect(call(router.tools.update, { id, name: "Mine" }, { context })).rejects.toMatchObject({ code: "FORBIDDEN" });
-  }
-  expect(await toolRow(owner, id)).toMatchObject({ name: "Mail", oauthStatus: "connected", connectedBy: "pat" });
+  for (const context of [sam, pat]) await expect(call(router.tools.delete, { id }, { context })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(call(router.tools.update, { id, name: "Mine" }, { context: sam })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await call(router.tools.update, { id, name: "Mine" }, { context: pat });
+  expect(await toolRow(owner, id)).toMatchObject({ name: "Mine", oauthStatus: "connected", connectedBy: "pat" });
   await call(router.tools.update, { id, name: "Support" }, { context: owner });
   expect(await toolRow(owner, id)).toMatchObject({ name: "Support", oauthStatus: "connected", connectedBy: "pat" });
   await call(router.tools.delete, { id }, { context: owner });

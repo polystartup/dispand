@@ -49,7 +49,7 @@ async function setup() {
     return id;
   };
   const views = (userId: string, id: string) => hasLevel({ db, ownerId: userId }, workspaceId, { kind: "account", id }, "view");
-  return { owner, pat, sam, tool, custom, agent, views };
+  return { owner, pat, sam, tool, custom, agent, views, harnessId };
 }
 
 test("account access › the dialog reads a shared account as Workspace, and a tool of private accounts, a runner's or a plugin's never changes", async () => {
@@ -123,4 +123,41 @@ test("account access › an agent or a poll trigger names its accounts: opened t
   });
   const missing = await missingAccess(db, workspaceId, { kind: "trigger", id: "trigger_poll" }, ["sam"]);
   expect(missing.items).toContainEqual({ kind: "account", id: listed });
+});
+
+test("account access › one who can't use an account doesn't find it: not in the list, not to open, change or newly put on an agent or a skill", async () => {
+  const s = await setup();
+  const { db } = s.owner;
+  const open = await s.tool();
+  const listed = await s.tool();
+  await s.custom(listed, "pat");
+  const names = async (context: typeof s.pat) => (await call(router.tools.list, undefined, { context })).map((t) => t.id);
+  expect(await names(s.pat)).toEqual([open, listed]);
+  expect(await names(s.sam)).toEqual([open]);
+  const missing = { code: "NOT_FOUND" };
+  await expect(call(router.tools.get, { id: listed }, { context: s.sam })).rejects.toMatchObject(missing);
+  await expect(call(router.tools.pollable, { id: listed }, { context: s.sam })).rejects.toMatchObject(missing);
+  await expect(call(router.tools.setActionEnabled, { toolId: listed, action: "search", enabled: false }, { context: s.sam })).rejects.toMatchObject(missing);
+  // Who connected it renames it while on its list; once off it, it is missing to them.
+  await db.update(tools).set({ connectedBy: "pat" }).where(eq(tools.id, listed));
+  await call(router.tools.update, { id: listed, name: "Support" }, { context: s.pat });
+  await db.update(tools).set({ connectedBy: "sam" }).where(eq(tools.id, listed));
+  await expect(call(router.tools.update, { id: listed, name: "Mine" }, { context: s.sam })).rejects.toMatchObject(missing);
+  // Deleting takes Set up tools, and its use first: a manager off its list doesn't find it either.
+  await expect(call(router.tools.delete, { id: listed }, { context: s.sam })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  const max = await personContext(s.owner, "max", "manager");
+  await expect(call(router.tools.delete, { id: listed }, { context: max })).rejects.toMatchObject(missing);
+  // An agent: newly named, refused; one it has already stays through Sam's save.
+  const agentId = await s.agent("Clerk");
+  const save = (toolIds: string[]) =>
+    call(router.agents.update, { id: agentId, name: "Clerk", harnessId: s.harnessId, systemPrompt: "", skillPackageIds: [], toolIds }, { context: s.sam });
+  await expect(save([open, listed])).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "agent.toolNotFound" } });
+  await db.insert(agentTools).values({ agentId, toolId: listed });
+  await save([open, listed]);
+  expect((await db.select().from(agentTools).where(eq(agentTools.agentId, agentId))).map((t) => t.toolId).sort()).toEqual([listed, open].sort());
+  // A skill requires it only from one who can use it.
+  const skill = (context: typeof s.pat) =>
+    call(router.skills.create, { name: `tidy-${context.ownerId}`, description: "Tidy", instructions: "Tidy", requiredToolIds: [listed] }, { context });
+  await expect(skill(s.sam)).rejects.toMatchObject(missing);
+  await skill(s.pat);
 });

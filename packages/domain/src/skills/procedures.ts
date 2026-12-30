@@ -28,6 +28,8 @@ import { StorableText } from "../workflows/model.ts";
 import { MAX_DESCRIPTION, MAX_FILE_BYTES, MAX_FILES, PLATFORM_SKILL, SKILL_NAME, skillMd, type SkillFile, splitSkillMd, validatePackage } from "./package.ts";
 import { message } from "../messages/index.ts";
 import { openAgent, triggerReader } from "../triggers/access.ts";
+import type { Caller } from "../access/check.ts";
+import { openAccount } from "../tools/access.ts";
 import { uniqueConstraint } from "../db/unique.ts";
 
 /** The most tools one package brings to the agents that carry it. */
@@ -61,16 +63,27 @@ export type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
  * Checks that every id is a tool of the package's workspace, and locks them (shared) so none is
  * deleted before the package that requires it is saved.
  */
-export async function requireTools(tx: Tx, workspaceId: string, ids: string[]): Promise<void> {
+export async function requireTools(
+  tx: Tx,
+  workspaceId: string,
+  ids: string[],
+  /** Who saves, and the package: a tool newly required must be one whose shared account they can use (`openAccount`); one it requires already stays. */
+  by?: { reader: Caller; packageId: string },
+): Promise<void> {
   const unique = [...new Set(ids)];
   if (unique.length === 0) return;
   await assertSameWorkspace(tx, workspaceId, [{ table: toolsTable, ids: unique }]);
   const found = await tx
-    .select({ id: toolsTable.id })
+    .select({
+      id: toolsTable.id,
+      usable: by
+        ? sql<boolean>`${openAccount(by.reader)} or exists (select 1 from ${skillPackageTools} where ${skillPackageTools.packageId} = ${by.packageId} and ${skillPackageTools.toolId} = ${toolsTable.id})`
+        : sql<boolean>`true`,
+    })
     .from(toolsTable)
     .where(and(inArray(toolsTable.id, unique), eq(toolsTable.workspaceId, workspaceId)))
     .for("share");
-  if (found.length !== unique.length) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
+  if (found.length !== unique.length || found.some((t) => !t.usable)) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
 }
 
 function nameTaken(name: string) {
@@ -293,7 +306,7 @@ const create = memberProcedure.input(Fields).handler(async ({ input, context }) 
   await context.db
     .transaction(async (tx) => {
       const workspaceId = context.access.workspaceId;
-      await requireTools(tx, workspaceId, input.requiredToolIds);
+      await requireTools(tx, workspaceId, input.requiredToolIds, { reader: triggerReader({ ...context, db: tx }), packageId });
       await tx.insert(skillPackages).values({
         id: packageId,
         ownerId: context.actorId,
@@ -320,7 +333,7 @@ const update = memberProcedure.input(Update).handler(async ({ input, context }) 
       refuseChanged(row, revision);
       await refuseSkillChange(tx, context, packageId);
       refuseReservedName(fields.name);
-      await requireTools(tx, row.workspaceId, fields.requiredToolIds);
+      await requireTools(tx, row.workspaceId, fields.requiredToolIds, { reader: triggerReader({ ...context, db: tx }), packageId });
       const prefix = `${row.name}/`;
       const current = await tx.select().from(skillFiles).where(eq(skillFiles.packageId, packageId));
       // A package kept from an uninstalled plugin may hold other skills: they stay as they are.
