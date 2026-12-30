@@ -222,10 +222,8 @@ test("once the Job may no longer read an opened repository with the tool (its ch
 
 test("a pull request from a fork, or one GitHub doesn't show, is refused at the call; one whose checks finished, or that merged, is answered at once", async () => {
   let pull: Answer = [200, { state: "open", head: { sha, ref: "fix/login", repo: { full_name: "someone/shop" } } }];
-  const s = await setup(() => ({
-    [`${R}/pulls/7`]: pull,
-    [`${R}/commits/${sha}/check-runs`]: runsOf({ name: "ci", status: "completed", conclusion: "success" }),
-  }));
+  let checks = runsOf({ name: "ci", status: "completed", conclusion: "success" });
+  const s = await setup(() => ({ [`${R}/pulls/7`]: pull, [`${R}/commits/${sha}/check-runs`]: checks }));
   const args = { repository: "acme/shop", pull_request: 7, until: "checks" };
   expect(await s.wait(args)).toMatchObject({ result: { text: PULL_REFUSALS.fork, isError: true } });
   pull = [404, {}];
@@ -234,10 +232,30 @@ test("a pull request from a fork, or one GitHub doesn't show, is refused at the 
   expect(await s.wait(args)).toMatchObject({
     result: { text: "The checks on pull request #7 of acme/shop finished and passed already: nothing to wait for.", isError: false },
   });
+  checks = runsOf({ name: "lint", status: "completed", conclusion: "failure" });
+  const failed = await s.wait(args);
+  expect(failed).toMatchObject({ result: { isError: false } });
+  expect((failed as { result: { text: string } }).result.text).toMatch(
+    /^A check on pull request #7 of acme\/shop failed already, so they can't pass;[^]*\nlint\n/,
+  );
   pull = [200, { state: "closed", merged: true, head: { sha, ref: "fix/login", repo: { full_name: "acme/shop" } } }];
   expect(await s.wait(args)).toMatchObject({ result: { text: "Pull request #7 of acme/shop was merged already: nothing to wait for.", isError: false } });
   expect(await s.waitsOf()).toEqual([]);
   expect(await s.wait({ ...args, until: "soon" })).toMatchObject({ result: { isError: true } });
+});
+
+test("GitHub not answering, or not as expected, is looked at again; past its deadline, the wait says the checks didn't finish", async () => {
+  let pull: Answer = [502, {}];
+  const s = await setup(() => ({ [`${R}/pulls/7`]: pull }));
+  // Not answering at the call: the wait is made all the same.
+  await s.waiting();
+  pull = [200, { unexpected: true }];
+  await s.engine.lookPullRequests(new Date(Date.now() + 2 * 60_000));
+  expect((await s.waitsOf())[0]).toMatchObject({ state: "waiting", seen: { state: "waiting" } });
+  await s.engine.settleWaits(new Date(Date.now() + 8 * 24 * 3600_000));
+  await s.engine.idle();
+  expect((await s.waitsOf())[0]).toMatchObject({ state: "timedOut" });
+  expect(await s.told()).toMatch(/Its deadline passed \(.+\) before the checks on pull request #7 of acme\/shop finished\. Decide what to do next\.$/);
 });
 
 test("a call cancelled while GitHub is read makes no wait", async () => {
