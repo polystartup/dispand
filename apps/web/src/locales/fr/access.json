@@ -108,6 +108,7 @@
     "titleNobody": "{{item}} est en accès privé : {{this}} ne démarrerait rien",
     "whyNobody": "Son agent ne fonctionne que pour la personne à qui il appartient : ouvert à l’espace de travail, ses Jobs ne démarreraient pour personne, pas même pour vous.",
     "nothing": "Rien n’a été enregistré.",
+    "firstStill": "L’enregistrement des deux attend : on ne peut toujours pas enregistrer {{name}} avec ce réglage. Choisissez-en un autre ici, ou annulez.",
     "keep": "Laisser {{this}} en accès privé",
     "openToo": "Ouvrir aussi {{item}} à l’espace de travail",
     "change": "Modifier qui peut {{verb}} {{this}}",

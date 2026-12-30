@@ -317,6 +317,7 @@ test("a save of both waits while the first item's change is refused, though the 
   await screen.findByRole("combobox", { name: "Access for Cleo Ng" });
   await waitFor(() => expect(api.preview).toHaveBeenLastCalledWith(expect.objectContaining({ with: expect.objectContaining({ id: "t1" }) })));
   await waitFor(() => expect(screen.getByRole("button", { name: "Save access and the page" }).getAttribute("aria-disabled")).toBe("true"));
+  expect(screen.getByText("Save both waits: Month-end report still can’t be saved with this setting. Choose another one here, or cancel.")).toBeTruthy();
 });
 
 test("a save of both refused again offers no second Give: one save carries two items at most", async () => {

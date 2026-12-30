@@ -231,6 +231,16 @@ function useChecked(api: AccessApi, state: AccessState, draft: AccessDraft, firs
   return { check, items, mine: items?.[first ? 1 : 0] };
 }
 
+/** The first item's change still refused while this one passes: why a save of both waits. */
+function FirstStill({ name }: { name: string }) {
+  const { t } = useTranslation("access");
+  return (
+    <p role="status" className="text-[13px] text-muted">
+      {t("refused.firstStill", { name })}
+    </p>
+  );
+}
+
 /** What a refused save was over, read again: what lists it, and the dialog's own, by their keys, its state and every check. */
 function readAgain(client: QueryClient, item: Item) {
   void invalidatePaths(client, staleQueries([["access", "set"]]));
@@ -327,6 +337,7 @@ function Editor({ item, api, extra, extraOf, state, onClose, onSaved, saving, se
       <Consequences state={state} draft={draft} preview={mine} />
       {extra?.notes && <div className="space-y-1.5 text-[13px] text-muted empty:hidden">{extra.notes(draft.access, state, mine?.notes, onClose)}</div>}
       {companion && <AlsoSaved extraOf={extraOf} first={companion.first} state={companion.firstState} notes={items?.[0]?.notes} close={onClose} />}
+      {companion && items?.[0]?.refused && !refusedNow && <FirstStill name={companion.firstState.name} />}
       {check.isError && <Problem failed text={t("previewFailed")} onRetry={() => void check.refetch()} />}
       {draft.access === "custom" && restrictedList(draft.grants) && (
         <p className="flex gap-2 text-[13px] text-muted">
