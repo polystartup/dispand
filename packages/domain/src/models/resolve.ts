@@ -10,6 +10,7 @@ import { budgetHolds } from "../spending/holds.ts";
 import { chargesNothing } from "../spending/prices.ts";
 import { loginHold, nobodyWaits, planHold } from "../spending/plan-holds.ts";
 import { emitLog, meter, spanEvent } from "../telemetry/index.ts";
+import { servedFor, servesRow } from "../runners/serves.ts";
 import { classOf } from "./catalog.ts";
 import { matches, type Candidate, type HarnessFacts, type ModelRule } from "./match.ts";
 
@@ -235,6 +236,8 @@ async function factsOf(
       and(
         eq(harnesses.workspaceId, run.workspaceId),
         or(eq(harnesses.type, "cloud"), and(isNull(runners.revokedAt), eq(runners.workspaceId, run.workspaceId))),
+        // Private ones only for their owner's own work (`runners/serves.ts`); none for a Job not made yet.
+        servesRow(await servedFor(db, run.id)),
       ),
     );
   // Its runner-bound tools run only on their own runner: only a CLI on a runner with a copy of each can take it.

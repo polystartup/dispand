@@ -1,3 +1,4 @@
+import { accessible, type Caller as CheckCaller } from "../access/check.ts";
 import { ORPCError } from "@orpc/server";
 import { canonicalHash } from "../platform/approvals.ts";
 import { MAX_CLI_RULE_LENGTH, McpAction } from "@dispand/runner-protocol";
@@ -299,18 +300,37 @@ async function guard(db: Db, workspaceId: string, agentId: string, change: Param
   if (refused) throw new ORPCError("FORBIDDEN", message(refused.key, refused.values));
 }
 
-/** The harness, with the runner it runs on (none for a cloud harness). */
-async function requireHarness(db: Db, workspaceId: string, harnessId: string, effort?: Effort | null) {
+/**
+ * The harness, with the runner it runs on (none for a cloud harness), while `viewer` may have work run on it (`accessible`);
+ * `shared`: only one that serves everyone's work, a Private one being its owner's alone (`runners/serves.ts`).
+ */
+async function requireHarness(
+  db: Db,
+  workspaceId: string,
+  harnessId: string,
+  viewer: CheckCaller,
+  { effort, shared = false }: { effort?: Effort | null; shared?: boolean } = {},
+) {
   const [row] = await db
     .select({ kind: harnesses.kind, runnerId: harnesses.runnerId })
     .from(harnesses)
-    .where(and(eq(harnesses.id, harnessId), eq(harnesses.workspaceId, workspaceId)));
+    .where(
+      and(
+        eq(harnesses.id, harnessId),
+        eq(harnesses.workspaceId, workspaceId),
+        accessible("harness", viewer, "view"),
+        shared ? eq(harnesses.access, "workspace") : undefined,
+      ),
+    );
   if (!row) throw new ORPCError("NOT_FOUND", message("agent.harnessNotFound"));
   if (effort && row.kind === "openai-compatible") throw new ORPCError("BAD_REQUEST", message("agent.effortUnavailable"));
   return row;
 }
 
 type Caller = Pick<InitialContext, "db" | "job" | "approvedBy"> & Pick<Admitted, "access" | "actorId">;
+
+/** Who asks, as the shared access check reads them. */
+const checkCaller = (context: Caller): CheckCaller => ({ db: context.db, ownerId: context.actorId, job: context.job, approvedBy: context.approvedBy });
 
 /** The workspace's agent `id`, if the caller may open it (`openAgent`), as a condition on its row. */
 const seen = (context: Caller, id: string, db: Db | Tx = context.db) =>
@@ -477,7 +497,7 @@ const NewAgent = MadeAgent.extend({ access: z.enum(AGENT_ACCESS).optional() });
 
 const create = memberProcedure.input(NewAgent).handler(async ({ input, context }) => {
   const { access = "workspace", skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
-  const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, fields.effort);
+  const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, checkCaller(context), { effort: fields.effort });
   if (tooLong(fields.systemPrompt, fields.extraInstructions ?? "")) throw new ORPCError("BAD_REQUEST", message("agent.template.tooLong"));
   const row = await context.db.transaction(async (tx) => {
     // A plugin's agent names its plugin: held before the tables, as the plugin's removal takes them.
@@ -628,7 +648,7 @@ const update = memberProcedure
     const { id, read, skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
     const current = await find(context, id);
     const ofWorkspace = eq(agentsTable.workspaceId, context.access.workspaceId);
-    const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, fields.effort);
+    const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, checkCaller(context), { effort: fields.effort });
     await guard(context.db, context.access.workspaceId, id, { name: fields.name });
     const { row, ended, closed } = await context.db.transaction(async (tx) => {
       // First: a consult opened meanwhile is either seen by `endConsults` or sees this change.
@@ -1079,7 +1099,7 @@ async function firstHarness(db: Db, hub: Pick<InitialContext["hub"], "isOnline">
     .select({ id: harnesses.id, type: harnesses.type, runnerId: harnesses.runnerId, revokedAt: runners.revokedAt })
     .from(harnesses)
     .leftJoin(runners, eq(runners.id, harnesses.runnerId))
-    .where(eq(harnesses.workspaceId, workspaceId))
+    .where(and(eq(harnesses.workspaceId, workspaceId), eq(harnesses.access, "workspace")))
     .orderBy(asc(harnesses.createdAt), asc(harnesses.id));
   const connected = (r: (typeof rows)[number]) => !!r.runnerId && r.revokedAt === null && hub.isOnline(r.runnerId);
   const pick = rows.find((r) => r.type === "cloud") ?? rows.find(connected) ?? rows[0];
@@ -1093,7 +1113,7 @@ async function firstHarness(db: Db, hub: Pick<InitialContext["hub"], "isOnline">
  */
 const ensure = memberProcedure.input(z.object({ harnessId: z.string().optional() })).handler(async ({ input, context }) => {
   const harnessId = input.harnessId ?? (await firstHarness(context.db, context.hub, context.access.workspaceId));
-  await requireHarness(context.db, context.access.workspaceId, harnessId);
+  await requireHarness(context.db, context.access.workspaceId, harnessId, checkCaller(context), { shared: true });
   return ensureAssistant(context.db, context.actorId, harnessId, context.access.workspaceId);
 });
 
