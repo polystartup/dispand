@@ -51,10 +51,9 @@ import { Route as AppSettingsToolsRouteImport } from './routes/_app.settings.too
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth.$'
 import { Route as ApiRpcSplatRouteImport } from './routes/api/rpc.$'
 import { Route as ApiV1SplatRouteImport } from './routes/api/v1.$'
-import { Route as GitJobSplatRouteImport } from './routes/git/job.$'
 import { Route as ConnectRequestHandleRouteImport } from './routes/connect/request.$handle'
+import { Route as GitJobSplatRouteImport } from './routes/git/job.$'
 import { Route as McpJobFilesRouteImport } from './routes/mcp/job_.files'
-import { Route as McpJobFilesIdRouteImport } from './routes/mcp/job_.files_.$id'
 import { Route as McpJobToolsRouteImport } from './routes/mcp/job_.tools'
 import { Route as RunnerAttachmentsIdRouteImport } from './routes/runner/attachments.$id'
 import { Route as RunnerFilesIdRouteImport } from './routes/runner/files.$id'
@@ -74,6 +73,7 @@ import { Route as AppSettingsPluginsIndexRouteImport } from './routes/_app.setti
 import { Route as AppSettingsPluginsInstalledRouteImport } from './routes/_app.settings.plugins.installed'
 import { Route as AppSettingsWorkflowsIndexRouteImport } from './routes/_app.settings.workflows.index'
 import { Route as AppSettingsWorkflowsIdRouteImport } from './routes/_app.settings.workflows.$id'
+import { Route as McpJobFilesIdRouteImport } from './routes/mcp/job_.files_.$id'
 import { Route as AppSettingsWorkflowsIdRunsRouteImport } from './routes/_app.settings.workflows.$id_.runs'
 import { Route as AppSettingsWorkflowsRunsIndexRouteImport } from './routes/_app.settings.workflows.runs.index'
 import { Route as AppSettingsWorkflowsRunsRunIdRouteImport } from './routes/_app.settings.workflows.runs.$runId'
@@ -289,24 +289,19 @@ const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
   path: '/api/v1/$',
   getParentRoute: () => rootRouteImport,
 } as any)
-const GitJobSplatRoute = GitJobSplatRouteImport.update({
-  id: '/git/job/$',
-  path: '/git/job/$',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ConnectRequestHandleRoute = ConnectRequestHandleRouteImport.update({
   id: '/connect/request/$handle',
   path: '/connect/request/$handle',
   getParentRoute: () => rootRouteImport,
 } as any)
+const GitJobSplatRoute = GitJobSplatRouteImport.update({
+  id: '/git/job/$',
+  path: '/git/job/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const McpJobFilesRoute = McpJobFilesRouteImport.update({
   id: '/mcp/job_/files',
   path: '/mcp/job/files',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const McpJobFilesIdRoute = McpJobFilesIdRouteImport.update({
-  id: '/mcp/job_/files_/$id',
-  path: '/mcp/job/files/$id',
   getParentRoute: () => rootRouteImport,
 } as any)
 const McpJobToolsRoute = McpJobToolsRouteImport.update({
@@ -410,6 +405,11 @@ const AppSettingsWorkflowsIdRoute = AppSettingsWorkflowsIdRouteImport.update({
   path: '/settings/workflows/$id',
   getParentRoute: () => AppRoute,
 } as any)
+const McpJobFilesIdRoute = McpJobFilesIdRouteImport.update({
+  id: '/mcp/job_/files_/$id',
+  path: '/mcp/job/files/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppSettingsWorkflowsIdRunsRoute =
   AppSettingsWorkflowsIdRunsRouteImport.update({
     id: '/settings/workflows/$id_/runs',
@@ -471,10 +471,9 @@ export interface FileRoutesByFullPath {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
-  '/git/job/$': typeof GitJobSplatRoute
   '/connect/request/$handle': typeof ConnectRequestHandleRoute
+  '/git/job/$': typeof GitJobSplatRoute
   '/mcp/job/files': typeof McpJobFilesRoute
-  '/mcp/job/files/$id': typeof McpJobFilesIdRoute
   '/mcp/job/tools': typeof McpJobToolsRoute
   '/runner/attachments/$id': typeof RunnerAttachmentsIdRoute
   '/runner/files/$id': typeof RunnerFilesIdRoute
@@ -489,6 +488,7 @@ export interface FileRoutesByFullPath {
   '/settings/people/load': typeof AppSettingsPeopleLoadRoute
   '/settings/plugins/installed': typeof AppSettingsPluginsInstalledRoute
   '/settings/workflows/$id': typeof AppSettingsWorkflowsIdRoute
+  '/mcp/job/files/$id': typeof McpJobFilesIdRoute
   '/settings/agents/': typeof AppSettingsAgentsIndexRoute
   '/settings/data/': typeof AppSettingsDataIndexRoute
   '/settings/harnesses/': typeof AppSettingsHarnessesIndexRoute
@@ -540,10 +540,9 @@ export interface FileRoutesByTo {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
-  '/git/job/$': typeof GitJobSplatRoute
   '/connect/request/$handle': typeof ConnectRequestHandleRoute
+  '/git/job/$': typeof GitJobSplatRoute
   '/mcp/job/files': typeof McpJobFilesRoute
-  '/mcp/job/files/$id': typeof McpJobFilesIdRoute
   '/mcp/job/tools': typeof McpJobToolsRoute
   '/runner/attachments/$id': typeof RunnerAttachmentsIdRoute
   '/runner/files/$id': typeof RunnerFilesIdRoute
@@ -558,6 +557,7 @@ export interface FileRoutesByTo {
   '/settings/people/load': typeof AppSettingsPeopleLoadRoute
   '/settings/plugins/installed': typeof AppSettingsPluginsInstalledRoute
   '/settings/workflows/$id': typeof AppSettingsWorkflowsIdRoute
+  '/mcp/job/files/$id': typeof McpJobFilesIdRoute
   '/settings/agents': typeof AppSettingsAgentsIndexRoute
   '/settings/data': typeof AppSettingsDataIndexRoute
   '/settings/harnesses': typeof AppSettingsHarnessesIndexRoute
@@ -611,10 +611,9 @@ export interface FileRoutesById {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/rpc/$': typeof ApiRpcSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
-  '/git/job/$': typeof GitJobSplatRoute
   '/connect/request/$handle': typeof ConnectRequestHandleRoute
+  '/git/job/$': typeof GitJobSplatRoute
   '/mcp/job_/files': typeof McpJobFilesRoute
-  '/mcp/job_/files_/$id': typeof McpJobFilesIdRoute
   '/mcp/job_/tools': typeof McpJobToolsRoute
   '/runner/attachments/$id': typeof RunnerAttachmentsIdRoute
   '/runner/files/$id': typeof RunnerFilesIdRoute
@@ -629,6 +628,7 @@ export interface FileRoutesById {
   '/_app/settings/people_/load': typeof AppSettingsPeopleLoadRoute
   '/_app/settings/plugins/installed': typeof AppSettingsPluginsInstalledRoute
   '/_app/settings/workflows/$id': typeof AppSettingsWorkflowsIdRoute
+  '/mcp/job_/files_/$id': typeof McpJobFilesIdRoute
   '/_app/settings/agents/': typeof AppSettingsAgentsIndexRoute
   '/_app/settings/data/': typeof AppSettingsDataIndexRoute
   '/_app/settings/harnesses/': typeof AppSettingsHarnessesIndexRoute
@@ -682,10 +682,9 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
-    | '/git/job/$'
     | '/connect/request/$handle'
+    | '/git/job/$'
     | '/mcp/job/files'
-    | '/mcp/job/files/$id'
     | '/mcp/job/tools'
     | '/runner/attachments/$id'
     | '/runner/files/$id'
@@ -700,6 +699,7 @@ export interface FileRouteTypes {
     | '/settings/people/load'
     | '/settings/plugins/installed'
     | '/settings/workflows/$id'
+    | '/mcp/job/files/$id'
     | '/settings/agents/'
     | '/settings/data/'
     | '/settings/harnesses/'
@@ -751,10 +751,9 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
-    | '/git/job/$'
     | '/connect/request/$handle'
+    | '/git/job/$'
     | '/mcp/job/files'
-    | '/mcp/job/files/$id'
     | '/mcp/job/tools'
     | '/runner/attachments/$id'
     | '/runner/files/$id'
@@ -769,6 +768,7 @@ export interface FileRouteTypes {
     | '/settings/people/load'
     | '/settings/plugins/installed'
     | '/settings/workflows/$id'
+    | '/mcp/job/files/$id'
     | '/settings/agents'
     | '/settings/data'
     | '/settings/harnesses'
@@ -821,10 +821,9 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/rpc/$'
     | '/api/v1/$'
-    | '/git/job/$'
     | '/connect/request/$handle'
+    | '/git/job/$'
     | '/mcp/job_/files'
-    | '/mcp/job_/files_/$id'
     | '/mcp/job_/tools'
     | '/runner/attachments/$id'
     | '/runner/files/$id'
@@ -839,6 +838,7 @@ export interface FileRouteTypes {
     | '/_app/settings/people_/load'
     | '/_app/settings/plugins/installed'
     | '/_app/settings/workflows/$id'
+    | '/mcp/job_/files_/$id'
     | '/_app/settings/agents/'
     | '/_app/settings/data/'
     | '/_app/settings/harnesses/'
@@ -872,10 +872,9 @@ export interface RootRouteChildren {
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiRpcSplatRoute: typeof ApiRpcSplatRoute
   ApiV1SplatRoute: typeof ApiV1SplatRoute
-  GitJobSplatRoute: typeof GitJobSplatRoute
   ConnectRequestHandleRoute: typeof ConnectRequestHandleRoute
+  GitJobSplatRoute: typeof GitJobSplatRoute
   McpJobFilesRoute: typeof McpJobFilesRoute
-  McpJobFilesIdRoute: typeof McpJobFilesIdRoute
   McpJobToolsRoute: typeof McpJobToolsRoute
   RunnerAttachmentsIdRoute: typeof RunnerAttachmentsIdRoute
   RunnerFilesIdRoute: typeof RunnerFilesIdRoute
@@ -883,6 +882,7 @@ export interface RootRouteChildren {
   RunnerPackagesIdRoute: typeof RunnerPackagesIdRoute
   RunnerPluginsToolIdRoute: typeof RunnerPluginsToolIdRoute
   DotwellKnownOauthAuthorizationServerApiAuthRoute: typeof DotwellKnownOauthAuthorizationServerApiAuthRoute
+  McpJobFilesIdRoute: typeof McpJobFilesIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1181,13 +1181,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1SplatRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/git/job/$': {
-      id: '/git/job/$'
-      path: '/git/job/$'
-      fullPath: '/git/job/$'
-      preLoaderRoute: typeof GitJobSplatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/connect/request/$handle': {
       id: '/connect/request/$handle'
       path: '/connect/request/$handle'
@@ -1195,18 +1188,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ConnectRequestHandleRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/git/job/$': {
+      id: '/git/job/$'
+      path: '/git/job/$'
+      fullPath: '/git/job/$'
+      preLoaderRoute: typeof GitJobSplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/mcp/job_/files': {
       id: '/mcp/job_/files'
       path: '/mcp/job/files'
       fullPath: '/mcp/job/files'
       preLoaderRoute: typeof McpJobFilesRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/mcp/job_/files_/$id': {
-      id: '/mcp/job_/files_/$id'
-      path: '/mcp/job/files/$id'
-      fullPath: '/mcp/job/files/$id'
-      preLoaderRoute: typeof McpJobFilesIdRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/mcp/job_/tools': {
@@ -1342,6 +1335,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsWorkflowsIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/mcp/job_/files_/$id': {
+      id: '/mcp/job_/files_/$id'
+      path: '/mcp/job/files/$id'
+      fullPath: '/mcp/job/files/$id'
+      preLoaderRoute: typeof McpJobFilesIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/settings/workflows/$id_/runs': {
       id: '/_app/settings/workflows/$id_/runs'
       path: '/settings/workflows/$id/runs'
@@ -1468,10 +1468,9 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiRpcSplatRoute: ApiRpcSplatRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,
-  GitJobSplatRoute: GitJobSplatRoute,
   ConnectRequestHandleRoute: ConnectRequestHandleRoute,
+  GitJobSplatRoute: GitJobSplatRoute,
   McpJobFilesRoute: McpJobFilesRoute,
-  McpJobFilesIdRoute: McpJobFilesIdRoute,
   McpJobToolsRoute: McpJobToolsRoute,
   RunnerAttachmentsIdRoute: RunnerAttachmentsIdRoute,
   RunnerFilesIdRoute: RunnerFilesIdRoute,
@@ -1480,6 +1479,7 @@ const rootRouteChildren: RootRouteChildren = {
   RunnerPluginsToolIdRoute: RunnerPluginsToolIdRoute,
   DotwellKnownOauthAuthorizationServerApiAuthRoute:
     DotwellKnownOauthAuthorizationServerApiAuthRoute,
+  McpJobFilesIdRoute: McpJobFilesIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
