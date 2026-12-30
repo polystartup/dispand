@@ -85,7 +85,7 @@ export function WhoHasAccess({ item, api, onClose, onSaved }: { item: Item; api:
           <Editor key={state.data.version} item={item} api={api} state={state.data} onClose={onClose} onSaved={onSaved} live={live} onChanged={changed} />
         ) : (
           <>
-            <DialogTitle>{t("label")}</DialogTitle>
+            <DialogTitle className="font-heading text-xl tracking-[-0.035em]">{t("label")}</DialogTitle>
             {state.isError ? (
               <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl bg-soft px-4 py-3 text-[14px]">
                 {t("loadFailed")}
@@ -176,8 +176,8 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
   return (
     <>
       <div>
-        <DialogTitle>{t("title", { name: state.name })}</DialogTitle>
-        <DialogDescription className="mt-0.5">{t("ownerLine", { name: state.owner.name })}</DialogDescription>
+        <DialogTitle className="font-heading text-xl tracking-[-0.035em]">{t("title", { name: state.name })}</DialogTitle>
+        <DialogDescription className="mt-0.5">{t("subtitle", { kind: t(`kind.${item.kind}`), owner: state.owner.name })}</DialogDescription>
       </div>
       <Options
         ref={options}
@@ -347,8 +347,17 @@ function List({ kind, state, draft, directory, names, readOnly, live, disabled, 
   };
   const levels = levelsOf(kind);
   const isYou = (s: Subject) => "userId" in s && s.userId === state.you;
+  const box = useRef<HTMLDivElement>(null);
+  // Focus the next Remove button, or the add field, once the removed row is gone.
+  const remove = (i: number) => {
+    onGrants(draft.grants.filter((_, j) => j !== i));
+    requestAnimationFrame(() => {
+      const left = box.current?.querySelectorAll<HTMLElement>("[data-remove]") ?? [];
+      (left[Math.min(i, left.length - 1)] ?? box.current?.querySelector<HTMLElement>("[role=combobox]"))?.focus();
+    });
+  };
   return (
-    <div>
+    <div ref={box}>
       <ul aria-label={t("label")} className="space-y-0.5 rounded-2xl bg-stripe p-1">
         <li className="flex min-h-13 items-center gap-2 rounded-xl px-2">
           <Avatar name={state.owner.name} />
@@ -374,15 +383,18 @@ function List({ kind, state, draft, directory, names, readOnly, live, disabled, 
                 live?.has(keyOf(g.subject)) && "bg-surface shadow-pop",
               )}
             >
-              <Avatar name={name} kind={"everyone" in g.subject ? "everyone" : "teamId" in g.subject ? "team" : "person"} />
-              <span className="min-w-0 flex-1">
+              <Avatar
+                name={"teamId" in g.subject ? (teams.get(keyOf(g.subject))?.name ?? "") : name}
+                kind={"everyone" in g.subject ? "everyone" : "teamId" in g.subject ? "team" : "person"}
+              />
+              <span className="min-w-0 flex-1 basis-[calc(100%-3rem)] sm:basis-auto">
                 <span className="block font-medium">
                   {name} {isYou(g.subject) && <span className="rounded-full bg-soft px-2.5 text-[12px]">{t("you")}</span>}
                 </span>
                 {sub && <span className="block text-[12px] text-muted">{sub}</span>}
               </span>
               {capped || levels.length === 1 ? (
-                <span className="px-3 text-[14px] text-muted">{t(`level.${levelWord(kind, "view")}`)}</span>
+                <span className="ml-10 flex-1 px-3 text-[14px] text-muted sm:ml-0 sm:w-52 sm:flex-none">{t(`level.${levelWord(kind, "view")}`)}</span>
               ) : (
                 <Select
                   value={g.level}
@@ -401,13 +413,7 @@ function List({ kind, state, draft, directory, names, readOnly, live, disabled, 
                   </SelectContent>
                 </Select>
               )}
-              <Button
-                variant="ghost"
-                size="icon"
-                disabled={disabled}
-                aria-label={t("remove", { name })}
-                onClick={() => onGrants(draft.grants.filter((_, j) => j !== i))}
-              >
+              <Button variant="ghost" size="icon" disabled={disabled} aria-label={t("remove", { name })} data-remove onClick={() => remove(i)}>
                 <XIcon />
               </Button>
             </li>
@@ -610,7 +616,7 @@ function Refused({ kind, refusal, onChange, onGive, onCancel, returnFocus }: Ref
           returnFocus.current?.focus();
         }}
       >
-        <DialogTitle>
+        <DialogTitle className="font-heading text-xl tracking-[-0.035em]">
           {one ? t("refused.title", { verb, this: t(`this.${kind}`), item: one.name }) : t("refused.titleRestricted", { verb, this: t(`this.${kind}`) })}
         </DialogTitle>
         <DialogDescription>
@@ -662,7 +668,7 @@ function Companion({ item, api, missing, label, save, onClose, onSaved }: Compan
           <Editor item={item} api={api} state={state.data} onClose={onClose} onSaved={onSaved} companion={{ missing, save, label }} />
         ) : (
           <>
-            <DialogTitle>{t("label")}</DialogTitle>
+            <DialogTitle className="font-heading text-xl tracking-[-0.035em]">{t("label")}</DialogTitle>
             <p role={state.isError ? "alert" : "status"} className="text-[14px] text-muted">
               {state.isError ? t("loadFailed") : t("loading")}
             </p>

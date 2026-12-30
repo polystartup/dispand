@@ -104,5 +104,18 @@
     "give": "Leur donner accès à {{item}}",
     "ask": "Demandez à {{name}} de leur donner accès à {{item}}."
   },
-  "losingMore": "{{names}} et {{count}} autres perdront l’accès."
+  "losingMore": "{{names}} et {{count}} autres perdront l’accès.",
+  "subtitle": "{{kind}} · Propriétaire : {{owner}}",
+  "kind": {
+    "agent": "Agent",
+    "trigger": "Déclencheur",
+    "workflow": "Workflow",
+    "table": "Table",
+    "page": "Page",
+    "skill": "Compétence",
+    "account": "Compte",
+    "runner": "Runner",
+    "harness": "Harnais",
+    "conversation": "Conversation"
+  }
 }
