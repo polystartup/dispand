@@ -1823,6 +1823,58 @@ test("codex › a subagent counts under the model Codex gives for its thread as 
   ]);
 });
 
+test("codex › each subagent is a helper of its Job: told as it starts, then its calls, its tokens and its end; one can be stopped alone", async () => {
+  const activity: Step = {
+    notify: "item/started",
+    params: {
+      threadId: "$THREAD",
+      turnId: "$TURN",
+      item: {
+        type: "subAgentActivity",
+        id: "sa_1",
+        kind: "started",
+        agentThreadId: "thr_sub",
+        agentPath: "worker",
+        model: "gpt-6-mini",
+        reasoningEffort: null,
+      },
+    },
+  };
+  const command: Step = {
+    notify: "item/started",
+    params: {
+      threadId: "thr_sub",
+      turnId: "$TURN",
+      item: { type: "commandExecution", id: "c_1", command: "ls", cwd: "/", status: "inProgress", commandActions: [] },
+    },
+  };
+  const helpersOf = (events: HarnessEvent[]) => events.filter((e): e is Extract<HarnessEvent, { type: "helper" }> => e.type === "helper");
+  const s = await run({
+    turns: [[activity, subTurn, command, updated("thr_sub", tokens(7000, 0, 70), tokens(7000, 0, 70)), subTurnEnded, message("Done")]],
+    env: { FAKE_CODEX_READ_MODELS: "gpt-6-mini" },
+  });
+  await s.ended();
+  const told = helpersOf(s.events);
+  expect(told[0]).toMatchObject({ helperId: "thr_sub", status: "running", description: "worker", toolCalls: 0 });
+  expect(told[1]).toMatchObject({ helperId: "thr_sub", status: "running", toolCalls: 1 });
+  // Its end, and its tokens as they were counted, before or after it (the server takes the end once).
+  expect(new Set(told.filter((e) => e.status !== "running").map((e) => e.status))).toEqual(new Set(["completed"]));
+  expect(told.at(-1)).toMatchObject({
+    status: "completed",
+    toolCalls: 1,
+    usage: [{ model: "gpt-6-mini", input: 7000, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 70 }],
+  });
+  for (const e of told) expect(e.durationMs).toBeGreaterThanOrEqual(0);
+
+  const stopped = await run({ turns: [[activity, subTurn, { waitInterrupt: true }]], env: { FAKE_CODEX_HANG_ON: "thread/read" } });
+  await vi.waitFor(() => expect(helpersOf(stopped.events)).toHaveLength(1));
+  await stopped.session.stopHelper?.("thr_sub");
+  await stopped.session.stopHelper?.("thr_other");
+  await vi.waitFor(async () =>
+    expect((await stopped.sent("turn/interrupt")).map((r) => r.params)).toEqual([{ threadId: "thr_sub", turnId: expect.any(String) }]),
+  );
+});
+
 test("codex › a subagent whose model Codex doesn't give counts under the session's, before the session's result", async () => {
   const s = await run({
     turns: [[subTurn, updated("thr_sub", tokens(7000, 0, 70), tokens(7000, 0, 70)), subTurnEnded, message("Done")]],

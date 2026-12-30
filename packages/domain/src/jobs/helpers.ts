@@ -10,21 +10,23 @@ import { costOf, pricesOf } from "../spending/prices.ts";
  */
 export async function helpersOfJob(db: Db | Tx, run: { id: string; finishedAt: Date | null }) {
   const rows = await db
-    .select({ helper: jobHelpers, harnessId: stepRuns.harnessId, placement: stepRuns.placement })
+    .select({ helper: jobHelpers, harnessId: stepRuns.harnessId, harness: stepRuns.harness, placement: stepRuns.placement })
     .from(jobHelpers)
     .innerJoin(stepRuns, eq(stepRuns.id, jobHelpers.stepRunId))
     .where(eq(jobHelpers.runId, run.id))
     .orderBy(asc(jobHelpers.startedAt), asc(jobHelpers.id));
   const ids = new Map(rows.map(({ helper: h }) => [`${h.stepRunId}/${h.key}`, h.id]));
-  // Only Claude Code reports helpers: its calls take Anthropic's prices, as its usage reports do (`spending/cli.ts`).
-  const priceOf = await pricesOf(db, "anthropic", [...new Set(rows.flatMap((r) => (r.harnessId ? [r.harnessId] : [])))]);
+  // Each CLI's calls take its provider's prices, as its usage reports do (`spending/cli.ts`).
+  const harnessIds = [...new Set(rows.flatMap((r) => (r.harnessId ? [r.harnessId] : [])))];
+  const priceOf = { anthropic: await pricesOf(db, "anthropic", harnessIds), openai: await pricesOf(db, "openai", harnessIds) };
   const views = [];
-  for (const { helper: h, harnessId, placement } of rows) {
+  for (const { helper: h, harnessId, harness, placement } of rows) {
+    const price = priceOf[harness?.kind === "codex" ? "openai" : "anthropic"];
     let costMicros = 0;
     // On a personal subscription its Job spends nothing (`spending/ledger.ts`): neither does its helper.
     if (harnessId && placement?.kind !== "personal")
       // Each call judged on its share of the prompt for a long-context rate, as its Job's spending is.
-      for (const u of h.usage) costMicros += costOf(priceOf(harnessId, u.model), u, u.calls ?? 1);
+      for (const u of h.usage) costMicros += costOf(price(harnessId, u.model), u, u.calls ?? 1);
     views.push({
       id: h.id,
       parentId: (h.parentKey && ids.get(`${h.stepRunId}/${h.parentKey}`)) || null,
