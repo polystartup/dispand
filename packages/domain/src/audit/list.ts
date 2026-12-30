@@ -66,6 +66,28 @@ export function jobView(tables: TableScope | undefined, workspaceId: string): (S
   ];
 }
 
+const COMMA = sql.raw(", ");
+
+/**
+ * Whether every id of `ids` that is set meets `open`: written once over them, rather than once for each, as a statement of
+ * many such checks took longer to plan than to run.
+ */
+const each = (ids: SQL[], open: (id: SQL) => SQL) => {
+  const list = sql.join(ids, COMMA);
+  const check = open(sql.raw("named.id"));
+  return sql`not exists (select 1 from unnest(array[${list}]) as named(id) where named.id is not null and (${check}) is not true)`;
+};
+
+/** The runs a row names, as `readableRows` and `holds` find them: its Job, its Job actor, its resource, and the Jobs in its details. */
+const namedRuns = [
+  sql`${audit.jobId}`,
+  sql`${audit.actor}->>'runId'`,
+  sql`case when ${audit.resourceType} = 'job' then ${audit.resourceId} end`,
+  sql`${audit.details}->>'consultedJobId'`,
+  sql`${audit.details}->>'rerunOfJobId'`,
+  sql`${audit.details}->>'writerJobId'`,
+];
+
 /**
  * What a Job reads (`readable`, its `readableRun`): a row that names a run, by its Job, its Job actor, its resource or the
  * consulted Job or the Job run again in its details, only if it can read that run. A Job a manager starts would otherwise put a private
@@ -73,15 +95,7 @@ export function jobView(tables: TableScope | undefined, workspaceId: string): (S
  * (`retention/records.ts`), so a run no longer there was a deleted person's: its rows are left out too.
  */
 export function readableRows(readable: SQL): SQL {
-  const may = (id: SQL) => sql`(${id} is null or exists (select 1 from ${runs} where ${runs.id} = ${id} and ${readable}))`;
-  return and(
-    may(sql`${audit.jobId}`),
-    may(sql`${audit.actor}->>'runId'`),
-    may(sql`case when ${audit.resourceType} = 'job' then ${audit.resourceId} end`),
-    may(sql`${audit.details}->>'consultedJobId'`),
-    may(sql`${audit.details}->>'rerunOfJobId'`),
-    may(sql`${audit.details}->>'writerJobId'`),
-  )!;
+  return each(namedRuns, (id) => sql`exists (select 1 from ${runs} where ${runs.id} = ${id} and ${readable})`);
 }
 
 /**
@@ -117,11 +131,13 @@ const openTriggerIds = (reader: TriggerReader, workspaceId: string) =>
  */
 function openTriggers(reader: TriggerReader, workspaceId: string): SQL {
   const opens = openTriggerIds(reader, workspaceId);
-  const open = (id: SQL) => sql`(${id} is null
-    or (${id} in ${opens} or not exists (select 1 from ${triggers} where ${triggers.id} = ${id}))
+  const theirs = reader.job
+    ? sql`false`
+    : sql`${audit.ownerId} is not distinct from ${reader.ownerId} or ${audit.actor}->>'userId' is not distinct from ${reader.ownerId}`;
+  const open = (id: SQL) => sql`(${id} in ${opens} or not exists (select 1 from ${triggers} where ${triggers.id} = ${id}))
       and (exists (select 1 from ${triggers} where ${triggers.id} = ${id}) or ${audit.details}->>'triggerName' is distinct from ${PRIVATE_NAME}
-        or ${reader.job ? sql`false` : sql`${audit.ownerId} is not distinct from ${reader.ownerId} or ${audit.actor}->>'userId' is not distinct from ${reader.ownerId}`}))`;
-  return and(open(sql`case when ${audit.resourceType} = 'trigger' then ${audit.resourceId} end`), open(sql`${audit.details}->>'triggerId'`))!;
+        or ${theirs})`;
+  return each([sql`case when ${audit.resourceType} = 'trigger' then ${audit.resourceId} end`, sql`${audit.details}->>'triggerId'`], open);
 }
 
 /**
@@ -134,19 +150,23 @@ function openAgents(reader: TriggerReader, workspaceId: string): SQL {
   const theirs = reader.job
     ? sql`false`
     : sql`${audit.ownerId} is not distinct from ${reader.ownerId} or ${audit.actor}->>'userId' is not distinct from ${reader.ownerId}`;
-  const open = (id: SQL) => sql`(${id} is null
-    or (${id} in ${opens} or not exists (select 1 from ${agents} where ${agents.id} = ${id}))
+  const open = (id: SQL) => sql`(${id} in ${opens} or not exists (select 1 from ${agents} where ${agents.id} = ${id}))
       and (${theirs} or not exists (select 1 from ${audit} ${its} where ${its.workspaceId} = ${audit.workspaceId} and ${its.action} = 'agent.deleted'
-        and ${its.resourceId} = ${id} and ${its.details}->>'access' = 'private')))`;
+        and ${its.resourceId} = ${id} and ${its.details}->>'access' = 'private'))`;
   return and(
-    open(sql`${audit.actorAgentId}`),
-    open(sql`(select ${runs.agentId} from ${runs} where ${runs.id} = ${audit.jobId})`),
-    // A declined Take next row's writer (`job.skipped`): its agent's, as the row's own Job; once that Job, or the agent of an
-    // agent's Job (a workflow's run has none), is gone, whether it was private can't be read, so no one reads the row.
-    open(sql`(select ${runs.agentId} from ${runs} where ${runs.id} = ${audit.details}->>'writerJobId')`),
+    each(
+      [
+        sql`${audit.actorAgentId}`,
+        sql`(select ${runs.agentId} from ${runs} where ${runs.id} = ${audit.jobId})`,
+        // A declined Take next row's writer (`job.skipped`): its agent's, as the row's own Job; once that Job, or the agent of an
+        // agent's Job (a workflow's run has none), is gone, whether it was private can't be read, so no one reads the row.
+        sql`(select ${runs.agentId} from ${runs} where ${runs.id} = ${audit.details}->>'writerJobId')`,
+        sql`case when ${audit.resourceType} = 'agent' then ${audit.resourceId} end`,
+        sql`${audit.details}->>'agentId'`,
+      ],
+      open,
+    ),
     sql`(${audit.details}->>'writerJobId' is null or exists (select 1 from ${runs} where ${runs.id} = ${audit.details}->>'writerJobId' and (${runs.agentId} is not null or ${runs.source} <> 'agent')))`,
-    open(sql`case when ${audit.resourceType} = 'agent' then ${audit.resourceId} end`),
-    open(sql`${audit.details}->>'agentId'`),
   )!;
 }
 
@@ -161,10 +181,9 @@ export const RESTRICTED_ITEM = "A restricted item";
 function holds(reader: Reader, workspaceId: string): SQL<boolean> {
   if (reader.job) return sql<boolean>`false`;
   const named = alias(runs, "named_run");
-  const ids = sql`array[${audit.jobId}, ${audit.actor}->>'runId', case when ${audit.resourceType} = 'job' then ${audit.resourceId} end,
-    ${audit.details}->>'consultedJobId', ${audit.details}->>'rerunOfJobId', ${audit.details}->>'writerJobId']`;
   const open = limitsOpen({ db: reader.db, ownerId: reader.ownerId }, named, sql`select ${workspaceId}`);
-  return sql<boolean>`exists (select 1 from unnest(${ids}) as held(id)
+  const ids = sql.join(namedRuns, COMMA);
+  return sql<boolean>`exists (select 1 from unnest(array[${ids}]) as held(id)
     where held.id is not null and not exists (select 1 from ${runs} ${named} where ${named.id} = held.id and ${open}))`;
 }
 
@@ -221,14 +240,15 @@ const newest = (reader: Reader, db: Db | Tx, workspaceId: string, where: (SQL | 
       // `jobAgentNameFor`, of the workspace's agent the row joins.
       agentName: orKept(
         sql`case when ${agents.id} is not null and ${agents.id} not in ${openAgentIds(reader, workspaceId)} then ${PRIVATE_AGENT} else ${agents.name} end`,
+        // A Job actor's run: its agent's name once the agent was deleted. Read for the rows of the page alone: as a join, the
+        // database could read every run of the workspace for one page.
+        sql`(select ${runs.agentName} from ${runs} where ${runs.id} = ${audit.actor}->>'runId' and ${runs.workspaceId} = ${workspaceId})`,
       ),
       actorName: user.name,
       held: holds(reader, workspaceId),
     })
     .from(audit)
     .leftJoin(agents, and(eq(agents.id, audit.actorAgentId), eq(agents.workspaceId, workspaceId)))
-    // A Job actor's run: its agent's name once the agent was deleted (`runs.agent_name`).
-    .leftJoin(runs, and(eq(runs.id, sql`${audit.actor}->>'runId'`), eq(runs.workspaceId, workspaceId)))
     .leftJoin(user, eq(user.id, sql`${audit.actor}->>'userId'`))
     .where(and(...where))
     .orderBy(desc(audit.at), desc(audit.id))
