@@ -64,6 +64,8 @@ export function useSharing(runId: string | null) {
     /** Known to be its person's alone: nothing says so while a request is on its way or `lost`. */
     isPrivate: conversation?.shared === false && !pending && !lost,
     failed: !lost && last?.status === "error" && last.variables?.shared === !shown,
+    /** What the server said of the last request, for `refusal` to tell why it was refused. */
+    error: last?.error,
     change: () => request.mutate({ shared: !shown, version: lost?.version ?? conversation?.version ?? 0 }),
   };
 }
