@@ -103,7 +103,7 @@ export function readableRun(context: RunReader) {
         .where(and(eq(conversation.id, runs.conversationId), condition)),
     );
   const within = inArray(runs.workspaceId, accessibleWorkspaces(context));
-  const limits = limitsOpen({ db: context.db, ownerId: context.ownerId, job }, runs);
+  const limits = limitsOpen({ db: context.db, ownerId: context.ownerId, job }, runs, accessibleWorkspaces(context));
   if (!job) {
     const open = or(not(runs.managersOnly), isManager(context.db, context.ownerId, runs.workspaceId));
     // The conversation's own person reads it whatever it used; anyone else, once they may open each item. Once per statement.
