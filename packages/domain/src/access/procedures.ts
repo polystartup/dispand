@@ -178,8 +178,10 @@ const preview = memberProcedure
     const { workspaceId } = context.access;
     return tried(context.db, async (tx) => {
       const { item } = await opened(context, tx, input);
+      // Refused as `set` refuses it, before anything is written: only its manager tries a change, and only one `set` would take.
+      if (!settingsOf(item.kind).includes(input.access)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
+      if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
       const before = await holders(tx, workspaceId, item, "view");
-      const managedBefore = await hasLevel(callerOf(context, tx), workspaceId, item, "manage");
       await apply(tx, workspaceId, item, input.access, input.grants);
       const after = new Set(await holders(tx, workspaceId, item, "view"));
       const stopping: Item[] = [];
@@ -192,7 +194,7 @@ const preview = memberProcedure
         ),
         using: { names: open.map((o) => o.name), restricted },
         stopChanging: 0,
-        selfLosesManage: managedBefore && !(await hasLevel(callerOf(context, tx), workspaceId, item, "manage")),
+        selfLosesManage: !(await hasLevel(callerOf(context, tx), workspaceId, item, "manage")),
       };
     });
   });

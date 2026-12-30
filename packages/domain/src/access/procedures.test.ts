@@ -89,6 +89,7 @@ test("access › the directory names everyone who can open the workspace and the
 
 test("access › a preview says who would lose the item and what would stop for them, and keeps nothing", async () => {
   const s = await setup();
+  await settable(s.owner.db);
   const consulted = await s.agent("pat", "workspace");
   const asker = await s.agent("sam", "workspace");
   await s.owner.db.update(agents).set({ consultMode: "whitelist" }).where(eq(agents.id, asker));
@@ -103,6 +104,11 @@ test("access › a preview says who would lose the item and what would stop for 
   await s.owner.db.update(agents).set({ access: "private" }).where(eq(agents.id, asker));
   const hidden = await call(router.access.preview, { kind: "agent", id: consulted, access: "private", grants: [] }, { context: s.pat });
   expect(hidden.using).toEqual({ names: [], restricted: 1 });
+  // Only its manager tries a change: Sam may open it, and is refused before anything is written.
+  await expect(call(router.access.preview, { kind: "agent", id: consulted, access: "private", grants: [] }, { context: s.sam })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    data: { key: "access.notManager" },
+  });
 });
 
 test("access › no kind is changed yet", async () => {
@@ -110,6 +116,10 @@ test("access › no kind is changed yet", async () => {
   const id = await s.agent("pat", "private");
   const { version } = await s.read(s.pat, id);
   await expect(call(router.access.set, { kind: "agent", id, version, access: "workspace", grants: [] }, { context: s.pat })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    data: { key: "access.fixed" },
+  });
+  await expect(call(router.access.preview, { kind: "agent", id, access: "workspace", grants: [] }, { context: s.pat })).rejects.toMatchObject({
     code: "BAD_REQUEST",
     data: { key: "access.fixed" },
   });
