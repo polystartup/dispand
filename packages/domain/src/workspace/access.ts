@@ -194,11 +194,10 @@ export async function inReadableRun<T>(
 export async function readableIds(context: RunReader, ids: (string | null | undefined)[]): Promise<Set<string>> {
   const asked = [...new Set(ids.filter((id) => id != null))];
   if (!asked.length) return new Set();
-  const rows = await (asked.length === 1 ? (context.job ? jobId : personId) : context.job ? jobIds : personIds)(context.db, {
-    ...values(context),
-    ids: asked,
-    id: asked[0],
-  });
+  // Never fewer than the ten ids PostgreSQL assumes an array holds: costed for fewer, a custom plan would always look cheaper
+  // than the generic one, and each call would be planned again. A repeated id changes no row.
+  const padded = asked.length < 10 ? [...asked, ...Array<string>(10 - asked.length).fill(asked[0]!)] : asked;
+  const rows = await (context.job ? jobIds : personIds)(context.db, { ...values(context), ids: padded });
   return new Set(rows.map((r) => r.id));
 }
 
@@ -211,17 +210,14 @@ const reader = (db: Db | Tx, job: boolean): RunReader => ({
 });
 const values = ({ ownerId, job }: RunReader) => ({ ownerId, jobId: job?.runId, agentId: job?.agentId });
 // Planned anew on every call, they spent more time planning and building their SQL than running. Each reader's kind is another shape.
-// The ids are joined to the runs by their key (`unnest`): a generic plan of `= any($1)` may scan another index instead. One id has a
-// shape of its own: costed for the ten ids PostgreSQL assumes an array holds, the generic plan would never replace its custom plans.
-const readable = (db: Db | Tx, job: boolean, one: boolean) =>
+// The ids are joined to the runs by their key (`unnest`): a generic plan of `= any($1)` may scan another index instead.
+const readable = (db: Db | Tx, job: boolean) =>
   db
     .select({ id: runs.id })
     .from(runs)
-    .where(and(one ? eq(runs.id, slot("id")) : sql`${runs.id} in (select unnest(${sql.placeholder("ids")}::text[]))`, readableRun(reader(db, job))));
-const personId = prepared("runs.readable_id", (db) => readable(db, false, true));
-const jobId = prepared("runs.readable_id.job", (db) => readable(db, true, true));
-const personIds = prepared("runs.readable_ids", (db) => readable(db, false, false));
-const jobIds = prepared("runs.readable_ids.job", (db) => readable(db, true, false));
+    .where(and(sql`${runs.id} in (select unnest(${sql.placeholder("ids")}::text[]))`, readableRun(reader(db, job))));
+const personIds = prepared("runs.readable_ids", (db) => readable(db, false));
+const jobIds = prepared("runs.readable_ids.job", (db) => readable(db, true));
 const row = (db: Db | Tx, job: boolean) =>
   db
     .select()

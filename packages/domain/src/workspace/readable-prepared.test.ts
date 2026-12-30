@@ -28,17 +28,16 @@ test.skipIf(!onPostgres)("a named access check keeps its plan on a connection, n
       .set({ role })
       .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, mel.ownerId)));
   const managersOnly = (on: boolean) => (tx: Tx) => tx.update(runs).set({ managersOnly: on }).where(eq(runs.id, runId));
-  // One transaction: one connection, which keeps its named statements and their plans.
+  // One transaction: one connection, which keeps its named statements. Whether PostgreSQL picks their generic plan depends on
+  // what the connection ran before: forced here, so each read below runs it.
   await db.transaction(async (tx) => {
+    await tx.execute(sql`set local plan_cache_mode = force_generic_plan`);
     const person = { db: tx, ownerId: mel.ownerId, job: undefined };
     const asJob = { db: tx, ownerId: job.ownerId, job };
     const read = async (ids: string[]) => [await readableIds(person, ids), await readableIds(asJob, ids)];
-    // After five custom plans, PostgreSQL runs one id's statements with their generic plan.
-    for (let i = 0; i < 6; i++) expect(await read([runId])).toEqual([new Set([runId]), new Set([runId])]);
-    expect(await genericPlans(tx, "runs.readable_id")).toBeGreaterThan(0);
-    expect(await genericPlans(tx, "runs.readable_id.job")).toBeGreaterThan(0);
-    // Several ids' statements, with theirs.
-    await tx.execute(sql`set local plan_cache_mode = force_generic_plan`);
+    const plans = async () => [await genericPlans(tx, "runs.readable_ids"), await genericPlans(tx, "runs.readable_ids.job")];
+    const before = await plans();
+    expect(await read([runId])).toEqual([new Set([runId]), new Set([runId])]);
     expect(await read([runId, other])).toEqual([new Set([runId, other]), new Set([runId, other])]);
     // Read-only now, and the run only managers read: the same statements, on the same connection, say no at once.
     await member("reader")(tx);
@@ -50,7 +49,7 @@ test.skipIf(!onPostgres)("a named access check keeps its plan on a connection, n
     await managersOnly(false)(tx);
     expect(await read([runId])).toEqual([new Set([runId]), new Set([runId])]);
     expect(await read([runId, other])).toEqual([new Set([runId, other]), new Set([runId, other])]);
-    expect(await genericPlans(tx, "runs.readable_ids")).toBe(3);
-    expect(await genericPlans(tx, "runs.readable_ids.job")).toBe(3);
+    // Each of those ran the generic plan.
+    expect(await plans()).toEqual([before[0]! + 6, before[1]! + 6]);
   });
 });
