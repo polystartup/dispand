@@ -30,6 +30,7 @@ type AgentRead = Awaited<ReturnType<typeof fake.spending.agent>>;
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  vi.useRealTimers();
 });
 
 /** The reader's own time zone: a budget counted in it says no zone. */
@@ -1080,6 +1081,8 @@ test("Subscription usage › a member reads their own row and everyone else's as
 });
 
 test("Subscription usage › starts on this month, reads again for another range and keeps the old figures until then", async () => {
+  // Mid-month, so "This month" and "Last 30 days" ask for different ranges (on the 30th they match).
+  vi.useFakeTimers({ now: new Date("2026-12-15T12:00:00Z"), toFake: ["Date"] });
   const user = userEvent.setup();
   fake.spending.shares.mockResolvedValueOnce(sharesOf({ total: part(10, 1) }));
   open(spendingOf({ timeZone: "UTC" }));
