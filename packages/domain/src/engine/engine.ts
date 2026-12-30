@@ -99,8 +99,8 @@ import type { SecretBox } from "../secrets.ts";
 import { JOB_STEP, jobDef, NOTES_PROPOSE_NAME } from "./job-def.ts";
 import { MAX_CONTEXT, MAX_CONTEXT_BYTES, takesContext } from "../jobs/context.ts";
 import { caseOf, currentCaseRun, type KeptInput, startOf } from "./kept-input.ts";
-import { inheritMark, markManagersOnly } from "./managers-mark.ts";
-import { limitJobsOf, limitStart } from "../access/limit-writes.ts";
+import { inheritFromRow, inheritMark, markManagersOnly } from "./managers-mark.ts";
+import { inheritLimits, limitJobsOf, limitStart } from "../access/limit-writes.ts";
 import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
 import { markSteered } from "./steering.ts";
 import { closeStemJob } from "../plugins/resolve.ts";
@@ -263,6 +263,16 @@ async function conversationOf(
  * Who made a Job, for its `job.created` row: the person who started it, from a page or as a trial too, the asking Job of a
  * consult, else its agent, fired unattended.
  */
+/**
+ * What a Job a consult or a change starts carries from its start: its starter's mark and limits (`inheritMark`), and, given a
+ * change's row, the mark and limits of each Job whose values it held then, whoever made the change (`inheritFromRow`).
+ */
+async function inheritAtStart(tx: Tx, runId: string, { startedBy, cause, rowNow }: JobInput): Promise<void> {
+  if (startedBy && (cause.kind === "consult" || cause.kind === "event"))
+    await inheritMark(tx, runId, startedBy, cause.kind === "consult" ? { questionId: cause.questionId } : { eventId: cause.eventId });
+  if (cause.kind === "event" && !rowNow) await inheritFromRow(tx, runId, cause.eventId);
+}
+
 function creatorOf(ownerId: string | null, agentId: string, cause: JobCause, firing: RunTrigger): AuditActor {
   if (cause.kind === "consult") return { type: "job", runId: cause.jobId };
   if ((startedByHand(cause) || cause.kind === "page" || ("trial" in firing && firing.trial)) && ownerId) return { type: "user", userId: ownerId };
@@ -355,6 +365,8 @@ export type JobInput = {
   chatSelection?: ChatSelection;
   /** The run that started it, by a consult or a write: the Job is a managers' record if that one is (`inheritMark`). */
   startedBy?: string;
+  /** Given the row as it is now (a Take next pick), not as it was at its change: its picker carries what that holds. */
+  rowNow?: true;
 };
 
 /**
@@ -758,7 +770,7 @@ export class Engine {
   async startCases(
     agentId: string,
     ownerId: string,
-    choose: (tx: Tx) => Promise<{ caseId: string; triggerId: string; input: KeptInput; marked?: boolean }[]>,
+    choose: (tx: Tx) => Promise<{ caseId: string; triggerId: string; input: KeptInput; marked?: boolean; sourceRunId?: string }[]>,
   ): Promise<string[]> {
     const ids = await this.db.transaction(async (tx) => {
       // Two presses at once: the second finds the first's Jobs.
@@ -766,10 +778,12 @@ export class Engine {
       if (!agent) throw new EngineError("NOT_FOUND", message("agent.notFound"));
       if (await currentCaseRun(tx, agentId)) throw new EngineError("INVALID", message("cases.going"));
       const made: string[] = [];
-      for (const { caseId, triggerId, input, marked } of await choose(tx)) {
+      for (const { caseId, triggerId, input, marked, sourceRunId } of await choose(tx)) {
         const id = await this.createFromInput(tx, triggerId, ownerId, input, { trial: true, caseId });
         // A managers' record's case replays as one: what marked it (a managers-only Job's value in the row a list took) isn't all read again from its change.
         if (marked && input.kind === "event") await markManagersOnly(tx, id, { eventId: input.eventId });
+        // What its source Job used, as its input may hold it.
+        if (sourceRunId) await inheritLimits(tx, id, sourceRunId);
         // Their order: a transaction's `now()` is one time for them all.
         await tx
           .update(runs)
@@ -813,6 +827,7 @@ export class Engine {
       .where(eq(events.id, eventId));
     if (!event || event.tableId === JOB) return;
     if (event.actor.type !== "user") await inheritMark(tx, runId, event.actor.runId, { eventId });
+    await inheritFromRow(tx, runId, eventId);
     const [agent] = await tx
       .select({ dataTables: tableScope, table: tableMark })
       .from(agents)
@@ -1039,8 +1054,7 @@ export class Engine {
       }),
     );
     await limitStart(tx, runId, agentId, trigger ? trigger.id : null);
-    if (input.startedBy && (cause.kind === "consult" || cause.kind === "event"))
-      await inheritMark(tx, runId, input.startedBy, cause.kind === "consult" ? { questionId: cause.questionId } : { eventId: cause.eventId });
+    await inheritAtStart(tx, runId, input);
     // A connector conversation has no step: no session ever starts for it.
     if (firing.type !== "connector")
       await tx.insert(stepRuns).values(

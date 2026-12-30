@@ -326,6 +326,27 @@ test.skipIf(!onPostgres)(
   },
 );
 
+test("agent access › what a Job used goes with what it gives: to the Job it consults, to a Job that names it", async () => {
+  const s = await setup();
+  // On Stem's side of `configure`, which an older runner's session doesn't cross.
+  await s.db
+    .update(agents)
+    .set({ bundles: ["configure"] })
+    .where(eq(agents.id, s.made.id));
+  const stem = await stemOf(s.pat, s.harnessId);
+  const limits = async (runId: string) =>
+    (await s.db.select().from(runLimits).where(eq(runLimits.runId, runId))).map((l) => `${l.itemType}:${l.itemId}`).sort();
+  const asker = await s.start(s.pat, stem.triggerId);
+  await s.db.insert(runLimits).values({ runId: asker, itemType: "agent", itemId: "agent_gone" });
+  // The Job it consults is started with what it used, as its question may hold it.
+  const asked = await s.consult(asker, s.made.id);
+  expect(await limits(asked.consultRunId!)).toContain("agent:agent_gone");
+  // A call that names a run, as jobs_get reads it, keeps what that run and its conversation used.
+  const reader = await s.start(s.pat, stem.triggerId);
+  await limitUsed(s.db, { runId: reader, ownerId: "pat", workspaceId: s.owner.workspaceId }, { input: [asker], answer: [] });
+  expect(await limits(reader)).toEqual(["agent:agent_gone"]);
+});
+
 test("agent access › a private agent's Jobs keep it and its trigger as they start, and every one of its Jobs keeps it as it is deleted", async () => {
   const s = await setup();
   const chatTrigger = await s.chat(s.pat, s.made.id);
