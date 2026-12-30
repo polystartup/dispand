@@ -83,7 +83,9 @@
   `queue_merge` (`git/merge.ts`), served on the same tool, merges any open pull request in a repository the tool's account
   may merge in, whoever opened it, forks included: GitHub's rules on the branch (required reviews and checks, code owners) are
   what keeps a person in the loop where a team wants one, and Dispand never merges past them. It asks by default and may be
-  set to run without asking, like any action; Dispand doesn't check that a review happened. Every rule below holds at the call
+  set to run without asking, like any action; Dispand doesn't check that a review happened. A Run or a run-when rule stored
+  for it while it asked before every call comes back as asking (migration `0380`, archive format 4): only a choice made since
+  lets it run. Every rule below holds at the call
   itself (`queueMerge`), approved or not, so none depends on an approval. A Job without an agent (a workflow's Tool step) or a
   poll can't call it. The call names the head and the base; Dispand reads the
   pull request with GitHub's GraphQL API, checks it is open and not a draft, at that head and into that base, mergeable,
@@ -93,7 +95,9 @@
   merges nothing. Without the clean status, a token whose account may bypass the branch's rules would merge past them.
   GitHub's writes can't pin the base. A pull request retargeted in the seconds between the read and the write is not
   prevented, only caught: the base in GitHub's answer is compared with the called one, and a mismatch is told to the
-  agent as a failure to report to a person, never as the merge it asked for. A pull request whose base has more open pull
+  agent as a failure to report to a person, never as the merge it asked for, and its `tool.call` Audit row says so (`outcome`:
+  `retargeted`). Its author can retarget it, a fork's included: then the commit reviewed lands under the other branch's rules, which GitHub
+  applies to that merge as to any. A pull request whose base has more open pull
   requests of the same branch name than one read shows counts as stacked and isn't merged. A pull request's text is anyone's,
   so its card shows who opened it and whether it comes from a fork. Its card reads GitHub with the call's own
   shared sign-in only, never a person's private account. A lost answer settles only on GitHub showing it merged or queued

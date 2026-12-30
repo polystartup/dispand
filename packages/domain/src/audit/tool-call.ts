@@ -7,7 +7,7 @@ import { type AuditEntry, recordAudit, recordAuditAfter } from "./record.ts";
  * A Job's call of one of its agent's tools (`tool.call`), written after the call by its two
  * callers, the cloud session's and the runner session's: the tool and the action named, how it
  * ended, whether a person was asked about that very call, and how Dispand answered its server's
- * confirmation request if it sent one; `limited`: a limit let it run, and `refusedBy` the place of the one that refused it. Never
+ * confirmation request if it sent one, and a merge GitHub took into another base (`outcome`: `retargeted`); `limited`: a limit let it run, and `refusedBy` the place of the one that refused it. Never
  * the arguments, what a limit says, the result or the server's words.
  */
 export function recordToolCall(
@@ -16,7 +16,8 @@ export function recordToolCall(
   tool: { id: string; name: string; workspaceId: string },
   action: string,
   outcome:
-    | (Pick<ToolCalled, "ok" | "confirmation"> & ({ ok: true; result: Pick<ToolResult, "isError"> } | { ok: false }) & { asked: boolean; limited?: boolean })
+    | (Pick<ToolCalled, "ok" | "confirmation"> &
+        ({ ok: true; result: Pick<ToolResult, "isError" | "retargeted"> } | { ok: false }) & { asked: boolean; limited?: boolean })
     | "not-approved"
     | { refusedBy: number },
 ): Promise<void> {
@@ -40,6 +41,8 @@ export function recordToolCall(
       ...(reason ? { reason } : {}),
       ...(called ? { personAsked: called.asked ? ("yes" as const) : ("no" as const) } : {}),
       ...(called?.confirmation ? { confirmation: called.confirmation } : {}),
+      // A merge that landed in another base than the one called: said to the agent, and kept here.
+      ...(called?.ok && called.result.retargeted ? { outcome: "retargeted" } : {}),
       ...(called?.limited ? { limit: "allowed" as const } : {}),
       ...(outcome !== "not-approved" && "refusedBy" in outcome ? { limit: "refused" as const, rule: outcome.refusedBy } : {}),
     },

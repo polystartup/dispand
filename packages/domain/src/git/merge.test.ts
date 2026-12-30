@@ -290,7 +290,7 @@ test("a lost answer to queue_merge is settled only by GitHub showing it queued a
   // Retargeted between the read and the write: said, never reported as the approved merge.
   const r = await setup();
   r.api.pr.wentTo = "release";
-  expect(await r.merge(ARGS)).toMatchObject({ result: { isError: true, text: expect.stringContaining("into release, not main") } });
+  expect(await r.merge(ARGS)).toMatchObject({ result: { isError: true, retargeted: true, text: expect.stringContaining("into release, not main") } });
 
   const t = await setup();
   // Lost and not shown: whether it went is unknown, and nothing is sent again.
