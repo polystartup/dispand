@@ -5,7 +5,10 @@ import { events, runs } from "../db/schema.ts";
 // mark and the chains a Take next pick checks.
 
 /** Where a change (as `x`) stands in its row's history: by version, a deletion (which has none) after every write, then time, then id. */
-const place = (x: string) => sql.raw(`(${x}.operation = 'deleted', coalesce(${x}.row_version, 0), ${x}.created_at, ${x}.id)`);
+const place = (x: string) => {
+  const t = sql.identifier(x);
+  return sql`(${t}.operation = 'deleted', coalesce(${t}.row_version, 0), ${t}.created_at, ${t}.id)`;
+};
 
 /** Of a change `d`, whether a value of it is still there: a field of it no later change wrote, up to `upTo` (a change as `e`) when given. */
 const survives = (upTo?: string) => sql`exists (select 1 from jsonb_array_elements_text(d.changed_field_ids) f(id)
