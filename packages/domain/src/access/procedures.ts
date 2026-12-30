@@ -280,16 +280,17 @@ async function refuseMismatch(context: Context, tx: Tx, item: Item) {
 }
 
 /**
- * Holds a runner and its harnesses, whichever of them a save names, before the save locks or writes either: always the runner
- * first, so two saves of a pair go one after the other (`refuseMismatch` reads them as the other left them).
+ * Holds the runners a save touches, each named or under a harness it names, in id order, then the named runners' harnesses: before
+ * the save locks or writes any item, so every save and preview takes them in one order and two of them go one after the other
+ * (`refuseMismatch` reads each as the other left it). A harness's edit holds its runners first too (`harnesses.update`).
  */
-async function lockServing(tx: Tx, item: Item) {
-  if (item.kind !== "runner" && item.kind !== "harness") return;
-  const [of] =
-    item.kind === "runner" ? [{ runnerId: item.id }] : await tx.select({ runnerId: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, item.id));
-  if (!of?.runnerId) return;
-  await tx.select({ id: runners.id }).from(runners).where(eq(runners.id, of.runnerId)).for("update");
-  if (item.kind === "runner") await tx.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.runnerId, item.id)).for("update");
+async function lockServing(tx: Tx, items: Item[]) {
+  const named = items.filter((i) => i.kind === "runner").map((i) => i.id);
+  const keyed = items.filter((i) => i.kind === "harness").map((i) => i.id);
+  const under = keyed.length ? await tx.select({ runnerId: harnesses.runnerId }).from(harnesses).where(inArray(harnesses.id, keyed)) : [];
+  const ids = [...new Set([...named, ...under.flatMap((h) => (h.runnerId ? [h.runnerId] : []))])].sort();
+  if (ids.length) await tx.select({ id: runners.id }).from(runners).where(inArray(runners.id, ids)).orderBy(asc(runners.id)).for("update");
+  if (named.length) await tx.select({ id: harnesses.id }).from(harnesses).where(inArray(harnesses.runnerId, named)).orderBy(asc(harnesses.id)).for("update");
 }
 
 /** Who registered a runner or harness, while they work in the workspace; else nobody. */
@@ -521,7 +522,10 @@ async function checksOf(context: Context, tx: Tx, changes: ChangeInput[], takenO
   }
   // Tried in the order `set` locks them, whatever the request's: a preview never holds one row a save waits on while waiting on another.
   const locking = read.toSorted((a, b) => `${a.item.kind}:${a.item.id}`.localeCompare(`${b.item.kind}:${b.item.id}`));
-  for (const { item } of locking) await lockServing(tx, item);
+  await lockServing(
+    tx,
+    locking.map(({ item }) => item),
+  );
   for (const { item, change } of locking) await apply(tx, workspaceId, item, change.access, change.grants);
   for (const { item } of locking) await refuseMismatch(context, tx, item);
   const checks = [];
@@ -634,11 +638,15 @@ const set = memberProcedure
         }
         // Before any row lock, as every change of what an agent may consult takes it (`lockConsults`).
         if (saves.some((save) => save.kind === "agent")) await lockConsults(tx, workspaceId);
+        // What serves work first, in one order (`lockServing`), then each item in the saves' order, as a preview takes them.
+        await lockServing(
+          tx,
+          saves.map((save) => ({ kind: save.kind as CheckedKind, id: save.id })),
+        );
         for (const save of saves) {
           const { table } = KINDS[save.kind as CheckedKind];
           // A workflow's schedule before it, in the order its own changes lock them (`lockSchedule`): its schedule moves below.
           if (save.kind === "workflow") await tx.select({ id: schedules.workflowId }).from(schedules).where(eq(schedules.workflowId, save.id)).for("update");
-          await lockServing(tx, { kind: save.kind as CheckedKind, id: save.id });
           await tx.select({ id: table.id }).from(table).where(eq(table.id, save.id)).for("update");
           const { item, row } = await opened(context, tx, save);
           // Locked, as it is now: a trigger made a conversation's meanwhile takes none.

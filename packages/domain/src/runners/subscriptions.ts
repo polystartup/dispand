@@ -10,6 +10,7 @@ import type { Out } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { allowed, memberProcedure, notJob } from "../rpc/context.ts";
+import { runnersSeen } from "./seen.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { liveEnrollments } from "./enrollments.ts";
@@ -243,7 +244,7 @@ const startEnrollment = memberProcedure
     const [runner] = await context.db
       .select({ id: runners.id })
       .from(runners)
-      .where(and(eq(runners.id, input.runnerId), eq(runners.workspaceId, workspaceId), isNull(runners.revokedAt)));
+      .where(and(eq(runners.id, input.runnerId), eq(runners.workspaceId, workspaceId), isNull(runners.revokedAt), await runnersSeen(context)));
     if (!runner) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
     const challenge = randomBytes(32).toString("base64url");
     const expiresAt = new Date(Date.now() + CHALLENGE_TTL_MS);
@@ -274,17 +275,28 @@ const startEnrollment = memberProcedure
  */
 const subscriptions = memberProcedure.handler(async ({ context }) => {
   const managing = !context.jobPlace && (await allowed(context, "runners"));
-  return (await liveEnrollments(context.db, context.access)).map((e) => {
-    const mine = e.userId === context.actorId;
-    return {
-      id: e.id,
-      runnerId: e.runnerId,
-      harness: e.harness,
-      mine,
-      createdAt: e.createdAt,
-      ...(mine || managing ? { signInNeeded: e.signInNeeded, connectAgain: e.connectAgain } : {}),
-    };
-  });
+  // Only on runners the caller sees (`runners.list`): another person's Private one isn't named.
+  const seen = new Set(
+    (
+      await context.db
+        .select({ id: runners.id })
+        .from(runners)
+        .where(and(eq(runners.workspaceId, context.access.workspaceId), await runnersSeen(context)))
+    ).map((r) => r.id),
+  );
+  return (await liveEnrollments(context.db, context.access))
+    .filter((e) => seen.has(e.runnerId))
+    .map((e) => {
+      const mine = e.userId === context.actorId;
+      return {
+        id: e.id,
+        runnerId: e.runnerId,
+        harness: e.harness,
+        mine,
+        createdAt: e.createdAt,
+        ...(mine || managing ? { signInNeeded: e.signInNeeded, connectAgain: e.connectAgain } : {}),
+      };
+    });
 });
 
 /** Ends the caller's own enrollment. Someone else's is NOT_FOUND, a manager's call included. */

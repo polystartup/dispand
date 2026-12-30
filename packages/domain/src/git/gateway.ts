@@ -106,7 +106,8 @@ export async function handleGitGateway(request: Request, app: PlatformApp & { gi
     inJobTrace(job, () =>
       inSpan(traces, push ? "git.push" : "git.fetch", { "dispand.job.id": job.runId, "dispand.git.endpoint": endpoint }, errorKind, async (span) => {
         // What a fetch sends goes to the runner that asks, a Job's or its check's: only one whose owner holds the run (`answerHeld`).
-        if (!push && !(await answerHeld(app.db, job))) {
+        // A push's discovery too, which lists the host's branches and commits; the push itself sends only what the runner made.
+        if ((!push || endpoint === "info/refs") && !(await answerHeld(app.db, job))) {
           span.setAttribute("dispand.result", "refused");
           count("refused");
           return refuse(endpoint, 403, NOT_HELD, service);

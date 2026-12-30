@@ -35,6 +35,7 @@ export const FILE_NOT_FOUND = "Not found";
 const OLD_RUNNER = "This agent's runner is too old to receive files: ask its owner to update it.";
 const NO_SESSION = "This Job has no session on a runner to receive the file.";
 const UNREACHED = "The runner couldn't be reached: try again in a moment.";
+const NOT_HELD = "This file can't go to the runner this Job runs on: its owner can't open what this Job holds. Run the agent on another runner or model.";
 
 /** Of these ids, the attachments of the Job's workspace it may read now (`rights`, read by the caller). */
 export async function readableFiles(db: Db, job: Pick<JobIdentity, "runId" | "workspaceId">, rights: Rights, ids: string[]) {
@@ -163,6 +164,8 @@ async function fetchToRunner(
   const session = await runnerSession(app.db, runId);
   if (!session?.sessionId || !session.runnerId) return { error: NO_SESSION, result: "no-session" };
   if ((session.protocol ?? 0) < FILES_FETCH_PROTOCOL) return { error: OLD_RUNNER, result: "old-runner" };
+  // Before the frame, which names the file: not to a runner whose owner may not open what the run holds now.
+  if (!(await holdsRun(app.db, runId, session.runnerId))) return { error: NOT_HELD, result: "not-held" };
   const path = attachmentPath(file.id, file.name);
   try {
     const reply = await app.hub.fetchFiles(session.runnerId, {

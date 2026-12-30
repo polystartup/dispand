@@ -470,6 +470,17 @@ test("a fetch goes to no runner that can't hold the run: with the Job's token or
   await s.context.db.update(runners).set({ ownerId: "pat" }).where(eq(runners.id, s.runnerId));
   const seen = s.upstream.seen.length;
   for (const token of [undefined, check]) expect((await s.clone("acme/api", token)).out).toContain("This runner can't be sent this repository");
+  // Nor a push's discovery, which lists the host's branches and commits.
+  const pushed = await gitAsync(
+    join(s.work, "src"),
+    "-c",
+    `http.extraHeader=Authorization: Bearer ${s.token}`,
+    "push",
+    `${s.url}/git/job/github.com/acme/api.git`,
+    "HEAD:refs/heads/dispand/hello",
+  );
+  // Refused as git prints it: the discovery's `ERR` line (`refuse`).
+  expect(pushed).toMatchObject({ ok: false, out: expect.stringContaining("remote error: This runner can't be sent this repository") as string });
   // The host was never asked.
   expect(s.upstream.seen).toHaveLength(seen);
   await s.context.db.update(runners).set({ ownerId: s.context.ownerId }).where(eq(runners.id, s.runnerId));

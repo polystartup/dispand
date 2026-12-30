@@ -1,8 +1,8 @@
-import { accessible, type Caller as CheckCaller } from "../access/check.ts";
+import type { Caller as CheckCaller } from "../access/check.ts";
 import { ORPCError } from "@orpc/server";
 import { canonicalHash } from "../platform/approvals.ts";
 import { MAX_CLI_RULE_LENGTH, McpAction } from "@dispand/runner-protocol";
-import { and, asc, eq, exists, inArray, isNull, not, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, not, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ModelRule } from "../models/match.ts";
 import { boundTools, missingOn, previewRule as preview } from "../models/resolve.ts";
@@ -32,7 +32,7 @@ import { MEMORY_TARGETS } from "../memory/model.ts";
 import { BUNDLES, MAX_AGENT_TABLES, type TableScope } from "../platform/bundles.ts";
 import { type AgentRow, agentsWithTables } from "../platform/rights.ts";
 import { widensWhenAbsent } from "../platform/strict-input.ts";
-import { EFFORTS, type Effort } from "../harnesses/model.ts";
+import { EFFORTS } from "../harnesses/model.ts";
 import { ModelName } from "../harnesses/procedures.ts";
 import { newId } from "../ids.ts";
 import { type Admitted, holds, type InitialContext, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
@@ -73,6 +73,7 @@ import type { Caller as Reader } from "../access/check.ts";
 import { openAccount } from "../tools/access.ts";
 import { RESTRICTED_ITEM } from "../audit/list.ts";
 import { copyAgent } from "./copy.ts";
+import { requireHarness, requireRuleHarnesses } from "./harness-check.ts";
 import { unlinkAgent, withAdditional } from "./template.ts";
 
 type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
@@ -309,88 +310,9 @@ async function guard(db: Db, workspaceId: string, agentId: string, change: Param
   if (refused) throw new ORPCError("FORBIDDEN", message(refused.key, refused.values));
 }
 
-/**
- * The harness, with the runner it runs on (none for a cloud harness), while `viewer` may have work run on it (`accessible`);
- * `shared`: only one that serves everyone's work, a Private one being its owner's alone (`runners/serves.ts`).
- */
-async function requireHarness(
-  db: Db,
-  workspaceId: string,
-  harnessId: string,
-  viewer: CheckCaller,
-  { effort, shared = false }: { effort?: Effort | null; shared?: boolean } = {},
-) {
-  const [row] = await db
-    .select({ kind: harnesses.kind, runnerId: harnesses.runnerId })
-    .from(harnesses)
-    .where(
-      and(
-        eq(harnesses.id, harnessId),
-        eq(harnesses.workspaceId, workspaceId),
-        accessible("harness", viewer, "view"),
-        // A CLI harness, only on a runner the viewer may have work run on.
-        or(
-          isNull(harnesses.runnerId),
-          exists(
-            db
-              .select({ one: sql`1` })
-              .from(runners)
-              .where(and(eq(runners.id, harnesses.runnerId), accessible("runner", viewer, "view"))),
-          ),
-        ),
-        shared
-          ? and(
-              eq(harnesses.access, "workspace"),
-              or(
-                isNull(harnesses.runnerId),
-                exists(
-                  db
-                    .select({ one: sql`1` })
-                    .from(runners)
-                    .where(and(eq(runners.id, harnesses.runnerId), eq(runners.access, "workspace"))),
-                ),
-              ),
-            )
-          : undefined,
-      ),
-    );
-  if (!row) throw new ORPCError("NOT_FOUND", message("agent.harnessNotFound"));
-  if (effort && row.kind === "openai-compatible") throw new ORPCError("BAD_REQUEST", message("agent.effortUnavailable"));
-  return row;
-}
-
+/** Who asks, as the shared access check reads them. */
 type Caller = Pick<InitialContext, "db" | "job" | "approvedBy"> & Pick<Admitted, "access" | "actorId">;
 
-/**
- * Refuses a rule that names a harness of the workspace `viewer` may not have work run on: a Private one is its owner's to name.
- * One since deleted stays named, as a rename keeps the tag.
- */
-async function requireRuleHarnesses(db: Db, workspaceId: string, rule: ModelRule | null | undefined, viewer: CheckCaller, shared = false) {
-  if (!rule?.harness.length) return;
-  // `shared` (Stem): only ones that serve everyone's work, on a runner that does.
-  const open = shared
-    ? sql`(${harnesses.access} = 'workspace' and (${harnesses.runnerId} is null or exists (select 1 from ${runners} where ${runners.id} = ${harnesses.runnerId} and ${runners.access} = 'workspace')))`
-    : and(
-        accessible("harness", viewer, "view"),
-        or(
-          isNull(harnesses.runnerId),
-          exists(
-            db
-              .select({ one: sql`1` })
-              .from(runners)
-              .where(and(eq(runners.id, harnesses.runnerId), accessible("runner", viewer, "view"))),
-          ),
-        ),
-      );
-  const [closed] = await db
-    .select({ id: harnesses.id })
-    .from(harnesses)
-    .where(and(inArray(harnesses.id, rule.harness), eq(harnesses.workspaceId, workspaceId), sql`(${open}) is not true`))
-    .limit(1);
-  if (closed) throw new ORPCError("NOT_FOUND", message("agent.harnessNotFound"));
-}
-
-/** Who asks, as the shared access check reads them. */
 const checkCaller = (context: Caller): CheckCaller => ({ db: context.db, ownerId: context.actorId, job: context.job, approvedBy: context.approvedBy });
 
 /** The workspace's agent `id`, if the caller may open it (`openAgent`), as a condition on its row. */
@@ -1307,12 +1229,19 @@ const assistant = memberProcedure.handler(({ context }) => findAssistant(context
  */
 async function firstHarness(db: Db, hub: Pick<InitialContext["hub"], "isOnline">, workspaceId: string): Promise<string> {
   const rows = await db
-    .select({ id: harnesses.id, type: harnesses.type, runnerId: harnesses.runnerId, revokedAt: runners.revokedAt })
+    .select({ id: harnesses.id, type: harnesses.type, runnerId: harnesses.runnerId })
     .from(harnesses)
     .leftJoin(runners, eq(runners.id, harnesses.runnerId))
-    .where(and(eq(harnesses.workspaceId, workspaceId), eq(harnesses.access, "workspace"), or(isNull(runners.id), eq(runners.access, "workspace"))))
+    .where(
+      and(
+        eq(harnesses.workspaceId, workspaceId),
+        eq(harnesses.access, "workspace"),
+        // Not on a runner unpaired since: Stem would be made on a harness nothing runs.
+        or(isNull(runners.id), and(eq(runners.access, "workspace"), isNull(runners.revokedAt))),
+      ),
+    )
     .orderBy(asc(harnesses.createdAt), asc(harnesses.id));
-  const connected = (r: (typeof rows)[number]) => !!r.runnerId && r.revokedAt === null && hub.isOnline(r.runnerId);
+  const connected = (r: (typeof rows)[number]) => !!r.runnerId && hub.isOnline(r.runnerId);
   const pick = rows.find((r) => r.type === "cloud") ?? rows.find(connected) ?? rows[0];
   if (!pick) throw new ORPCError("NOT_FOUND", message("agent.harnessNotFound"));
   return pick.id;

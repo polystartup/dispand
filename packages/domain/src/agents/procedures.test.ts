@@ -2,7 +2,7 @@ import { permissionsOf } from "./test-support.ts";
 import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
-import { agents as agentsTable, agentTools, tables as tablesTable, tools, user, organizations, workspaces } from "../db/schema.ts";
+import { agents as agentsTable, agentTools, runners as runnersTable, tables as tablesTable, tools, user, organizations, workspaces } from "../db/schema.ts";
 import { PLATFORM_TOOLS } from "../platform/tools.ts";
 import { refreshActions } from "../tools/store.ts";
 import { router } from "../rpc/router.ts";
@@ -159,6 +159,14 @@ test("cannot reference another workspace's harness", async () => {
   });
   const agent = await call(router.agents.create, { name: "A", harnessId: harness.id, systemPrompt: "" }, { context });
   await expect(call(router.agents.update, { id: agent.id, name: "A", harnessId: "harness_other", systemPrompt: "" }, { context })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+});
+
+test("a harness on a runner unpaired since is no agent's", async () => {
+  const { context, harness } = await setup();
+  await context.db.update(runnersTable).set({ revokedAt: new Date() }).where(eq(runnersTable.id, harness.runnerId));
+  await expect(call(router.agents.create, { name: "A", harnessId: harness.id, systemPrompt: "" }, { context })).rejects.toMatchObject({
     code: "NOT_FOUND",
   });
 });

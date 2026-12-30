@@ -15,6 +15,7 @@ import {
   runs,
   stepRuns,
   tables,
+  runners,
   takeRows,
   triggers,
   workspaces,
@@ -30,6 +31,7 @@ import { tableScope } from "../platform/rights.ts";
 import { type Candidate as Matched, type HarnessFacts, mayMatch, ModelRule } from "../models/match.ts";
 import { availableNow, ruleCandidates } from "../models/resolve.ts";
 import { placementFor, type RunFacts } from "../runners/grants.ts";
+import { holdsRun, servedFor, serves } from "../runners/serves.ts";
 import { spentBudgets, triggerHold } from "../spending/trigger-hold.ts";
 import { meter, spanEvent } from "../telemetry/index.ts";
 import { recordAudit } from "../audit/record.ts";
@@ -559,6 +561,19 @@ async function placeByRule(
   return { chosen: all.find((c) => !c.blocked), all };
 }
 
+/** Whether a fixed list's next Job would be served on `harness` and held by its runner, read as it will be once made. */
+async function servesList(
+  tx: Tx,
+  harness: { access: string; ownerId: string | null; workspaceId: string; runnerId: string | null; runner: { access: string; ownerId: string | null } | null },
+  trigger: TriggerRow,
+): Promise<boolean> {
+  const facts = ruleRun(trigger, harness.workspaceId);
+  const { runner } = harness;
+  const person = harness.access === "workspace" && (!runner || runner.access === "workspace") ? null : await servedFor(tx, facts);
+  if (!serves(harness, person) || (runner && !serves(runner, person))) return false;
+  return !harness.runnerId || holdsRun(tx, facts, harness.runnerId);
+}
+
 /** Why a rule list's rows wait when its rule chooses no connection now, in a list's words. */
 function ruleWaits(all: Connection[], queued: boolean): TakeOutcome {
   // A place freeing on a busy one takes it: waiting for a place says it.
@@ -590,8 +605,18 @@ export async function takeOn(
 ): Promise<string[]> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:take:${harnessId}`}))`);
   const [harness] = await tx
-    .select({ id: harnesses.id, kind: harnesses.kind, runnerId: harnesses.runnerId, maxWorking: harnesses.maxWorking, workspaceId: harnesses.workspaceId })
+    .select({
+      id: harnesses.id,
+      kind: harnesses.kind,
+      runnerId: harnesses.runnerId,
+      maxWorking: harnesses.maxWorking,
+      workspaceId: harnesses.workspaceId,
+      access: harnesses.access,
+      ownerId: harnesses.ownerId,
+      runner: { access: runners.access, ownerId: runners.ownerId },
+    })
     .from(harnesses)
+    .leftJoin(runners, eq(runners.id, harnesses.runnerId))
     .where(eq(harnesses.id, harnessId));
   if (!harness) return [];
   const all = await tx
@@ -662,6 +687,12 @@ export async function takeOn(
     // No free place: nothing is read of any list (each read ranks its rows); a list that has none waiting says nothing of it.
     if (free <= 0) {
       decided.set(trigger.id, { outcome: away ? "refused" : use.queued > 0 ? "queued" : "full" });
+      continue;
+    }
+    // Asked before any row is claimed, as a rule list's match asks (`ruleCandidates`): a Job this harness or its runner
+    // won't serve or hold (`runners/serves.ts`) would only fail at its start.
+    if (!(await servesList(tx, harness, trigger))) {
+      decided.set(trigger.id, { outcome: "refused" });
       continue;
     }
     const billing = await billingOf(tx, trigger, harness, harness.workspaceId);

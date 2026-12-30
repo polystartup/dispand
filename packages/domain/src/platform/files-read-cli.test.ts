@@ -7,7 +7,7 @@ import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
 import { handleRunnerAttachment } from "../runners/attachments.ts";
 import { RunnerRequestFailed } from "../runners/hub.ts";
-import { asCli, liveSession, ownerContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
+import { asCli, liveSession, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { cellText, docx, ole, wordP, xlsx, zipOf } from "../cloud/test-office.ts";
 import { callPlatformTool } from "./call.ts";
 
@@ -115,6 +115,21 @@ test("a runner too old for files.fetch, one that says why not, or one offline: t
     error: "This agent's runner is too old to receive files: ask its owner to update it.",
   });
   expect(s.fetched).toHaveBeenCalledTimes(2);
+});
+
+test("a runner whose owner can't open the Job isn't told the file's name", async () => {
+  const s = await setup();
+  const job = await s.job("ses_cli");
+  const id = await s.upload(s.table.id, "invoice.txt", "Total: 120");
+  // The agent made private to its owner, the runner registered by a member who can't open it (`holdsRun`).
+  await personContext(s.context, "sam", "member");
+  await s.context.db.update(agents).set({ access: "private" }).where(eq(agents.id, job.agentId));
+  await s.context.db.update(runners).set({ ownerId: "sam" }).where(eq(runners.id, s.runnerId));
+  expect(await callPlatformTool(s.context, job, "files_read", { attachmentId: id })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("its owner can't open"),
+  });
+  expect(s.fetched).not.toHaveBeenCalled();
 });
 
 test("the runner's fetch as a session serves only a file that session's Job may read now", async () => {

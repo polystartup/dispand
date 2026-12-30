@@ -123,14 +123,14 @@ function toolsHandler(app: PlatformApp) {
           const told = (said: string) => (called.uncertain ? `${said}\n\n${uncertainNotice(called.uncertain, called.askedFor)}` : said);
           // Nor given, its error either, to a runner that can't hold the run now (`runners/serves.ts`): the call happened, its
           // Audit row says so, and an uncertain one is still told how to settle it.
-          const held = await answerHeld(app.db, job);
-          if (!called.ok) return text(told(held ? storedSentence(called.error) : ANSWER_NOT_HELD), true);
+          if (!called.ok) return text(told((await answerHeld(app.db, job)) ? storedSentence(called.error) : ANSWER_NOT_HELD), true);
           // Files in the result are kept for the Job: the session gets their attachment ids, not their bytes.
           const result = await keepJobFiles(app.db, app.files, job, called.result).catch((err: unknown) => {
             logError("tool files not kept", err, { ref: job.runId });
             return null;
           });
-          if (!held) return text(told(ANSWER_NOT_HELD), true);
+          // Read once they are kept, as what they hold is the run's from then on.
+          if (!(await answerHeld(app.db, job))) return text(told(ANSWER_NOT_HELD), true);
           return result ? text(told(result.text), result.isError) : text(told(TOOL_TEXTS.filesNotKept), true);
         };
         // A write its workspace's hold refused, before the tool is called: nothing went out.
