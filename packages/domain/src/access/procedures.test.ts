@@ -249,3 +249,13 @@ test("access › a trigger names its agent", async () => {
   } as never);
   expect(await call(router.access.get, { kind: "trigger", id: "trg_1" }, { context: s.sam })).toMatchObject({ name: "Start", access: "workspace" });
 });
+
+test("access › a runner's or a harness's dialog isn't served yet: it would name who registered it", async () => {
+  const s = await setup();
+  const { runnerId, harnessId } = await harnessIn(s.owner.db, s.owner.workspaceId, "pat", "harness_pat");
+  for (const item of [
+    { kind: "runner", id: runnerId },
+    { kind: "harness", id: harnessId },
+  ] as const)
+    await expect(call(router.access.get, item, { context: s.pat })).rejects.toMatchObject(missing);
+});

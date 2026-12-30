@@ -1,6 +1,6 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agentConsults, agents, pageVersions, triggers, widgets } from "../db/schema.ts";
+import { agentConsults, agents, harnesses, pageVersions, triggers, widgets } from "../db/schema.ts";
 import { holders, type Item } from "./items.ts";
 import type { CheckedKind } from "./kinds.ts";
 
@@ -13,7 +13,7 @@ const latest = sql`${pageVersions.version} = (select max(v.version) from ${pageV
 const pressed = sql`coalesce(${pageVersions.powers}->'startAgents', '[]'::jsonb) || coalesce(${pageVersions.powers}->'switchTriggers'->'triggers', '[]'::jsonb)`;
 const switched = sql`coalesce(${pageVersions.powers}->'switchTriggers'->'agents', '[]'::jsonb)`;
 
-/** What an item of each kind names: a trigger its agent; an agent the agents it consults by name; a page the triggers and agents its powers and forms start or switch. Only kinds the check covers. */
+/** What an item of each kind names: a trigger its agent; an agent the agents it consults by name; a page the triggers and agents its powers and forms start or switch; a CLI harness its runner. Only kinds the check covers. */
 const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = {
   agent: async (db, id) =>
     (
@@ -39,13 +39,19 @@ const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = 
       ...(version?.agents ?? []).map((agentId) => ({ kind: "agent" as const, id: agentId })),
     ];
   },
+  // A CLI harness runs on its runner; a model key on nothing of the workspace's.
+  harness: async (db, id) =>
+    (await db.select({ id: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, id))).flatMap((r) =>
+      r.id ? [{ kind: "runner" as const, id: r.id }] : [],
+    ),
+  runner: async () => [],
 };
 
 /** The pages whose latest version names it (`condition` on its powers). */
 const pagesNaming = async (db: Db | Tx, condition: ReturnType<typeof sql>): Promise<Item[]> =>
   (await db.select({ id: pageVersions.pageId }).from(pageVersions).where(and(latest, condition))).map((r) => ({ kind: "page" as const, id: r.id }));
 
-/** What names an item: the agents that consult an agent by name, its triggers and the pages that switch them; the pages that press or switch a trigger. */
+/** What names an item: the agents that consult an agent by name, its triggers and the pages that switch them; the pages that press or switch a trigger; a runner's harnesses. */
 const USED_BY: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = {
   agent: async (db, id) => [
     ...(
@@ -64,6 +70,10 @@ const USED_BY: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>>
   ],
   // Nothing names a page.
   page: async () => [],
+  // shortcut: an agent doesn't count its harness yet; add it to `USES.agent` when a harness can be Private.
+  harness: async () => [],
+  runner: async (db, id) =>
+    (await db.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.runnerId, id))).map((r) => ({ kind: "harness" as const, id: r.id })),
 };
 
 const key = (i: Item) => `${i.kind}:${i.id}`;

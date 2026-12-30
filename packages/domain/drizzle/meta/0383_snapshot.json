@@ -1,6 +1,6 @@
 {
-  "id": "2434bfc8-453c-490b-82a1-64c3e30fb2ad",
-  "prevId": "13ef18cc-72f2-4ee4-8d02-8bdbdb573b7d",
+  "id": "92d7a5aa-0e17-4b00-ba51-532e8784af44",
+  "prevId": "8fd29e3c-1bad-483a-8717-67001db7c6b3",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -3749,6 +3749,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "access": {
+          "name": "access",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'workspace'"
+        },
         "name": {
           "name": "name",
           "type": "text",
@@ -3892,6 +3899,10 @@
         "harnesses_max_working_range": {
           "name": "harnesses_max_working_range",
           "value": "\"harnesses\".\"max_working\" between 1 and 100"
+        },
+        "harnesses_access_check": {
+          "name": "harnesses_access_check",
+          "value": "\"harnesses\".\"access\" in ('private', 'workspace')"
         },
         "harnesses_type_check": {
           "name": "harnesses_type_check",
@@ -10575,6 +10586,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "access": {
+          "name": "access",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'workspace'"
+        },
         "name": {
           "name": "name",
           "type": "text",
@@ -10710,6 +10728,10 @@
         "runners_live_workspace": {
           "name": "runners_live_workspace",
           "value": "\"runners\".\"workspace_id\" IS NOT NULL OR (\"runners\".\"revoked_at\" IS NOT NULL AND \"runners\".\"token_hash\" IS NULL)"
+        },
+        "runners_access_check": {
+          "name": "runners_access_check",
+          "value": "\"runners\".\"access\" in ('private', 'workspace')"
         }
       },
       "isRLSEnabled": false

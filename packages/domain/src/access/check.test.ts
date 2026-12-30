@@ -1,9 +1,12 @@
 import { and, eq, sql } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { accessGrants, ACCESS_LEVELS, agents, runs, teamMembers, teams, user, workspaceMembers } from "../db/schema.ts";
+import { accessGrants, ACCESS_LEVELS, agents, harnesses, runLimits, runners, runs, teamMembers, teams, user, workspaceMembers } from "../db/schema.ts";
 import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
 import { accessible, type Caller } from "./check.ts";
 import { everyone, restricted } from "./kinds.ts";
+import { itemRow } from "./items.ts";
+import { limitsOpen } from "./limits.ts";
+import { usedBy, usesOf } from "./missing.ts";
 
 // Who has which level on an item: Workspace gives everyone what its kind gives and its owner the rest, Private its owner
 // alone, Custom its owner and its list. Readers stop at View, and a gone owner's open item is the organization owner's.
@@ -148,4 +151,55 @@ test("access check › everyone sees a Workspace agent and a Custom one that lis
   const ids = async (where: typeof everyone) => (await s.db.select({ id: agents.id }).from(agents).where(where("agent"))).map((a) => a.id).sort();
   expect(await ids(everyone)).toEqual([listed, open].sort());
   expect(await ids(restricted)).toEqual([closed, named].sort());
+});
+
+test("access check › a Workspace runner or harness gives everyone view and its owner the rest; a Private one is its owner's alone", async () => {
+  const s = await setup();
+  const { db } = s;
+  const { runnerId, harnessId } = await harnessIn(db, s.workspaceId, "pat", "harness_pat");
+  const levels = async (kind: "runner" | "harness", id: string, ownerId: string) => {
+    const table = kind === "runner" ? runners : harnesses;
+    const has: string[] = [];
+    for (const level of ACCESS_LEVELS)
+      if (
+        (
+          await db
+            .select({ id: table.id })
+            .from(table)
+            .where(and(eq(table.id, id), accessible(kind, { db, ownerId }, level)))
+        ).length
+      )
+        has.push(level);
+    return has;
+  };
+  for (const [kind, id] of [
+    ["runner", runnerId],
+    ["harness", harnessId],
+  ] as const) {
+    expect(await levels(kind, id, "pat")).toEqual(ALL);
+    for (const ownerId of ["sam", "rae", s.ownerId]) expect(await levels(kind, id, ownerId)).toEqual(["view"]);
+  }
+  await db.update(runners).set({ access: "private" }).where(eq(runners.id, runnerId));
+  await db.update(harnesses).set({ access: "private" }).where(eq(harnesses.id, harnessId));
+  for (const [kind, id] of [
+    ["runner", runnerId],
+    ["harness", harnessId],
+  ] as const) {
+    expect(await levels(kind, id, "pat")).toEqual(ALL);
+    for (const ownerId of ["sam", "rae", s.ownerId]) expect(await levels(kind, id, ownerId)).toEqual([]);
+  }
+  // A revoked runner is nobody's to open, its owner's neither.
+  await db.update(runners).set({ revokedAt: new Date(), tokenHash: null }).where(eq(runners.id, runnerId));
+  for (const ownerId of ["pat", s.ownerId]) expect(await itemRow(db, s.workspaceId, { kind: "runner", id: runnerId }, { db, ownerId })).toBeUndefined();
+  // A CLI harness uses its runner; the runner is named by its harnesses.
+  expect(await usesOf(db, { kind: "harness", id: harnessId })).toEqual([{ kind: "runner", id: runnerId }]);
+  expect(await usedBy(db, { kind: "runner", id: runnerId })).toEqual([{ kind: "harness", id: harnessId }]);
+  // A run keeps no limit on what it ran on: one there (from an archive) stops nobody.
+  await db.insert(runs).values({ id: "run_on", workspaceId: s.workspaceId, ownerId: "pat", source: "agent", version: 1, status: "succeeded" });
+  await db.insert(runLimits).values({ runId: "run_on", itemType: "runner", itemId: runnerId });
+  const open = await db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.id, "run_on"), limitsOpen({ db, ownerId: "sam" }, runs, sql`select ${s.workspaceId}`)));
+  expect(open).toHaveLength(1);
 });

@@ -35,17 +35,20 @@ const Save = Change.extend({ version: z.string().max(64) });
  * PR fills its list, with its refused saves, its Audit row and its tests. The one list both read.
  */
 // Pages: Private or Workspace; Custom comes later.
-export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = { agent: [], trigger: [], page: ["private", "workspace"] };
+export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = { agent: [], trigger: [], page: ["private", "workspace"], runner: [], harness: [] };
 
 const settingsOf = (kind: CheckedKind): readonly Setting[] => SETTINGS_OF[kind];
 
 /** The Audit action of a change to who has access to an item, for each kind `set` changes: a kind's own PR names it with its list. */
-const AUDITED: Record<CheckedKind, AuditAction | null> = { agent: null, trigger: null, page: "page.accessChanged" };
+const AUDITED: Record<CheckedKind, AuditAction | null> = { agent: null, trigger: null, page: "page.accessChanged", runner: null, harness: null };
 
 type Context = InitialContext & Admitted;
 const callerOf = (context: Context, db: Db | Tx = context.db): Caller => ({ db, ownerId: context.actorId });
 const notFound = () => new ORPCError("NOT_FOUND", message("access.notFound"));
-const checked = (kind: string): kind is CheckedKind => Object.hasOwn(KINDS, kind);
+// shortcut: a runner's or a harness's dialog would name who registered it, which ties them to its CLI login's use; served once
+// its own PR decides what the dialog shows of one.
+const UNSERVED: readonly string[] = ["runner", "harness"];
+const checked = (kind: string): kind is CheckedKind => Object.hasOwn(KINDS, kind) && !UNSERVED.includes(kind);
 
 /** The item, while the caller may open it: anything else, of another workspace or none, is the same "not found". */
 async function opened(context: Context, db: Db | Tx, input: { kind: string; id: string }) {

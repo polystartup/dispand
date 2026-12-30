@@ -1,11 +1,17 @@
 import { type Column, not, type SQL, sql } from "drizzle-orm";
-import { accessGrants, type AccessKind, type AccessLevel, agents, pages, triggers } from "../db/schema.ts";
+import { accessGrants, type AccessKind, type AccessLevel, agents, harnesses, pages, runners, triggers } from "../db/schema.ts";
 
 // The kinds the shared check covers, and whether everyone may see an item of one. It imports the schema alone: modules
 // build SQL with it as they load (record names, `triggers/access.ts`), before the check's own imports could be ready.
 
 /** Where a kind keeps its access, owner and name, which workspace an item is in, and what Workspace gives everyone of it. */
-type Kind = { table: typeof agents | typeof triggers | typeof pages; name: Column; workspaceId: Column | SQL; gives: AccessLevel; named: SQL };
+type Kind = {
+  table: typeof agents | typeof triggers | typeof pages | typeof runners | typeof harnesses;
+  name: Column;
+  workspaceId: Column | SQL;
+  gives: AccessLevel;
+  named: SQL;
+};
 
 export const KINDS = {
   agent: { table: agents, name: agents.name, workspaceId: agents.workspaceId, gives: "edit", named: sql`'agent'` },
@@ -17,6 +23,16 @@ export const KINDS = {
     named: sql`'trigger'`,
   },
   page: { table: pages, name: pages.title, workspaceId: pages.workspaceId, gives: "edit", named: sql`'page'` },
+  // A runner, and a harness (a model key, or a CLI on a runner): View is having work run on it; editing takes the permission.
+  // A revoked runner is in no workspace: nobody opens it again.
+  runner: {
+    table: runners,
+    name: runners.name,
+    workspaceId: sql`(case when ${runners.revokedAt} is null then ${runners.workspaceId} end)`,
+    gives: "view",
+    named: sql`'runner'`,
+  },
+  harness: { table: harnesses, name: harnesses.name, workspaceId: harnesses.workspaceId, gives: "view", named: sql`'harness'` },
 } satisfies Partial<Record<AccessKind, Kind>>;
 
 /** The kinds this check covers so far: the others still keep their own (`access/readers.test.ts`). */
