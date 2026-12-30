@@ -485,6 +485,9 @@ test("a fetch goes to no runner that can't hold the run: with the Job's token or
   expect(s.upstream.seen).toHaveLength(seen);
   await s.context.db.update(runners).set({ ownerId: s.context.ownerId }).where(eq(runners.id, s.runnerId));
   for (const token of [undefined, check]) expect((await s.clone("acme/api", token)).ok).toBe(true);
+  // Made Private since, by the same owner: it holds only their own work, which a Workspace trigger's Job isn't (`servedFor`).
+  await s.context.db.update(runners).set({ access: "private" }).where(eq(runners.id, s.runnerId));
+  for (const token of [undefined, check]) expect((await s.clone("acme/api", token)).out).toContain("This runner can't be sent this repository");
 });
 
 async function checkedCommit(s: Awaited<ReturnType<typeof setup>>, branch: string, requestId: string): Promise<string> {

@@ -39,6 +39,7 @@ const noRerun = (error: string | undefined, published = false) =>
   error === CHECK_NO_RUNNER ||
   error === CHECK_CAPPED ||
   error === CHECK_REFUSALS.notOpened ||
+  error === CHECK_REFUSALS.notHeld ||
   error === CHECK_NOT_PUBLISHED ||
   error === CHECK_MOVED ||
   error === CHECK_STACK;

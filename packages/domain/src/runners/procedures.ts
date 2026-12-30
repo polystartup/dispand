@@ -50,7 +50,7 @@ const Code = z.string().trim().min(1).max(32);
 const pairing = memberProcedure
   .use(notJob)
   .input(z.object({ code: Code }))
-  .handler(({ input, context }) => findPairing(context.db, input.code, context.access));
+  .handler(({ input, context }) => findPairing(context.db, context.actorId, input.code, context.access));
 
 /**
  * Approves the machine a pairing code finds into this workspace, as a runner named `name`, Private to the approver or the

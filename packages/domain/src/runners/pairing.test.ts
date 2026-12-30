@@ -50,6 +50,9 @@ test("a machine's request waits for a manager, then its secret alone shows the a
   const { runnerId } = await call(router.runners.approvePairing, { code, name: "Build box" }, { context });
   // The approval hands the browser no token.
   expect(await call(router.runners.pairing, { code }, { context })).toMatchObject({ runnerId });
+  // Approved, it is its approver's to see: another member with the code finds nothing.
+  const pat = await personContext(context, "pat", "member");
+  await expect(call(router.runners.pairing, { code }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
   // The code alone collects nothing: only the machine's own secret does.
   await expect(collectPairing(context.db, secretOf(2))).rejects.toBeInstanceOf(PairingRefused);
   // The machine is shown who approved it and for which workspace; nothing is saved until it answers.

@@ -67,13 +67,15 @@ export const serves = (item: { access: string; ownerId: string | null }, person:
 /**
  * Whether whoever registered the runner `runnerId` may open the run `runId`'s agent and trigger, and each restricted item it
  * used (`limitsOpen`), and the same of its conversation: they hold the machine, which reads all the work it runs. A Workspace
- * runner too. One whose person is gone holds only work with no restricted item. A runner since deleted is no runner's to refuse here.
+ * runner too, and a Private one only its owner's own work. One whose person is gone holds only work with no restricted item. A runner since deleted is no runner's to refuse here.
  * `run` is a run made, by its id, or the facts of a Job not made yet (a Take next list's next one), read as it will be: its
  * trigger and that trigger's agent.
  */
 export async function holdsRun(db: Db | Tx, run: string | RunFacts, runnerId: string): Promise<boolean> {
-  const [runner] = await db.select({ ownerId: runners.ownerId }).from(runners).where(eq(runners.id, runnerId));
+  const [runner] = await db.select({ ownerId: runners.ownerId, access: runners.access }).from(runners).where(eq(runners.id, runnerId));
   if (!runner) return true;
+  // A Private one holds only its owner's own work (`servedFor`): one made Private since a Job began on it is sent nothing more of it.
+  if (runner.access !== "workspace" && !serves(runner, await servedFor(db, run))) return false;
   // No user has the empty id: a gone person is nobody's yes.
   const caller = { db, ownerId: runner.ownerId ?? "" };
   const runId = typeof run === "string" ? run : run.id;

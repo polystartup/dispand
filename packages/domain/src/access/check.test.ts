@@ -201,6 +201,27 @@ test("access check › a Workspace runner or harness gives everyone view and its
   // A CLI harness uses its runner; the runner is named by its harnesses.
   expect(await usesOf(db, { kind: "harness", id: harnessId })).toEqual([{ kind: "runner", id: runnerId }]);
   expect(await usedBy(db, { kind: "runner", id: runnerId })).toEqual([{ kind: "harness", id: harnessId }]);
+  // An agent uses the harnesses its model rule names, beside its own, and they are named by it.
+  const other = await harnessIn(db, s.workspaceId, s.ownerId, "harness_other");
+  const rule = { v: 1 as const, class: [], provider: [], billing: [], harness: [harnessId, "harness_gone"], effort: null };
+  await db.insert(agents).values({
+    id: "agent_ruled",
+    workspaceId: s.workspaceId,
+    ownerId: s.ownerId,
+    name: "Ruled",
+    harnessId: other.harnessId,
+    systemPrompt: "",
+    modelRule: rule,
+  });
+  expect(await usesOf(db, { kind: "agent", id: "agent_ruled" })).toEqual(
+    expect.arrayContaining([
+      { kind: "harness", id: other.harnessId },
+      { kind: "harness", id: harnessId },
+    ]),
+  );
+  expect(await usedBy(db, { kind: "harness", id: harnessId })).toContainEqual({ kind: "agent", id: "agent_ruled" });
+  // A deleted one its rule still names is nothing it uses.
+  expect(await usesOf(db, { kind: "agent", id: "agent_ruled" })).not.toContainEqual({ kind: "harness", id: "harness_gone" });
   // A run keeps no limit on what it ran on: one there (from an archive) stops nobody.
   await db.insert(runs).values({ id: "run_on", workspaceId: s.workspaceId, ownerId: "pat", source: "agent", version: 1, status: "succeeded" });
   await db.insert(runLimits).values({ runId: "run_on", itemType: "runner", itemId: runnerId });

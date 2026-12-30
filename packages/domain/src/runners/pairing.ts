@@ -110,8 +110,8 @@ export async function requestPairing(db: Db, secret: string, machine: Machine, a
   return { code: shownCode(code), expiresAt };
 }
 
-/** The pending or approved-here request a code finds, for the approval page, or NOT_FOUND. */
-export async function findPairing(db: Db, code: string, scope: RunnerScope) {
+/** The pending request a code finds, or one `actorId` approved here, for the approval page, or NOT_FOUND. */
+export async function findPairing(db: Db, actorId: string, code: string, scope: RunnerScope) {
   const [found] = await db
     .select({
       machine: runnerPairRequests.machine,
@@ -125,7 +125,8 @@ export async function findPairing(db: Db, code: string, scope: RunnerScope) {
         eq(runnerPairRequests.codeHash, sha256(normalizeCode(code))),
         isNull(runnerPairRequests.refusedAt),
         gt(runnerPairRequests.expiresAt, new Date()),
-        or(isNull(runnerPairRequests.workspaceId), eq(runnerPairRequests.workspaceId, scope.workspaceId)),
+        // Approved, its machine and runner are its approver's to see: a Private runner is theirs alone.
+        or(isNull(runnerPairRequests.workspaceId), and(eq(runnerPairRequests.workspaceId, scope.workspaceId), eq(runnerPairRequests.approvedBy, actorId))),
       ),
     );
   if (!found) throw new ORPCError("NOT_FOUND", message("runners.pairingNotFound"));

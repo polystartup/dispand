@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, ne, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import {
   agentConsults,
@@ -74,13 +74,26 @@ async function restrictedOf(db: Db | Tx, ids: string[]): Promise<Item[]> {
 const polledBy = sql<string | null>`case when ${triggers.kind} = 'poll' then ${triggers.config}->>'toolId' end`;
 
 /**
- * What an item of each kind names: a trigger its agent and the account it polls; an agent its harness, the agents it consults
- * by name, its tool accounts (only those not everyone may use) and its skills; a page the triggers, agents and workflows its powers and
- * forms start or switch; a CLI harness its runner; a workflow the agents its steps run. Only kinds the check covers.
+ * What an item of each kind names: a trigger its agent and the account it polls; an agent its harness, those its model rule
+ * names, the agents it consults by name, its tool accounts (only those not everyone may use) and its skills; a page the triggers,
+ * agents and workflows its powers and forms start or switch; a CLI harness its runner; a workflow the agents its steps run. Only
+ * kinds the check covers.
  */
 const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = {
   agent: async (db, id) => [
+    // Its harness, and those its model rule names (a rule naming none takes what it may open as it matches: `ruleCandidates`).
     ...(await db.select({ id: agents.harnessId }).from(agents).where(eq(agents.id, id))).map((r) => ({ kind: "harness" as const, id: r.id })),
+    // Only those that still exist in its workspace: a rule keeps a deleted one's id, which matches nothing (`requireRuleHarnesses`).
+    ...(
+      await db
+        .select({ id: harnesses.id })
+        .from(agents)
+        .innerJoin(
+          harnesses,
+          and(eq(harnesses.workspaceId, agents.workspaceId), ne(harnesses.id, agents.harnessId), sql`${agents.modelRule}->'harness' ? ${harnesses.id}`),
+        )
+        .where(eq(agents.id, id))
+    ).map((r) => ({ kind: "harness" as const, id: r.id })),
     ...(
       await db
         .select({ id: agentConsults.consultedId })
@@ -165,7 +178,12 @@ const USED_BY: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>>
   // Nothing names a page.
   page: async () => [],
   harness: async (db, id) =>
-    (await db.select({ id: agents.id }).from(agents).where(eq(agents.harnessId, id))).map((r) => ({ kind: "agent" as const, id: r.id })),
+    (
+      await db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(or(eq(agents.harnessId, id), sql`${agents.modelRule}->'harness' ? ${id}`))
+    ).map((r) => ({ kind: "agent" as const, id: r.id })),
   runner: async (db, id) =>
     (await db.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.runnerId, id))).map((r) => ({ kind: "harness" as const, id: r.id })),
   // The agents that use an account, by their own tools or their skill packages', and the triggers that poll it.

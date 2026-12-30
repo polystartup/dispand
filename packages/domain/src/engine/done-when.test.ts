@@ -442,6 +442,18 @@ test("once its Job holds private code or checks a branch it pushed, a check goes
   expect(s.adapter.checks).toHaveLength(before);
 });
 
+test("a runner made Private since its Job began is sent no check of it: refused, with no try used", async () => {
+  const s = await setup();
+  const go = await s.trigger({ kind: "manual", placement: "button" }, { passes });
+  const runId = await s.start(go.id);
+  const { runnerId } = await launchedStep(s.context.db, runId);
+  // Its owner's alone now: a Workspace trigger's Job is nobody's own work (`servedFor`).
+  await s.context.db.update(runners).set({ access: "private", ownerId: s.context.ownerId }).where(eq(runners.id, runnerId!));
+  await s.end(runId);
+  await vi.waitFor(async () => expect((await s.runOf(runId)).proof).toMatchObject([{ kind: "check", error: CHECK_REFUSALS.notHeld, passed: null }]));
+  expect(s.adapter.checks).toEqual([]);
+});
+
 test("a failed check sends its agent a correction turn in its session, up to its tries; then its person's Question decides", async () => {
   const s = await setup();
   const go = await s.trigger({ kind: "manual", placement: "button" }, { passes: { ...passes, tries: 2 } });
