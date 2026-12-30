@@ -216,9 +216,8 @@ test("a runner serves only work whose agent, trigger and restricted items its re
   await db.update(agents).set({ access: "private" }).where(eq(agents.id, closed.id));
   const held = await job((id) => db.insert(runLimits).values({ runId: id, itemType: "agent", itemId: closed.id }));
   expect(held.step.error).toContain("engine.fail.notHeld");
-  // And one that read another chat's private trigger, kept as a limit, its own agent and trigger open to all.
-  const { triggerId: elsewhere } = await call(router.agents.chat, { agentId: other.id }, { context });
-  const read = await job((id) => db.insert(runLimits).values({ runId: id, itemType: "trigger", itemId: elsewhere }));
+  // And one that read a chat's private trigger, kept as a limit, its agent since opened to all: the trigger alone holds it back.
+  const read = await job((id) => db.insert(runLimits).values({ runId: id, itemType: "trigger", itemId: chat }));
   expect(read.step.error).toContain("engine.fail.notHeld");
   expect((await job()).step.status).toBe("running");
   // The Runners page names the agents on it whose work it can't run, only to those who may open them.
