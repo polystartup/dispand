@@ -37,7 +37,7 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
   },
   harnesses: {
     ...{ workspaceId: ROW, ownerId: ROW, name: NAME, type: ROW, runnerId: MOVED, kind: MOVED, baseUrl: MOVED, addressChangedAt: MOVED, createdAt: ROW },
-    ...{ apiKeySealed: "the workspace's account with the model's provider", maxWorking: WORK },
+    ...{ apiKeySealed: "the workspace's account with the model's provider", maxWorking: WORK, access: "who may have work run on it, not what it runs" },
   },
   tools: {
     ...{ workspaceId: ROW, ownerId: ROW, name: NAME, kind: ROW, catalogId: ROW, pluginComponent: ROW, upstream: ROW, overridden: ROW, createdAt: ROW },

@@ -18,8 +18,11 @@ import { exported } from "./test-support-compare.ts";
 const DECIDING = /^(managers_only|conversation_id|shared_at|addressee_id|access|apart|sign_in_mode|private_opened_by)$/;
 /** Of these, what decides nothing a person reads: which conversations a chat read, and what an import holds (no procedure reads it). */
 const NOT_READ = new Set(["conversation_reads.conversation_id", "held_records.conversation_id"]);
-/** What no archive carries, so nobody reads it after a move (`archive/tables.ts`): a person's own accounts, and a trigger's use of one. */
-const LEFT = ["tool_sign_ins.user_id", "triggers.private_opened_by"];
+/**
+ * What no archive carries, so nobody reads it after a move (`archive/tables.ts`): a person's own accounts, and a trigger's use of
+ * one; and a runner's and a harness's access, Workspace for every one until one can be made Private.
+ */
+const LEFT = ["tool_sign_ins.user_id", "triggers.private_opened_by", "runners.access", "harnesses.access"];
 /** A person's own things, whose owner column decides it but is named as any other. */
 const OWN = ["memories.person_id", "pages.owner_id"];
 

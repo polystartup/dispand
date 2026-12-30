@@ -24,7 +24,14 @@ export const KINDS = {
   },
   page: { table: pages, name: pages.title, workspaceId: pages.workspaceId, gives: "edit", named: sql`'page'` },
   // A runner, and a harness (a model key, or a CLI on a runner): View is having work run on it; editing takes the permission.
-  runner: { table: runners, name: runners.name, workspaceId: runners.workspaceId, gives: "view", named: sql`'runner'` },
+  // A revoked runner is in no workspace: nobody opens it again.
+  runner: {
+    table: runners,
+    name: runners.name,
+    workspaceId: sql`(case when ${runners.revokedAt} is null then ${runners.workspaceId} end)`,
+    gives: "view",
+    named: sql`'runner'`,
+  },
   harness: { table: harnesses, name: harnesses.name, workspaceId: harnesses.workspaceId, gives: "view", named: sql`'harness'` },
 } satisfies Partial<Record<AccessKind, Kind>>;
 

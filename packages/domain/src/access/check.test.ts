@@ -4,6 +4,7 @@ import { accessGrants, ACCESS_LEVELS, agents, harnesses, runLimits, runners, run
 import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
 import { accessible, type Caller } from "./check.ts";
 import { everyone, restricted } from "./kinds.ts";
+import { itemRow } from "./items.ts";
 import { limitsOpen } from "./limits.ts";
 import { usedBy, usesOf } from "./missing.ts";
 
@@ -187,6 +188,9 @@ test("access check › a Workspace runner or harness gives everyone view and its
     expect(await levels(kind, id, "pat")).toEqual(ALL);
     for (const ownerId of ["sam", "rae", s.ownerId]) expect(await levels(kind, id, ownerId)).toEqual([]);
   }
+  // A revoked runner is nobody's to open, its owner's neither.
+  await db.update(runners).set({ revokedAt: new Date(), tokenHash: null }).where(eq(runners.id, runnerId));
+  for (const ownerId of ["pat", s.ownerId]) expect(await itemRow(db, s.workspaceId, { kind: "runner", id: runnerId }, { db, ownerId })).toBeUndefined();
   // A CLI harness uses its runner; the runner is named by its harnesses.
   expect(await usesOf(db, { kind: "harness", id: harnessId })).toEqual([{ kind: "runner", id: runnerId }]);
   expect(await usedBy(db, { kind: "runner", id: runnerId })).toEqual([{ kind: "harness", id: harnessId }]);
