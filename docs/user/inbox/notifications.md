@@ -80,6 +80,7 @@ With **E-mail to** *your address* on in **Your profile**, Dispand e-mails you wh
 - What came after you turned it on, each item once. Each workspace has its own e-mails, at most one an hour: what comes in the meantime goes in its next one. A failing schedule or trigger is mailed once until you acknowledge its failure in the Inbox.
 - The same sentence as the notification, for the newest item, such as "A Job of *agent* failed.", then how many items wait for you in that workspace, with a link to its Inbox. It is in the language you chose under **Language**, else in English.
 - Never a question's text, an answer, a proposal, an amount, why a Job failed or a note's words. An e-mail about a note alone says "Nothing waits for you." with the link to the Inbox.
+- Reading a failed Job or a note by e-mail takes access to each restricted item its Job used, checked when the e-mail is sent.
 - A link to **Your profile** to turn it off. Replies to the address it comes from aren't read.
 
 The switch shows only where it can reach you. Otherwise the section says why:
