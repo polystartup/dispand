@@ -202,6 +202,11 @@ test("queue_merge asks by default; set to run, it merges with no approval; a mov
   s.api.pr.headRefOid = HEAD;
   await call(router.agents.setToolPermission, { agentId: s.agentId, toolId: s.toolId, action: QUEUE_MERGE, permission: "run" }, { context: s.context });
   expect(await listed()).toMatchObject({ permission: "run" });
+  // Polls never offer it, nor any action Dispand answers itself: each works only in an agent's Job.
+  const pollable = (await call(router.tools.pollable, { id: s.toolId }, { context: s.context }))?.map((a) => a.name);
+  expect(pollable).not.toContain(QUEUE_MERGE);
+  expect(pollable).not.toContain("checkout_repository");
+  await expect(call(router.tools.setPollable, { id: s.toolId, action: QUEUE_MERGE, allowed: true }, { context: s.context })).rejects.toThrow();
   expect(await judged()).not.toBe("ask");
   expect(s.api.writes).toEqual([]);
   // Unasked, every rule is checked at the call itself.
