@@ -4,6 +4,7 @@ import { z } from "zod";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import {
+  accessGrants,
   agents,
   organizationMembers,
   organizations,
@@ -207,6 +208,8 @@ export async function removeAssignments(
     .returning({ workspaceId: workspaceMembers.workspaceId });
   const left = removed.map((r) => r.workspaceId);
   await leaveTeams(tx, workspaceIds, userId, by);
+  // What lists named them goes with their access, as their teams do: being added back gives them none of it.
+  await tx.delete(accessGrants).where(and(inArray(accessGrants.workspaceId, left), eq(accessGrants.userId, userId)));
   // Their own accounts, personal subscriptions and access tokens there end with their access: being added back later restores none.
   ended.push(...(await endPersonSignIns(tx, left, userId)));
   await endPersonSubscriptions(tx, left, userId, by);

@@ -4,6 +4,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { accessGrants, agentConsults, agents, teamMembers, teams, triggers, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
+import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 import { SETTINGS_OF } from "./procedures.ts";
 
 // "Who has access" on an item: read by whoever may open it, previewed without being kept, changed only by whoever manages
@@ -258,4 +259,99 @@ test("access › a runner's or a harness's dialog isn't served yet: it would nam
     { kind: "harness", id: harnessId },
   ] as const)
     await expect(call(router.access.get, item, { context: s.pat })).rejects.toMatchObject(missing);
+});
+
+/** The id of a built-in team of the workspace. */
+async function builtin(db: Awaited<ReturnType<typeof ownerContext>>["db"], workspaceId: string, name: "admins" | "managers" | "members") {
+  await ensureBuiltinTeams(db, workspaceId);
+  const [row] = await db
+    .select({ id: teams.id })
+    .from(teams)
+    .where(and(eq(teams.workspaceId, workspaceId), eq(teams.builtin, name)));
+  return row!.id;
+}
+
+test("access › a list names only the workspace's people and teams, each once, and a read-only person at View alone; refused, nothing is written", async () => {
+  const s = await setup();
+  await settable(s.owner.db);
+  const id = await s.agent("pat", "workspace");
+  const { version } = await s.read(s.pat, id);
+  const set = (grants: { subject: { userId: string } | { teamId: string } | { everyone: true }; level: "view" | "edit" | "manage" }[]) =>
+    call(router.access.set, { kind: "agent", id, access: "custom", grants, version }, { context: s.pat });
+  const refused = (key: string) => ({ code: "BAD_REQUEST", data: { key } });
+  await expect(set([{ subject: { teamId: "team_nowhere" }, level: "view" }])).rejects.toMatchObject(refused("access.notOfWorkspace"));
+  await expect(set([{ subject: { userId: "ghost" }, level: "view" }])).rejects.toMatchObject(refused("access.notOfWorkspace"));
+  await expect(set([{ subject: { userId: "rae" }, level: "edit" }])).rejects.toMatchObject(refused("access.readOnlyViews"));
+  await expect(
+    set([
+      { subject: { userId: "sam" }, level: "view" },
+      { subject: { userId: "sam" }, level: "edit" },
+    ]),
+  ).rejects.toMatchObject(refused("access.namedTwice"));
+  expect(await s.read(s.pat, id)).toMatchObject({ access: "workspace", grants: [], version });
+  const members = await builtin(s.owner.db, s.owner.workspaceId, "members");
+  expect(
+    await set([
+      { subject: { userId: "rae" }, level: "view" },
+      { subject: { teamId: members }, level: "edit" },
+      { subject: { userId: s.owner.ownerId }, level: "manage" },
+    ]),
+  ).toEqual({ version: expect.any(String) });
+  expect((await s.read(s.pat, id)).grants).toHaveLength(3);
+});
+
+test("access › the directory gives the built-in teams apart, never who is in them", async () => {
+  const s = await setup();
+  await personContext(s.owner, "mia", "manager");
+  const listed = await call(router.access.directory, undefined, { context: s.sam });
+  expect(listed.builtins.map((b) => b.builtin)).toEqual(["admins", "managers", "members"]);
+  expect(listed.builtins.every((b) => !("people" in b))).toBe(true);
+  expect(listed.teams).toEqual([]);
+});
+
+test("access › a team a list names isn't deleted: the refusal names what its deleter may open, and whose the rest is", async () => {
+  const s = await setup();
+  await settable(s.owner.db);
+  const { db, workspaceId } = s.owner;
+  await db.insert(teams).values({ id: "team_fin", workspaceId, name: "Finance" });
+  const set = async (
+    context: typeof s.pat,
+    id: string,
+    access: "custom" | "workspace",
+    grants: { subject: { teamId: string } | { everyone: true }; level: "view" }[],
+  ) => call(router.access.set, { kind: "agent", id, access, grants, version: (await s.read(context, id)).version }, { context });
+  const open = await s.agent("pat", "workspace");
+  await set(s.pat, open, "custom", [
+    { subject: { everyone: true }, level: "view" },
+    { subject: { teamId: "team_fin" }, level: "view" },
+  ]);
+  const closed = await s.agent("sam", "workspace");
+  await set(s.sam, closed, "custom", [{ subject: { teamId: "team_fin" }, level: "view" }]);
+  const remove = () => call(router.workspace.deleteTeam, { id: "team_fin" }, { context: s.owner });
+  const err = await remove().catch((e: unknown) => e);
+  expect(err).toMatchObject({ code: "CONFLICT", data: { key: "workspace.teamInListsAndHidden", values: { items: "Agent 1" } } });
+  expect(JSON.stringify(err)).not.toContain("Agent 2");
+  expect((err as { data: { values: { owners: string } } }).data.values.owners).not.toBe("");
+  // Off both lists, it goes.
+  await set(s.pat, open, "workspace", []);
+  await set(s.sam, closed, "workspace", []);
+  await expect(remove()).resolves.toEqual({ id: "team_fin" });
+});
+
+test("access › someone who leaves the workspace is taken off every list, and a deleted page takes its list with it", async () => {
+  const s = await setup();
+  await settable(s.owner.db);
+  const { db, workspaceId, organizationId } = s.owner;
+  const id = await s.agent("sam", "workspace");
+  await call(
+    router.access.set,
+    { kind: "agent", id, access: "custom", grants: [{ subject: { userId: "pat" }, level: "view" }], version: (await s.read(s.sam, id)).version },
+    { context: s.sam },
+  );
+  await call(router.workspace.removePerson, { organizationId, workspaceId, userId: "pat" }, { context: s.owner });
+  expect(await db.select().from(accessGrants).where(eq(accessGrants.userId, "pat"))).toEqual([]);
+  const page = await call(router.pages.create, { title: "Desk" }, { context: s.sam });
+  await db.insert(accessGrants).values({ id: "grant_page", workspaceId, itemType: "page", itemId: page.id, userId: s.owner.ownerId, level: "view" });
+  await call(router.pages.delete, { id: page.id }, { context: s.sam });
+  expect(await db.select().from(accessGrants).where(eq(accessGrants.itemId, page.id))).toEqual([]);
 });

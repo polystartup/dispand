@@ -22,6 +22,7 @@ import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { StorableText } from "../text.ts";
+import { listsNaming } from "../access/items.ts";
 import { canRead, hasRole } from "./authorize.ts";
 import { can, ensureBuiltinTeams, isAdmin, permissionsOf, STARTING } from "./permissions.ts";
 
@@ -288,6 +289,15 @@ export const deleteTeam = permittedTo("teams")
       const [was] = await tx.select({ name: teamsTable.name }).from(teamsTable).where(ofWorkspace(context, id)).for("update");
       if (!was) throw missing();
       await plainUnlessByHand(tx, context, id);
+      // A team a list names stays until it is taken off: who has access never changes without anyone choosing it.
+      // A Job is told no item by name, only whose: an approval to delete the team opens nothing to it.
+      const naming = await listsNaming(tx, context.access.workspaceId, id, { db: tx, ownerId: context.job ? "" : context.actorId });
+      if (naming.length) {
+        const items = naming.flatMap((n) => ("name" in n ? [n.name] : [])).join(", ");
+        const owners = [...new Set(naming.flatMap((n) => ("owner" in n ? [n.owner ?? ""] : [])))].join(", ");
+        const key = !owners ? "workspace.teamInLists" : items ? "workspace.teamInListsAndHidden" : "workspace.teamInHiddenLists";
+        throw new ORPCError("CONFLICT", message(key, { items, owners }));
+      }
       await tx.delete(teamsTable).where(eq(teamsTable.id, id));
       await leaveTeamRequests(tx, [id], undefined, calledBy(context));
       await audited(tx, context, "team.deleted", id, { teamName: was.name });

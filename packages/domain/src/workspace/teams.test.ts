@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { call } from "@orpc/server";
 import { asc, eq, like } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
-import { audit, organizationMembers, organizations, teamMembers, teams, user, workspaceMembers, workspaces } from "../db/schema.ts";
+import { accessGrants, audit, organizationMembers, organizations, teamMembers, teams, user, workspaceMembers, workspaces } from "../db/schema.ts";
 import { settled, waitingSessions } from "../db/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
@@ -224,6 +224,23 @@ test("a former owner keeps the teams of the workspaces they are still assigned t
   ]);
   await call(router.organization.transferOwnership, { userId: "mia" }, { context: org });
   expect(await db.select().from(teamMembers)).toEqual([{ teamId: "team_b", userId: owner.ownerId }]);
+});
+
+test("a former owner stays on the lists of the workspaces they are still assigned to, and no other", async () => {
+  const { db, org, owner, organizationId, workspaceId } = await setup();
+  await db.insert(workspaces).values({ id: "ws_b", organizationId });
+  await db.insert(workspaceMembers).values({ workspaceId: "ws_b", userId: owner.ownerId, role: "member" });
+  const grant = (id: string, ws: string) => ({
+    id,
+    workspaceId: ws,
+    itemType: "page" as const,
+    itemId: `page_${id}`,
+    userId: owner.ownerId,
+    level: "view" as const,
+  });
+  await db.insert(accessGrants).values([grant("a", workspaceId), grant("b", "ws_b")]);
+  await call(router.organization.transferOwnership, { userId: "mia" }, { context: org });
+  expect((await db.select({ id: accessGrants.id }).from(accessGrants)).map((g) => g.id)).toEqual(["b"]);
 });
 
 test("a person who can no longer open the workspace is never read in a team, even with a row left", async () => {

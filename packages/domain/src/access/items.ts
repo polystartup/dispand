@@ -82,6 +82,28 @@ export async function ownerNow(db: Db | Tx, workspaceId: string, ownerId: string
   return (await organizationOwner(db, workspaceId)) ?? null;
 }
 
+/**
+ * The items whose list names the team, as `reader` may be told of them: by name when they may open it, else only whose it is
+ * (`ownerNow`), so there is someone to ask. A kind the check doesn't cover yet is left out: no list of one is written.
+ */
+export async function listsNaming(db: Db | Tx, workspaceId: string, teamId: string, reader: Caller): Promise<({ name: string } | { owner: string | null })[]> {
+  const named = await db
+    .selectDistinct({ kind: accessGrants.itemType, id: accessGrants.itemId })
+    .from(accessGrants)
+    .where(and(eq(accessGrants.workspaceId, workspaceId), eq(accessGrants.teamId, teamId)));
+  const found: ({ name: string } | { owner: string | null })[] = [];
+  for (const { kind, id } of named) {
+    if (!(kind in KINDS)) continue;
+    const item = { kind: kind as CheckedKind, id };
+    const row = await itemRow(db, workspaceId, item);
+    if (!row) continue;
+    found.push(
+      (await hasLevel(reader, workspaceId, item, "view")) ? { name: row.name } : { owner: (await ownerNow(db, workspaceId, row.ownerId))?.name ?? null },
+    );
+  }
+  return found;
+}
+
 /** A Custom item's list, in a fixed order. */
 export async function grantsOf(db: Db | Tx, workspaceId: string, item: Item): Promise<Grant[]> {
   const rows = await db

@@ -401,8 +401,12 @@ test("every use of a reader variant and every direct read of workspace_members i
     // The shared item check: a reader is capped at View on what they may open, and a list gives only who can open the workspace.
     "access/check.ts#accessible canRead",
     "access/check.ts#granted canRead",
+    // The built-in teams a list may name: Managers and Members are read from the role.
+    "access/check.ts#granted workspaceMembers",
     // Who has access to an item: everyone who can open the workspace, a reader capped at View by the check; and the people a list may name.
     "access/items.ts#holders workspaceMembers",
+    // A list names only people who can open the workspace; a reader is named at View only.
+    "access/procedures.ts#checkSubjects canRead",
     "access/procedures.ts#directory canRead",
     "access/procedures.ts#directory workspacePeopleRows",
     // Who an agent may ask: a reader's row is left out.

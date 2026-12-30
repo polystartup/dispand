@@ -1,15 +1,16 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction, AuditResource } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { ACCESS_KINDS, ACCESS_LEVELS, accessGrants, type AccessLevel, teams as teamsTable, user, workspaces } from "../db/schema.ts";
+import { ACCESS_KINDS, ACCESS_LEVELS, accessGrants, BUILTIN_TEAMS, type AccessLevel, teams as teamsTable, user, workspaces } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, memberProcedure, notJob } from "../rpc/context.ts";
-import { canRead } from "../workspace/authorize.ts";
+import { canRead, hasRole } from "../workspace/authorize.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
+import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 import { teamPeople } from "../workspace/teams.ts";
 import type { Caller } from "./check.ts";
 import { grantsOf, hasLevel, holders, type Item, itemRow, ownerNow, type Setting, versionOf, type Grant } from "./items.ts";
@@ -98,19 +99,29 @@ const get = memberProcedure
     };
   });
 
-/** Everyone who can open the workspace and its teams, by name: what a list may name. No e-mail, no role but read-only. */
+/**
+ * Everyone who can open the workspace and its teams, by name: what a list may name. No e-mail, no role but read-only. The built-in
+ * teams apart (`builtins`, named by the page), without their people: who is a manager isn't the directory's to say.
+ */
 const directory = memberProcedure.use(notJob).handler(async ({ context }) => {
   const { db, access } = context;
+  await db.transaction((tx) => ensureBuiltinTeams(tx, access.workspaceId));
   const people = await workspacePeopleRows(db, access, canRead(db, user.id, access.workspaceId));
   const teamRows = await db
-    .select({ teamId: teamsTable.id, name: teamsTable.name })
+    .select({ teamId: teamsTable.id, name: teamsTable.name, builtin: teamsTable.builtin })
     .from(teamsTable)
-    .where(and(eq(teamsTable.workspaceId, access.workspaceId), isNull(teamsTable.builtin)))
+    .where(eq(teamsTable.workspaceId, access.workspaceId))
     .orderBy(asc(sql`lower(${teamsTable.name})`));
   const members = await teamPeople(db, access.workspaceId);
   return {
     people: people.map((p) => ({ userId: p.userId, name: p.name, readOnly: p.organizationRole !== "owner" && p.workspaceRole === "reader" })),
-    teams: teamRows.map((t) => ({ ...t, people: members.filter((m) => m.id === t.teamId).map((m) => m.userId) })),
+    teams: teamRows.flatMap(({ teamId, name, builtin }) =>
+      builtin ? [] : [{ teamId, name, people: members.filter((m) => m.id === teamId).map((m) => m.userId) }],
+    ),
+    builtins: BUILTIN_TEAMS.flatMap((builtin) => {
+      const row = teamRows.find((t) => t.builtin === builtin);
+      return row ? [{ teamId: row.teamId, builtin }] : [];
+    }),
   };
 });
 
@@ -134,9 +145,36 @@ async function tried<T>(db: Db, work: (tx: Tx) => Promise<T>): Promise<T> {
   throw new Error("unreachable");
 }
 
-/** Writes a setting and list on an item, in the caller's transaction. Each subject must be of the workspace. */
+/**
+ * Refuses a list that names anyone but the workspace's: a team of the workspace, built-in ones included, and a person who can
+ * open it, the organization's owner included; a read-only person at View alone; each once.
+ */
+async function checkSubjects(tx: Tx, workspaceId: string, grants: Grant[]): Promise<void> {
+  const keys = grants.map(({ subject: s }) => ("userId" in s ? `u:${s.userId}` : "teamId" in s ? `t:${s.teamId}` : "everyone"));
+  if (new Set(keys).size < keys.length) throw new ORPCError("BAD_REQUEST", message("access.namedTwice"));
+  const teamIds = grants.flatMap(({ subject: s }) => ("teamId" in s ? [s.teamId] : []));
+  if (teamIds.length) {
+    const found = await tx
+      .select({ id: teamsTable.id })
+      .from(teamsTable)
+      .where(and(eq(teamsTable.workspaceId, workspaceId), inArray(teamsTable.id, teamIds)));
+    if (found.length < teamIds.length) throw new ORPCError("BAD_REQUEST", message("access.notOfWorkspace"));
+  }
+  for (const { subject: s, level } of grants) {
+    if (!("userId" in s)) continue;
+    const [here] = await tx
+      .select({ reads: sql<boolean>`${canRead(tx, s.userId, workspaceId)}`, edits: sql<boolean>`${hasRole(tx, s.userId, workspaceId)}` })
+      .from(workspaces)
+      .where(eq(workspaces.id, workspaceId));
+    if (!here?.reads) throw new ORPCError("BAD_REQUEST", message("access.notOfWorkspace"));
+    if (!here.edits && level !== "view") throw new ORPCError("BAD_REQUEST", message("access.readOnlyViews"));
+  }
+}
+
+/** Writes a setting and list on an item, in the caller's transaction. Each subject must be of the workspace (`checkSubjects`). */
 async function apply(tx: Tx, workspaceId: string, item: Item, access: Setting, grants: Grant[]): Promise<void> {
   if (!SETTINGS_OF[item.kind].includes(access)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
+  if (access === "custom") await checkSubjects(tx, workspaceId, grants);
   const { table } = KINDS[item.kind];
   // Made Private, an item whose owner is gone becomes the one of whoever owns it now (`ownerNow`): private to nobody, nobody could open it.
   const [row] = access === "private" ? await tx.select({ ownerId: table.ownerId }).from(table).where(eq(table.id, item.id)) : [];

@@ -30,7 +30,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "job_helpers.step_run_id → step_runs": ["written", "helperReported: the step whose session reported it, of the same run"],
   "job_narrowings.run_id → runs": ["child", "that the Job holds private code"],
   "run_limits.run_id → runs": ["child", "the restricted items the run used"],
-  "access_grants.team_id → teams": ["written", "imports/write.ts: the archive's own teams, as no procedure writes a list yet"],
+  "access_grants.team_id → teams": ["checked", "checkSubjects: a team of the item's workspace; imports/write.ts: the archive's own teams"],
   "job_repositories.run_id → runs": ["child", "the repositories the Job opened"],
   "job_repositories.tool_id → tools": ["checked", "openRepository: one of the Job's own tools"],
   "staged_pushes.run_id → runs": ["child", "the pushes the Job staged"],
