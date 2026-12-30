@@ -107,6 +107,8 @@ export function TriggerAccess({
   // As the server has it once allowed, until the list, read again, gives a newer one.
   const [allowed, setAllowed] = useState<{ from: Trigger | undefined; now: Trigger }>();
   const now = allowed && allowed.from === trigger ? allowed.now : trigger;
+  // Who can open it as saved: what Allow is for.
+  const saved = now?.access ?? value;
   // One not connected is to connect first, and is asked for once it is.
   const lacks = used.filter((u) => now?.withoutAccount?.includes(u.id));
   const without = lacks.filter((u) => mine.includes(u));
@@ -157,17 +159,17 @@ export function TriggerAccess({
         {unconnected.length > 0 && <p>{t("own.access.unconnected", { tool: named(unconnected) })}</p>}
         {dropped.length > 0 && <p>{t("own.access.dropsAccount", { tool: named(dropped) })}</p>}
         {/* A setting chosen here and not saved yet: its save allows the accounts, as it says; Allow is for the trigger as saved. */}
-        {now && without.length > 0 && !(choose && value !== (now.access ?? value)) && (
+        {now && without.length > 0 && !(choose && value !== saved) && (
           <>
             {/* With no setting shown, what allowing means for who reads it is said here, before the button. */}
             {!choose && (
               <p>
                 {/* As saved: allowing saves no setting the form holds. */}
-                <AccountsLine names={without.map((u) => u.serverName)} access={now.access ?? value} />
+                <AccountsLine names={without.map((u) => u.serverName)} access={saved} />
               </p>
             )}
             {/* Open to the workspace, that colleagues may change what it reads with the account, with the settings shown or not. */}
-            {(now.access ?? value) === "workspace" && !now.information && <p>{t("own.access.workspaceChanges")}</p>}
+            {saved === "workspace" && !now.information && <p>{t("own.access.workspaceChanges")}</p>}
             <p>{t("own.access.without", { tool: named(without) })}</p>
             <Button
               type="button"
@@ -178,7 +180,7 @@ export function TriggerAccess({
               // For every account it names, those the trigger is already allowed included: it is allowed no other.
               onClick={() =>
                 allow.mutate(
-                  { id: now.id, accounts: accountsShown(used), access: now.access ?? value },
+                  { id: now.id, accounts: accountsShown(used), access: saved },
                   {
                     onSuccess: (made) => {
                       setAllowed({ from: trigger, now: made });
