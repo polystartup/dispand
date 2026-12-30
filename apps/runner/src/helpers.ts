@@ -27,12 +27,6 @@ const HELPER_TASK = "local_agent";
 const MAIN_SESSION = "main-session";
 const ENDS: Record<string, Exclude<HelperStatus, "running">> = { completed: "completed", failed: "failed", stopped: "stopped", killed: "stopped" };
 
-/** How many helpers work at once in a session, and how deep they start one another: the runner's caps, not the model's. */
-export const MAX_WORKING_HELPERS = 8;
-export const MAX_HELPER_DEPTH = 2;
-export const HELPERS_BUSY = `${MAX_WORKING_HELPERS} helpers are already working: wait for one to finish, or do this part yourself.`;
-export const HELPERS_TOO_DEEP = "A helper started by another helper starts no helper of its own: do this part yourself.";
-
 const n = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
 /** A helper's tokens so far, per model, as a usage report counts them. */
@@ -76,10 +70,6 @@ export function claudeHelpers(emit: (e: HarnessEvent) => void) {
   /** Each task's helper now, and each helper by the `Agent` call that started it. */
   const byTask = new Map<string, string>();
   const byCall = new Map<string, string>();
-  /** Each task's depth: 1 for one the session started, one more for each helper between. */
-  const depths = new Map<string, number>();
-  /** The `Agent` calls let through whose task hasn't started yet, with their caller's task and the depth they start at: they count toward the cap until it does. */
-  const starting = new Map<string, { caller: string | undefined; depth: number }>();
   const report = (helperId: string, helper: Helper, extra: Partial<Extract<HarnessEvent, { type: "helper" }>> = {}) => {
     const usage = usageOf(helper);
     emit({
@@ -111,36 +101,10 @@ export function claudeHelpers(emit: (e: HarnessEvent) => void) {
       const helper = helpers.get(helperId);
       return helper && !helper.ended && byTask.get(helper.taskId) === helperId ? helper.taskId : undefined;
     },
-    /**
-     * Why an `Agent` call of `agentId` (a helper's task, none for the session itself) may not start another helper: past
-     * the caps. One let through counts as working from then on (`toolUseId`).
-     */
-    refusal: (agentId: string | undefined, toolUseId: string | undefined): string | undefined => {
-      // A helper this tracker never saw started is one level down: the cap on how many still holds.
-      const depth = agentId === undefined ? 0 : (depths.get(agentId) ?? 1);
-      if (depth >= MAX_HELPER_DEPTH) return HELPERS_TOO_DEEP;
-      if (toolUseId !== undefined && starting.has(toolUseId)) return undefined;
-      let working = starting.size;
-      // A paused one counts: the CLI may resume it by itself, with no call to check.
-      for (const [helperId, helper] of helpers) if (!helper.ended && byTask.get(helper.taskId) === helperId) working++;
-      if (working >= MAX_WORKING_HELPERS) return HELPERS_BUSY;
-      if (toolUseId !== undefined) starting.set(toolUseId, { caller: agentId, depth: depth + 1 });
-      return undefined;
-    },
     read(msg: SDKMessage) {
-      // A call let through that ended without starting one (refused after, or failed) lets go of it; the turn's end, of the session's own
-      // (a background helper's go on past it).
-      if (msg.type === "result") for (const [id, r] of starting) if (r.caller === undefined) starting.delete(id);
-      if (msg.type === "user" && Array.isArray(msg.message.content))
-        for (const block of msg.message.content) if (block.type === "tool_result") starting.delete(block.tool_use_id);
       if (msg.type === "system" && msg.subtype === "task_started") {
         // A backgrounded main session is a `local_agent` task too: the session itself, never a helper.
         if (msg.task_type !== HELPER_TASK || msg.ambient || msg.subagent_type === MAIN_SESSION) return;
-        const reserved = msg.tool_use_id ? starting.get(msg.tool_use_id) : undefined;
-        if (msg.tool_use_id) starting.delete(msg.tool_use_id);
-        const parentDepth = msg.parent_task_id ? depths.get(msg.parent_task_id) : undefined;
-        // A resumed task keeps its depth; with no ancestry in the frame, its call's says it.
-        depths.set(msg.task_id, msg.spawn_depth ?? depths.get(msg.task_id) ?? (parentDepth === undefined ? (reserved?.depth ?? 1) : parentDepth + 1));
         const before = of({ task_id: msg.task_id });
         // Its run again, or an earlier one (run ids sort in opening order): late.
         if (before && (!msg.run_id || (before.helper.runId !== undefined && msg.run_id <= before.helper.runId))) return;
@@ -175,8 +139,6 @@ export function claudeHelpers(emit: (e: HarnessEvent) => void) {
         // Its end once; its final counts may come after it.
         if (status && !found.helper.ended) {
           found.helper.ended = status;
-          // An ended helper starts no more: its calls still waiting let go of their slots.
-          for (const [id, r] of starting) if (r.caller === found.helper.taskId) starting.delete(id);
         } else if (!counted) return;
         report(found.helperId, found.helper);
       } else if (msg.type === "assistant" && msg.parent_tool_use_id !== null) {
