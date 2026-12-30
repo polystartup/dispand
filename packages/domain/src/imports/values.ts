@@ -297,6 +297,10 @@ export function payloadOf(p: Payload) {
   if (p.notice === "exported") return { kind: p.kind, notice: p.notice, by: p.personId, at: p.at, purpose: p.purpose };
   if (p.notice === "imported") return { kind: p.kind, notice: p.notice, by: p.personId, at: p.at };
   if (p.notice === "automationsHeld") return { kind: p.kind, notice: p.notice, by: p.personId };
+  if (p.notice === "accessHeld") {
+    const { askId, ...rest } = p;
+    return { ...rest, ask: askId };
+  }
   if (p.notice === "pluginScan") return { kind: p.kind, notice: p.notice, scan: p.scan, count: p.count, ...kept({ by: p.byId }) };
   if (p.notice === "reached") {
     const { agentId, triggerId, name, agentName, reopened, ...rest } = p;

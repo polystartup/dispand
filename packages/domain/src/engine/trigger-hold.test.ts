@@ -2,7 +2,7 @@ import { givePermissions } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
 import { asc, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { audit, eventFires, pollItems, polls, runs, spending, spendingLimits, tools, triggers } from "../db/schema.ts";
+import { agents, audit, eventFires, pollItems, polls, questions, runs, spending, spendingLimits, tools, triggers, workspaceMembers } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
@@ -96,10 +96,14 @@ async function setup() {
     webhook: { kind: "webhook" },
     schedule: { kind: "schedule", cron: "0 * * * *", timezone: "UTC" },
   } satisfies Record<string, TriggerConfig>;
-  const watch = (kind: keyof typeof CONFIGS, rateCap = 60) =>
-    call(router.triggers.create, { agentId: agent.id, name: "Watch", instructions: "Work.", rateCap, config: CONFIGS[kind] }, { context });
-  const sender = async (id: string) => {
-    const { path } = await call(router.triggers.replaceUrl, { id }, { context });
+  const watch = (kind: keyof typeof CONFIGS, rateCap = 60, as: { db: typeof db } = context) =>
+    call(
+      router.triggers.create,
+      { agentId: agent.id, name: "Watch", instructions: "Work.", rateCap, config: CONFIGS[kind] },
+      { context: as as typeof context },
+    );
+  const sender = async (id: string, as: { db: typeof db } = context) => {
+    const { path } = await call(router.triggers.replaceUrl, { id }, { context: as as typeof context });
     return (body: string) =>
       receiveDelivery(
         db,
@@ -133,6 +137,7 @@ async function setup() {
   return {
     context,
     db,
+    agent,
     job,
     time,
     scheduler,
@@ -769,4 +774,76 @@ test("trigger hold › a held poll stops at exactly as many as it keeps, and rea
   expect(await s.drop(poll.id, MAX_HELD_POLL_ITEMS)).toEqual({ items: MAX_HELD_POLL_ITEMS });
   expect(await pass()).toBe(4);
   expect(await s.get(poll.id)).toMatchObject({ heldAt: expect.any(Date), waiting: 1 });
+});
+
+/** A trigger of Pat's, a member, on the owner's agent, and the agent made private by its owner: Pat may no longer open it. */
+async function lostAgent(kind: "webhook" | "schedule") {
+  const s = await setup();
+  const pat = await personContext(s.context, "pat", "member");
+  const trigger = await s.watch(kind, 60, pat);
+  const send = kind === "webhook" ? await s.sender(trigger.id, pat) : null;
+  const close = () => s.db.update(agents).set({ access: "private" }).where(eq(agents.id, s.agent.id));
+  const open = () => s.db.update(agents).set({ access: "workspace" }).where(eq(agents.id, s.agent.id));
+  const items = () => s.db.select().from(questions).where(eq(questions.addresseeId, "pat"));
+  const audited = async () =>
+    (await s.db.select().from(audit).where(eq(audit.resourceId, trigger.id)).orderBy(asc(audit.at)))
+      .filter((a) => a.action === "trigger.held" || a.action === "trigger.released")
+      .map((a) => [a.action, (a.details as { reason?: string }).reason]);
+  return { s, pat, trigger, send, close, open, items, audited };
+}
+
+test("access wait › a delivery to a trigger whose owner lost its agent waits, they are told once whom to ask, and it starts once access is back", async () => {
+  const { s, pat, trigger, send, close, open, items, audited } = await lostAgent("webhook");
+  await close();
+  expect(await send!("a")).toBe("stored");
+  for (let i = 0; i < 2; i++) {
+    expect(await s.scheduler.tick()).toEqual([]);
+    s.time.add(2 * MINUTE);
+  }
+  expect(await s.jobsOf(trigger.id)).toEqual([]);
+  const [item] = await items();
+  expect(item).toMatchObject({
+    status: "pending",
+    payload: { notice: "accessHeld", source: { kind: "trigger", triggerId: trigger.id }, closed: { kind: "agent", id: s.agent.id }, ask: s.context.ownerId },
+  });
+  expect(await audited()).toEqual([["trigger.held", "accessLost"]]);
+  // Pat reads the trigger's name and whom to ask, never the agent's, which they may not open; and can't close it.
+  const [told] = await call(router.questions.notices, { status: "all" }, { context: pat });
+  expect(told).toMatchObject({ notice: { notice: "accessHeld", closed: "agent" }, access: { name: "Watch", agent: null, ask: expect.any(String) } });
+  expect(JSON.stringify(told!.notice)).not.toContain(s.agent.id);
+  // Pat's alone: no manager is told.
+  expect((await call(router.questions.notices, { status: "all" }, { context: s.context })).filter((n) => n.notice.notice === "accessHeld")).toEqual([]);
+  await expect(call(router.questions.acknowledge, { questionId: item!.id }, { context: pat })).rejects.toThrow();
+  await open();
+  expect(await s.scheduler.tick()).toHaveLength(1);
+  expect((await items())[0]).toMatchObject({ status: "answered", answer: { kind: "notice", action: "released" }, answeredBy: { type: "nobody" } });
+  expect(await audited()).toEqual([
+    ["trigger.held", "accessLost"],
+    ["trigger.released", "accessLost"],
+  ]);
+});
+
+test("access wait › a schedule whose owner lost its agent fires nothing meanwhile, then once for its latest missed time", async () => {
+  const { s, trigger, close, open, items } = await lostAgent("schedule");
+  await close();
+  s.time.add(61 * MINUTE);
+  expect(await s.scheduler.tick()).toEqual([]);
+  s.time.add(2 * 60 * MINUTE);
+  expect(await s.scheduler.tick()).toEqual([]);
+  expect(await items()).toHaveLength(1);
+  await open();
+  s.time.add(6 * MINUTE);
+  expect(await s.scheduler.tick()).toHaveLength(1);
+  expect(await s.jobsOf(trigger.id)).toHaveLength(1);
+  expect((await items())[0]).toMatchObject({ status: "answered" });
+});
+
+test("access wait › a private trigger's owner who left: a delivery is not found, and nothing waits or is told", async () => {
+  const { s, trigger, send, items } = await lostAgent("webhook");
+  await s.db.update(triggers).set({ access: "private" }).where(eq(triggers.id, trigger.id));
+  await s.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "pat"));
+  expect(await send!("a")).toBe("not-found");
+  await s.scheduler.tick();
+  expect(await items()).toEqual([]);
+  expect(await s.db.select().from(pollItems).where(eq(pollItems.triggerId, trigger.id))).toEqual([]);
 });

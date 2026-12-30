@@ -1,0 +1,109 @@
+import { and, eq, sql } from "drizzle-orm";
+import { accessible } from "../access/check.ts";
+import { recordAudit } from "../audit/record.ts";
+import type { Db, Tx } from "../db/client.ts";
+import { agents, triggers, user, workflows } from "../db/schema.ts";
+import { type AccessHeldPayload, closeAccessHeld, openAccessHeld } from "../spending/items.ts";
+import { hasRole } from "../workspace/authorize.ts";
+import { type AccessHeld, openAgent, recordedName } from "./access.ts";
+
+// A trigger whose owner, still in the workspace, may no longer open it or its agent: its work waits (`Scheduler.room`, a schedule's
+// claim), as a budget's hold keeps it, with the same caps; its owner is told once, and the item closes as a tick finds access back.
+
+type Held = Pick<typeof triggers.$inferSelect, "id" | "name" | "kind" | "access" | "agentId" | "ownerId">;
+
+const audited = (workspaceId: string, trigger: Held, action: "trigger.held" | "trigger.released") => ({
+  workspaceId,
+  ownerId: trigger.ownerId,
+  actor: { type: "scheduler" as const },
+  action,
+  resource: { type: "trigger" as const, id: trigger.id },
+  details: { agentId: trigger.agentId, triggerName: recordedName(trigger), triggerKind: trigger.kind, reason: "accessLost" as const },
+});
+
+/** Its agent's workspace, and who manages that agent's access: its owner. */
+const agentOf = async (tx: Tx, agentId: string) =>
+  (await tx.select({ workspaceId: agents.workspaceId, ownerId: agents.ownerId }).from(agents).where(eq(agents.id, agentId)))[0];
+
+/** Its work waits for access: the first time, its owner's item says what they may no longer open and whom to ask, and `trigger.held`. */
+export async function waitForAccess(tx: Tx, trigger: Held, held: AccessHeld, now: Date): Promise<void> {
+  const agent = await agentOf(tx, trigger.agentId);
+  if (!agent || !trigger.ownerId) return;
+  const closed = held === "agent" ? { kind: "agent" as const, id: trigger.agentId } : { kind: "trigger" as const, id: trigger.id };
+  const ask = held === "agent" ? agent.ownerId : null;
+  const payload = { source: { kind: "trigger" as const, triggerId: trigger.id }, closed, ask, openedAt: now.toISOString() };
+  if (await openAccessHeld(tx, agent.workspaceId, trigger.ownerId, payload, now)) await recordAudit(tx, audited(agent.workspaceId, trigger, "trigger.held"));
+}
+
+/** Access is back, or the trigger stands no longer: its item closes, and `trigger.released`, if it was held. */
+export async function accessBack(tx: Tx, trigger: Held, now: Date): Promise<void> {
+  const agent = await agentOf(tx, trigger.agentId);
+  if (agent && (await closeAccessHeld(tx, agent.workspaceId, { kind: "trigger", triggerId: trigger.id }, now)))
+    await recordAudit(tx, audited(agent.workspaceId, trigger, "trigger.released"));
+}
+
+/**
+ * Whether a workflow's schedule waits for its person to get access back: they are still in its workspace and may no longer open the
+ * workflow. Its item names who manages the workflow's access (its owner) and opens once; with access back, it closes.
+ */
+export async function scheduleWaits(tx: Tx, schedule: { workflowId: string; ownerId: string | null }, now: Date): Promise<boolean> {
+  const [w] = await tx
+    .select({
+      workspaceId: workflows.workspaceId,
+      ownerId: workflows.ownerId,
+      here: schedule.ownerId ? hasRole(tx, schedule.ownerId, workflows.workspaceId) : sql<boolean>`false`,
+      opens: schedule.ownerId ? accessible("workflow", { db: tx, ownerId: schedule.ownerId }, "view") : sql<boolean>`true`,
+    })
+    .from(workflows)
+    .where(eq(workflows.id, schedule.workflowId));
+  if (!w) return false;
+  const source = { kind: "workflow" as const, workflowId: schedule.workflowId };
+  if (!w.here || w.opens || !schedule.ownerId) {
+    await closeAccessHeld(tx, w.workspaceId, source, now);
+    return false;
+  }
+  const closed = { kind: "workflow" as const, id: schedule.workflowId };
+  await openAccessHeld(tx, w.workspaceId, schedule.ownerId, { source, closed, ask: w.ownerId, openedAt: now.toISOString() }, now);
+  return true;
+}
+
+/**
+ * What an access item tells `readerId`, read now: its trigger's or workflow's name, the agent's only while they may open it, and
+ * whom to ask while that person may still open the workspace. Null for a name they may not read.
+ */
+export async function accessWords(db: Db | Tx, workspaceId: string, p: AccessHeldPayload, readerId: string) {
+  const reader = { db, ownerId: readerId };
+  const one = async (q: Promise<{ name: string }[]>) => (await q)[0]?.name ?? null;
+  const name =
+    p.source.kind === "trigger"
+      ? await one(
+          db
+            .select({ name: triggers.name })
+            .from(triggers)
+            .where(and(eq(triggers.id, p.source.triggerId), accessible("trigger", reader, "view"))),
+        )
+      : await one(
+          db
+            .select({ name: workflows.name })
+            .from(workflows)
+            .where(and(eq(workflows.id, p.source.workflowId), accessible("workflow", reader, "view"))),
+        );
+  const agent =
+    p.closed.kind === "agent"
+      ? await one(
+          db
+            .select({ name: agents.name })
+            .from(agents)
+            .where(and(eq(agents.id, p.closed.id), openAgent(reader))),
+        )
+      : null;
+  const ask = p.ask
+    ? await one(
+        db
+          .select({ name: user.name })
+          .from(user)
+          .where(and(eq(user.id, p.ask), hasRole(db, p.ask, workspaceId))),
+      )
+    : null;
+  return { name, agent, ask };
+}

@@ -68,6 +68,7 @@ import { passItem, receiversOf, takeOverItem } from "./move.ts";
 import { memberName } from "./receive.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
 import { nameFor, openAgent, openTrigger, triggerReader } from "../triggers/access.ts";
+import { accessWords } from "../triggers/access-wait.ts";
 import { JOB } from "../triggers/model.ts";
 import { AccountsShown } from "../triggers/private-use.ts";
 import { knownTimezone } from "../workflows/schedule.ts";
@@ -479,6 +480,7 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
       // Told to a private agent's owner, whose limits only who manages the workspace changes.
       ...(manages ? {} : { managersChange: true as const }),
       ...(p.notice === "automationsHeld" ? { heldBy: await holderOf(context.db, context.access.workspaceId, p.by) } : {}),
+      ...(p.notice === "accessHeld" ? { access: await accessWords(context.db, context.access.workspaceId, p, context.actorId) } : {}),
     });
   }
   return out;

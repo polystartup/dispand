@@ -77,6 +77,30 @@ export async function stands(db: Db | Tx, trigger: { id: string; access: Trigger
   return !!row;
 }
 
+/** What a trigger's own person, still in the workspace, may no longer open, so that its work waits: the trigger itself, or its agent. */
+export type AccessHeld = "trigger" | "agent";
+
+/**
+ * Whether a trigger's work waits for its owner to get access back (`Scheduler.room`, schedules as they come due): they are still in
+ * its workspace and may no longer open it, or its agent (made Private by someone else). Null when they may, and for one whose owner
+ * left or that has none: a private one then stays closed and stopped (`stands`), and nothing waits.
+ */
+export async function accessHeld(db: Db | Tx, trigger: { id: string; ownerId: string | null }): Promise<AccessHeld | null> {
+  if (!trigger.ownerId) return null;
+  const reader = { db, ownerId: trigger.ownerId };
+  const workspace = sql`(select ${agents.workspaceId} from ${agents} where ${agents.id} = ${triggers.agentId})`;
+  const [row] = await db
+    .select({
+      here: sql<boolean>`${hasRole(db, triggers.ownerId, workspace)}`,
+      trigger: sql<boolean>`${accessible("trigger", reader, "view")}`,
+      agent: sql<boolean>`${onAgent(db, openAgent(reader))}`,
+    })
+    .from(triggers)
+    .where(eq(triggers.id, trigger.id));
+  if (!row?.here) return null;
+  return !row.trigger ? "trigger" : !row.agent ? "agent" : null;
+}
+
 /** What a private trigger is called to everyone else, and in every record that outlives a reader's check: its name may say what it is about. */
 export const PRIVATE_NAME = "Private trigger";
 

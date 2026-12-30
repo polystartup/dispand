@@ -41,7 +41,14 @@ import { standing } from "../triggers/access.ts";
 
 export const ACTIVE_RUN: RunStatus[] = ["running", "waiting"];
 
-export const dueSchedule = (now: Date) => and(eq(schedules.enabled, true), lte(schedules.nextFireAt, now));
+/** A workflow's schedule whose time came: never a Private workflow's whose owner left: it stays stopped, and nothing of it waits. */
+export const dueSchedule = (db: Db | Tx, now: Date) =>
+  and(
+    eq(schedules.enabled, true),
+    lte(schedules.nextFireAt, now),
+    sql`exists (select 1 from ${workflows} where ${workflows.id} = ${schedules.workflowId}
+      and (${workflows.access} <> 'private' or ${hasRole(db, workflows.ownerId, workflows.workspaceId)}))`,
+  );
 export const deferredEventFire = eq(eventFires.status, "deferred");
 export const deferredPollItem = eq(pollItems.status, "deferred");
 /** A trigger whose workspace's automations are on hold (`workspace/automations.ts`): each of its triggers is, as if on hold itself. */
@@ -306,7 +313,7 @@ export function scheduledScopes(db: Db, now: Date): Promise<Scope[]> {
         .from(schedules)
         .innerJoin(workflows, eq(workflows.id, schedules.workflowId))
         .innerJoin(workspaces, eq(workspaces.id, workflows.workspaceId))
-        .where(dueSchedule(now)),
+        .where(dueSchedule(db, now)),
     () => ofTriggers(db).where(dueTrigger(db, "schedule", now)),
   );
 }

@@ -48,7 +48,8 @@ import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
 import { signInFor } from "../tools/sign-in-for.ts";
 import { beforeSignIn, pollSignIn } from "./poll-sign-in.ts";
-import { recordedAgentNameSql, recordedName, recordedPrivate, standing, stands } from "../triggers/access.ts";
+import { accessHeld, recordedAgentNameSql, recordedName, recordedPrivate, standing, stands } from "../triggers/access.ts";
+import { accessBack, scheduleWaits, waitForAccess } from "../triggers/access-wait.ts";
 import { canonicalJson, JOB, leavesOut, takesItems, type TriggerConfig } from "../triggers/model.ts";
 import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
@@ -238,6 +239,8 @@ function fired(kind: "workflow" | "trigger" | "event" | "job" | "poll" | "webhoo
 const BATCH = 20;
 /** When a schedule whose times can't be read now (`dueTimes`) is tried again: not each tick, nor holding a claim slot. */
 const UNREADABLE_RETRY_MS = 5 * 60_000;
+/** How soon a schedule whose owner may no longer open it or its agent is checked again: its time comes once access is back. */
+const ACCESS_RECHECK_MS = 5 * 60_000;
 /**
  * How often the sweep looks again at what a run that used restricted items asks, for an addressee who may no longer open them
  * (`escalationScopes`): such a question waiting as it should names its workspace this often, never every tick.
@@ -638,7 +641,7 @@ export class Scheduler {
     const due = await tx
       .select()
       .from(schedules)
-      .where(and(dueSchedule(now), scheduleWithin(allowed)))
+      .where(and(dueSchedule(tx, now), scheduleWithin(allowed)))
       .orderBy(asc(schedules.nextFireAt))
       .limit(BATCH)
       .for("update", { skipLocked: true });
@@ -654,6 +657,15 @@ export class Scheduler {
         continue;
       }
       const { at, next } = times;
+      // Its person, still here, may no longer open the workflow: its time waits, as a schedule trigger's does, and fires once.
+      if (at && (await scheduleWaits(tx, s, now))) {
+        const soon = new Date(now.getTime() + ACCESS_RECHECK_MS);
+        await tx
+          .update(schedules)
+          .set({ nextFireAt: soon < next ? soon : next })
+          .where(eq(schedules.workflowId, s.workflowId));
+        continue;
+      }
       if (at) {
         // Its own savepoint: one workflow that can't fire doesn't hold back the others. A fire
         // that failed (rolled back, nothing recorded) leaves its schedule due: the next tick
@@ -700,6 +712,18 @@ export class Scheduler {
       spanEvent("scheduler.held", { "dispand.trigger.id": t.id });
       return [];
     }
+    // Its owner, still here, may no longer open it or its agent: checked again soon, it then fires once, for its latest time.
+    const lost = await accessHeld(tx, t);
+    if (lost) {
+      const soon = new Date(now.getTime() + ACCESS_RECHECK_MS);
+      await tx
+        .update(triggers)
+        .set({ nextFireAt: soon < next ? soon : next })
+        .where(eq(triggers.id, t.id));
+      await waitForAccess(tx, t, lost, now);
+      return [];
+    }
+    await accessBack(tx, t, now);
     let runId: string | null = null;
     if (at) {
       try {
@@ -759,6 +783,14 @@ export class Scheduler {
     for (const t of due) {
       if (t.config.kind !== "poll") continue;
       const config = t.config;
+      // Its owner, still here, may no longer open it or its agent, and as many items wait as a hold keeps: it reads nothing more until access is back.
+      if ((await accessHeld(tx, t)) && (await this.waitingItems(tx, t.id)) >= MAX_HELD_POLL_ITEMS) {
+        await tx
+          .update(triggers)
+          .set({ nextFireAt: new Date(now.getTime() + ACCESS_RECHECK_MS) })
+          .where(eq(triggers.id, t.id));
+        continue;
+      }
       await tx
         .update(triggers)
         .set({ nextFireAt: new Date(now.getTime() + config.interval * 1000) })
@@ -1096,14 +1128,17 @@ export class Scheduler {
     if (baseline) return finish("baseline", set, [], token);
     const deferred = fresh.filter((i) => i.status === "deferred");
     const runIds = deferred.length ? await this.fireItems(tx, trigger, deferred, now, await this.room(tx, trigger, now)) : [];
-    const [waiting] =
-      trigger.heldAt || (await this.automationsHeldOf(tx, trigger.id))
-        ? await tx
-            .select({ n: count() })
-            .from(pollItems)
-            .where(and(eq(pollItems.triggerId, trigger.id), deferredPollItem))
-        : [];
-    return finish("polled", set, runIds, token, (waiting?.n ?? 0) >= MAX_HELD_POLL_ITEMS);
+    const held = trigger.heldAt || (await this.automationsHeldOf(tx, trigger.id)) || (await accessHeld(tx, trigger));
+    return finish("polled", set, runIds, token, held ? (await this.waitingItems(tx, trigger.id)) >= MAX_HELD_POLL_ITEMS : false);
+  }
+
+  /** How many of a trigger's items wait. */
+  private async waitingItems(tx: Tx, triggerId: string): Promise<number> {
+    const [waiting] = await tx
+      .select({ n: count() })
+      .from(pollItems)
+      .where(and(eq(pollItems.triggerId, triggerId), deferredPollItem));
+    return waiting?.n ?? 0;
   }
 
   /**
@@ -1555,6 +1590,14 @@ export class Scheduler {
   private async room(tx: Tx, trigger: TriggerRow, now: Date): Promise<number> {
     // On hold: what arrives waits for its release, whatever the budgets, and names none (cleared as it was held). Off, it is refused as any off trigger's.
     if (trigger.heldAt && trigger.enabled) return 0;
+    // Its owner, still here, may no longer open it or its agent: what arrives waits for access back, and they are told.
+    const lost = trigger.enabled ? await accessHeld(tx, trigger) : null;
+    if (lost) {
+      await markWaiting(tx, trigger, undefined);
+      await waitForAccess(tx, trigger, lost, now);
+      return 0;
+    }
+    await accessBack(tx, trigger, now);
     // So with every automation of its workspace, which may be held after a budget named it: no longer.
     if (trigger.enabled && (await this.automationsHeldOf(tx, trigger.id))) {
       await markWaiting(tx, trigger, undefined);

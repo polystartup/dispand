@@ -69,10 +69,24 @@ export type NoticePayload =
   | PluginScanPayload
   | ExportedPayload
   | ImportedPayload
-  | AutomationsHeldPayload;
+  | AutomationsHeldPayload
+  | AccessHeldPayload;
 
 /** `by`: the manager who put the workspace's automations on hold; every other one reads it (`isFor`), with their name read then. */
 type AutomationsHeldPayload = { kind: "notice"; notice: "automationsHeld"; by: string };
+/**
+ * A trigger's or a scheduled workflow's work waiting for its person, still in the workspace, to get access back (`triggers/access-wait.ts`):
+ * which, what they may no longer open (the trigger, its agent, the workflow), and who manages its access, by id: names are read at use,
+ * an agent's only for a reader who may open it.
+ */
+export type AccessHeldPayload = {
+  kind: "notice";
+  notice: "accessHeld";
+  source: { kind: "trigger"; triggerId: string } | { kind: "workflow"; workflowId: string };
+  closed: { kind: "trigger" | "agent" | "workflow"; id: string };
+  ask: string | null;
+  openedAt: string;
+};
 
 /** An export of the workspace (`exports/start.ts`), told to each of its members in an item of their own: who made it, by their id, when, and what for. */
 export type ExportedPayload = { kind: "notice"; notice: "exported"; by: string; at: string; purpose: "move" | "backup" };
@@ -197,18 +211,18 @@ export async function withOwnNames<P extends NoticePayload>(db: Db | Tx, spendin
  * addressed to; for a notice about the workspace's spending, whoever manages the workspace then, whatever addressee an older
  * version left on it. A workflow run's limit-per-Job item is its addressee's too, its starter's, who alone may stop it while they may
  * open the workspace, whatever their role. One about a private agent is its owner's alone, and no manager's
- * (`privateAbout`), and one that tells of a manager's own act (holding the automations) isn't theirs. An export's or an import's notice is its addressee's alone. It reads what a notice is about, so in its workspace's scope only: `mayBeFor` is for a listing under SYSTEM.
+ * (`privateAbout`), and one that tells of a manager's own act (holding the automations) isn't theirs. An export's or an import's notice is its addressee's alone, and so is an access item. It reads what a notice is about, so in its workspace's scope only: `mayBeFor` is for a listing under SYSTEM.
  */
 export const isFor = (db: Db | Tx, userId: string | Column, workspaceId: string | Column) =>
   or(
     and(
       eq(questions.addresseeId, userId),
-      or(ne(questions.kind, "notice"), sql`${questions.payload}->'source'->>'kind' = 'workflowRun'`, toEach),
+      or(ne(questions.kind, "notice"), sql`${questions.payload}->'source'->>'kind' = 'workflowRun'`, toOne),
       opensRun(db, userId),
     ),
     and(
       eq(questions.kind, "notice"),
-      not(toEach),
+      not(toOne),
       sql`not (${questions.payload}->>'notice' = 'automationsHeld' and ${questions.payload}->>'by' = ${userId})`,
       or(
         and(not(exists(privateAbout(db, questions.spendingId))), isManager(db, userId, workspaceId)),
@@ -228,7 +242,8 @@ const opensRun = (db: Db | Tx, userId: string | Column) =>
     limitsOpenTo(db, userId, questions.runId),
   );
 /** An export's or an import's notice (`toldEach`): one for each member, theirs alone to read and to close. */
-const toEach = sql`${questions.payload}->>'notice' in ('exported', 'imported')`;
+/** A notice its addressee alone reads: an export's or an import's, each member's own, and an access item, the person's whose work waits. */
+const toOne = sql`${questions.payload}->>'notice' in ('exported', 'imported', 'accessHeld')`;
 
 /** Run-less items of the workspace: on its spending rows, on its plugins (`pluginScan`), or asked by its pages (`pages/requests.ts`). */
 export const itemsOf = (db: Db | Tx, workspaceId: string) =>
@@ -285,8 +300,9 @@ const ofPrivateAgent = sql<boolean>`coalesce(${restricted("agent")}, false)`;
 
 /** A notice's words as a reader gets them: of a run hidden from them, no Job, no agent, and at most that a private conversation paused. */
 type NoticeWords =
-  | Exclude<NoticePayload, JobLimitPayload | ReachedPayload | ExportedPayload | ImportedPayload | AutomationsHeldPayload>
+  | Exclude<NoticePayload, JobLimitPayload | ReachedPayload | ExportedPayload | ImportedPayload | AutomationsHeldPayload | AccessHeldPayload>
   | { kind: "notice"; notice: "automationsHeld" }
+  | (Pick<AccessHeldPayload, "kind" | "notice" | "source" | "openedAt"> & { closed: AccessHeldPayload["closed"]["kind"] })
   | (Omit<JobLimitPayload, "source"> & { source: JobLimitPayload["source"] | { kind: HiddenSource } })
   | (Omit<ExportedPayload, "by"> & { by: string | null; workspace: string })
   | (Omit<ImportedPayload, "by"> & { by: string | null; workspace: string })
@@ -356,6 +372,9 @@ export function noticeView(
     const kind = hidden ? "private" : reopened?.kind;
     notice = { ...words, ...(reopened && kind && hidden !== "gone" ? { reopened: { kind, since: reopened.since } } : {}) };
   } else if (payload.notice === "automationsHeld") notice = { kind: "notice", notice: payload.notice };
+  // What they may no longer open, by kind: its name and whom to ask come read for the reader (`accessWords`).
+  else if (payload.notice === "accessHeld")
+    notice = { kind: "notice", notice: payload.notice, source: payload.source, closed: payload.closed.kind, openedAt: payload.openedAt };
   else notice = toldEach(payload) ? { ...payload, by: exported?.by ?? null, workspace: exported?.workspace ?? "" } : payload;
   return { id, kind: q.kind, status, notice, answer, createdAt, answeredAt, answeredBy: by };
 }
@@ -575,6 +594,33 @@ export async function closeAutomationsHeld(tx: Tx, workspaceId: string, userId: 
     if (await close(tx, q.id, { kind: "notice", action: "released" }, by, now)) await recordAudit(tx, closedBy(workspaceId, q.id, "released", by));
 }
 
+/** The source an access item is of, as its payload keeps it. */
+const accessSource = (source: AccessHeldPayload["source"]) =>
+  source.kind === "trigger"
+    ? sql`${questions.payload}->'source'->>'triggerId' = ${source.triggerId}`
+    : sql`${questions.payload}->'source'->>'workflowId' = ${source.workflowId}`;
+
+/**
+ * Tells `addressee` that the work of `payload`'s source waits for them to get access back: one item per source while it waits, never
+ * pushed, on its workspace's month spending row (made when missing). False when one is open already.
+ */
+export async function openAccessHeld(tx: Tx, workspaceId: string, addressee: string, payload: Omit<AccessHeldPayload, "kind" | "notice">, now: Date) {
+  if ((await pendingOf(tx, workspaceId, "accessHeld", accessSource(payload.source))).length) return false;
+  const zone = await lockedZone(tx, workspaceId);
+  const budget = (await limitsOf(tx, workspaceId)).budget ?? { cents: 0, period: "month" as const };
+  const row = await periodState(tx, workspaceId, { scope: "workspace", budget }, { zone, now, lock: true });
+  await openNotice(tx, row.id!, { kind: "notice", notice: "accessHeld", ...payload }, addressee);
+  return true;
+}
+
+/** Closes that item, as a tick finds access back or the source gone: false when none was open. */
+export async function closeAccessHeld(tx: Tx, workspaceId: string, source: AccessHeldPayload["source"], now: Date): Promise<boolean> {
+  let closed = false;
+  for (const q of await pendingOf(tx, workspaceId, "accessHeld", accessSource(source)))
+    closed = (await close(tx, q.id, { kind: "notice", action: "released" }, { type: "nobody" }, now)) || closed;
+  return closed;
+}
+
 /** The pending notices of a workspace, of `notice` when given, and matching `also`. */
 const pendingOf = (db: Db | Tx, workspaceId: string, notice?: NoticePayload["notice"], also?: SQL) =>
   db
@@ -620,8 +666,8 @@ const mayAnswer = async (tx: Tx, workspaceId: string, questionId: string, userId
  */
 export async function acknowledgeNotice(tx: Tx, workspaceId: string, questionId: string, userId: string): Promise<boolean> {
   const [q] = (await pendingOf(tx, workspaceId, undefined, eq(questions.id, questionId)).for("update")).filter(isNotice);
-  // A limit-per-Job item is answered only by letting its Jobs go on or stopping them (`spending/job-items.ts`).
-  if (!q || q.payload.notice === "jobLimit") return false;
+  // A limit-per-Job item is answered only by letting its Jobs go on or stopping them (`spending/job-items.ts`); an access item closes as access is back.
+  if (!q || q.payload.notice === "jobLimit" || q.payload.notice === "accessHeld") return false;
   // Each member closes their own of an export or an import; the others are whoever manages the workspace's.
   if (toldEach(q.payload) ? q.addresseeId !== userId : !(await mayAnswer(tx, workspaceId, q.id, userId))) return false;
   const p = q.payload;

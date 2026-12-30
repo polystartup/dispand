@@ -617,6 +617,21 @@ function askedWords(h: Ground) {
     if (p.notice === "exported") return { kind: p.kind, notice: p.notice, personId: named("people", p.by), at: p.at, purpose: p.purpose };
     if (p.notice === "imported") return { kind: p.kind, notice: p.notice, personId: named("people", p.by), at: p.at };
     if (p.notice === "automationsHeld") return { kind: p.kind, notice: p.notice, personId: named("people", p.by) };
+    if (p.notice === "accessHeld") {
+      const { source, closed, ask, openedAt } = p;
+      const of = { trigger: "triggers", agent: "agents", workflow: "workflows" } as const;
+      return {
+        kind: p.kind,
+        notice: p.notice,
+        source:
+          source.kind === "trigger"
+            ? { kind: source.kind, triggerId: named("triggers", source.triggerId) }
+            : { kind: source.kind, workflowId: named("workflows", source.workflowId) },
+        closed: { kind: closed.kind, id: named(of[closed.kind], closed.id) },
+        askId: nameOrNull("people", ask),
+        openedAt,
+      };
+    }
     if (p.notice === "pluginScan") return { kind: p.kind, notice: p.notice, scan: p.scan, count: p.count, byId: nameOrNull("people", p.by) };
     if (p.notice === "reached")
       return {
