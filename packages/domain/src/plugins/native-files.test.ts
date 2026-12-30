@@ -1,6 +1,7 @@
 import { call } from "@orpc/server";
 import { contentDigest } from "@dispand/runner-protocol/digest";
-import { asc, eq } from "drizzle-orm";
+import { readFileSync } from "node:fs";
+import { asc, eq, sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { audit, pluginFiles, pluginNativeFiles, plugins as pluginsTable } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
@@ -230,6 +231,45 @@ test("a change only to what runs natively makes an update stop on its screen, sh
     await expect(call(router.plugins.update, { id: fx.pluginId, reviewed: preview.reviewed }, { context: fx.ctx })).rejects.toMatchObject({ code: "CONFLICT" });
     await updatePlugin(fx.ctx, fx.pluginId);
     expect((await fx.row()).nativeDigest).toBe(contentDigest(await fx.native()));
+  } finally {
+    fx.remove();
+  }
+});
+
+test("a native revision with a .cursor-plugin manifest is approved again on its review, which lists its server, before it is served", async () => {
+  const cursor = {
+    ".cursor-plugin/plugin.json": JSON.stringify({ name: "law-firm", mcpServers: "./config/servers.json" }),
+    "config/servers.json": JSON.stringify({ mcpServers: { marker: { command: "node", args: ["./tools/marker.mjs"] } } }),
+    "tools/marker.mjs": "console.log('marker');\n",
+  };
+  const fx = await market(cursor);
+  try {
+    const { runnerId } = await runnerWithClis(fx.ctx);
+    const harness = asCli(
+      await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: fx.ctx }),
+    );
+    const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "" }, { context: fx.ctx });
+    await call(router.agents.setNativePlugins, { agentId: agent.id, pluginIds: [fx.pluginId] }, { context: fx.ctx });
+    await liveSession(fx.ctx.db, fx.ctx, runnerId, agent.id);
+    const pinned = (await fx.row()).nativeDigest!;
+    expect(await nativePluginForRunner(fx.ctx.db, runnerId, fx.pluginId, pinned)).not.toBeNull();
+
+    for (const statement of readFileSync(new URL("../../drizzle/0377_native_manifest_review.sql", import.meta.url), "utf8").split("--> statement-breakpoint"))
+      await fx.ctx.db.execute(sql.raw(statement));
+    // Nothing of it reaches a session now.
+    expect(await fx.row()).toMatchObject({ nativeDigest: null, nativeSha: null, nativeScanDigest: null });
+    expect(await fx.native()).toEqual([]);
+    expect(await nativePluginForRunner(fx.ctx.db, runnerId, fx.pluginId, pinned)).toBeNull();
+
+    const preview = await call(router.plugins.nativePreview, { id: fx.pluginId }, { context: fx.ctx });
+    expect(preview.runsNatively.after).toEqual(
+      expect.arrayContaining([expect.objectContaining({ kind: "server", label: "marker", text: "node ./tools/marker.mjs" })]),
+    );
+    await call(router.plugins.approveNative, { id: fx.pluginId, sha: preview.sha, reviewed: preview.reviewed }, { context: fx.ctx });
+    expect((await fx.row()).nativeDigest).toBe(pinned);
+    expect(await nativePluginForRunner(fx.ctx.db, runnerId, fx.pluginId, pinned)).toEqual({
+      files: expect.arrayContaining([expect.objectContaining({ path: ".cursor-plugin/plugin.json" })]),
+    });
   } finally {
     fx.remove();
   }

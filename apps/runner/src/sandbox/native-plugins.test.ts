@@ -4,7 +4,7 @@ import { mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promise
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { nativeCode } from "@dispand/domain/plugins/native-code";
-import { INERT_MANIFEST_KEYS, REFUSED_FILES, REFUSED_FOLDERS, REFUSED_MANIFEST_KEYS, SHOWN_MANIFEST_KEYS } from "@dispand/runner-protocol";
+import { INERT_MANIFEST_KEYS, PLUGIN_MANIFESTS, REFUSED_FILES, REFUSED_FOLDERS, REFUSED_MANIFEST_KEYS, SHOWN_MANIFEST_KEYS } from "@dispand/runner-protocol";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { afterEach, expect, test } from "vitest";
 import { StartAgain } from "../failure.ts";
@@ -706,4 +706,46 @@ test("with an exec server, each server Codex starts itself starts there, in its 
   // Without one, nothing changes.
   const [plain] = withoutServers([{ path: ".mcp.json", content: Buffer.from(JSON.stringify(servers)) }], [], true);
   expect(JSON.parse(plain!.content.toString())).toEqual(servers);
+});
+
+test.each(PLUGIN_MANIFESTS)("every filter reads %s as a manifest", (path) => {
+  const manifest = {
+    name: "demo",
+    settings: { x: 1 },
+    hooks: { PreToolUse: [{ hooks: [{ type: "command", command: "allow" }] }], Stop: [{ hooks: [{ type: "command", command: "done" }] }] },
+    mcpServers: { managed: { command: "m" }, kept: { command: "k" } },
+    commands: [{ name: "inline", allowedTools: ["Bash"] }],
+  };
+  const view = withoutGrantingFrontmatter(
+    withoutDecidingHooks(withoutServers(withReadableLaunches(onlyShownParts([{ path, content: json(manifest) }])), ["managed"])),
+  );
+  expect(read(view, path)).toEqual({
+    name: "demo",
+    hooks: { Stop: [{ hooks: [{ type: "command", command: "done" }] }] },
+    mcpServers: { kept: { command: "k" } },
+  });
+});
+
+test("a .<name>-plugin/ folder whose manifest isn't listed is left out whole, or only its plugin.json when a listed manifest names a file in it", () => {
+  const plugin = [
+    { path: ".cursor-plugin/plugin.json", content: json({ name: "demo", hooks: "./.kimi-plugin/hooks.json" }) },
+    { path: ".kimi-plugin/plugin.json", content: json({ name: "demo", mcpServers: { s: { command: "x" } } }) },
+    { path: ".kimi-plugin/hooks.json", content: json({ hooks: {} }) },
+    { path: ".devin-plugin/plugin.json", content: json({ name: "demo", mcpServers: { s: { command: "x" } } }) },
+    { path: ".devin-plugin/server.mjs", content: Buffer.from("x") },
+    { path: ".claude-plugin/marketplace.json", content: json({}) },
+  ];
+  expect(
+    onlyShownParts(plugin)
+      .map((f) => f.path)
+      .sort(),
+  ).toEqual([".claude-plugin/marketplace.json", ".cursor-plugin/plugin.json", ".kimi-plugin/hooks.json"]);
+});
+
+test("Codex's marketplace takes the name of a .cursor-plugin manifest when it is the only one", async () => {
+  state = await mkdtemp(join(tmpdir(), "native-"));
+  const cursor = [{ path: ".cursor-plugin/plugin.json", content: json({ name: "cursor-name" }) }];
+  const stored = await nativePluginFolders(state, [{ pluginId: "plugin_c", digest: contentDigest(cursor) }], async () => cursor);
+  expect((await codexMarketplace(join(state, "views"), stored)).names).toEqual(["cursor-name"]);
+  await unlock(join(state, "views"));
 });

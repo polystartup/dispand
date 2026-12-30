@@ -166,9 +166,14 @@
   `experimental`, output styles, themes, workflows, channels, dependencies...) and the files a CLI
   reads by convention for those (`settings.json`, `.app.json`, `output-styles/`, `themes/`,
   `workflows/`, `hljs/`) never reach a CLI, and a manifest that isn't a JSON object is dropped whole.
+  The plugin review reads every manifest file the CLIs read, from one list (`PLUGIN_MANIFESTS` in
+  `plugin-parts.ts`: `.codex-plugin/`, `.claude-plugin/` and `.cursor-plugin/plugin.json`, and the root
+  `plugin.json`), which the screen and every filter of the view use, all of a plugin's manifests at once; a
+  `.<name>-plugin/` folder whose manifest isn't on it is left out of the view (only its `plugin.json`
+  when a listed manifest names a file in it), so a CLI that reads another manifest later finds none.
   A test holds what each pinned CLI reads from a plugin against that table, so a CLI update that
   reads a new part fails until it is classed. A language-server or monitor declaration of a shape
-  the screen doesn't read is dropped whole (`withReadableLaunches`). A start names native plugins only to a runner that builds this view (protocol 57, `NATIVE_VIEW_PROTOCOL`): an older one gets none, so its sessions run without them until it is updated. The managed-server filter is a first
+  the screen doesn't read is dropped whole (`withReadableLaunches`). A start names native plugins only to a runner that builds this view (protocol 71, `NATIVE_VIEW_PROTOCOL`): an older one gets none, so its sessions run without them until it is updated. The managed-server filter is a first
   layer; the guarantee is the check at use (`managedLoaded`): once a CLI has started a session
   (Claude Code's `mcpServerStatus` over the SDK's control channel, Codex's `mcpServerStatus/list`, before its first turn), a server
   it reports loaded from a native plugin that is one of that plugin's managed servers stops the
@@ -195,8 +200,8 @@
   hooks only and list exactly the plugins' command hooks, never one of an event that can answer
   for a permission (`PermissionRequest`, `PreToolUse`): approving the CLI's actions stays the
   permission broker's alone. Hook trust never comes from the worker's writable Codex home, so a
-  hook or a trusted hash a command writes there runs nowhere (checked with Codex 0.169). Codex's own manifest (`.codex-plugin/plugin.json`) is filtered like
-  the others, and names the plugin when present. In Codex's copy, `${CLAUDE_PLUGIN_ROOT}` and
+  hook or a trusted hash a command writes there runs nowhere (checked with Codex 0.169). Codex's marketplace names the plugin after the
+  manifest Codex itself takes, in its order (a root `plugin.json` with its `$schema`, then the listed ones). In Codex's copy, `${CLAUDE_PLUGIN_ROOT}` and
   `${CLAUDE_PROJECT_DIR}` in its server and hook declarations become the plugin's read-only mount
   and the session's folder (Codex doesn't expand them); `${CLAUDE_PLUGIN_DATA}` stays literal.
   Claude-format agents (`agents/*.md`) don't run on Codex. A restricted
@@ -399,7 +404,9 @@
   instructions, and a finished scan no worse than the installed one's (`worse`: malware, more
   findings of any kind and severity, a file the model didn't read, or a file not scanned whose
   bytes are new). Skill text, silent changes and the native revision move without anyone reading
-  them: that is what turning it on accepts. Without plugin scans it follows the commit its
+  them: that is what turning it on accepts. It moves an approved native revision, never pins one
+  where none is approved (`updateMovesNativePin`, test "quietUpdate moves an approved native
+  revision, but never pins one where none is approved"). Without plugin scans it follows the commit its
   marketplace lists, which nobody checked (the switch says so): only one built on the installed
   commit (`isDescendant`), and the update applies only that commit, the one its preview read. The
   same rules hold, but anything that runs on runners waits for a manager: a native revision that

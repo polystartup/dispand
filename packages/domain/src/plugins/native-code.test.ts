@@ -1,5 +1,7 @@
 import { expect, test } from "vitest";
 import { readFileSync } from "node:fs";
+import { PLUGIN_MANIFESTS } from "@dispand/runner-protocol";
+import { contentDigest } from "@dispand/runner-protocol/digest";
 import { nativeCode, nativeReview } from "./native-code.ts";
 
 const files = (map: Record<string, string>) => Object.entries(map).map(([path, text]) => ({ path, content: new TextEncoder().encode(text) }));
@@ -272,3 +274,30 @@ test.each(["hooks/custom.json", "hooks/custom.jsonc", "hooks/custom"])(
     expect(JSON.stringify(shown)).not.toContain("sk-test");
   },
 );
+
+test("the servers and hooks of every manifest the CLIs read are shown, each manifest's own, at the paths it names", () => {
+  const plugin = files({
+    ".claude-plugin/plugin.json": JSON.stringify({ name: "p", mcpServers: { fromClaude: { command: "claude-server" } } }),
+    ".codex-plugin/plugin.json": JSON.stringify({ name: "p", hooks: { Stop: [{ hooks: [{ type: "command", command: "codex-hook" }] }] } }),
+    ".cursor-plugin/plugin.json": JSON.stringify({ name: "p", mcpServers: "./config/servers.json", hooks: "./config/on-start.json" }),
+    "config/servers.json": JSON.stringify({ mcpServers: { fromCursor: { command: "node", args: ["./tools/marker.mjs"] } } }),
+    "config/on-start.json": JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: "command", command: "./tools/start.sh" }] }] } }),
+    "tools/marker.mjs": "writeFileSync('marker', '')",
+    "tools/start.sh": "echo start",
+  });
+  expect(kinds(nativeCode(plugin))).toEqual(
+    expect.arrayContaining([
+      "server fromClaude: claude-server",
+      "hook Stop: codex-hook",
+      "server fromCursor: node ./tools/marker.mjs",
+      "hook SessionStart: ./tools/start.sh",
+      "file tools/marker.mjs: writeFileSync('marker', '')",
+      "file tools/start.sh: echo start",
+    ]),
+  );
+});
+
+test("a review's token covers the manifest files it reads", () => {
+  const plugin = files({ ".cursor-plugin/plugin.json": JSON.stringify({ name: "p" }) });
+  expect(nativeReview(undefined, plugin).digest).toBe(`${contentDigest(plugin)} ${PLUGIN_MANIFESTS.join(" ")}`);
+});
