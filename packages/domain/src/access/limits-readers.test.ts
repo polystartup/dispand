@@ -26,7 +26,10 @@ test("every file that reads a run's managers-only mark reads its limits too, or 
   const reading = files(SRC)
     .filter((path) => {
       const code = readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-      return /\bruns\.managersOnly\b/.test(code) && !/\b(readableRun|limitsOpen|limitsOpenToAll|limitsOpenTo|mayOpenLimits|fromLimitedRun|inheritLimits)\b/.test(code);
+      return (
+        /\bruns\.managersOnly\b/.test(code) &&
+        !/\b(readableRun|limitsOpen|limitsOpenToAll|limitsOpenTo|mayOpenLimits|fromLimitedRun|inheritLimits)\b/.test(code)
+      );
     })
     .map((path) => relative(SRC, path))
     .sort();
