@@ -1,5 +1,6 @@
+import { limitsOpenToAll } from "../access/limits.ts";
 import { everyone } from "../access/kinds.ts";
-import { type AnyColumn, and, desc, eq, exists, inArray, isNull, lt, ne, not, or, type SQL } from "drizzle-orm";
+import { type AnyColumn, and, desc, eq, exists, inArray, isNull, lt, ne, not, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { idInScope, marksOf } from "../data/table-access.ts";
 import { inSnapshot, type Tx } from "../db/client.ts";
@@ -85,7 +86,12 @@ export const triggerEventsRead: PageRead = {
       const byId = new Map(shown.map((t) => [t.id, t]));
       const ids = [...byId.keys()];
       // The Jobs a page may name: no conversation's, none marked for managers, even to a manager.
-      const readable = and(visibleJobs({ ...context, db: tx, job: undefined }), isNull(runs.conversationId), not(runs.managersOnly));
+      const readable = and(
+        visibleJobs({ ...context, db: tx, job: undefined }),
+        isNull(runs.conversationId),
+        not(runs.managersOnly),
+        limitsOpenToAll(tx, runs, sql`${context.access.workspaceId}`),
+      );
       // The power names no table, so, as "all", it reaches none only managers open, whoever opens the page: a member approved it.
       // Checked in the statement that counts the lines, so nothing else is told, not even by a gap. A table deleted since counts
       // as managers only (`markOf`), and a Take next list on such a table tells nothing of its rows, earlier tables' included.

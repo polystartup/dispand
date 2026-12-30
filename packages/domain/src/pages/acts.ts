@@ -1,3 +1,4 @@
+import { limitsOpenToAll } from "../access/limits.ts";
 import { everyone } from "../access/kinds.ts";
 import { call, ORPCError } from "@orpc/server";
 import { and, eq, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
@@ -81,6 +82,7 @@ const stoppable = async (context: Actor, ids: string[], any = false) =>
           any ? undefined : startedBy(context.actorId),
           isNull(runs.conversationId),
           any ? undefined : not(runs.managersOnly),
+          any ? undefined : limitsOpenToAll(context.db, runs, sql`${context.access.workspaceId}`),
           inArray(runs.status, ACTIVE_RUN),
         ),
       )

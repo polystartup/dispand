@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agentTables, audit, pages, pageVersions, runs, tables, triggers } from "../db/schema.ts";
+import { agentTables, audit, pages, pageVersions, runLimits, runs, tables, triggers } from "../db/schema.ts";
 import { settled, waitingSessions } from "../db/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
@@ -64,28 +64,31 @@ test("a page stops a Job its person started, and leaves a page.used row with it"
   expect(rows).toEqual([{ result: "ok", jobId: mine }]);
 });
 
-test("a page stops no Job of another person, a conversation's or one marked for managers, even for a manager", async () => {
+test("a page stops no Job of another person, a conversation's, one marked for managers or one holding a limit, even for a manager", async () => {
   const s = await setup();
   // Each started by hand, so that only what the test names keeps the page from stopping it.
   const byHand = { cause: { kind: "user" as const, depth: 0 } };
   await s.job("run_pats", "pat", byHand);
   await s.job("run_chat", "mia", { ...byHand, conversationId: "run_chat" });
   await s.job("run_marked", "mia", { ...byHand, managersOnly: true });
+  // One that used an item not every member may open (here one since deleted): no page shows it, its own person's included.
+  await s.job("run_limited", "mia", byHand);
+  await s.owner.db.insert(runLimits).values({ runId: "run_limited", itemType: "agent", itemId: "agent_gone" });
   // One a manager ran again for Pat: his, but not started by him.
   await s.job("run_rerun", "pat", { ...byHand, trigger: { type: "manual", byOther: true } as never });
   await expect(s.stop(await s.page({ stopJobs: true }), s.pat, "run_rerun")).rejects.toMatchObject({ code: "NOT_FOUND" });
   // One that runs for Mia, as a schedule's Job runs for its trigger's person, but that she didn't start herself.
   await s.job("run_scheduled", "mia", { cause: { kind: "schedule", scheduledFor: "2026-03-01T10:00:00Z", depth: 0 } });
   const id = await s.page({ stopJobs: true });
-  for (const runId of ["run_pats", "run_chat", "run_marked", "run_scheduled", "run_none"])
+  for (const runId of ["run_pats", "run_chat", "run_marked", "run_limited", "run_scheduled", "run_none"])
     await expect(s.stop(id, s.mia, runId)).rejects.toMatchObject({ code: "NOT_FOUND" });
-  for (const runId of ["run_pats", "run_chat", "run_marked", "run_scheduled"]) expect(await s.status(runId)).toBe("running");
+  for (const runId of ["run_pats", "run_chat", "run_marked", "run_limited", "run_scheduled"]) expect(await s.status(runId)).toBe("running");
   // Each refusal leaves its row, naming no Job.
   const refused = await s.owner.db
     .select({ jobId: audit.jobId })
     .from(audit)
     .where(and(eq(audit.action, "page.used"), eq(audit.result, "refused")));
-  expect(refused).toEqual(Array(6).fill({ jobId: null }));
+  expect(refused).toEqual(Array(7).fill({ jobId: null }));
   expect(await s.status("run_rerun")).toBe("running");
   // The scheduled one Mia ran again herself, and one she started with Try, both keeping the trigger's cause: hers.
   const schedule = { kind: "schedule" as const, scheduledFor: "2026-03-01T10:00:00Z", depth: 0 };
