@@ -449,6 +449,8 @@ const LISTED: Record<string, string[]> = {
   // A removal's hand-over, before its access ends: the consults, the agents going and every trigger of theirs or of those agents, through the
   // order's helpers, then the engine's deletion; the triggers handed over, by id through the helper, each written by `handTrigger`.
   "workspace/hand-over.ts": ["lockAgents", "lockTriggers", "lockTriggers", "update agents"],
+  // A conversation's read of another (`recordReads`): its own row alone, shared, as a Job's use of an item takes it, after reads that lock nothing.
+  "workspace/private-reads.ts": ["lock runs share"],
   // Another table: the row of the workspace an export starts to read, held.
   "exports/workspace.ts": ["lock ? update"],
   // A cancelled move: the runs it stopped, all over, locked through `lockRuns` first.

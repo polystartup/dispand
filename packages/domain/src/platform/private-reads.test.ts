@@ -1,7 +1,9 @@
 import { call } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { conversationReads, messages, questions, runs } from "../db/schema.ts";
+import { conversationReads, messages, questions, runLimits, runs } from "../db/schema.ts";
+import { closedLimit } from "../access/limit-writes.ts";
+import { TRIGGERS } from "../workspace/private-reads.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { router } from "../rpc/router.ts";
@@ -200,6 +202,26 @@ test("private reads › each tool that reads another private conversation with t
   await s.db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, s.other.runId));
   for (const [name, input] of Object.entries(RECORDS)) expect(await s.tool(reader, name, input(s.other)), name).toMatchObject({ ok: true });
   expect(await s.recorded()).toEqual([]);
+});
+
+test("private reads › a Job read by a tool brings the limits of its conversation: whatever reads it is held back from sharing as it is", async () => {
+  const s = await setup();
+  for (const [name, input] of Object.entries(RECORDS)) {
+    const reader = await s.start(s.quill, "chat");
+    // The conversation read holds a restricted item, and read its person's private triggers.
+    await s.db.insert(runLimits).values({ runId: s.other.runId, itemType: "trigger", itemId: "trg_gone" }).onConflictDoNothing();
+    await s.db.insert(conversationReads).values({ conversationId: s.other.runId, source: TRIGGERS }).onConflictDoNothing();
+    expect(await closedLimit(s.db, reader.runId, "ana"), name).toBeUndefined();
+    expect(await s.tool(reader, name, input(s.other)), name).toMatchObject({ ok: true });
+    expect(await closedLimit(s.db, reader.runId, "ana"), name).toEqual({});
+    expect(
+      await s.db.select({ source: conversationReads.source }).from(conversationReads).where(eq(conversationReads.conversationId, reader.runId)),
+      name,
+    ).toContainEqual({ source: TRIGGERS });
+    expect(await s.db.select({ itemId: runLimits.itemId }).from(runLimits).where(eq(runLimits.runId, reader.runId)), name).toContainEqual({
+      itemId: "trg_gone",
+    });
+  }
 });
 
 test("private reads › a consulted Job, a Job in no conversation, a shared conversation and one that reads itself record nothing", async () => {

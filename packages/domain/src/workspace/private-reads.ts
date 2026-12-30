@@ -1,6 +1,6 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { conversationReads, runs } from "../db/schema.ts";
+import { conversationReads, runLimits, runs } from "../db/schema.ts";
 import { CLOUD_SOURCE } from "../engine/harness.ts";
 import { meter } from "../telemetry/index.ts";
 
@@ -53,6 +53,25 @@ export async function recordReads(tx: Tx, jobId: string, from: (string | null)[]
     .from(runs)
     .where(inArray(runs.id, [jobId, ...others]));
   if (rows.find((r) => r.id === jobId)?.conversationId !== jobId) return;
+  // A Job read by a tool brings the limits of its conversation, and that it read its person's private agents or triggers: what it
+  // quotes holds this one back from sharing as it holds that one (`closedLimit`). Under its row locked for share, as sharing locks it
+  // for update (`workflows/sharing.ts`): a share waits for this and is then refused.
+  const [reader] = await tx.select({ sharedAt: runs.sharedAt }).from(runs).where(eq(runs.id, jobId)).for("share");
+  const read = sql`(select jsonb_array_elements_text(${JSON.stringify(others.filter((id) => id !== MEMORY && id !== TRIGGERS && id !== AGENTS))}::jsonb))`;
+  // Its limits hold whoever reads it, shared or not (`readableRun`); the marks only its sharing, so a share that came first fails the read.
+  // In one order, as below, so that two reads at once never wait for each other.
+  await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id)
+    select ${jobId}::text, item_type, item_id from ${runLimits} where run_id in ${read}
+    order by item_type, item_id on conflict do nothing`);
+  const marked = await tx.execute(sql`insert into ${conversationReads} (conversation_id, source)
+    select ${jobId}::text, source from ${conversationReads} where conversation_id in ${read} and source in (${AGENTS}, ${TRIGGERS})
+    order by source on conflict do nothing returning 1`);
+  const carried = (marked as unknown as { rows: unknown[] }).rows.length > 0;
+  // A mark brought or written while a share came first: the read fails, and gives nothing.
+  const refuse = (marks: boolean) => {
+    if (reader?.sharedAt && marks) throw new Error("The conversation was shared while it read what holds it back from sharing.");
+  };
+  refuse(carried);
   // One erased since the read has no row, and still counts.
   const shared = new Set(rows.flatMap((r) => (r.sharedAt ? [r.id] : [])));
   // In one order, so that two calls at once never wait for each other.
@@ -63,6 +82,7 @@ export async function recordReads(tx: Tx, jobId: string, from: (string | null)[]
     .values(sources.map((source) => ({ conversationId: jobId, source })))
     .onConflictDoNothing()
     .returning({ source: conversationReads.source });
+  refuse(added.some((a) => a.source === TRIGGERS || a.source === AGENTS));
   const conversations = added.filter((a) => a.source !== MEMORY && a.source !== TRIGGERS && a.source !== AGENTS).length;
   if (conversations) reads.add(conversations, { "dispand.read.kind": "conversation" });
   for (const [source, kind] of [
