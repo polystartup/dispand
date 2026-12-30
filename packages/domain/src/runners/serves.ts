@@ -7,6 +7,9 @@ import { agents, harnesses, runners, runs, stepRuns, triggers } from "../db/sche
 import { stored } from "../messages/index.ts";
 import { isManager } from "../workspace/authorize.ts";
 import { ownWork, type RunFacts } from "./grants.ts";
+import { meter } from "../telemetry/index.ts";
+
+const counts = meter("platform");
 
 // A Private runner or harness (a model key, or a CLI on a runner) serves only its owner's own work, private to them, as their
 // private account on a tool does (`ownWork`), read when used; a Workspace one serves anyone's.
@@ -101,6 +104,20 @@ async function runnersOf(db: Db | Tx, runId: string): Promise<string[]> {
 export async function heldWhereItRuns(db: Db | Tx, runId: string, before: readonly string[] = []): Promise<boolean> {
   for (const runnerId of new Set([...before, ...(await runnersOf(db, runId))])) if (!(await holdsRun(db, runId, runnerId))) return false;
   return true;
+}
+
+/** What a tool's caller is told when `answerHeld` holds its answer back: the call itself happened. */
+export const ANSWER_NOT_HELD =
+  "This call ran, and anything it changed is done, but its answer can't go to the runner this Job runs on: its owner can't open what the answer holds. Run the agent on another runner or model.";
+
+/**
+ * Whether a tool's answer may go back on a request with the Job's token (`heldWhereItRuns` of the runners read with it), a
+ * platform tool's or an installed one's; counted when not.
+ */
+export async function answerHeld(db: Db | Tx, job: { runId: string; runners?: readonly string[] | undefined }): Promise<boolean> {
+  if (await heldWhereItRuns(db, job.runId, job.runners)) return true;
+  counts.counter("dispand.platform.answer_withheld", { description: "Tool answers held back from a runner that can't hold the run" }).add(1);
+  return false;
 }
 
 /**

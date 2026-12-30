@@ -45,7 +45,7 @@ import { SPENDING_PROPOSALS } from "./spending-proposals.ts";
 import { tellPageMade } from "../pages/build.ts";
 import { caseOf } from "../engine/kept-input.ts";
 import { isSteered, markSteered, onCloudHarness } from "../engine/steering.ts";
-import { heldWhereItRuns } from "../runners/serves.ts";
+import { ANSWER_NOT_HELD, answerHeld } from "../runners/serves.ts";
 import { problemsText, setupProposal } from "./setup-propose.ts";
 import { CASE_STOPPED, STEERED_NEEDS_PROPOSAL, STEERED_REFUSED, STEERING_TOOL_ON_CLI, steeredAsks, steeredFree } from "./steered.ts";
 import {
@@ -130,8 +130,6 @@ const ITEM_USED = "This item was made already";
 const NOT_FOUND = "Not found";
 /** A call whose limits couldn't be kept (`limitUsed`): it ran, its Audit row says so, and only its answer isn't given. */
 const LIMITS_NOT_KEPT = "This call ran, and anything it changed is done, but its answer couldn't be given: check what it did before trying again.";
-const NOT_HELD =
-  "This call ran, and anything it changed is done, but its answer can't go to the runner this Job runs on: its owner can't open what the answer holds. Run the agent on another runner or model.";
 const traces = tracer("platform");
 const counts = meter("platform");
 
@@ -202,10 +200,7 @@ export async function callPlatformTool(app: PlatformApp, job: JobIdentity, name:
     }
     // Nor given to a runner whose registrant may not open what it holds now (`runners/serves.ts`). The call itself
     // happened: its Audit row says what it did, and only the answer is held back.
-    if (!(await heldWhereItRuns(app.db, job.runId, job.runners))) {
-      counts.counter("dispand.platform.answer_withheld", { description: "Platform tool answers held back from a runner that can't hold the run" }).add(1);
-      return { ok: false, error: NOT_HELD };
-    }
+    if (!(await answerHeld(app.db, job))) return { ok: false, error: ANSWER_NOT_HELD };
     return result;
   } finally {
     if (!seen.written) await recordAuditAfter(app.db, auditEntry(job, tool, input, seen));

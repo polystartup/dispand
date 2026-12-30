@@ -19,6 +19,7 @@ import { heldRefusal, organizationRefusal } from "../workspace/gate.ts";
 import { jobOf, jobOfRequest, refuseListing, RESTART_HINT } from "./mcp.ts";
 import { uncertainNotice } from "../tools/effect-settling.ts";
 import { narrowJob } from "../git/narrow.ts";
+import { ANSWER_NOT_HELD, answerHeld } from "../runners/serves.ts";
 
 // The tools endpoint (`/mcp/job/tools`): a Job's agent's tools reached by URL, for its CLI
 // sessions. The call runs here, on the server, where the tool's sealed headers stay; the session
@@ -120,6 +121,8 @@ function toolsHandler(app: PlatformApp) {
             logError("tool files not kept", err, { ref: job.runId });
             return null;
           });
+          // Nor given to a runner that can't hold the run now (`runners/serves.ts`): the call happened, its Audit row says so.
+          if (!(await answerHeld(app.db, job))) return text(ANSWER_NOT_HELD, true);
           return result ? text(told(result.text), result.isError) : text(told(TOOL_TEXTS.filesNotKept), true);
         };
         // A write its workspace's hold refused, before the tool is called: nothing went out.
