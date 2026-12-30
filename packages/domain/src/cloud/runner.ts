@@ -14,6 +14,7 @@ import { liveCloudStep } from "../engine/discovery.ts";
 import type { AgentAnswerer, CloudHarness, HarnessAdapter, InputRow, InterruptOutcome, StartParams } from "../engine/harness.ts";
 import type { CloudWork, PlaceGate } from "../engine/places.ts";
 import { loadCloudHarness } from "../harnesses/cloud.ts";
+import { servesNow } from "../runners/serves.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { heldRefusal, unlessHeld } from "../workspace/gate.ts";
@@ -880,6 +881,12 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     const calls = items.slice(-sinceUser || items.length).filter((x) => x.role === "assistant").length;
     if (sinceUser > 0 && calls >= MAX_CALLS_PER_TURN) return this.askToGoOn(row, execution, calls);
 
+    // A Private key serves only its owner's own work, read again before each call to its provider (`runners/serves.ts`).
+    const [of] = await this.db.select({ runId: stepRuns.runId }).from(stepRuns).where(eq(stepRuns.id, row.stepRunId));
+    if (of && !(await servesNow(this.db, of.runId, { id: row.harnessId }))) {
+      await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: stored("engine.fail.notServed") }));
+      return;
+    }
     let harness: ClientHarness & { systemPrompt: string };
     try {
       const h = await loadCloudHarness(this.db, this.secrets, workspaceId ?? "", row.harnessId);

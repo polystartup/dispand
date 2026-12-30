@@ -7,7 +7,7 @@ import { JOB_STEP } from "../engine/job-def.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { servedFor, serves, servesNow } from "./serves.ts";
-import { asCli, ownerContext, personContext, runnerWithClis } from "./test-support.ts";
+import { asCli, harnessIn, ownerContext, personContext, runnerWithClis } from "./test-support.ts";
 
 // A Private runner or harness serves only its owner's own work (`ownWork`); a Workspace one anyone's.
 
@@ -59,6 +59,18 @@ test("a Private harness or runner serves none of the work that isn't its owner's
   expect(onKey.step.error).toContain("engine.fail.notServed");
   // Nor is it put on an agent by anyone but its owner.
   await expect(call(router.agents.create, { name: "Other", harnessId, systemPrompt: "Hi." }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(
+    call(
+      router.agents.create,
+      {
+        name: "Tags",
+        harnessId: (await harnessIn(db, context.workspaceId, context.ownerId, "harness_open")).harnessId,
+        systemPrompt: "Hi.",
+        modelRule: { v: 1, harness: [harnessId] } as never,
+      },
+      { context },
+    ),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
   // Its own owner's, as a Job nobody's own work, neither.
   await db.update(harnesses).set({ ownerId: context.ownerId }).where(eq(harnesses.id, harnessId));
   expect((await job()).step.error).toContain("engine.fail.notServed");

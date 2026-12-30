@@ -342,6 +342,20 @@ async function requireHarness(
 
 type Caller = Pick<InitialContext, "db" | "job" | "approvedBy"> & Pick<Admitted, "access" | "actorId">;
 
+/**
+ * Refuses a rule that names a harness of the workspace `viewer` may not have work run on: a Private one is its owner's to name.
+ * One since deleted stays named, as a rename keeps the tag.
+ */
+async function requireRuleHarnesses(db: Db, workspaceId: string, rule: ModelRule | null | undefined, viewer: CheckCaller) {
+  if (!rule?.harness.length) return;
+  const [closed] = await db
+    .select({ id: harnesses.id })
+    .from(harnesses)
+    .where(and(inArray(harnesses.id, rule.harness), eq(harnesses.workspaceId, workspaceId), sql`(${accessible("harness", viewer, "view")}) is not true`))
+    .limit(1);
+  if (closed) throw new ORPCError("NOT_FOUND", message("agent.harnessNotFound"));
+}
+
 /** Who asks, as the shared access check reads them. */
 const checkCaller = (context: Caller): CheckCaller => ({ db: context.db, ownerId: context.actorId, job: context.job, approvedBy: context.approvedBy });
 
@@ -511,6 +525,7 @@ const NewAgent = MadeAgent.extend({ access: z.enum(AGENT_ACCESS).optional() });
 const create = memberProcedure.input(NewAgent).handler(async ({ input, context }) => {
   const { access = "workspace", skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
   const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, checkCaller(context), { effort: fields.effort });
+  await requireRuleHarnesses(context.db, context.access.workspaceId, fields.modelRule, checkCaller(context));
   if (tooLong(fields.systemPrompt, fields.extraInstructions ?? "")) throw new ORPCError("BAD_REQUEST", message("agent.template.tooLong"));
   const row = await context.db.transaction(async (tx) => {
     // A plugin's agent names its plugin: held before the tables, as the plugin's removal takes them.
@@ -666,6 +681,7 @@ const update = memberProcedure
       effort: fields.effort,
       shared: current.builtIn === "assistant",
     });
+    await requireRuleHarnesses(context.db, context.access.workspaceId, fields.modelRule, checkCaller(context));
     await guard(context.db, context.access.workspaceId, id, { name: fields.name });
     const { row, ended, closed } = await context.db.transaction(async (tx) => {
       // First: a consult opened meanwhile is either seen by `endConsults` or sees this change.
