@@ -881,9 +881,9 @@ test("a note pushes only once its person turned notes on: its agent's name, neve
   expect(sent).toHaveLength(1);
 });
 
-test("a note or a question of a Job that used what its person may not open is never pushed to them: the sweep gives the question to who may", async () => {
-  const { context, runId, ask, note, sent, subscribe, sender } = await setup();
-  await call(router.notifications.update, { note: true }, { context });
+test("a note, a question or a failure of a Job that used what its person may not open is never pushed to them: the sweep gives the question to who may", async () => {
+  const { context, runId, ask, note, failed, sent, subscribe, sender } = await setup();
+  await call(router.notifications.update, { note: true, jobFailed: true }, { context });
   await subscribe("phone");
   // The Job used Cy's private agent, which its person may not open.
   await personContext(context, "user_cy", "member");
@@ -892,6 +892,8 @@ test("a note or a question of a Job that used what its person may not open is ne
   await context.db.insert(runLimits).values({ runId, itemType: "agent", itemId: run!.agentId! });
   await note("note_closed");
   const id = await ask();
+  const failure = await failed({ agentId: run!.agentId! });
+  await context.db.insert(runLimits).values({ runId: failure, itemType: "agent", itemId: run!.agentId! });
   await sender().flush();
   expect(sent).toEqual([]);
   // The sweep gives the question to who may open it all.
