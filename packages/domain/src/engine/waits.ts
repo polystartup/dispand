@@ -15,6 +15,7 @@ import { type Condition, type Outcome, outcomes, readableOf, readerOf } from "./
 import { type Found, itemDue, itemWaiting, sourceEndedText, sourceOverText, systemIdOf } from "./source-waits.ts";
 import { ACTIVE_RUN } from "./discovery.ts";
 import { logError } from "../log.ts";
+import { closedWords, saidText } from "../git/pull-words.ts";
 import { messageView, type Out, type StepRow } from "./views.ts";
 
 // A Job's step waiting for a time or for linked Jobs to end, holding no place and no session
@@ -225,14 +226,24 @@ const PULL_HEAD = "[Dispand, not the person] You called wait_for_pull_request, w
  * What a pull request wait's agent is told as it settles, from what the last look saw (`seen`): Dispand's words, with the names of
  * the checks that failed, GitHub's, in a data block.
  */
+const PULL_AWAITED = { checks: "its checks finished", review: "anyone reviewed or commented on it", merged: "it merged or closed" } as const;
+// A wait still open at its deadline: the pull request was open at its last look (closed, it would have ended).
+function pullTimedOut(until: Condition["until"], pr: string): string {
+  if (until === "review") return `with ${pr} still open, and no review or comment on it since you waited.`;
+  if (until === "merged") return `with ${pr} still open: it didn't merge.`;
+  return `before the checks on ${pr} finished.`;
+}
+
 function pullOverText(wait: Condition, state: "met" | "timedOut" | "unmet"): string {
   const pr = `pull request #${wait.pullRequest} of ${wait.repository}`;
   const seen = wait.seen;
-  if (state === "timedOut")
-    return `${PULL_HEAD} Its deadline passed (${wait.dueAt.toISOString()}) before the checks on ${pr} finished. Decide what to do next.`;
+  if (state === "timedOut") return `${PULL_HEAD} Its deadline passed (${wait.dueAt.toISOString()}) ${pullTimedOut(wait.until, pr)} Decide what to do next.`;
   if (seen?.state === "refused") return `${PULL_HEAD} It can't be met: ${seen.error} Decide what to do next.`;
+  if (seen?.state === "closed" && wait.until === "merged")
+    return `${PULL_HEAD} The ${pr} was ${closedWords(seen)}. ${seen.merged ? "Go on with your work." : "Decide what to do next."}`;
   if (seen?.state === "closed")
-    return `${PULL_HEAD} The ${pr} was ${seen.merged ? "merged" : "closed without merging"} before its checks finished. Decide what to do next.`;
+    return `${PULL_HEAD} The ${pr} was ${closedWords(seen)} before ${PULL_AWAITED[wait.until ?? "checks"]}. Decide what to do next.`;
+  if (seen?.state === "reviewed") return `${PULL_HEAD} ${saidText(seen.said, pr)}\n\nGo on with your work.`;
   if (seen?.state === "failed") {
     const tag = dataTag();
     return `${PULL_HEAD} A check on ${pr} failed, so they can't pass; others may still be running. Decide what to do next.\nThe checks that failed, as GitHub names them:\n${dataBlock(tag, seen.failed.join("\n"))}\n\n${dataRule(tag)}`;

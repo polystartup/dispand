@@ -13,8 +13,7 @@ import { begun, READY_MS, readying, readyingLapsed, stopReadying, waitsToStart }
 import { liveSessions } from "../workspace/at-work.ts";
 import { closeSession, leftRunning } from "../workspace/open-sessions.ts";
 import { heldRefusal, notHeld } from "../workspace/gate.ts";
-import { lookPull, PULL_REFUSALS, type PullSeen, pullToken } from "../git/pull-wait.ts";
-import type { GithubMemo } from "../git/github-checks.ts";
+import { lookPull, PULL_REFUSALS, type PullMemo, type PullSeen, pullToken } from "../git/pull-wait.ts";
 import { repositoryKey } from "../git/open.ts";
 import { GITHUB } from "../git/publish.ts";
 import { eachScope, inRunScope, inScope, refusalOf, refuses, SYSTEM } from "../db/scope.ts";
@@ -383,7 +382,7 @@ export class Engine {
   /** The round of pull request looks under way in this process (`lookPullRequests`). */
   private looking: Promise<void> | null = null;
   /** What each pull request wait's last look left for its next (`GithubMemo`), so a look reads the requirements again only when due. */
-  private readonly pullMemos = new Map<string, GithubMemo>();
+  private readonly pullMemos = new Map<string, PullMemo>();
   /** A root's checkpoints: the Approvals `createJob` asks, and the answers to them. */
   private readonly checkpoints: Checkpoints;
   /** What budgets and limits per Job hold, and their release. */
@@ -2109,7 +2108,7 @@ export class Engine {
   private async lookPull(wait: typeof waits.$inferSelect): Promise<void> {
     const repo = wait.repository ? repositoryKey(wait.repository) : null;
     const seen: PullSeen = await inSpan(traces, "git.pull.look", { "dispand.job.id": wait.runId }, errorKind, async () => {
-      if (!repo || !wait.pullRequest || !this.secrets) return { state: "refused", error: PULL_REFUSALS.access };
+      if (!repo || !wait.pullRequest || !wait.until || !this.secrets) return { state: "refused", error: PULL_REFUSALS.access };
       const memo = this.pullMemos.get(wait.id) ?? {};
       this.pullMemos.delete(wait.id);
       this.pullMemos.set(wait.id, memo);
@@ -2118,7 +2117,7 @@ export class Engine {
         GITHUB.api,
         // Read again before each request: its organization refused, or the Job's access gone, stops the look there.
         pullToken({ db: this.db, secrets: this.secrets }, wait.runId, repo, () => refusedRun(this.db, wait.runId, this.refused)),
-        { repo, number: wait.pullRequest, memo },
+        { repo, number: wait.pullRequest, until: wait.until, since: wait.createdAt, memo },
         AbortSignal.any([AbortSignal.timeout(PULL_LOOK_MS), this.stopping.signal]),
       );
     });

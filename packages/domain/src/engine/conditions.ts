@@ -30,6 +30,7 @@ export type Condition = Pick<typeof waits.$inferSelect, "kind" | "dueAt" | "runI
       | "until"
       | "seen"
       | "lookAt"
+      | "createdAt"
     >
   >;
 

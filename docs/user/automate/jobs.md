@@ -135,7 +135,7 @@ While it waits, the Job holds no session of its harness and no place in its queu
 - **Stop** ends the wait with the Job.
 - A manager can turn off **Can wait before going on** on the agent's settings, under its tools: its Jobs and chats are then no longer offered `jobs_wait`. Turning it off doesn't end waits already open. A setup export carries it.
 
-An agent with a GitHub tool can also wait for the checks on a pull request with **wait_for_pull_request** ([Tools](../tools/tools.md#pick-a-tool-from-the-catalog)). It is a wait like the ones above: the same deadline, line, **Go on now**, **Change deadline**, message in a chat and **Stop**. Its line says "Waiting for the checks on pull request #{number}".
+An agent with a GitHub tool can also wait for a pull request with **wait_for_pull_request**: for its checks, for a review or comment, or for it to merge ([Tools](../tools/tools.md#pick-a-tool-from-the-catalog)). It is a wait like the ones above: the same deadline, line, **Go on now**, **Change deadline**, message in a chat and **Stop**. Its line says "Waiting for the checks on pull request #{number}", "Waiting for reviews on pull request #{number}" or "Waiting for pull request #{number} to merge".
 
 The Audit records each wait, its end (with who ended it) and each deadline change, by ids only.
 
