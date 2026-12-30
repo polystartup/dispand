@@ -20,7 +20,6 @@ import { Overridden } from "./Overridden.tsx";
 import { StemMarks } from "./StemMarks.tsx";
 import { useStored, useText } from "@/lib/message";
 import { useCan } from "../../lib/can.ts";
-import { useWorkspaces } from "../../lib/workspace.tsx";
 
 export type Tool = Awaited<ReturnType<typeof api.tools.list>>[number];
 type Action = Tool["actions"][number];
@@ -121,7 +120,6 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const [current, setCurrent] = useState(tool);
   const [opened, setOpened] = useState(tool);
   const [askClient, setAskClient] = useState(false);
-  const { current: workspace } = useWorkspaces();
   const setsUpTools = useCan("tools");
   const accounts = current?.signInMode === "private";
 
@@ -396,7 +394,7 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
               busy={busy}
               onReload={() => void reload()}
               askFirst={accounts && setsUpTools}
-              note={refresh.isSuccess && accounts && workspace?.role === "member" ? t("own.refresh.works") : null} // a member's Refresh only checked their own account
+              note={refresh.isSuccess && accounts && !refresh.data.storedFromMine ? t("own.refresh.works") : null} // a Refresh that stored nothing only checked their own account
               onToggle={(action, enabled) => actionEnabled.mutate({ toolId: current.id, action, enabled })}
             />
           )}
