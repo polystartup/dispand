@@ -37,7 +37,8 @@ export const keptTeamName = (name: string): boolean => KEPT_NAMES.has(name.trim(
 const Description = z.string().trim().pipe(StorableText(500));
 /** What a person gives a team, for an archive to hold one to (`archive/setup.ts`). */
 export const TeamFields = z.object({ name: Name, description: Description.nullable() });
-const People = z.array(z.string().min(1));
+/** One change names at most 500 people. */
+const People = z.array(z.string().min(1)).max(500);
 
 type Caller = InitialContext & Admitted;
 

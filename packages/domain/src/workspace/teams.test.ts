@@ -110,6 +110,16 @@ test("a name is 1 to 80 characters and unique in its workspace, whatever the cas
   await expect(s.remove(other.id, a)).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "workspace.teamNotFound" } });
 });
 
+test("one change names at most 500 people: a team made, a team changed or Admins changed", async () => {
+  const s = await setup();
+  const many = Array.from({ length: 501 }, (_, i) => `person_${i}`);
+  const { id } = await s.create({ name: "Support", people: [] });
+  await expect(s.create({ name: "Finance", people: many })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await expect(s.update({ id, add: many })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await expect(s.update({ id, remove: many })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await expect(call(router.workspace.updateAdmins, { add: many }, { context: s.owner })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+});
+
 test("a built-in team's name is kept, in English and in French, whatever the case and the spaces around it", async () => {
   const s = await setup();
   const { id } = await s.create({ name: "Support", people: [] });
