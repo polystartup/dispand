@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, exists, inArray, isNull, ne, not, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
+import { limitAccount } from "../access/limit-writes.ts";
 import { beforeRemoval } from "../agents/audit.ts";
 import { askAgain } from "../agents/tool-ask.ts";
 import { toolHolder } from "../agents/usage.ts";
@@ -1220,6 +1221,13 @@ const list = memberProcedure.handler(async ({ context }) => {
     .from(toolsTable)
     .where(and(eq(toolsTable.workspaceId, context.access.workspaceId), openAccount(seen(context, context.db))))
     .orderBy(asc(toolsTable.createdAt), asc(toolsTable.id));
+  // A Job reading their details: its run keeps each restricted account as a limit before they reach it, as a call does.
+  if (context.job)
+    await limitAccount(
+      context.db,
+      context.job.runId,
+      rows.map((r) => r.id),
+    );
   return views(context, rows);
 });
 
@@ -1237,9 +1245,11 @@ const closed = permittedTo("tools").handler(async ({ context }) => {
   return Promise.all(rows.map(async (r) => ({ id: r.id, owner: (await ownerNow(context.db, workspaceId, r.ownerId))?.name ?? null, createdAt: r.createdAt })));
 });
 
-const get = memberProcedure
-  .input(z.object({ id: z.string() }))
-  .handler(async ({ input, context }) => view(context, await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db))));
+const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
+  const row = await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db));
+  if (context.job) await limitAccount(context.db, context.job.runId, [row.id]);
+  return view(context, row);
+});
 
 /** Each action of a tool with whether a poll may read it, and why not. */
 const pollable = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {

@@ -49,7 +49,8 @@ export async function limitUsed(db: Db, job: JobRef, used: { input: string[]; an
       select holder, l.item_type, l.item_id from ${runLimits} l cross join ${holders} as held(holder)
       where l.run_id in ${withConversation(named)}
       on conflict do nothing`);
-    for (const kind of CHECKED) {
+    // An account's id or hidden name gives nothing of it: what does is kept where it is given (`limitAccount`).
+    for (const kind of CHECKED.filter((kind) => kind !== "account")) {
       const { table, workspaceId } = KINDS[kind];
       await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id)
         select holder, ${kind}::text, ${table.id} from ${table} cross join ${holders} as held(holder)
@@ -106,17 +107,19 @@ export async function limitStart(tx: Tx, runId: string, agentId: string, trigger
 }
 
 /**
- * Before a call with a tool's shared account not everyone may use: kept as a limit of its run and of its conversation, in
- * one transaction, as `limitUsed`, so that whoever reads what the call gave needs access to it. One open to everyone, or a
- * person's own sign-in (always Workspace), keeps none.
+ * Before a call with a tool's shared account not everyone may use, or before a read gives its details (`tools_list`,
+ * `tools_get`): kept as a limit of its run and of its conversation, in one transaction, as `limitUsed`, so that whoever
+ * reads what it gave needs access to it. One open to everyone, or a person's own sign-in (always Workspace), keeps none.
+ * Its id alone, or a hidden name, gives nothing of it, so `limitUsed` never keeps one.
  */
-export async function limitAccount(db: Db, runId: string, toolId: string): Promise<void> {
+export async function limitAccount(db: Db, runId: string, toolIds: string[]): Promise<void> {
+  if (!toolIds.length) return;
   await db.transaction(async (tx) => {
     const [conversation] = await tx.select({ id: runs.id }).from(runs).where(conversationOf(tx, runId)).for("share");
     const holders = sql`(select ${runs.id} from ${runs} where ${runs.id} in (${runId}, ${conversation?.id ?? runId}))`;
     await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id)
       select holder.id, 'account', ${tools.id} from ${tools} cross join ${holders} as holder(id)
-      where ${and(eq(tools.id, toolId), restricted("account"))}
+      where ${and(inArray(tools.id, toolIds), restricted("account"))}
       on conflict do nothing`);
   });
 }

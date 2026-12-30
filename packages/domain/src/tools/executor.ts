@@ -259,7 +259,7 @@ export class InstalledTools {
       // Its account, for the person this work is for, read at each call: a Tool step, a poll, a session's list from before.
       if (!(await usableFor(this.db, current.id, work))) return { ok: false, error: stored("tools.call.closedAccount") };
       // What it gives goes with the run: a restricted account kept as its limit before anything comes back.
-      if ("runId" in work) await limitAccount(this.db, work.runId, current.id);
+      if ("runId" in work) await limitAccount(this.db, work.runId, [current.id]);
       if (current.disabled.includes(action)) return { ok: false, error: stored("tools.call.disabled", { name: tool.name, action }) };
       if (!current.actions.some((a) => a.name === action)) return { ok: false, error: stored("tools.call.noAction", { name: tool.name, action }) };
       const floor = githubFloor(current.catalogId, action, args);

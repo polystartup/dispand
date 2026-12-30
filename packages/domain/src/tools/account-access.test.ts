@@ -5,6 +5,9 @@ import { hasLevel } from "../access/items.ts";
 import { missingAccess } from "../access/missing.ts";
 import { accessGrants, agents, agentTools, audit, runLimits, runs, tools, triggers } from "../db/schema.ts";
 import { limitsOpenTo } from "../access/limits.ts";
+import { limitUsed } from "../access/limit-writes.ts";
+import { callPlatformTool } from "../platform/call.ts";
+import { idsIn } from "../platform/tool-items.ts";
 import { groupedAudit } from "../audit/grouped.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, recordingDb } from "../runners/test-support.ts";
@@ -400,4 +403,68 @@ test("account access › a call with an account not everyone may use keeps it as
   expect(await counted(s.owner.ownerId)).toEqual([["Payroll", "search"]]);
   await db.delete(accessGrants).where(eq(accessGrants.userId, s.owner.ownerId));
   expect(await counted(s.owner.ownerId)).toEqual([["A restricted item", "A restricted item"]]);
+});
+
+test("account access › a Job told an account's details keeps it as a limit; its id alone, or a hidden name, keeps nothing", async () => {
+  const s = await setup();
+  const { db, workspaceId } = s.owner;
+  const listed = await s.tool({ name: "Payroll", ownerId: "pat" });
+  await s.custom(listed);
+  const clerk = await s.agent("Clerk");
+  await db
+    .update(agents)
+    .set({ bundles: ["configure"] })
+    .where(eq(agents.id, clerk));
+  await db.insert(agentTools).values({ agentId: clerk, toolId: listed });
+  await call(router.skills.create, { name: "pay", description: "Pay", instructions: "Pay", requiredToolIds: [listed] }, { context: s.pat });
+  await db.insert(audit).values({
+    id: "audit_made",
+    workspaceId,
+    actor: { type: "user", userId: "pat" },
+    action: "tool.created",
+    resourceType: "tool",
+    resourceId: listed,
+    result: "ok",
+    details: { toolName: "Payroll" },
+  } as never);
+  const job = async (runId: string, ownerId: string) => {
+    await db
+      .insert(runs)
+      .values({
+        id: runId,
+        workspaceId,
+        ownerId,
+        version: 1,
+        status: "running",
+        source: "agent",
+        agentName: "Clerk",
+        agentId: clerk,
+        snapshot: { bundles: ["configure"] },
+      } as never);
+    return { runId, ownerId, workspaceId, agentId: clerk };
+  };
+  const limitsOf = async (runId: string) => (await db.select({ id: runLimits.itemId }).from(runLimits).where(eq(runLimits.runId, runId))).map((l) => l.id);
+  // Sam's Job sees it by its id only: on its agent, in the Audit, on a skill.
+  const sams = await job("run_sam", "sam");
+  expect(JSON.stringify(await callPlatformTool(s.owner, sams, "agents_get", { id: clerk }))).toContain(listed);
+  // What a call gives is kept as a platform call keeps it (`callPlatformTool`): the Audit's rows and a skill's, as Sam reads them.
+  const max = await personContext(s.owner, "max", "manager");
+  for (const shown of [
+    await call(router.audit.list, { resourceType: "tool", resourceId: listed }, { context: max }),
+    await call(router.skills.list, undefined, { context: s.sam }),
+  ]) {
+    expect(JSON.stringify(shown)).toContain(listed);
+    expect(JSON.stringify(shown)).not.toContain("Payroll");
+    await limitUsed(db, sams, { input: [], answer: idsIn(shown) });
+  }
+  expect(await limitsOf("run_sam")).toEqual([]);
+  // Pat's Job is told its address and actions, by the list or by itself: each run keeps it.
+  for (const [runId, name, input] of [
+    ["run_list", "tools_list", {}],
+    ["run_get", "tools_get", { id: listed }],
+  ] as const) {
+    const told = await callPlatformTool(s.owner, await job(runId, "pat"), name, input);
+    expect(JSON.stringify(told)).toContain("mcp1.example.com");
+    expect(await limitsOf(runId)).toEqual([listed]);
+  }
 });
