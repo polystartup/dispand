@@ -248,14 +248,6 @@ const set = memberProcedure
         for (const save of saves) await apply(tx, workspaceId, { kind: save.kind as CheckedKind, id: save.id }, save.access, save.grants);
         const main = items.find((i) => i.item.kind === input.kind && i.item.id === input.id)!.item;
         if (input.takeOver) await tx.update(KINDS[main.kind].table).set({ ownerId: context.actorId }).where(eq(KINDS[main.kind].table.id, main.id));
-        // Each change, as who made it: undone with the rest when the save is refused below.
-        for (const save of saves) {
-          const action = AUDITED[save.kind as CheckedKind];
-          const access = save.access as "private" | "workspace";
-          const taken = input.takeOver && save.kind === main.kind && save.id === main.id ? { userId: context.actorId } : {};
-          if (action)
-            await recordAudit(tx, { ...calledBy(context), action, resource: { type: save.kind as AuditResource, id: save.id }, details: { access, ...taken } });
-        }
         // Only what the save adds counts: people it lets in, each checked against what the item uses.
         for (const { item, before } of items) {
           const added = (await holders(tx, workspaceId, item, "view")).filter((id) => !before.includes(id));
@@ -276,6 +268,14 @@ const set = memberProcedure
           });
         }
         const row = (await itemRow(tx, workspaceId, main))!;
+        // Each change, as who made it, once nothing refused it.
+        for (const save of saves) {
+          const action = AUDITED[save.kind as CheckedKind];
+          const access = save.access as "private" | "workspace";
+          const taken = input.takeOver && save.kind === main.kind && save.id === main.id ? { userId: context.actorId } : {};
+          if (action)
+            await recordAudit(tx, { ...calledBy(context), action, resource: { type: save.kind as AuditResource, id: save.id }, details: { access, ...taken } });
+        }
         return { version: versionOf(row.access, row.ownerId, await grantsOf(tx, workspaceId, main)) };
       });
     } catch (error) {
