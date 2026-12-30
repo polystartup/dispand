@@ -130,6 +130,8 @@ test("a press on an answer's link holds while the conversation moves under it", 
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await link.evaluate(landsBelow, box.height * 2);
+    // Nor does the arrow to the bottom show over the thread while the press lasts.
+    await expect(chat.getByRole("button", { name: "Jump to latest message" })).toBeHidden();
     await page.mouse.up();
     await expect(page).toHaveURL(/\/settings\/spending$/);
   } finally {

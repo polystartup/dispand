@@ -872,11 +872,13 @@ function ChatThreadView({
                   </div>
                 </ThreadPrimitive.Viewport>
                 {!empty && (
-                  // Over the thread's bottom, so showing or hiding it doesn't shrink the thread under a pointer.
+                  // Over the thread's bottom, so showing or hiding it doesn't shrink the thread under a pointer, and not shown
+                  // while the thread holds still, so it doesn't land under one either. Shown only away from the bottom, it
+                  // hides nothing once the person scrolls there.
                   <ThreadPrimitive.ScrollToBottom
                     aria-label={t("jump")}
                     title={t("jump")}
-                    className="relative z-10 mx-auto -mt-11 grid size-11 shrink-0 place-items-center rounded-full bg-surface text-fg shadow-card disabled:hidden"
+                    className={`relative z-10 mx-auto -mt-11 grid size-11 shrink-0 place-items-center rounded-full bg-surface text-fg shadow-card disabled:hidden ${followHeld ? "invisible" : ""}`}
                   >
                     <ArrowDown size={18} aria-hidden />
                   </ThreadPrimitive.ScrollToBottom>
