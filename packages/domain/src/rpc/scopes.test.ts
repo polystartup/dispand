@@ -194,6 +194,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "agents.privateCopy",
     "agents.removeCliRule",
     "agents.setCanWait",
+    "agents.setConsultSteering",
     "agents.setNativePlugins",
     "agents.setPushDefaultBranch",
     "agents.setToolLimits",
