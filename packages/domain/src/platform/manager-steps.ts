@@ -1,7 +1,7 @@
 import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
-import { proposals, questions, runs, setupSteps, type ManagerStep } from "../db/schema.ts";
+import { type Permission, proposals, questions, runs, setupSteps, type ManagerStep } from "../db/schema.ts";
 import { recordInteraction } from "../engine/interactions.ts";
 import { heldInHost } from "../engine/steering.ts";
 import { lockRun, oweSetupWake } from "../engine/step-rows.ts";
@@ -10,6 +10,7 @@ import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { type Message, say } from "../messages/index.ts";
+import { roleIn } from "../workspace/authorize.ts";
 import { holdsAll } from "../workspace/permissions.ts";
 import { itemsPermissions } from "../questions/receive.ts";
 import { ALL_TOOLS, applyProposal, type JobIdentity, type PlatformApp, type ToolResult } from "./call.ts";
@@ -33,14 +34,24 @@ export async function jobOf(db: PlatformApp["db"], runId: string): Promise<JobId
   return run?.ownerId && run.agentId ? { runId, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId } : null;
 }
 
+/** The permissions the step needs of whoever approves it: those of what remains to make, after an apply cut short, else of all its items. */
+export async function stepPermissions(db: PlatformApp["db"] | Tx, held: ManagerStep): Promise<Permission[]> {
+  return itemsPermissions((await resolved(db, held)) ?? held.items);
+}
+
+/** Whether `userId` may approve these items now: someone of the workspace, never one who only reads, who holds every permission they need. */
+async function mayApprove(db: PlatformApp["db"] | Tx, workspaceId: string, userId: string, needs: readonly Permission[]): Promise<boolean> {
+  return (await roleIn(db, workspaceId, userId)) !== null && holdsAll(db, workspaceId, userId, needs);
+}
+
 /** Where the step stands (`sentState`), its proposal read now, with its Approval. */
 async function stateOf(db: PlatformApp["db"] | Tx, held: ManagerStep, workspaceId: string) {
   const [sent] = held.proposalId
     ? await db.select({ status: proposals.status, questionId: proposals.questionId }).from(proposals).where(eq(proposals.id, held.proposalId))
     : [];
   const state = sentState(held, sent?.status);
-  // Waiting on someone who no longer holds what its items need, who can't approve it: it may go to another.
-  const stranded = state === "waiting" && !(held.to && (await holdsAll(db, workspaceId, held.to, await itemsPermissions(held.items))));
+  // Waiting on someone no longer of the workspace, or who no longer holds what its items need, who can't approve it: it may go to another.
+  const stranded = state === "waiting" && !(held.to && (await mayApprove(db, workspaceId, held.to, await stepPermissions(db, held))));
   return { state: stranded ? ("free" as const) : state, questionId: sent?.questionId ?? null, stranded };
 }
 
@@ -73,11 +84,13 @@ export function sendManagerStep(
       await applyManagerStep(app, out.questionId);
       return null;
     }
-    const needs = await itemsPermissions(held.items);
-    if (!(await holdsAll(app.db, job.workspaceId, to, needs)))
-      return say("tools.managerStep.notManager", { managers: (await managerNames(app.db, runId, needs)).join(", ") });
     const items = await resolved(app.db, held);
     if (!items) return say("tools.managerStep.needsSetup");
+    // What remains to make, after an apply cut short: those items' permissions, of someone of the workspace now.
+    const needs = await itemsPermissions(items);
+    if (!(await mayApprove(app.db, job.workspaceId, to, needs))) {
+      return say("tools.managerStep.notManager", { managers: (await managerNames(app.db, runId, needs)).join(", ") });
+    }
     const made = await createProposal(
       app,
       job,
@@ -148,7 +161,7 @@ export function sendManagerStep(
  * made). Sent again after an apply stopped, the items its last approval made are left out and a reference to one is what
  * it made, so the new Approval holds only what is left.
  */
-async function resolved(db: PlatformApp["db"], held: ManagerStep): Promise<ManagerStep["items"] | null> {
+async function resolved(db: PlatformApp["db"] | Tx, held: ManagerStep): Promise<ManagerStep["items"] | null> {
   const [from] = held.from ? await db.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, held.from)) : [];
   const [last] = held.stopped && held.proposalId ? await db.select({ items: proposals.items }).from(proposals).where(eq(proposals.id, held.proposalId)) : [];
   const made = (i: number) => {
