@@ -131,7 +131,7 @@ const list = memberProcedure.handler(async ({ context }) => {
     job: context.job,
     approvedBy: context.approvedBy,
   });
-  return (await workspaceRunners(context)).map(({ runner }) => ({ ...runner, unheld: unheld.get(runner.id) ?? { agents: [], hidden: 0 } }));
+  return (await workspaceRunners(context)).map(({ runner }) => ({ ...runner, unheld: unheld.get(runner.id) ?? [] }));
 });
 
 /** The workspace's live runner, or NOT_FOUND. */

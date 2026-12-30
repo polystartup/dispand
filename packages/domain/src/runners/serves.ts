@@ -1,4 +1,4 @@
-import { and, eq, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, type Column, eq, isNull, notExists, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { accessible, type Caller } from "../access/check.ts";
 import { limitsOpen } from "../access/limits.ts";
@@ -50,9 +50,9 @@ export const serves = (item: { access: string; ownerId: string | null }, person:
   item.access === "workspace" || (person !== null && item.ownerId === person);
 
 /**
- * Whether whoever registered the runner `runnerId` may open each restricted item the run `runId` used, and its conversation
- * (`limitsOpen`): they hold the machine, which reads all the work it runs. A Workspace runner too. One whose person is gone
- * holds only work with no restricted item. A runner since deleted is no runner's to refuse here.
+ * Whether whoever registered the runner `runnerId` may open the run `runId`'s agent and trigger, and each restricted item it
+ * used (`limitsOpen`), and the same of its conversation: they hold the machine, which reads all the work it runs. A Workspace
+ * runner too. One whose person is gone holds only work with no restricted item. A runner since deleted is no runner's to refuse here.
  */
 export async function holdsRun(db: Db | Tx, runId: string, runnerId: string): Promise<boolean> {
   const [runner] = await db.select({ ownerId: runners.ownerId }).from(runners).where(eq(runners.id, runnerId));
@@ -64,14 +64,23 @@ export async function holdsRun(db: Db | Tx, runId: string, runnerId: string): Pr
     .select({ id: runs.id })
     .from(runs)
     .leftJoin(conversation, eq(conversation.id, runs.conversationId))
-    .where(
-      and(
-        eq(runs.id, runId),
-        limitsOpen(caller, runs, sql`${runs.workspaceId}`),
-        or(isNull(conversation.id), limitsOpen(caller, conversation, sql`${runs.workspaceId}`)),
-      ),
-    );
+    .where(and(eq(runs.id, runId), opens(caller, runs), or(isNull(conversation.id), opens(caller, conversation))));
   return !!held;
+}
+
+/** Of `run`'s row, whether `caller` may open its agent and trigger (a deleted one holds nothing) and its limits (`limitsOpen`). */
+function opens(caller: Caller & { ownerId: string }, run: { id: Column; ownerId: Column; agentId: Column; triggerId: Column; workspaceId: Column }): SQL {
+  const { db } = caller;
+  const closed = (table: typeof agents | typeof triggers, kind: "agent" | "trigger", id: Column, also?: SQL) =>
+    notExists(
+      db
+        .select({ id: table.id })
+        .from(table)
+        .where(and(eq(table.id, id), also, sql`(${accessible(kind, caller, "view")}) is not true`)),
+    );
+  // A chat's own trigger (`isChat`) is its person's alone by its kind, not a restricted item: what their chat may run on is a matter of its agent.
+  const notChat = sql`not (${triggers.config}->>'kind' = 'manual' and ${triggers.config}->>'placement' = 'chat')`;
+  return and(closed(agents, "agent", run.agentId), closed(triggers, "trigger", run.triggerId, notChat), limitsOpen(caller, run, sql`${run.workspaceId}`))!;
 }
 
 /**
@@ -101,17 +110,14 @@ export const servesRow = (person: string | null): SQL =>
     or(isNull(runners.id), eq(runners.access, "workspace"), person === null ? undefined : eq(runners.ownerId, person)),
   )!;
 
-/** Of a runner, the agents on it whose work it can't run (`holdsRun`): those `viewer` may open, and how many others. */
-export type Unheld = { agents: { id: string; name: string }[]; hidden: number };
-
 /**
  * Per runner of `workspaceId`, the agents on it its registrant may not open, whose Jobs it can't run (`holdsRun`), for the
- * Runners page to say which agents to move: named only to a `viewer` who may open them, the rest counted.
+ * Runners page to say which agents to move: only those `viewer` may open, as nobody learns of an agent they can't.
  * shortcut: reads an agent's own harness alone, not a model rule's; once rules move often, list those too.
  */
-export async function unheldAgents(db: Db | Tx, workspaceId: string, viewer: Caller): Promise<Map<string, Unheld>> {
+export async function unheldAgents(db: Db | Tx, workspaceId: string, viewer: Caller): Promise<Map<string, { id: string; name: string }[]>> {
   const rows = await db
-    .select({ runnerId: runners.id, id: agents.id, name: agents.name, seen: sql<boolean>`(${accessible("agent", viewer, "view")}) is true` })
+    .select({ runnerId: runners.id, id: agents.id, name: agents.name })
     .from(agents)
     .innerJoin(harnesses, eq(harnesses.id, agents.harnessId))
     .innerJoin(runners, eq(runners.id, harnesses.runnerId))
@@ -120,16 +126,12 @@ export async function unheldAgents(db: Db | Tx, workspaceId: string, viewer: Cal
         eq(agents.workspaceId, workspaceId),
         eq(runners.workspaceId, workspaceId),
         isNull(runners.revokedAt),
+        accessible("agent", viewer, "view"),
         sql`(${accessible("agent", { db, ownerId: runners.ownerId }, "view")}) is not true`,
       ),
     )
     .orderBy(agents.name, agents.id);
-  const unheld = new Map<string, Unheld>();
-  for (const { runnerId, id, name, seen } of rows) {
-    const of = unheld.get(runnerId) ?? { agents: [], hidden: 0 };
-    if (seen) of.agents.push({ id, name });
-    else of.hidden += 1;
-    unheld.set(runnerId, of);
-  }
+  const unheld = new Map<string, { id: string; name: string }[]>();
+  for (const { runnerId, id, name } of rows) unheld.set(runnerId, [...(unheld.get(runnerId) ?? []), { id, name }]);
   return unheld;
 }

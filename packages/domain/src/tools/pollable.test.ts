@@ -2,7 +2,7 @@ import { givePermissions } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
 import { asc, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, agentTools, audit, runners, tools, user } from "../db/schema.ts";
+import { agents, agentTools, audit, runners, tools, triggers, user } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, failingAudit, ownerContext, secondWorkspace } from "../runners/test-support.ts";
 import { isPollable, pollProblem } from "./pollable.ts";
@@ -179,6 +179,25 @@ test("a poll reads a tool on a runner only on a Workspace one whose registrant m
   expect(await pollProblem(db, agent!.id, "tool_mail", "search")).toBeNull();
   await db.update(runners).set({ ownerId: "user_bo" }).where(eq(runners.id, runner!.id));
   expect(await pollProblem(db, agent!.id, "tool_mail", "search")).toMatchObject({ key: "tools.poll.notServed" });
+  // Its trigger too: a private one is no registrant's but its owner's.
+  await db.update(agents).set({ access: "workspace" }).where(eq(agents.id, agent!.id));
+  await db.insert(triggers).values({
+    id: "trg_poll",
+    ownerId: context.ownerId,
+    agentId: agent!.id,
+    kind: "manual",
+    name: "Watch",
+    instructions: "Go.",
+    config: { kind: "manual", placement: "button" },
+    access: "private",
+  } as never);
+  expect(await pollProblem(db, agent!.id, "tool_mail", "search")).toBeNull();
+  expect(await pollProblem(db, agent!.id, "tool_mail", "search", { triggerId: "trg_poll" })).toMatchObject({ key: "tools.poll.notServed" });
+  // A tool of another workspace is gone, whatever runner it is on.
+  await db.update(runners).set({ access: "private" }).where(eq(runners.id, runner!.id));
+  await secondWorkspace(context);
+  await db.update(tools).set({ workspaceId: "ws_b" }).where(eq(tools.id, "tool_mail"));
+  expect(await pollProblem(db, agent!.id, "tool_mail", "search")).toMatchObject({ key: "tools.poll.gone" });
 });
 
 test("every name kept off or pollable stays, past as many as a tool may list, should its action come back", async () => {

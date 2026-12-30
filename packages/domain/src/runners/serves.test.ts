@@ -178,13 +178,14 @@ test("a Job of a Workspace trigger its person opened for their account on a tool
   expect(await servedFor(context.db, runId)).toBeNull();
 });
 
-test("a runner serves only work whose every restricted item its registrant may open, a Workspace one too", async () => {
-  const { context, runnerId, harnessId, agentId, job } = await setup();
+test("a runner serves only work whose agent, trigger and restricted items its registrant may open, a Workspace one too", async () => {
+  const { context, runnerId, harnessId, agentId, triggerId, job } = await setup();
   const { db } = context;
-  const { runId } = await job();
   const on = { id: harnessId, runnerId };
+  // A chat with its person's private agent, as made: its agent is no item its registrant may open.
   await db.update(agents).set({ access: "private" }).where(eq(agents.id, agentId));
-  await db.insert(runLimits).values({ runId, itemType: "agent", itemId: agentId });
+  const { triggerId: chat } = await call(router.agents.chat, { agentId }, { context });
+  const { runId } = await call(router.jobs.start, { triggerId: chat }, { context });
   expect(await holdsRun(db, runId, runnerId)).toBe(true);
   await db.update(runners).set({ ownerId: "mia" }).where(eq(runners.id, runnerId));
   expect(await holdsRun(db, runId, runnerId)).toBe(false);
@@ -193,18 +194,24 @@ test("a runner serves only work whose every restricted item its registrant may o
   await db.update(runners).set({ ownerId: null }).where(eq(runners.id, runnerId));
   expect(await holdsRun(db, runId, runnerId)).toBe(false);
   expect(await serveProblem(db, runId, { id: harnessId })).toBeNull();
+  // Their chat's own trigger is theirs alone by its kind, no restricted item: a chat with a Workspace agent runs on anyone's.
   await db.update(agents).set({ access: "workspace" }).where(eq(agents.id, agentId));
   expect(await holdsRun(db, runId, runnerId)).toBe(true);
-  // A start fails the same, saying what to do.
+  // A Job of its person's private trigger, started as made, fails at its start, saying what to do.
   await db.update(runners).set({ ownerId: "mia" }).where(eq(runners.id, runnerId));
+  await db.update(triggers).set({ access: "private" }).where(eq(triggers.id, triggerId));
+  expect((await job()).step.error).toContain("engine.fail.notHeld");
+  await db.update(triggers).set({ access: "workspace" }).where(eq(triggers.id, triggerId));
+  expect((await job()).step.status).toBe("running");
+  // So does one that used a restricted item it keeps as a limit.
   const closed = await call(router.agents.create, { name: "Closed", harnessId, systemPrompt: "Hi." }, { context });
   await db.update(agents).set({ access: "private" }).where(eq(agents.id, closed.id));
   const held = await job((id) => db.insert(runLimits).values({ runId: id, itemType: "agent", itemId: closed.id }));
   expect(held.step.error).toContain("engine.fail.notHeld");
-  // The Runners page names the agents on it whose work it can't run, to those who may open them, and counts the rest.
+  // The Runners page names the agents on it whose work it can't run, only to those who may open them.
   const unheld = async (as: typeof context) => (await call(router.runners.list, undefined, { context: as })).find((r) => r.id === runnerId)!.unheld;
-  expect(await unheld(context)).toEqual({ agents: [{ id: closed.id, name: "Closed" }], hidden: 0 });
-  expect(await unheld(await personContext(context, "bo", "member"))).toEqual({ agents: [], hidden: 1 });
+  expect(await unheld(context)).toEqual([{ id: closed.id, name: "Closed" }]);
+  expect(await unheld(await personContext(context, "bo", "member"))).toEqual([]);
 });
 
 test("a session's harness is read again at each use: a conversation shared since is nobody's own work", async () => {

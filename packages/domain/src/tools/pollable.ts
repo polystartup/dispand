@@ -5,7 +5,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import { unaskedByAgent } from "../agents/tool-ask.ts";
 import { isServed } from "../git/actions.ts";
-import { agents, runners, tools } from "../db/schema.ts";
+import { agents, runners, tools, triggers } from "../db/schema.ts";
 import { type Message, say, stored } from "../messages/index.ts";
 
 // Polls only read: the scheduler calls a tool outside any Job, so an action it may
@@ -69,10 +69,16 @@ export async function isPollable(db: Db | Tx, workspaceId: string, toolId: strin
 /**
  * Why a poll of `agentId` may not call `action` of the tool now, or null when it may: the tool is
  * of the agent's workspace, the agent holds it, and the action is pollable. A tool on a runner, only one that may serve the
- * poll: a Workspace runner, whose registrant may open the agent (`runners/serves.ts`), as they hold the machine that reads it. Checked when a poll trigger is
+ * poll: a Workspace runner, whose registrant may open the agent and its trigger `triggerId` (`runners/serves.ts`), as they hold the machine that reads it. Checked when a poll trigger is
  * made or changed, before each call, before each Job, and before each start of a poll Job's session.
  */
-export async function pollProblem(db: Db | Tx, agentId: string, toolId: string, action: string, jobWorkspaceId?: string): Promise<Message | null> {
+export async function pollProblem(
+  db: Db | Tx,
+  agentId: string,
+  toolId: string,
+  action: string,
+  { jobWorkspaceId, triggerId }: { jobWorkspaceId?: string; triggerId?: string } = {},
+): Promise<Message | null> {
   const [agent] = await db.select({ workspaceId: agents.workspaceId }).from(agents).where(eq(agents.id, agentId));
   if (!agent) return say("tools.poll.agentLacks");
   const placed = exists(
@@ -88,15 +94,31 @@ export async function pollProblem(db: Db | Tx, agentId: string, toolId: string, 
         ),
       ),
   );
+  const registrant = { db, ownerId: runners.ownerId };
   const mayOpen = db
     .select({ id: agents.id })
     .from(agents)
-    .where(and(eq(agents.id, agentId), accessible("agent", { db, ownerId: runners.ownerId }, "view")));
+    .where(and(eq(agents.id, agentId), accessible("agent", registrant, "view")));
+  const mayOpenTrigger =
+    triggerId &&
+    db
+      .select({ id: triggers.id })
+      .from(triggers)
+      .where(and(eq(triggers.id, triggerId), accessible("trigger", registrant, "view")));
+  // Only of a tool placed in the agent's workspace: any other is gone, as `toolPollProblem` says.
   const [unserved] = await db
     .select({ id: runners.id })
     .from(tools)
     .innerJoin(runners, eq(runners.id, tools.runnerId))
-    .where(and(eq(tools.id, toolId), eq(tools.kind, "runner"), or(ne(runners.access, "workspace"), notExists(mayOpen))));
+    .where(
+      and(
+        eq(tools.id, toolId),
+        eq(tools.kind, "runner"),
+        eq(tools.workspaceId, agent.workspaceId),
+        placed,
+        or(ne(runners.access, "workspace"), notExists(mayOpen), mayOpenTrigger ? notExists(mayOpenTrigger) : undefined),
+      ),
+    );
   if (unserved) return say("tools.poll.notServed");
   return toolPollProblem(db, agent.workspaceId, toolId, action, async () => (await skillsAndTools(db, agentId)).tools.some((t) => t.toolId === toolId), {
     placed,
@@ -105,8 +127,8 @@ export async function pollProblem(db: Db | Tx, agentId: string, toolId: string, 
 }
 
 /** `pollProblem` as the stored message a record keeps (a skipped poll's or item's reason). */
-export async function pollProblemText(db: Db | Tx, agentId: string, toolId: string, action: string): Promise<string | null> {
-  const problem = await pollProblem(db, agentId, toolId, action);
+export async function pollProblemText(db: Db | Tx, agentId: string, toolId: string, action: string, triggerId?: string): Promise<string | null> {
+  const problem = await pollProblem(db, agentId, toolId, action, triggerId ? { triggerId } : {});
   return problem && stored(problem.key, problem.values);
 }
 

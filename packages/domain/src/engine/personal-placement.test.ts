@@ -116,6 +116,8 @@ test("a private copy of a colleague's agent runs on its maker's own subscription
   const { context, mia, engine, job, step, startOf } = await setup();
   const [original] = await context.db.select().from(agents);
   const { id } = await call(router.agents.privateCopy, { id: original!.id, name: "Mine" }, { context: mia });
+  // On Mia's runner: a runner runs only work its registrant may open (`holdsRun`), and her copy is hers alone.
+  await context.db.update(runners).set({ ownerId: "mia" });
   const button = { kind: "manual" as const, placement: "button" as const };
   const { id: triggerId } = await call(router.triggers.create, { agentId: id, name: "Go", instructions: "Sort.", config: button }, { context: mia });
   const own = async () => {

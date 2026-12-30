@@ -12,6 +12,7 @@ import {
   pollItems,
   polls,
   questions,
+  runners,
   runs,
   type RunTrigger,
   stepRuns,
@@ -591,6 +592,8 @@ test("a colleague's edit of a shared skill gives an agent Mail, private, its own
   await call(router.agents.update, { ...s.clerk, id: s.agent.id, toolIds: [], skillPackageIds: [packageId] }, { context: s.context });
   // Pat's own, private.
   await db.update(agents).set({ ownerId: "pat", access: "private" }).where(eq(agents.id, s.agent.id));
+  // On Pat's runner: a runner runs only work its registrant may open (`holdsRun`).
+  await db.update(runners).set({ ownerId: "pat" }).where(eq(runners.workspaceId, s.context.workspaceId));
   const button = { agentId: s.agent.id, name: "Mine", instructions: "Work.", config: { kind: "manual" as const, placement: "button" as const } };
   const { id: triggerId } = await call(router.triggers.create, button, { context: s.pat });
   const chat = async () => ({ ...s, runId: await s.start(s.pat, triggerId) });

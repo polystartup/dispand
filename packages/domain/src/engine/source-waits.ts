@@ -112,7 +112,8 @@ export async function sourceTrigger(db: Db | Tx, runId: string, triggerId: strin
         openTrigger(runReader(db, { id: runId, ownerId: job.ownerId })),
       ),
     );
-  if (!trigger || (trigger.config.kind === "poll" && (await pollProblem(db, job.agentId, trigger.config.toolId, trigger.config.action)))) return null;
+  if (!trigger || (trigger.config.kind === "poll" && (await pollProblem(db, job.agentId, trigger.config.toolId, trigger.config.action, { triggerId }))))
+    return null;
   return trigger;
 }
 
