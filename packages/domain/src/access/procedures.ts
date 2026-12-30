@@ -33,6 +33,9 @@ export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = { agent: ["p
 /** The kinds `set` changes: none yet. A kind's own PR adds it, with its refused saves, its Audit row and its tests. */
 export const SETTABLE = new Set<CheckedKind>();
 
+/** The settings `set` accepts for a kind now, which `get` tells the dialog: none while the kind can't be changed. */
+const settingsOf = (kind: CheckedKind): readonly Setting[] => (SETTABLE.has(kind) ? SETTINGS_OF[kind] : []);
+
 type Context = InitialContext & Admitted;
 const callerOf = (context: Context, db: Db | Tx = context.db): Caller => ({ db, ownerId: context.actorId });
 const notFound = () => new ORPCError("NOT_FOUND", message("access.notFound"));
@@ -78,6 +81,7 @@ const get = memberProcedure
       owner: owner ? { userId: owner.userId, name: owner.name } : null,
       access: row.access,
       gives: KINDS[item.kind].gives,
+      settings: [...settingsOf(item.kind)],
       grants,
       manage: await hasLevel(callerOf(context), workspaceId, item, "manage"),
       you: context.actorId,
@@ -219,7 +223,7 @@ const set = memberProcedure
         // Refused before any lock: an item the caller can't open, or whose access they don't manage, is never locked.
         for (const save of saves) {
           const { item } = await opened(context, tx, save);
-          if (!SETTABLE.has(item.kind)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
+          if (!settingsOf(item.kind).includes(save.access)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
           if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
         }
         for (const save of saves) {

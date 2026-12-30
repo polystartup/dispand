@@ -51,6 +51,7 @@ test("access › an item is read by whoever may open it, its list and who manage
     owner: { userId: "pat", name: "pat" },
     access: "workspace",
     gives: "edit",
+    settings: [],
     grants: [],
     manage: true,
     you: "pat",
@@ -121,6 +122,7 @@ test("access › a change takes Manage and the version read; a stale one is told
   const id = await s.agent("pat", "private");
   const first = await s.read(s.pat, id);
   const custom = { kind: "agent" as const, id, access: "custom" as const, grants: [{ subject: { userId: "sam" }, level: "edit" as const }] };
+  expect(first.settings).toEqual(["private", "workspace", "custom"]);
   const saved = await call(router.access.set, { ...custom, version: first.version }, { context: s.pat });
   expect(saved).toEqual({ version: expect.any(String) });
   expect(await s.read(s.sam, id)).toMatchObject({ access: "custom", grants: custom.grants, manage: false });
