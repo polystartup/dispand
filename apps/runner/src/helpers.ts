@@ -12,6 +12,8 @@ type CallUsage = {
 
 type Helper = {
   taskId: string;
+  /** A workflow agent's workflow: the helper it is listed under. */
+  parent?: string;
   /** The run of its task this is (`run_id`): a resumed task is a new helper, its frames of an earlier run late. */
   runId?: string;
   prompt?: string;
@@ -22,10 +24,25 @@ type Helper = {
   calls: Map<string, { model: string; usage: CallUsage }>;
 };
 
-/** The task types that are helpers: a subagent. A workflow (`claude.ts`) and a shell command aren't. */
+/** The task types that are helpers: a subagent, and a workflow (`claude.ts`) with its agents under it. A shell command isn't. */
 const HELPER_TASK = "local_agent";
+const WORKFLOW_TASK = "local_workflow";
 const MAIN_SESSION = "main-session";
 const ENDS: Record<string, Exclude<HelperStatus, "running">> = { completed: "completed", failed: "failed", stopped: "stopped", killed: "stopped" };
+/** A workflow agent's end, by its `state` in the workflow's progress: any other state is still running. */
+const AGENT_ENDS: Record<string, Exclude<HelperStatus, "running">> = { ...ENDS, done: "completed", error: "failed", cancelled: "stopped" };
+/** A workflow agent as the workflow's progress tells it (`workflow_progress`): no tokens per kind, so no usage for its page. */
+type WorkflowAgent = {
+  agentId?: unknown;
+  label?: unknown;
+  state?: unknown;
+  toolCalls?: unknown;
+  durationMs?: unknown;
+  promptPreview?: unknown;
+  resultPreview?: unknown;
+};
+type Report = (helperId: string, helper: Helper, extra?: Partial<Extract<HarnessEvent, { type: "helper" }>>) => void;
+const str = (v: unknown) => (typeof v === "string" && v !== "" ? v : undefined);
 
 const n = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) ? v : 0);
 
@@ -59,6 +76,36 @@ function larger(a: CallUsage, b: CallUsage): CallUsage {
   };
 }
 
+/** A workflow's agent, as its progress tells it: listed under the workflow, its end once, then the start of its result. */
+function workflowAgent(
+  ctx: { helpers: Map<string, Helper>; report: Report; emit: (e: HarnessEvent) => void },
+  workflowId: string,
+  taskId: string,
+  agent: WorkflowAgent,
+) {
+  const { helpers, report, emit } = ctx;
+  const id = str(agent.agentId);
+  if (!id) return;
+  const helperId = `${workflowId}/${id}`;
+  const known = helpers.get(helperId);
+  if (known?.ended) return;
+  const helper: Helper = known ?? { taskId, parent: workflowId, calls: new Map() };
+  const before = JSON.stringify([helper.toolCalls, helper.durationMs]);
+  const n0 = (v: unknown) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.round(v)) : undefined);
+  const [toolCalls, durationMs] = [n0(agent.toolCalls), n0(agent.durationMs)];
+  if (toolCalls !== undefined) helper.toolCalls = toolCalls;
+  if (durationMs !== undefined) helper.durationMs = durationMs;
+  const ended = typeof agent.state === "string" ? AGENT_ENDS[agent.state] : undefined;
+  if (ended) helper.ended = ended;
+  if (!known) {
+    helpers.set(helperId, helper);
+    const prompt = str(agent.promptPreview);
+    report(helperId, helper, { parentId: workflowId, ...(str(agent.label) ? { description: str(agent.label)! } : {}), ...(prompt ? { prompt } : {}) });
+  } else if (ended || before !== JSON.stringify([helper.toolCalls, helper.durationMs])) report(helperId, helper, { parentId: workflowId });
+  const result = ended ? str(agent.resultPreview) : undefined;
+  if (result) emit({ type: "helper-text", helperId, text: result });
+}
+
 /**
  * Claude Code's helpers (its subagents), as `helper` and `helper-text` events: from its task events, what each was asked, its
  * counts and its end; from its own frames (`forwardSubagentText`), its text and the tokens of its calls. Only for the page: what
@@ -70,7 +117,7 @@ export function claudeHelpers(emit: (e: HarnessEvent) => void) {
   /** Each task's helper now, and each helper by the `Agent` call that started it. */
   const byTask = new Map<string, string>();
   const byCall = new Map<string, string>();
-  const report = (helperId: string, helper: Helper, extra: Partial<Extract<HarnessEvent, { type: "helper" }>> = {}) => {
+  const report: Report = (helperId, helper, extra = {}) => {
     const usage = usageOf(helper);
     emit({
       type: "helper",
@@ -104,7 +151,7 @@ export function claudeHelpers(emit: (e: HarnessEvent) => void) {
     read(msg: SDKMessage) {
       if (msg.type === "system" && msg.subtype === "task_started") {
         // A backgrounded main session is a `local_agent` task too: the session itself, never a helper.
-        if (msg.task_type !== HELPER_TASK || msg.ambient || msg.subagent_type === MAIN_SESSION) return;
+        if ((msg.task_type !== HELPER_TASK && msg.task_type !== WORKFLOW_TASK) || msg.ambient || msg.subagent_type === MAIN_SESSION) return;
         const before = of({ task_id: msg.task_id });
         // Its run again, or an earlier one (run ids sort in opening order): late.
         if (before && (!msg.run_id || (before.helper.runId !== undefined && msg.run_id <= before.helper.runId))) return;
@@ -127,10 +174,15 @@ export function claudeHelpers(emit: (e: HarnessEvent) => void) {
         if (msg.tool_use_id) byCall.set(msg.tool_use_id, helperId);
         // An unknown parent (not a helper) is none.
         const parentId = msg.parent_task_id ? byTask.get(msg.parent_task_id) : undefined;
-        report(helperId, helper, { ...(parentId ? { parentId } : {}), description: msg.description, ...(prompt === undefined ? {} : { prompt }) });
+        // A workflow by its name, its script as what it was asked.
+        const description = (msg.task_type === WORKFLOW_TASK && str((msg as { workflow_name?: unknown }).workflow_name)) || msg.description;
+        report(helperId, helper, { ...(parentId ? { parentId } : {}), description, ...(prompt === undefined ? {} : { prompt }) });
       } else if (msg.type === "system" && msg.subtype === "task_progress") {
         const found = of(msg);
         if (found && !found.helper.ended && counts(found.helper, msg.usage)) report(found.helperId, found.helper);
+        const progress = (msg as { workflow_progress?: unknown }).workflow_progress;
+        if (found && !found.helper.ended && Array.isArray(progress))
+          for (const agent of progress as WorkflowAgent[]) workflowAgent({ helpers, report, emit }, found.helperId, found.helper.taskId, agent);
       } else if (msg.type === "system" && (msg.subtype === "task_notification" || msg.subtype === "task_updated")) {
         const found = of(msg);
         if (!found) return;
@@ -139,6 +191,12 @@ export function claudeHelpers(emit: (e: HarnessEvent) => void) {
         // Its end once; its final counts may come after it.
         if (status && !found.helper.ended) {
           found.helper.ended = status;
+          // A workflow's agents end with it.
+          for (const [agentId, agent] of helpers)
+            if (agent.parent === found.helperId && !agent.ended) {
+              agent.ended = "stopped";
+              report(agentId, agent, { parentId: found.helperId });
+            }
         } else if (!counted) return;
         report(found.helperId, found.helper);
       } else if (msg.type === "assistant" && msg.parent_tool_use_id !== null) {

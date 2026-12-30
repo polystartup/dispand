@@ -85,6 +85,7 @@ On a container runner, a Claude Code agent can run a workflow: a short script th
 - You're asked before each workflow, and the Approval shows its whole script. Choose "Remember this for this and all future runs" to let the agent's workflows run without asking (**Allow**) or to turn them off for the agent (**Deny**). **Remembered CLI permissions** on the agent's page lists that rule; remove it to be asked again. Either way, each call a workflow's agents make is checked and asked about like any other.
 - A workflow runs only from the script given in its call: a saved workflow, a script file or a resumed run is refused.
 - A Job that runs without a conversation waits for its workflows before it ends, as for background helpers, within the same limits.
+- The Job page lists a workflow under **Helpers**, by its name, and its agents under it: each agent's state, what it was asked, its tool calls, how long it took and the start of its result. The CLI gives no tokens per agent, so an agent's cost isn't shown on its own: it counts in the Job's spending. **Stop** on the workflow stops it with its agents; an agent can't be stopped alone.
 - A bare runner and a session on a person's own subscription don't offer workflows.
 
 A Job that belongs to someone else opens read-only: "Read-only: this run belongs to {name}."
