@@ -683,7 +683,7 @@
   with none, and checks on a pull request from a fork are refused. The call itself needs the tool's `checkout_repository` action on. Looks come
   a minute after the call, then as far apart as the wait is old (2 to 10 minutes), each claimed for at least a look's longest length
   under its Job's scope, while the scheduler only selects ids; what a repository requires is read again only when due, as for the check. Access taken back ends the wait unmet; a closed, merged or failed pull request ends it too, its agent told the
-  failed checks' names, and the reviewers' logins and words, as data. The repository and what was last seen are content (`repository`, `seen`), removed with run
+  failed checks' names, and the reviewers' logins and words (one JSON record a line, so no words pass for another's), as data. The repository and what was last seen are content (`repository`, `seen`), removed with run
   content; a look has its span (`git.pull.look`) and counts (`dispand.git.pull_waits`, `dispand.git.pull_looks`), never the
   repository's words.
 - **A Job's note reaches one person, as plain text that names who wrote it.** `notes_leave` (`notes/notes.ts`) stores

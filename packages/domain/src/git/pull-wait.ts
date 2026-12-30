@@ -84,13 +84,12 @@ export type PullMemo = GithubMemo & { self?: string | null };
 const SAID_CHARS = 2_000;
 
 /**
- * One GET of the repository's API (`path` after its `/repos/owner/name`; after the API's root with no repository), its access read
- * for the request (`token`), parsed by `shape`; `lost` when GitHub didn't answer now, or not as expected.
+ * One GET of GitHub's API (`path`), its access read for the request (`token`), parsed by `shape`; `lost` when GitHub didn't answer now, or not as expected.
  */
 async function readGithub<T>(
   api: string,
   token: () => Promise<string | null>,
-  repo: { owner: string; name: string } | null,
+  /** After the API's root: `repoPath` for a repository's. */
   path: string,
   shape: z.ZodType<T>,
   signal: AbortSignal,
@@ -100,7 +99,7 @@ async function readGithub<T>(
   try {
     // To GitHub's API (`GITHUB.api`), with a path of encoded parts: a Semgrep SSRF false positive.
     // nosemgrep
-    answer = await fetch(`${api}/${repo ? `repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/` : ""}${path}`, {
+    answer = await fetch(`${api}/${path}`, {
       headers: { accept: "application/vnd.github+json", "user-agent": "dispand", ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
       redirect: "error",
       signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
@@ -123,6 +122,9 @@ async function readGithub<T>(
 
 const REVIEW_KINDS: Record<string, PullSaid["kind"]> = { APPROVED: "approved", CHANGES_REQUESTED: "changes", COMMENTED: "reviewed", DISMISSED: "reviewed" };
 
+/** A repository's API path: `rest` after its `repos/owner/name/`, each part encoded. */
+const repoPath = (repo: { owner: string; name: string }, rest: string) => `repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/${rest}`;
+
 const ROLES: Record<string, PullSaid["role"]> = { OWNER: "owner", MEMBER: "member", COLLABORATOR: "collaborator" };
 
 /**
@@ -139,35 +141,39 @@ async function readSaid(
 ): Promise<PullSaid[] | { refused: string } | "lost"> {
   if (memo.self === undefined) {
     // Anonymous, it is nobody's: GitHub can't say whose comments are the tool's then.
-    const user = (await token()) ? await readGithub(api, token, null, "user", User, signal) : null;
+    const user = (await token()) ? await readGithub(api, token, "user", User, signal) : null;
     if (user === "lost") return user;
     memo.self = user && !("refused" in user) ? user.login.toLowerCase() : null;
   }
   const after = encodeURIComponent(since.toISOString());
   // shortcut: one page of 100 reviews (GitHub lists them oldest first, without a since), enough for a wait's pull request; read the last page when one has more.
-  const reviews = await readGithub(api, token, repo, `pulls/${number}/reviews?per_page=100`, Reviews, signal);
+  const reviews = await readGithub(api, token, repoPath(repo, `pulls/${number}/reviews?per_page=100`), Reviews, signal);
   if (reviews === "lost" || "refused" in reviews) return reviews;
-  const lines = await readGithub(api, token, repo, `pulls/${number}/comments?per_page=100&since=${after}`, Comments, signal);
+  const lines = await readGithub(api, token, repoPath(repo, `pulls/${number}/comments?per_page=100&since=${after}`), Comments, signal);
   if (lines === "lost" || "refused" in lines) return lines;
-  const talk = await readGithub(api, token, repo, `issues/${number}/comments?per_page=100&since=${after}`, Comments, signal);
+  const talk = await readGithub(api, token, repoPath(repo, `issues/${number}/comments?per_page=100&since=${after}`), Comments, signal);
   if (talk === "lost" || "refused" in talk) return talk;
-  const said: (PullSaid & { at: number })[] = [];
+  const said: [number, PullSaid][] = [];
   const who = (s: { user: z.infer<typeof Login>; author_association?: string | null | undefined }) => ({
     by: s.user?.login ?? "ghost",
     role: ROLES[s.author_association ?? ""] ?? ("none" as const),
   });
-  const text = (body: string | null | undefined) => (body ?? "").slice(0, SAID_CHARS);
+  // By code point: a cut through an emoji would leave half of it, which the database refuses.
+  const text = (body: string | null | undefined) =>
+    Array.from(body ?? "")
+      .slice(0, SAID_CHARS)
+      .join("");
   for (const r of reviews) {
     const kind = REVIEW_KINDS[r.state];
-    if (kind && r.submitted_at) said.push({ ...who(r), kind, text: text(r.body), at: Date.parse(r.submitted_at) });
+    if (kind && r.submitted_at) said.push([Date.parse(r.submitted_at), { ...who(r), kind, text: text(r.body) }]);
   }
-  for (const c of lines) said.push({ ...who(c), kind: "comment", text: text(c.body), ...(c.path ? { path: c.path } : {}), at: Date.parse(c.created_at) });
-  for (const c of talk) said.push({ ...who(c), kind: "comment", text: text(c.body), at: Date.parse(c.created_at) });
+  for (const c of lines) said.push([Date.parse(c.created_at), { ...who(c), kind: "comment", text: text(c.body), ...(c.path ? { path: c.path } : {}) }]);
+  for (const c of talk) said.push([Date.parse(c.created_at), { ...who(c), kind: "comment", text: text(c.body) }]);
   return said
-    .filter((s) => s.at > since.getTime() && s.by.toLowerCase() !== memo.self)
-    .sort((a, b) => a.at - b.at)
+    .filter(([at, s]) => at > since.getTime() && s.by.toLowerCase() !== memo.self)
+    .sort(([a], [b]) => a - b)
     .slice(0, SAID_MAX)
-    .map(({ at: _, ...s }) => s);
+    .map(([, s]) => s);
 }
 
 /**
@@ -213,7 +219,7 @@ export async function lookPull(
   signal: AbortSignal,
 ): Promise<PullSeen> {
   try {
-    const pull = await readGithub(api, token, repo, `pulls/${number}`, Pull, signal);
+    const pull = await readGithub(api, token, repoPath(repo, `pulls/${number}`), Pull, signal);
     if (pull === "lost") return { state: "waiting" };
     if ("refused" in pull) return { state: "refused", error: pull.refused };
     if (pull.state === "closed")
