@@ -1,5 +1,8 @@
 import { ID as MAX_ID } from "@dispand/runner-protocol";
+import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
+import { everyone, restricted } from "../access/kinds.ts";
+import { agents, runLimits, runs, triggers } from "../db/schema.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { privacyOf, readableIds, writePrivacyOf } from "../workspace/access.ts";
 import { AGENTS, MEMORY, recordingReads } from "../workspace/private-reads.ts";
@@ -161,6 +164,41 @@ const LATE =
 const NOT_PRIVATE =
   "Only a private conversation writes to the person scope, and this Job isn't in one. What others may read goes to the agent, workspace or table scope.";
 
+const LIMITED =
+  "This Job used a restricted item, so it writes to no memory others read: only to that item's own memory when it is the only one, or in a private conversation to the person scope.";
+
+/**
+ * The restricted items the run used and still holds (`run_limits`), its own and those of its conversation's first run
+ * (`runs.conversation_id`), as `limitsOpen` reads them: those not open to everyone now, and those since deleted, which
+ * leave the run to its own person. A kind the shared check doesn't cover yet holds nothing.
+ */
+async function heldLimits(db: Db, runId: string): Promise<{ itemType: string; itemId: string }[]> {
+  // A trigger holds with its agent too, as `limitsOpen` reads it: one open to everyone on a restricted agent holds that agent.
+  const agentOf = sql`case ${runLimits.itemType} when 'agent' then ${runLimits.itemId} when 'trigger' then ${triggers.agentId} end`;
+  const rows = await db
+    .select({
+      itemType: runLimits.itemType,
+      itemId: runLimits.itemId,
+      agentId: agents.id,
+      triggerOpen: sql<boolean>`(${triggers.id} is not null and ${everyone("trigger")})`,
+    })
+    .from(runLimits)
+    .leftJoin(triggers, and(eq(runLimits.itemType, "trigger"), eq(triggers.id, runLimits.itemId)))
+    .leftJoin(agents, eq(agents.id, agentOf))
+    .where(
+      and(
+        or(eq(runLimits.runId, runId), sql`${runLimits.runId} = (select ${runs.conversationId} from ${runs} where ${runs.id} = ${runId})`),
+        or(
+          and(eq(runLimits.itemType, "agent"), or(isNull(agents.id), restricted("agent"))),
+          and(eq(runLimits.itemType, "trigger"), or(isNull(triggers.id), restricted("trigger"), isNull(agents.id), restricted("agent"))),
+        ),
+      ),
+    );
+  return rows.map((l) =>
+    l.itemType === "trigger" && l.triggerOpen ? { itemType: "agent", itemId: l.agentId ?? "" } : { itemType: l.itemType, itemId: l.itemId },
+  );
+}
+
 const MANAGERS =
   "This Job used a table only managers can open, so it writes to no memory others read: only to that table's, or in a private conversation to the person scope.";
 
@@ -168,7 +206,8 @@ const MANAGERS =
  * Where a write lands, or why the Job may not write there: the scope's target, and `data` for a table. A private
  * conversation writes its person's private memory alone, with any target; a shared one only as an item of a proposal
  * (`proposed`) its person approves, having read the entry. What it consults writes nowhere, since the question is private.
- * A managers' record (`runs.managers_only`) writes only where members don't read.
+ * A managers' record (`runs.managers_only`) writes only where members don't read, and a run that used a restricted item
+ * only to that item's own memory (`heldLimits`).
  */
 async function writable(
   db: Db,
@@ -191,6 +230,10 @@ async function writable(
   }
   const forManagers = place.scope === "table" && (await markedTables(db, job.workspaceId, [place.tableId])).length > 0;
   if (!forManagers && (await isManagersOnly(db, job.runId))) return MANAGERS;
+  // What a run that used a restricted item learned goes only where those who can't open it never read: the item's own
+  // memory, when it is the only one (an agent's has its access), else nowhere shared.
+  const held = await heldLimits(db, job.runId);
+  if (held.length > 0 && !(place.scope === "agent" && held.every((l) => l.itemType === "agent" && l.itemId === job.agentId))) return LIMITED;
   const target = TARGET_OF[place.scope];
   if (!rights.selfLearning.includes(target)) return `This agent may not write ${MEMORY_OF[place.scope]}: its self-learning doesn't include ${target}.`;
   if (place.scope === "workspace") return { scope: "workspace" };
