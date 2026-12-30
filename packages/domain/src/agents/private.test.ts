@@ -464,8 +464,12 @@ test("private agent › who manages the workspace is told that it is there, whos
   expect((await month(s.owner)).byAgent.filter((a) => a.agentId === s.id)).toMatchObject([{ name: "Private agent", deleted: true }]);
 });
 
-test("private agent › any access but these two is open to nobody", async () => {
+test("private agent › any access but its three is open to nobody", async () => {
   const s = await setup();
+  // Put back as the schema has it, whatever its values: read before it is lifted.
+  const { rows } = (await s.db.execute(sql`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'agents_access_check'`)) as unknown as {
+    rows: { def: string }[];
+  };
   await s.db.execute(sql`alter table agents drop constraint agents_access_check`);
   try {
     await s.db.execute(sql`update agents set access = 'team' where id = ${s.id}`);
@@ -474,7 +478,7 @@ test("private agent › any access but these two is open to nobody", async () =>
     await expect(call(router.jobs.start, { triggerId: s.button.id }, { context: s.pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
   } finally {
     await s.db.execute(sql`update agents set access = 'private' where access = 'team'`);
-    await s.db.execute(sql`alter table agents add constraint agents_access_check check (access in ('private', 'workspace'))`);
+    await s.db.execute(sql.raw(`alter table agents add constraint agents_access_check ${rows[0]!.def}`));
   }
   expect(await s.db.select().from(pageVersions)).toHaveLength(1);
 });

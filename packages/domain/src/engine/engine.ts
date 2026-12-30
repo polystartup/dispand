@@ -44,6 +44,7 @@ import {
   unansweredConsult,
 } from "./discovery.ts";
 import {
+  accessGrants,
   agents,
   chatQueue,
   eventFires,
@@ -103,9 +104,10 @@ import { JOB_STEP, jobDef, NOTES_PROPOSE_NAME } from "./job-def.ts";
 import { MAX_UNREAD_CONTEXT_BYTES, takesContext, unreadBytes, unreadSize } from "../jobs/context.ts";
 import { caseOf, currentCaseRun, type KeptInput, startOf } from "./kept-input.ts";
 import { inheritFromRow, inheritMark, markManagersOnly } from "./managers-mark.ts";
-import { inheritLimits, limitJobsOf, limitStart, limitWorkflowRun } from "../access/limit-writes.ts";
 import { hasLevel } from "../access/items.ts";
 import { closedSkills } from "../skills/access.ts";
+import { isRestricted, ownersAlone } from "../access/kinds.ts";
+import { inheritLimits, limitJobsOf, limitStart, limitWorkflowRun } from "../access/limit-writes.ts";
 import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
 import { markSteered } from "./steering.ts";
 import { closeStemJob } from "../plugins/resolve.ts";
@@ -239,6 +241,26 @@ const PULL_MEMOS = 1000;
 const counts = meter("engine");
 
 /**
+ * Every Job of a private agent is its owner's, and of a Custom one its list's, in a conversation of theirs: whatever still names one
+ * closed to its person since (a colleague's trigger, a workflow, a page) is refused, saying why and nothing of it. A private trigger's
+ * Jobs are its owner's, a Custom one's its list's: closed since its caller looked, it starts none for anyone else, nor once they
+ * left, nor from a page.
+ */
+async function refuseClosed(
+  tx: Tx,
+  agent: { id: string; workspaceId: string; access: string },
+  trigger: { id: string; access: TriggerAccess; ownerId: string | null } | undefined,
+  cause: JobCause,
+  ownerId: string | null | undefined,
+): Promise<void> {
+  const opens = (item: { kind: "agent" | "trigger"; id: string }) => !!ownerId && hasLevel({ db: tx, ownerId }, agent.workspaceId, item, "view");
+  if (isRestricted(agent) && !(await opens({ kind: "agent", id: agent.id }))) throw new EngineError("NOT_FOUND", message("agent.closed"));
+  if (!trigger || !isRestricted(trigger)) return;
+  const theirs = (ownersAlone(trigger) ? ownerId === trigger.ownerId : await opens({ kind: "trigger", id: trigger.id })) && (await stands(tx, trigger));
+  if (cause.kind === "page" || !theirs) throw new EngineError("NOT_FOUND", message("triggers.notFound"));
+}
+
+/**
  * The conversation a new Job is in (`workspace/access.ts`): a chat is its own, and so is a Job of a private trigger, its owner's
  * alone to read (`openTrigger`); a consulted Job works in its asker's, any depth down, or in none when its asker is in none; any
  * other Job is the workspace's. The consults, never the root:
@@ -262,7 +284,8 @@ async function conversationOf(
       .limit(1);
     if (asker) return asker;
   }
-  return { id: def.trigger.field.type === "chat" || access !== "workspace" ? runId : null, shareVersion: 0 };
+  // A Custom trigger's Jobs, like a Workspace one's, are no person's own: their run limits say who reads them (`readableRun`).
+  return { id: def.trigger.field.type === "chat" || ownersAlone({ access }) ? runId : null, shareVersion: 0 };
 }
 
 /**
@@ -714,7 +737,7 @@ export class Engine {
     const ownerId = startedBy ?? (schedule ? schedule.ownerId : workflow.ownerId);
     // Whoever it runs for must open it, read now: anyone else is told what a workflow not there tells, naming nobody.
     const item = { kind: "workflow" as const, id: workflowId };
-    if (workflow.access !== "workspace" && !(ownerId && (await hasLevel({ db: tx, ownerId }, workflow.workspaceId, item, "view"))))
+    if (isRestricted(workflow) && !(ownerId && (await hasLevel({ db: tx, ownerId }, workflow.workspaceId, item, "view"))))
       throw new EngineError("NOT_FOUND", message("workflows.notFound"));
     const refusal = await runRefusal(tx, workflow.workspaceId, def, privateTo(workflow));
     if (refusal) throw new EngineError("INVALID", message(refusal.key, refusal.values));
@@ -985,13 +1008,7 @@ export class Engine {
     const stem = firing.type === "stem" || firing.type === "notes";
     if (firing.type === "consult" ? triggerId || !given : stem ? !!triggerId : !trigger || (!trigger.enabled && firing.type !== "connector" && !trial))
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));
-    // Every Job of a private agent is its owner's, in a conversation of theirs: whatever still names one made private since
-    // (a colleague's trigger, a workflow, a page) is refused here, saying why and nothing of it.
-    if (agent.access !== "workspace" && (agent.access !== "private" || !ownerId || ownerId !== agent.ownerId))
-      throw new EngineError("NOT_FOUND", message("agent.closed"));
-    // A private trigger's Jobs are its owner's: made private since its caller looked, it starts none for anyone else, nor once they left, nor from a page.
-    if (trigger && trigger.access !== "workspace" && (cause.kind === "page" || !ownerId || ownerId !== trigger.ownerId || !(await stands(tx, trigger))))
-      throw new EngineError("NOT_FOUND", message("triggers.notFound"));
+    await refuseClosed(tx, agent, trigger, cause, ownerId);
     const root =
       given ??
       (await lockJobRoot(
@@ -1038,7 +1055,8 @@ export class Engine {
     }
     const def = jobDef({ agent: snapshot, trigger: trigger ?? null, stem: stem ? firing.type : undefined, decides: "decides" in firing });
     const conversation = await conversationOf(tx, runId, def, cause, trigger?.access);
-    if (agent.access !== "workspace" && !conversation.id) throw new EngineError("NOT_FOUND", message("agent.notFound"));
+    // A private agent's Jobs are their person's own conversation; a Custom one's are read by who may open it, by their run limits.
+    if (ownersAlone(agent) && !conversation.id) throw new EngineError("NOT_FOUND", message("agent.notFound"));
     // Its person's private agents are for their own conversation alone, as at each ask (`rightsProblem`).
     const consults = openAgent({ db: tx, ownerId: conversation.id === runId && ownerId ? ownerId : "" });
     snapshot.consults = stem ? [] : (await consultRights(tx, agentId, undefined, false, consults)).map((a) => ({ agentId: a.id }));
@@ -1787,6 +1805,22 @@ export class Engine {
     // Before their entries go with them: a tool's change of address ends what was asked, then writes those.
     await endAskedApart(tx, { agents: ids });
     await tx.delete(agents).where(inArray(agents.id, ids));
+    // Their lists go with them, and their triggers': nothing else holds a grant to their ids, and a team they name may be deleted then.
+    await tx.delete(accessGrants).where(
+      and(
+        eq(accessGrants.workspaceId, workspaceId),
+        or(
+          and(eq(accessGrants.itemType, "agent"), inArray(accessGrants.itemId, ids)),
+          and(
+            eq(accessGrants.itemType, "trigger"),
+            inArray(
+              accessGrants.itemId,
+              theirTriggers.map((t) => t.id),
+            ),
+          ),
+        ),
+      ),
+    );
     out.push(...(await this.consults.endConsults(tx, workspaceId, ids)));
     spanEvent("engine.agents.deleted", { "dispand.agents.count": ids.length, "dispand.jobs.count": going.length });
     return out;

@@ -500,6 +500,7 @@ test("the workflow page says who has access to it, with Change to whoever manage
     manage: true,
     you: "ana",
     workspace: "Acme",
+    fromPlugin: false,
   });
   show("wf_access");
   expect(await screen.findByText("Who has access: Private")).toBeTruthy();
@@ -527,6 +528,7 @@ test("a Private workflow's steps may run its owner's private agents, as the serv
     manage: true,
     you: "ana",
     workspace: "Acme",
+    fromPlugin: false,
     ...given,
   });
   const offered = async () => {

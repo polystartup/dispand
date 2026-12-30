@@ -1,3 +1,4 @@
+import { ownersAlone } from "../access/kinds.ts";
 import {
   Answer,
   ClaudePermissionMode,
@@ -1362,7 +1363,7 @@ const RevisionRecord = only({
 /** A page of a person's own, with the widgets that name it. */
 const OwnPageRecord = only({ id: Id("ownPages"), ownerId: Person, access: z.enum(PAGE_ACCESS), title: PageTitle, createdAt: Time }).refine(
   // A private one goes with its person; one with no owner is the workspace's, or its list's.
-  (p) => p.ownerId !== null || p.access !== "private",
+  (p) => p.ownerId !== null || !ownersAlone(p),
   { path: ["ownerId"] },
 );
 /** As low as it is: a new one goes below every other, past what a person may drag one to. */

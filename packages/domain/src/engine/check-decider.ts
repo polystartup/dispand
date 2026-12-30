@@ -1,3 +1,5 @@
+import { openToAllAt } from "../access/kinds.ts";
+import { ownersAlone } from "../access/settings.ts";
 import { dataBlock, dataRule, dataTag } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { and, eq, inArray, isNull, ne, sql } from "drizzle-orm";
@@ -42,11 +44,11 @@ export async function deciderFor(db: Db | Tx, runId: string): Promise<{ agentId:
   const [trigger] = await db.select({ doneWhen: triggers.doneWhen, access: triggers.access }).from(triggers).where(eq(triggers.id, row.triggerId));
   const agentId = trigger?.doneWhen?.passes?.decider;
   // A colleague's agent never decides on someone's private work, as its Questions are never passed.
-  if (!agentId || trigger.access === "private") return null;
+  if (!agentId || ownersAlone(trigger)) return null;
   const [agent] = await db
     .select({ name: agents.name })
     .from(agents)
-    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, row.workspaceId), eq(agents.access, "workspace")));
+    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, row.workspaceId), openToAllAt(agents.access)));
   return agent ? { agentId, name: agent.name, triggerId: row.triggerId } : null;
 }
 

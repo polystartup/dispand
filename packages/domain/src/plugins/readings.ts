@@ -1,5 +1,5 @@
+import { everyone, restrictedAt } from "../access/kinds.ts";
 import { accessible } from "../access/check.ts";
-import { everyone } from "../access/kinds.ts";
 import { and, count, desc, eq, inArray, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -210,7 +210,7 @@ async function privateNow(db: Db, readings: (typeof pluginReadings.$inferSelect)
       db
         .select({ id: t.id })
         .from(t)
-        .where(and(inArray(t.id, used), ne(t.access, "workspace"))),
+        .where(and(inArray(t.id, used), restrictedAt(t.access))),
     ),
   );
   return new Set(rows.flat().map((r) => r.id));

@@ -816,14 +816,20 @@ function Refused({ kind, refusal, settings, inline = false, onChange, onGive, on
   const one = refusal.items.length === 1 && refusal.restricted === 0 ? refusal.items[0]! : null;
   const primary = useRef<HTMLButtonElement>(null);
   // Nobody is short, yet it would start nothing: a trigger on an agent still private.
-  const nobody = !refusal.people.names.length && !refusal.people.others;
+  const nobody = !refusal.people.names.length && !refusal.people.others && !refusal.counted;
   // A kind that takes no Custom: its ways out are to keep it private, or to open the other item too.
   const narrows = refusal.fit.access === "private";
-  const people = nobody
-    ? ""
-    : refusal.people.others
-      ? t("refused.people_other", { names: refusal.people.names.join(", "), count: refusal.people.others })
-      : t("refused.people_one", { names: list(refusal.people.names, i18n.language) });
+  const people = [
+    !refusal.people.names.length
+      ? ""
+      : refusal.people.others
+        ? t("refused.people_other", { names: refusal.people.names.join(", "), count: refusal.people.others })
+        : t("refused.people_one", { names: list(refusal.people.names, i18n.language) }),
+    // Let in by Managers or Members, whose people the dialog never shows: counted, never named.
+    refusal.counted ? t("refused.counted", { count: refusal.counted }) : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   const title =
     nobody && one
       ? t("refused.titleNobody", { item: one.name, this: t(`this.${kind}`) })

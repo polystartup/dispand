@@ -1,3 +1,4 @@
+import { ownersAlone } from "../access/settings.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, isNotNull, isNull, not, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -87,15 +88,9 @@ const move = permittedTo("runners")
         .for("update");
       for (const h of list) {
         // A Private runner serves its owner alone: only their own Private harnesses go there (`harness.privateRunner`).
-        if (target.access === "private" && (h.access !== "private" || h.ownerId !== target.ownerId))
-          throw new ORPCError("BAD_REQUEST", message("harness.privateRunner"));
+        if (ownersAlone(target) && (!ownersAlone(h) || h.ownerId !== target.ownerId)) throw new ORPCError("BAD_REQUEST", message("harness.privateRunner"));
         // A mode wider than Default saved on its owner's own Private runner goes to a Workspace one only as Manage harnesses would let it (`refuseWider`).
-        if (
-          h.access === "private" &&
-          target.access !== "private" &&
-          WIDENING.includes(h.permissionMode ?? "default") &&
-          !(await allowed({ ...context, db: tx }, "harnesses"))
-        )
+        if (ownersAlone(h) && !ownersAlone(target) && WIDENING.includes(h.permissionMode ?? "default") && !(await allowed({ ...context, db: tx }, "harnesses")))
           throw new ORPCError("FORBIDDEN", message("harness.modeManagers"));
         const [cli, label] = CLI[h.kind as keyof typeof CLI];
         if (!target.clis[cli]) throw new ORPCError("BAD_REQUEST", message("harness.cliNotReported", { cli: label }));

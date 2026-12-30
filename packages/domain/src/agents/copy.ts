@@ -1,3 +1,4 @@
+import { openToAll, ownersAlone } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import { calledBy, recordAudit } from "../audit/record.ts";
@@ -107,10 +108,10 @@ export function copyAgent(
         "data.table.managersOnlyAgent",
       );
       if (original.builtIn) throw new ORPCError("FORBIDDEN", message("agent.guard.copy"));
-      // A duplicate keeps who has access, as the original is held now.
-      const access = asked === "same" ? original.access : asked;
+      // A duplicate keeps who has access, as the original is held now; of a Custom one, it starts Private to its maker, no list copied.
+      const access = asked !== "same" ? asked : ownersAlone(original) || openToAll(original) ? original.access : "private";
       // An agent a Job makes is the workspace's: a private copy is a person's own.
-      if (context.job && access === "private") throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
+      if (context.job && ownersAlone({ access })) throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
       // Approved as the original was then: one changed since is proposed again, never copied unseen (`copiedAgentNow`). One the proposal
       // couldn't show as it was (an agent an earlier item makes, a private one) is never copied by a Job.
       if (context.job && (!context.approvedOver || context.approvedOver.version !== original.revision))
@@ -121,7 +122,7 @@ export function copyAgent(
       await requireHarness(tx, workspaceId, harnessId, viewer);
       await requireRuleHarnesses(tx, workspaceId, modelRule, viewer);
       // A private agent follows no template: it has the instructions an unlinked agent keeps (`UNLINKED`).
-      const follows = original.pluginId !== null && access === "workspace";
+      const follows = original.pluginId !== null && openToAll({ access });
       const template = follows
         ? {
             pluginId: original.pluginId,

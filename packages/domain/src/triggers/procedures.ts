@@ -1,3 +1,7 @@
+import { byList, isRestricted, openToAllAt, ownersAlone } from "../access/kinds.ts";
+import { accessible } from "../access/check.ts";
+import { hasLevel } from "../access/items.ts";
+import { opensFrom } from "../access/settings.ts";
 import { ORPCError } from "@orpc/server";
 import { retireAccessHeld } from "../spending/items.ts";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
@@ -18,7 +22,9 @@ import {
   subscriptionEnrollments,
   tables,
   tools,
+  type AccessLevel,
   TRIGGER_ACCESS,
+  type TriggerAccess,
   triggers as triggersTable,
   WEBHOOK_SIGNATURES,
   type Permission,
@@ -71,6 +77,7 @@ import { dropsOf, dropsUnnamed, endedPolls } from "./drops.ts";
 import { latestEvents, pastTablesOf, viewReads } from "./view-reads.ts";
 import {
   AccountsShown,
+  dropLists,
   isChat,
   openedNow,
   openedTo,
@@ -182,12 +189,12 @@ async function checkDoneWhen(db: Db | Tx, agent: Awaited<ReturnType<typeof requi
  * its own triggers name none, and this trigger's agent decides for no trigger, so no two agents decide for each other. Read again at use.
  */
 async function checkDecider(db: Db | Tx, trigger: { id: string | null; agentId: string; workspaceId: string; access: string }, decider: string) {
-  if (trigger.access === "private") throw new ORPCError("BAD_REQUEST", message("triggers.invalid.deciderPrivate"));
+  if (ownersAlone(trigger)) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.deciderPrivate"));
   if (decider === trigger.agentId) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.deciderSelf"));
   const [agent] = await db
     .select({ id: agents.id })
     .from(agents)
-    .where(and(eq(agents.id, decider), eq(agents.workspaceId, trigger.workspaceId), eq(agents.access, "workspace")));
+    .where(and(eq(agents.id, decider), eq(agents.workspaceId, trigger.workspaceId), openToAllAt(agents.access)));
   if (!agent) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.deciderNotFound"));
   if (await handsOver(db, decider, trigger.id ?? undefined)) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.deciderHandsOver"));
   if (await decidesForSome(db, trigger.agentId, trigger.id ?? undefined)) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.deciderDecides"));
@@ -650,7 +657,7 @@ const told = (context: Caller & { db: Db }, read: (db: Db | Tx) => Promise<Row[]
     const rows = await read(db);
     const reads = await readsFor({ ...context, db }, rows);
     const value = await Promise.all(rows.map((row) => view({ ...context, db }, row, reads)));
-    return { value, from: rows.some((r) => r.access === "private") ? [TRIGGERS] : [] };
+    return { value, from: rows.some(isRestricted) ? [TRIGGERS] : [] };
   });
 
 /**
@@ -714,9 +721,19 @@ async function rowOf(reader: TriggerReader, workspaceId: string, id: string) {
   return row;
 }
 
-/** The trigger, open to the caller (`openTrigger`), or one who oversees private items may delete (`toDelete`). */
-export async function find(context: { db: Db | Tx } & Pick<InitialContext, "job" | "approvedBy"> & Admitted, id: string, toDelete = false) {
+/**
+ * The trigger, if the caller holds `need` on it and may open its agent (`openTrigger`); to delete, Edit, and Manage of a Custom
+ * one, as changing who has access takes, or whoever oversees private items, who may delete one they can't read.
+ */
+export async function find(
+  context: { db: Db | Tx } & Pick<InitialContext, "job" | "approvedBy"> & Admitted,
+  id: string,
+  need: AccessLevel | "delete" = "view",
+) {
   const { db } = context;
+  const reader = triggerReader(context);
+  const oversees = need === "delete" && (await managing(context, "oversee"));
+  const level = need === "delete" ? "edit" : need;
   const [row] = await db
     .select()
     .from(triggersTable)
@@ -724,16 +741,17 @@ export async function find(context: { db: Db | Tx } & Pick<InitialContext, "job"
       and(
         eq(triggersTable.id, id),
         inWorkspace(db, context.access.workspaceId),
-        toDelete && (await managing(context, "oversee")) ? undefined : openTrigger(triggerReader(context)),
+        oversees ? undefined : and(openTrigger(reader), accessible("trigger", reader, level)),
       ),
     );
-  if (!row) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
+  const managesIt = async () => hasLevel(reader, context.access.workspaceId, { kind: "trigger", id }, "manage");
+  if (!row || (need === "delete" && !oversees && byList(row) && !(await managesIt()))) throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
   return row;
 }
 
 /**
- * `find`, for a change: the trigger locked, and only then whether it is open to the caller, or theirs to delete (`toDelete`): made private
- * since, it is changed by nobody else. `mode`: `lockTriggers`'; for a hold and a release, one a webhook's delivery (`FOR KEY SHARE`) doesn't wait for.
+ * `find`, for a change, Edit's: the trigger locked, and only then whether the caller may change it, or delete it (`toDelete`):
+ * closed to them since, it is changed by nobody else. `mode`: `lockTriggers`'; for a hold and a release, one a webhook's delivery (`FOR KEY SHARE`) doesn't wait for.
  */
 export async function holdTrigger(
   tx: Tx,
@@ -742,14 +760,16 @@ export async function holdTrigger(
   { toDelete = false, mode }: { toDelete?: boolean; mode?: "update" | "no key update" } = {},
 ) {
   const caller = { ...context, db: tx };
-  await find(caller, id, toDelete);
+  const need = toDelete ? "delete" : "edit";
+  await find(caller, id, need);
   await lockTriggers(tx, eq(triggersTable.id, id), mode);
-  return find(caller, id, toDelete);
+  return find(caller, id, need);
 }
 
 /** Who may open it: only its owner says otherwise, in their own name (`privateUseAfter`). */
+// Custom takes a list, which `access.set` alone writes.
 const Access = z
-  .enum(TRIGGER_ACCESS)
+  .enum(["private", "workspace"])
   .optional()
   .describe("private: only its owner sees, runs or edits it, and its Jobs are theirs alone. workspace: everyone in the workspace. Only its owner changes it");
 
@@ -826,7 +846,7 @@ const create = memberProcedure
       await recordTrigger(tx, context, "trigger.created", created!, {
         instructions: config.kind === "manual" && instructions !== "",
         ...(filterFieldsOf(config).length ? { filterFields: filterFieldsOf(config).length } : {}),
-        ...(created!.access === "private" ? { access: created!.access } : {}),
+        ...(isRestricted(created!) ? { access: created!.access } : {}),
       });
       return created!;
     });
@@ -883,7 +903,7 @@ export async function handTrigger(tx: Tx, context: Parameters<typeof calledBy>[0
   if (!previous) return;
   await replayHeld(tx, context.access.workspaceId, previous);
   const pollTaken = (await privatePolled(tx, previous.config)) !== null;
-  const leaves = previous.access === "private";
+  const leaves = ownersAlone(previous);
   const gone = leaves ? await leavePrivate(tx, previous, now) : pollTaken ? await refuseWaiting(tx, previous.id) : 0;
   if (previous.heldAt && gone) await recordDropped(tx, context, previous, gone);
   await tx
@@ -919,10 +939,13 @@ const UpdateInput = z.object({
  * An update's Audit rows: how many settings the call gave, never their values; who may open it is a row of its own, and a call
  * that changed only that writes no other.
  */
+/** An update's input, Custom too: through `access.set` alone, which writes its list. */
+type Updated = Omit<z.infer<typeof UpdateInput>, "access"> & { access?: TriggerAccess | undefined };
+
 async function recordUpdate(
   tx: Tx,
   context: Parameters<typeof calledBy>[0],
-  input: z.infer<typeof UpdateInput>,
+  input: Updated,
   { previous, updated, ownedNow, refiltered }: { previous: Row; updated: Row; ownedNow: ReturnType<typeof ownershipChanges>; refiltered: boolean },
 ): Promise<void> {
   const fields = Object.keys(input).filter((k) => !["id", "expected", "accounts", "access"].includes(k) && input[k as keyof typeof input] !== undefined).length;
@@ -951,7 +974,7 @@ async function recordUpdate(
 export async function updateIn(
   tx: Tx,
   context: InitialContext & Admitted,
-  input: z.infer<typeof UpdateInput>,
+  input: Updated,
   now: Date,
   { managed = false }: { managed?: boolean } = {},
 ): Promise<{ row: Row; moves: boolean; settle: Out[] }> {
@@ -990,6 +1013,10 @@ export async function updateIn(
   const enabled = input.enabled ?? previous.enabled;
   // Whoever saves it, it stays its owner's, but for the explicit acts (`ownershipAfter`).
   const owned = await ownershipAfter(tx, context, previous, { takeOver: input.takeOver, workspaceKey: input.workspaceKey });
+  // Made someone else's, a Custom one is Manage's to take, as its list is (`access.set`).
+  if (owned.ownerId !== previous.ownerId && byList(previous) && !managed)
+    if (!(await hasLevel(triggerReader({ ...context, db: tx }), context.access.workspaceId, { kind: "trigger", id: previous.id }, "manage")))
+      throw new ORPCError("NOT_FOUND", message("triggers.notFound"));
   const use = await privateUseAfter(tx, previous, {
     agentId: previous.agentId,
     config,
@@ -1003,10 +1030,10 @@ export async function updateIn(
   // A decider named anew is checked, and a trigger made private keeps none (cleared first); one cleared or changed decides nothing open any more (`takeBackDecisions`).
   const decider = doneWhen?.passes?.decider;
   const decided = previous.doneWhen?.passes?.decider;
-  if (decider && (decider !== decided || access === "private"))
+  if (decider && (decider !== decided || ownersAlone({ access })))
     await checkDecider(tx, { id: previous.id, agentId: previous.agentId, workspaceId: context.access.workspaceId, access }, decider);
-  const settle = decided && (decider !== decided || access === "private") ? await context.engine.takeBackDecisions(tx, [previous.id]) : [];
-  const opens = previous.access === "private" && access === "workspace";
+  const settle = decided && (decider !== decided || ownersAlone({ access })) ? await context.engine.takeBackDecisions(tx, [previous.id]) : [];
+  const opens = opensFrom(previous.access, access);
   // An approved item drops no kind its card didn't name, whatever the count.
   if (context.job && (opens || owned.ownerId !== previous.ownerId) && dropsUnnamed(await dropsOf(tx, previous, owned.ownerId), context.approvedDropKinds))
     throw new ORPCError("CONFLICT", message("triggers.dropsUnnamed"));
@@ -1015,7 +1042,7 @@ export async function updateIn(
   const pollTaken =
     polled !== null &&
     (owned.ownerId !== previous.ownerId || (await openedTo(tx, previous, polled)) !== (await openedTo(tx, { ownerId: owned.ownerId, ...use }, polled)));
-  const leaves = opens || (previous.access === "private" && owned.ownerId !== previous.ownerId);
+  const leaves = opens || (ownersAlone(previous) && owned.ownerId !== previous.ownerId);
   const drops = pollTaken || (leaves && takesItems(previous.kind)) || dropsWaiting(previous, config, enabled);
   if (drops) refuseDropOnPersonsHold(context, previous);
   if (input.expected !== undefined) await refuseMoreWaiting(tx, previous, input.expected);
@@ -1065,6 +1092,7 @@ export async function updateIn(
   // Refused by the new event list: on hold, recorded as dropped; either way, its access item goes once nothing waits.
   if (gone && previous.heldAt) await recordDropped(tx, context, previous, gone);
   else if (gone) await accessEndsIfEmpty(tx, context, previous);
+  if (byList(previous) && !byList({ access })) await dropLists(tx, [previous.id]);
   const upstream = context.pluginUpstream ?? previous.upstream;
   const [updated] = await tx
     .update(triggersTable)
@@ -1128,7 +1156,7 @@ const update = memberProcedure.input(UpdateInput).handler(async ({ input, contex
 const allowAccount = memberProcedure
   .use(notJob)
   // `access`: who could open it as the page that allows showed it, which allowing is for.
-  .input(z.object({ id: z.string(), accounts: AccountsShown.default([]), access: z.enum(["private", "workspace"]) }))
+  .input(z.object({ id: z.string(), accounts: AccountsShown.default([]), access: z.enum(TRIGGER_ACCESS) }))
   .handler(async ({ input, context }) => {
     const now = (context.now ?? (() => new Date()))();
     const row = await context.db.transaction(async (tx) => {
@@ -1489,7 +1517,7 @@ export async function triggerForms(db: Db | Tx, workspaceId: string, triggerId: 
 
 /** What deleting the trigger takes with it, for its confirmation. */
 const forms = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  await find(context, input.id, true);
+  await find(context, input.id, "delete");
   return triggerForms(context.db, context.access.workspaceId, input.id, context.actorId);
 });
 

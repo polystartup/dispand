@@ -4,6 +4,7 @@ import { expect, onTestFinished, test, vi } from "vitest";
 import { agents, eventFires, events, harnesses, roots, runLimits, runs, tables, triggers, workspaces } from "../db/schema.ts";
 import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { writeRow } from "../data/rows.ts";
+import { checked } from "../access/test-support.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { tableScope } from "../platform/rights.ts";
 import { router } from "../rpc/router.ts";
@@ -860,4 +861,31 @@ test("managers only › a change still waiting when its table is deleted starts 
   expect((await s.jobsOf(trigger.id))[0]!.managersOnly).toBe(true);
   await s.context.db.update(runs).set({ ownerId: "mem" }).where(eq(runs.id, job!.id));
   expect(await lostScope(s.context.db, job!.id, null)).toBe(stored("engine.fail.scope.table"));
+});
+
+test("custom agent › another agent's Job starts nothing on a Custom agent for a trigger whose owner isn't on its list", async () => {
+  const s = await setup();
+  await personContext(s.context, "sam", "member");
+  const own = await s.watch(s.clerk.id);
+  const auditor = await s.agent("Auditor");
+  const theirs = await s.watch(auditor.id);
+  await s.context.db.update(triggers).set({ ownerId: "sam" }).where(eq(triggers.id, theirs.id));
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  await s.update(ada.id, { [s.city.id]: "Paris" });
+  await s.scheduler.tick();
+  const [first] = await s.jobsOf(own.id);
+  expect(await s.jobsOf(theirs.id)).toHaveLength(1);
+  // The Auditor is made Custom for its owner alone: Sam, whose trigger it is, isn't on its list.
+  const change = { kind: "agent" as const, id: auditor.id, access: "custom" as const, grants: [] };
+  await call(router.access.set, await checked(s.context, change), { context: s.context });
+  await callPlatformTool(s.context, { runId: first!.id, ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, agentId: s.clerk.id }, "rows_update", {
+    id: ada.id,
+    values: { [s.city.id]: "Rome" },
+  });
+  await s.scheduler.tick();
+  expect(await s.jobsOf(theirs.id)).toHaveLength(1);
+  expect((await s.firesOf(theirs.id)).map((f) => [f.status, f.message])).toEqual([
+    ["started", null],
+    ["deferred", null],
+  ]);
 });

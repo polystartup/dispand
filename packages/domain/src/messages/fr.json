@@ -642,6 +642,7 @@
     "kindFixed": "Le type d’un déclencheur ne peut pas changer.",
     "ownOnly": "Seule la personne elle-même peut reprendre ceci ou le retirer de la clé de modèle de l’espace de travail : un agent peut le proposer, pour que cette personne l’approuve.",
     "ownAccess": "Seul le propriétaire du déclencheur peut changer qui le voit.",
+    "chatCustom": "Un déclencheur ouvert à une liste ne peut pas devenir une discussion : rendez-le d'abord privé ou ouvert à l'espace.",
     "ownAccount": "Seul le propriétaire du déclencheur peut lui faire lire son compte privé.",
     "sharedUse": "Les membres de l’espace de travail peuvent changer ce qu’il lit avec votre compte.",
     "invalid": {
@@ -1502,6 +1503,8 @@
     "notFound": "Cet élément n'existe pas.",
     "fixed": "Qui a accès à cet élément ne peut pas encore être changé ici.",
     "pluginAgent": "Un agent venu d'un plugin reste celui de l'espace de travail : faites-en une copie privée, ou déliez-le d'abord de son plugin.",
+    "pluginTrigger": "Un déclencheur venu d'un plugin est ouvert à l'espace de travail ou privé, jamais à une liste : le plugin le met à jour pour l'espace de travail. Déliez-le d'abord de son plugin.",
+    "readOnlyNone": "On ne peut pas donner un agent ou un déclencheur aux personnes en lecture seule : elles ne s'en servent pas.",
     "notManager": "Seule une personne qui gère l'accès à cet élément peut le changer.",
     "keyFirst": "Ajoutez d’abord sa clé de modèle : partagé sans clé, il ne peut pas fonctionner.",
     "keyStays": "Il détient la clé de modèle de l’espace de travail : une personne qui peut gérer les harnais et les clés de modèle le rend privé.",

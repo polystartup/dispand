@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { ownersAlone } from "../access/settings.ts";
 import { assertSameWorkspace } from "../db/same-workspace.ts";
 import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
@@ -417,7 +418,7 @@ const remove = memberProcedure.input(PackageId).handler(async ({ input, context 
     const row = await findFor(context, tx, input.packageId, "edit", true).catch(async (err: unknown) => {
       if (!oversees) throw err;
       const found = await find(tx, context.access.workspaceId, input.packageId, true);
-      if (found.access !== "private") throw err;
+      if (!ownersAlone(found)) throw err;
       overseen = true;
       return found;
     });

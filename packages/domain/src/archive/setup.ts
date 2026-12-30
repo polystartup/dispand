@@ -1,3 +1,5 @@
+import { byList, openToAll } from "../access/kinds.ts";
+import { ownersAlone } from "../access/settings.ts";
 import {
   ClaudePermissionMode,
   CodexPermissionMode,
@@ -467,7 +469,7 @@ const ToolRecord = oneOf("kind", [
 const filesAsMade = (skill: { builtIn: boolean; files: unknown[] }) => skill.builtIn === (skill.files.length === 0);
 /** A plugin's skill and the built-in one are the workspace's: never Private. */
 const workspaceIfShipped = (skill: { access: string; pluginId: string | null; builtIn: boolean }) =>
-  skill.access !== "private" || (skill.pluginId === null && !skill.builtIn);
+  !ownersAlone(skill) || (skill.pluginId === null && !skill.builtIn);
 /**
  * The files in effect, and for a plugin's skill the plugin's own (`upstream`), which its next update compares both with. A file
  * its owner left alone is one file of the archive, named in both. The built-in one has none: each install brings its own.
@@ -549,8 +551,8 @@ const AgentRecord = only({
     tables: z.array(only({ tableId: Id("tables"), name: Stored })).max(MAX_AGENT_TABLES),
   }).nullable(),
 })
-  // As the product keeps an agent: a private one follows no template, and its instructions fit with what its owner adds.
-  .refine((a) => a.access !== "private" || a.plugin === null, { error: "a private agent follows no template", path: ["plugin"] })
+  // As the product keeps an agent: a private or Custom one follows no template, and its instructions fit with what its owner adds.
+  .refine((a) => openToAll(a) || a.plugin === null, { error: "a restricted agent follows no template", path: ["plugin"] })
   .refine((a) => !tooLong(a.systemPrompt, a.extraInstructions), { error: "instructions too long", path: ["extraInstructions"] });
 
 /** Null once the field is gone. */
@@ -650,7 +652,10 @@ const TriggerRecord = only({
   createdAt: Time,
   updatedAt: Time,
   plugin: fromPlugin(z.strictObject(fires).partial().shape, ELEMENT_FIELDS.trigger.overridable),
-}).refine((t) => t.heldAt !== null || (t.heldById === null && !t.heldByAgent), { path: ["heldAt"] });
+})
+  .refine((t) => t.heldAt !== null || (t.heldById === null && !t.heldByAgent), { path: ["heldAt"] })
+  // A plugin's trigger and a chat's are never Custom, as the product keeps them (`access.set`).
+  .refine((t) => !byList(t) || (t.plugin === null && !(t.config.kind === "manual" && t.config.placement === "chat")), { path: ["access"] });
 
 /** An item a poll saw, or a webhook's delivery: seen once, whatever it did. A `deferred` one still waits for its Job. */
 const ItemRecord = only({

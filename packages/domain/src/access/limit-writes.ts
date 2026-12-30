@@ -6,7 +6,7 @@ import { catalogEntry } from "../tools/catalog.ts";
 import { openAgent, openTrigger } from "../triggers/access.ts";
 import { AGENTS, TRIGGERS } from "../workspace/private-reads.ts";
 import { accessible, type Caller } from "./check.ts";
-import { everyone, KINDS, LIMITED, type LimitedKind, restricted } from "./kinds.ts";
+import { everyone, KINDS, LIMITED, type LimitedKind, restricted, restrictedAt } from "./kinds.ts";
 
 // What a run keeps as its limits (`run_limits`, read by `limits.ts`): each restricted agent, trigger, page, tool account and skill it used, and its workflow.
 
@@ -58,7 +58,7 @@ export async function limitUsed(db: Db, job: JobRef, used: { input: string[]; an
       const { table, workspaceId } = KINDS[kind];
       await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id)
         select holder, ${kind}::text, ${table.id} from ${table} cross join ${holders} as held(holder)
-        where ${and(sql`${workspaceId} = ${job.workspaceId}`, sql`${table.access} <> 'workspace'`, sql`${table.id} in ${given}`)}
+        where ${and(sql`${workspaceId} = ${job.workspaceId}`, restrictedAt(table.access), sql`${table.id} in ${given}`)}
         on conflict do nothing`);
     }
     // A restricted account the Job's person may use whose name the answer shows, whichever read shows it; its id alone, or a
@@ -124,8 +124,9 @@ export async function closedLimit(db: Db | Tx, conversationId: string, ownerId: 
 }
 
 /**
- * A new Job's own agent and trigger, kept as limits of its run when not everyone may open them, in one statement, and its skills (`limitSkills`). Its start
- * was already checked: whoever reads the run then needs access to each, as to anything else it used.
+ * A new Job's own agent and trigger, kept as limits of its run unless open to the workspace, in one statement, and its skills (`limitSkills`). Its start
+ * was already checked: whoever reads the run then needs access to each, as to anything else it used. A Custom one is kept
+ * even while its list names everyone: that limit holds nobody back then, and closes the Job to whom a narrower list leaves out.
  */
 export async function limitStart(
   tx: Tx,
@@ -136,7 +137,7 @@ export async function limitStart(
 ): Promise<void> {
   const of = (kind: LimitedKind, id: string) => {
     const { table } = KINDS[kind];
-    return sql`select ${runId}::text, ${kind}::text, ${table.id} from ${table} where ${and(eq(table.id, id), restricted(kind))}`;
+    return sql`select ${runId}::text, ${kind}::text, ${table.id} from ${table} where ${and(eq(table.id, id), restrictedAt(table.access))}`;
   };
   const trigger = triggerId ? sql` union all ${of("trigger", triggerId)}` : sql``;
   // A poll's Job: the account its items were read with.

@@ -111,6 +111,8 @@
     "titleRestricted": "Certaines personnes qui peuvent {{verb}} {{this}} ne peuvent pas ouvrir tout ce qui y est utilisé",
     "people_one": "{{names}}.",
     "people_other": "{{names}} et {{count}} autres.",
+    "counted_one": "Une personne par une équipe intégrée.",
+    "counted_other": "{{count}} personnes par une équipe intégrée.",
     "why": "Un élément ne fonctionne que pour les personnes qui peuvent ouvrir tout ce qu’il utilise.",
     "whyRestricted": "Elles ne peuvent pas ouvrir un élément à accès restreint qui y est utilisé. Seule une personne qui peut ouvrir cet élément peut leur en donner l’accès.",
     "titleNobody": "{{item}} est en accès privé : {{this}} ne démarrerait rien",

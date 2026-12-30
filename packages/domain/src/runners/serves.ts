@@ -1,3 +1,4 @@
+import { isRestricted, openToAll, openToAllAt, ownersAlone } from "../access/kinds.ts";
 import { and, type Column, eq, isNotNull, isNull, not, notExists, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { accessible, type Caller } from "../access/check.ts";
@@ -30,8 +31,8 @@ export async function servedFor(db: Db | Tx, run: string | RunFacts | undefined)
   const id = typeof run === "string" ? run : run?.id;
   if (id) {
     const own = await ownWork(db, id);
-    if (own.trigger === "workspace") return null;
-    const person = own.person ?? (own.trigger === "private" ? (own.unopened ?? null) : null);
+    if (own.trigger && openToAll({ access: own.trigger })) return null;
+    const person = own.person ?? (own.trigger && ownersAlone({ access: own.trigger }) ? (own.unopened ?? null) : null);
     if (!person) return null;
     const [made] = await db.select({ agentId: runs.agentId, workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, id));
     return made && !(await ofStem(db, made.agentId)) && (await works(db, person, made.workspaceId)) ? person : null;
@@ -41,7 +42,7 @@ export async function servedFor(db: Db | Tx, run: string | RunFacts | undefined)
     .select({ access: triggers.access, ownerId: triggers.ownerId, agentId: triggers.agentId })
     .from(triggers)
     .where(eq(triggers.id, run.triggerId));
-  return t?.access === "private" && t.ownerId === run.ownerId && !(await ofStem(db, t.agentId)) && (await works(db, run.ownerId, run.workspaceId))
+  return t && ownersAlone(t) && t.ownerId === run.ownerId && !(await ofStem(db, t.agentId)) && (await works(db, run.ownerId, run.workspaceId))
     ? run.ownerId
     : null;
 }
@@ -63,7 +64,7 @@ async function ofStem(db: Db | Tx, agentId: string | null): Promise<boolean> {
 
 /** Whether `item` may serve the work of `person` (`servedFor`). */
 export const serves = (item: { access: string; ownerId: string | null }, person: string | null): boolean =>
-  item.access === "workspace" || (person !== null && item.ownerId === person);
+  openToAll(item) || (person !== null && item.ownerId === person);
 
 /**
  * Whether the harness `h` may serve `run`'s work (`person`: its `servedFor`, when read already): a Private one its owner's own
@@ -71,7 +72,7 @@ export const serves = (item: { access: string; ownerId: string | null }, person:
  * (`ownSpendOf`): never work kept on the workspace's model key, nor a Job someone else ran again. A keyless one the workspace pays for.
  */
 export async function harnessServes(db: Db | Tx, h: Payable & { ownerId: string | null }, run: string | RunFacts, person?: string | null): Promise<boolean> {
-  if (h.access === "workspace") return true;
+  if (openToAll(h)) return true;
   const of = person === undefined ? await servedFor(db, run) : person;
   if (!serves(h, of)) return false;
   return payerOf(h).kind !== "owner" || (await ownSpendOf(db, run)) === of;
@@ -88,7 +89,7 @@ export async function holdsRun(db: Db | Tx, run: string | RunFacts, runnerId: st
   const [runner] = await db.select({ ownerId: runners.ownerId, access: runners.access }).from(runners).where(eq(runners.id, runnerId));
   if (!runner) return true;
   // A Private one holds only its owner's own work (`servedFor`): one made Private since a Job began on it is sent nothing more of it.
-  if (runner.access !== "workspace" && !serves(runner, await servedFor(db, run))) return false;
+  if (isRestricted(runner) && !serves(runner, await servedFor(db, run))) return false;
   // No user has the empty id: a gone person is nobody's yes.
   const caller = { db, ownerId: runner.ownerId ?? "" };
   const runId = typeof run === "string" ? run : run.id;
@@ -190,7 +191,7 @@ export async function serveProblem(db: Db | Tx, runId: string, harness: { id: st
   const [runner] = harness.runnerId
     ? await db.select({ access: runners.access, ownerId: runners.ownerId }).from(runners).where(eq(runners.id, harness.runnerId))
     : [];
-  if ((h && h.access !== "workspace") || (runner && runner.access !== "workspace")) {
+  if ((h && isRestricted(h)) || (runner && isRestricted(runner))) {
     const person = await servedFor(db, runId);
     if ((h && !(await harnessServes(db, h, runId, person))) || (runner && !serves(runner, person))) return stored("engine.fail.notServed");
   }
@@ -200,8 +201,8 @@ export async function serveProblem(db: Db | Tx, runId: string, harness: { id: st
 /** `serves`, as a condition on a harness's row and its runner's (left joined, none for a model key), for a statement that lists them. */
 export const servesRow = (person: string | null): SQL =>
   and(
-    or(eq(harnesses.access, "workspace"), person === null ? undefined : eq(harnesses.ownerId, person)),
-    or(isNull(runners.id), eq(runners.access, "workspace"), person === null ? undefined : eq(runners.ownerId, person)),
+    or(openToAllAt(harnesses.access), person === null ? undefined : eq(harnesses.ownerId, person)),
+    or(isNull(runners.id), openToAllAt(runners.access), person === null ? undefined : eq(runners.ownerId, person)),
   )!;
 
 /**

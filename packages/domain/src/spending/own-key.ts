@@ -1,3 +1,5 @@
+import { ownersAloneAt } from "../access/kinds.ts";
+import { ownersAlone } from "../access/settings.ts";
 import { eq, or, sql } from "drizzle-orm";
 import { harnesses, spendingCalls } from "../db/schema.ts";
 
@@ -9,7 +11,7 @@ import { harnesses, spendingCalls } from "../db/schema.ts";
  */
 export type Payer = { kind: "owner"; userId: string | null } | { kind: "workspace" };
 export const payerOf = (h: { type: string; access: string; ownerId?: string | null; apiKeySealed: string | null }): Payer =>
-  h.type === "cloud" && h.access === "private" && h.apiKeySealed !== null ? { kind: "owner", userId: h.ownerId ?? null } : { kind: "workspace" };
+  h.type === "cloud" && ownersAlone(h) && h.apiKeySealed !== null ? { kind: "owner", userId: h.ownerId ?? null } : { kind: "workspace" };
 export type Payable = Parameters<typeof payerOf>[0];
 /** `payerOf` as a candidate's billing (`models/match.ts`): its owner's own key is theirs, as their subscription is. */
 export const billingOf = (h: Payable): "user" | "workspace" => (payerOf(h).kind === "owner" ? "user" : "workspace");
@@ -20,7 +22,7 @@ export const billingOf = (h: Payable): "user" | "workspace" => (payerOf(h).kind 
 export const paysAsChosen = (h: Payable, billing: "user" | "workspace") => billingOf(h) === billing;
 
 /** `payerOf` in SQL, of the harness joined: whether its owner pays. */
-export const ownerPays = sql<boolean>`coalesce(${harnesses.type} = 'cloud' and ${harnesses.access} = 'private' and ${harnesses.apiKeySealed} is not null, false)`;
+export const ownerPays = sql<boolean>`coalesce(${harnesses.type} = 'cloud' and ${ownersAloneAt(harnesses.access)} and ${harnesses.apiKeySealed} is not null, false)`;
 
 // Calls on a person's own Private model key (`ledger.ts`): personal, with no enrollment, and a value. Every call on a
 // subscription has its enrollment, kept once its person is deleted; calls from before Dispand recorded enrollments have

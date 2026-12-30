@@ -1,3 +1,4 @@
+import { openToAll, ownersAlone } from "@dispand/domain/access/settings";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { effectiveTools } from "@dispand/domain/agents/tools";
 import { StorableText } from "@dispand/domain/workflows/model";
@@ -154,8 +155,8 @@ function initialValues(agent: Agent | undefined, defaultHarnessId: string | unde
     preferAgents: agent?.preferAgents ?? false,
     rights,
     selfLearning: agent?.selfLearning ?? [],
-    // A new agent's: one there is has its own save (`AgentAccess`).
-    access: agent?.access ?? "workspace",
+    // A new agent's, Private or Workspace: one there is has its own dialog, Custom included (`AgentAccess`).
+    access: agent && ownersAlone(agent) ? ("private" as const) : ("workspace" as const),
   };
 }
 
@@ -182,6 +183,9 @@ type EditorProps = {
   defaultHarnessId?: string;
   /** Whether it holds changes that aren't saved, told as that changes: a stable function. */ onUnsaved?: (unsaved: boolean) => void;
 };
+
+/** An agent a list may name: open to everyone, or gone. */
+const openOrGone = (agent?: { access: string }) => !agent || openToAll(agent);
 
 /** Create (no `agent`) or edit an agent. A new agent goes back to the list; both offer the next step. */
 export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps) {
@@ -235,7 +239,7 @@ export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps)
   const agents = useQuery(orpc.agents.list.queryOptions());
   const client = useQueryClient();
   // One the workspace opens lists no private agent.
-  const consultable = (agents.data ?? []).filter((a) => a.access !== "private" || (agent ?? values).access === "private");
+  const consultable = (agents.data ?? []).filter((a) => openToAll(a) || ownersAlone(agent ?? values));
   const people = useQuery(orpc.agents.people.queryOptions());
   // What its CLI sessions will leave out: as the last save returned it, else as the page read it.
   const modelChosen = values.modelRule === null ? !!values.harnessId : !isEmptyRule(values.modelRule) && !!harnesses.data?.length;
@@ -260,7 +264,7 @@ export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps)
   const listNoPrivate = async () => {
     // As the list is now, read again: an agent opened in the same save is listed still.
     const now = await client.query({ ...orpc.agents.list.queryOptions(), staleTime: 0 });
-    const listed = (entries: ConsultEntry[]) => entries.filter((e) => now.find((a) => a.id === e.agentId)?.access !== "private");
+    const listed = (entries: ConsultEntry[]) => entries.filter((e) => openOrGone(now.find((a) => a.id === e.agentId)));
     setHeld((h) => ({ ...h, consults: listed(h.consults) }));
     form.setFieldValue("consults", listed);
   };

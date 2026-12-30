@@ -1,3 +1,5 @@
+import { byList, openToAll, restrictedAt } from "../access/kinds.ts";
+import { opensFrom } from "../access/settings.ts";
 import { and, eq, sql } from "drizzle-orm";
 import { refuseChange } from "../data/managers-only.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -32,7 +34,7 @@ export async function openingOf(db: Db | Tx, workspaceId: string, agentId: strin
       and(
         eq(triggers.agentId, agentId),
         eq(triggers.ownerId, readerId),
-        eq(triggers.access, "private"),
+        restrictedAt(triggers.access),
         sql`${triggers.config}->>'placement' is distinct from 'chat'`,
       ),
     )
@@ -52,8 +54,10 @@ export function agentAccessChanged(tx: Tx, context: Caller, id: string, from: st
   const { workspaceId } = context.access;
   return inSpan(traces, "agent.access", { "dispand.agent.id": id }, errorKind, async (span) => {
     await refuseChange(tx, context, { agentIds: [id] });
-    if (from === to) return [];
-    if (to === "workspace") await forgetPast(tx, workspaceId, { scope: "agent", agentId: id });
+    // A list changed in place may take someone out: their consults end too.
+    if (from === to && !byList({ access: to })) return [];
+    // Opened to anyone else, Workspace or a list, it keeps only the live entries its owner left.
+    if (openToAll({ access: to }) || opensFrom(from, to)) await forgetPast(tx, workspaceId, { scope: "agent", agentId: id });
     span.setAttribute("dispand.agent.access", to);
     return context.engine.endConsults(tx, workspaceId, [id]);
   });

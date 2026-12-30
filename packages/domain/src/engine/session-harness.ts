@@ -1,3 +1,4 @@
+import { everyone, openToAll } from "../access/kinds.ts";
 import { and, eq, exists, isNull, or, type Placeholder } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { AgentSnapshot } from "../db/jsonb.ts";
@@ -17,7 +18,6 @@ import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import { withAdditional } from "../agents/template.ts";
 import { harnessServes, holdsRun, servedFor, serves } from "../runners/serves.ts";
 import { openAgent, runReader } from "../triggers/access.ts";
-import { everyone } from "../access/kinds.ts";
 
 const WORKSPACE: Placement = { kind: "workspace" };
 
@@ -122,7 +122,7 @@ export async function sessionHarness(
     : [];
   if (!agent || !h) return { problem: stored("engine.fail.agentGone") };
   // A Private harness or runner serves only its owner's own work (`runners/serves.ts`), read at each start.
-  const person = h.access === "workspace" ? null : await servedFor(db, run.id);
+  const person = openToAll(h) ? null : await servedFor(db, run.id);
   if (!(await harnessServes(db, h, run.id, person))) return { problem: stored("engine.fail.notServed") };
   if (h.type === "cloud") {
     // The harness's settings and key are read at each model call: only explicit agent overrides are kept.
@@ -150,7 +150,7 @@ export async function sessionHarness(
         .where(and(eq(runners.id, h.runnerId), eq(runners.workspaceId, run.workspaceId)))
     : [];
   if (!runner || runner.revokedAt || !h.permissionMode) return { problem: RUNNER_REVOKED };
-  if (!serves(runner, runner.access === "workspace" ? null : (person ?? (await servedFor(db, run.id))))) return { problem: stored("engine.fail.notServed") };
+  if (!serves(runner, openToAll(runner) ? null : (person ?? (await servedFor(db, run.id))))) return { problem: stored("engine.fail.notServed") };
   if (!(await holdsRun(db, run.id, runner.id))) return { problem: stored("engine.fail.notHeld") };
   // A pin made before its step first started (Take next's claim, a start held at a checkpoint) was matched on the harness as
   // it was then: one switched since to skip approvals, which its rule doesn't name, is no harness the rule would choose.

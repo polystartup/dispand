@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { agentIdsOf } from "../workflows/model.ts";
 import { accessible } from "../access/check.ts";
+import { ownersAlone } from "../access/kinds.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { closedAgents, privateTo } from "../engine/problems.ts";
@@ -125,7 +126,7 @@ export async function scheduleWaits(tx: Tx, schedule: { workflowId: string; owne
     .where(and(eq(workflows.id, schedule.workflowId), isNull(workflows.archivedAt)));
   if (!w) return false;
   // A Private workflow whose owner left: no item, its fire refused at each time (`workflows.ownerLeft`) until they are back.
-  if (w.access === "private" && !w.here) return false;
+  if (ownersAlone(w) && !w.here) return false;
   const source = { kind: "workflow" as const, workflowId: schedule.workflowId };
   // The workflow itself, else an agent of the version it would run made private by someone else, as that run's check finds it.
   // Its agents held as they are until the fire, which checks them again (`runRefusal`): one made private meanwhile waits for that.

@@ -1,3 +1,4 @@
+import { accessible } from "../access/check.ts";
 import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { calledBy } from "../audit/record.ts";
@@ -11,7 +12,7 @@ import { message } from "../messages/index.ts";
 import { canonicalHash } from "../platform/canonical.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
-import { openAgent, openTrigger, triggerReader } from "../triggers/access.ts";
+import { openTrigger, triggerReader } from "../triggers/access.ts";
 import { recordAgentUpdated } from "./audit.ts";
 
 // An agent made from a plugin's template follows it: the plugin writes its instructions and the skills it brings, its owner adds
@@ -56,7 +57,7 @@ export function unlinkAgent(context: Caller, id: string): Promise<void> {
       const [held] = await tx
         .select({ pluginId: agents.pluginId })
         .from(agents)
-        .where(and(eq(agents.id, id), eq(agents.workspaceId, context.access.workspaceId), openAgent({ ...triggerReader(context), db: tx })))
+        .where(and(eq(agents.id, id), eq(agents.workspaceId, context.access.workspaceId), accessible("agent", { ...triggerReader(context), db: tx }, "edit")))
         .for("no key update");
       if (!held) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       if (held.pluginId === null) throw new ORPCError("BAD_REQUEST", message("agent.template.notLinked"));

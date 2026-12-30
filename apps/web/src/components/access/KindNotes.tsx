@@ -1,3 +1,4 @@
+import { opensFrom } from "@dispand/domain/access/settings";
 import { Link } from "@tanstack/react-router";
 import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
@@ -9,12 +10,10 @@ import type { Access, AccessNotes, ExtraOf } from "./types.ts";
 // What each kind says in "Who has access" as a setting is chosen: read from its check alone (`AccessNotes`), the same in its
 // own dialog and in the other item's a refusal opens, whose save writes both.
 
-const opening = (from: string, to: string) => from === "private" && to === "workspace";
-
 /** The notes of each kind: an agent's opening, all a trigger's save means, and what a workflow's change opens or stops. */
 export const extraOf: ExtraOf = (item) =>
   item.kind === "agent"
-    ? { notes: (access, state, notes, close) => opening(state.access, access) && <Opening id={item.id} told={notes?.opening} close={close} /> }
+    ? { notes: (access, state, notes, close) => opensFrom(state.access, access) && <Opening id={item.id} to={access} told={notes?.opening} close={close} /> }
     : item.kind === "trigger"
       ? { notes: (access, state, notes) => notes && <TriggerLines notes={notes} access={access} changes={access !== state.access} /> }
       : item.kind === "workflow"
@@ -28,17 +27,18 @@ function WorkflowLine({ access }: { access: Access }) {
 }
 
 /** What opening a private agent does: what the workspace will see, and, once checked, its memory, to clear first. */
-export function Opening({ id, told, close }: { id: string; told: AccessNotes["opening"] | undefined; close: () => void }) {
+export function Opening({ id, to, told, close }: { id: string; to: string; told: AccessNotes["opening"] | undefined; close: () => void }) {
+  const custom = to === "custom";
   const { t } = useTranslation("agents");
   return (
     <>
-      <p>{t("access.open.text")}</p>
+      <p>{t(custom ? "access.open.textCustom" : "access.open.text")}</p>
       {told?.triggers && <p>{t("access.open.triggers")}</p>}
       {told?.memory && (
         <p>
           <Trans
             t={t}
-            i18nKey="access.open.memory"
+            i18nKey={custom ? "access.open.memoryCustom" : "access.open.memory"}
             components={{ look: <Link to="/settings/agents/$id" params={{ id }} search={{ tab: "memory" }} onClick={close} className="underline" /> }}
           />
         </p>

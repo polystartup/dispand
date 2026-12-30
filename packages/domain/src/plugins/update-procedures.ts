@@ -1,3 +1,4 @@
+import { openToAllAt } from "../access/kinds.ts";
 import type { PluginContext } from "./common.ts";
 import { questionView } from "../engine/views.ts";
 import { askNotesFixes } from "./readings.ts";
@@ -162,7 +163,7 @@ async function skillPlan(db: Db | Tx, row: PluginRow, contents: PluginContents, 
       .from(agentSkills)
       .innerJoin(agentsTable, eq(agentsTable.id, agentSkills.agentId))
       // Someone's private one is told to nobody.
-      .where(and(eq(agentSkills.packageId, pkg.id), eq(agentsTable.access, "workspace")))
+      .where(and(eq(agentSkills.packageId, pkg.id), openToAllAt(agentsTable.access)))
       .orderBy(asc(agentsTable.name))
   ).map((a) => a.name);
   let files = rebaseFiles(mine, old, next).filter((f) => mineOf.has(skillOf(f.path)));
@@ -535,7 +536,7 @@ export const updatePreview = memberProcedure
       ? await context.db
           .select({ id: agentsTable.id, template: agentsTable.pluginComponent, name: agentsTable.name })
           .from(agentsTable)
-          .where(and(eq(agentsTable.workspaceId, row.workspaceId), eq(agentsTable.pluginId, row.id), eq(agentsTable.access, "workspace")))
+          .where(and(eq(agentsTable.workspaceId, row.workspaceId), eq(agentsTable.pluginId, row.id), openToAllAt(agentsTable.access)))
           .orderBy(asc(agentsTable.name), asc(agentsTable.id))
       : [];
     return {
@@ -930,7 +931,7 @@ async function writeElements(
         const following = await tx
           .select({ id: agentsTable.id })
           .from(agentsTable)
-          .where(and(eq(agentsTable.pluginId, row.id), eq(agentsTable.access, "workspace"), sql`lower(${agentsTable.pluginComponent}) = ${template}`));
+          .where(and(eq(agentsTable.pluginId, row.id), openToAllAt(agentsTable.access), sql`lower(${agentsTable.pluginComponent}) = ${template}`));
         if (following.some((a) => !planned.has(a.id))) throw new TemplateWaits();
         // Its writes, in this transaction: as the manager already admitted, with no second sign-in read outside it.
         const inner = {

@@ -7,6 +7,7 @@ import {
   agents,
   audit,
   harnesses,
+  plugins,
   runners,
   teamMembers,
   teamPermissions,
@@ -22,8 +23,7 @@ import { versionOf } from "./items.ts";
 import { SETTINGS_OF } from "./procedures.ts";
 
 // "Who has access" on an item: read by whoever may open it, previewed without being kept, changed only by whoever manages
-// its access, and refused, with nothing written, when someone it lets in can't open what it uses. No kind takes Custom
-// yet, so the tests that set one let agents take it for themselves (its column's check lifted).
+// its access, and refused, with nothing written, when someone it lets in can't open what it uses.
 
 async function setup() {
   const owner = await ownerContext();
@@ -44,15 +44,21 @@ async function setup() {
 
 /** Lets `set` give agents Custom, for this test alone. */
 async function settable(db: Awaited<ReturnType<typeof ownerContext>>["db"]) {
+  // Put back as the schema has it, whatever its values: read before it is lifted.
+  const { rows: check } = (await db.execute(
+    sql`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'agents_access_check'`,
+  )) as unknown as {
+    rows: { def: string }[];
+  };
   await db.execute(sql`alter table agents drop constraint if exists agents_access_check`);
   const before = SETTINGS_OF.agent;
   SETTINGS_OF.agent = ["private", "workspace", "custom"];
   onTestFinished(async () => {
     SETTINGS_OF.agent = before;
-    // Put back as the migrations have it, for the tests after this one: its rows first, since the check must hold for every row.
+    // For the tests after this one: its rows first, since the check must hold for every row.
     await db.execute(sql`update agents set access = 'workspace' where access not in ('private', 'workspace')`);
     await db.execute(sql`alter table agents drop constraint if exists agents_access_check`);
-    await db.execute(sql`alter table agents add constraint agents_access_check check ("agents"."access" in ('private', 'workspace'))`);
+    await db.execute(sql.raw(`alter table agents add constraint agents_access_check ${check[0]!.def}`));
   });
 }
 
@@ -68,7 +74,7 @@ test("access › an item is read by whoever may open it, its list and who manage
     owner: { userId: "pat", name: "pat" },
     access: "workspace",
     gives: "edit",
-    settings: ["private", "workspace"],
+    settings: ["private", "workspace", "custom"],
     grants: [],
     manage: true,
     you: "pat",
@@ -128,18 +134,36 @@ test("access › a preview says who would lose the item and what would stop for 
   });
 });
 
-test("access › no kind takes Custom yet", async () => {
+test("access › Stem, a plugin's agent and a chat's trigger take no Custom; of a plugin's, the refusal says why", async () => {
   const s = await setup();
-  const id = await s.agent("pat", "private");
-  await expect(call(router.access.set, { kind: "agent", id, version: "", access: "custom", grants: [] }, { context: s.pat })).rejects.toMatchObject({
-    code: "BAD_REQUEST",
-    data: { key: "access.fixed" },
-  });
-  await expect(call(router.access.preview, { kind: "agent", id, access: "custom", grants: [] }, { context: s.pat })).rejects.toMatchObject({
-    code: "BAD_REQUEST",
-    data: { key: "access.fixed" },
-  });
-  expect((await s.read(s.pat, id)).access).toBe("private");
+  const { db, workspaceId, ownerId } = s.owner;
+  const stem = await s.agent(ownerId, "workspace");
+  await db.update(agents).set({ builtIn: "assistant" }).where(eq(agents.id, stem));
+  const components = { skills: [], mcpServers: [], agents: [] };
+  await db
+    .insert(plugins)
+    .values({ id: "plugin_1", ownerId, workspaceId, name: "Acme", description: "", sha: "a".repeat(40), components, definitions: {} as never });
+  const ofPlugin = await s.agent(ownerId, "workspace");
+  await db.update(agents).set({ pluginId: "plugin_1" }).where(eq(agents.id, ofPlugin));
+  const custom = (kind: "agent" | "trigger", id: string) => call(router.access.preview, { kind, id, access: "custom", grants: [] }, { context: s.owner });
+  expect([(await s.read(s.owner, stem)).settings, (await s.read(s.owner, ofPlugin)).settings]).toEqual([["workspace"], ["workspace"]]);
+  await expect(custom("agent", stem)).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "access.fixed" } });
+  await expect(custom("agent", ofPlugin)).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "access.pluginAgent" } });
+  expect((await s.read(s.owner, ofPlugin)).fromPlugin).toBe(true);
+  const open = await s.agent("pat", "workspace");
+  const chat = {
+    agentId: open,
+    ownerId: "pat",
+    name: "Chat",
+    instructions: "",
+    kind: "manual" as const,
+    config: { kind: "manual" as const, placement: "chat" as const },
+  };
+  const [made] = await db
+    .insert(triggers)
+    .values({ id: "trigger_chat", ...chat })
+    .returning();
+  await expect(custom("trigger", made!.id)).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "access.fixed" } });
 });
 
 test("access › a change takes Manage and the version its check gave; one checked before a change is told it changed", async () => {
@@ -435,7 +459,7 @@ async function builtin(db: Awaited<ReturnType<typeof ownerContext>>["db"], works
   return row!.id;
 }
 
-test("access › a list names only the workspace's people and teams, each once, and a read-only person at View alone; refused, nothing is written", async () => {
+test("access › a list names only the workspace's people and teams, each once, and no read-only person on an agent's; refused, nothing is written", async () => {
   const s = await setup();
   await settable(s.owner.db);
   const id = await s.agent("pat", "workspace");
@@ -446,7 +470,7 @@ test("access › a list names only the workspace's people and teams, each once, 
   const refused = (key: string) => ({ code: "BAD_REQUEST", data: { key } });
   await expect(set([{ subject: { teamId: "team_nowhere" }, level: "view" }])).rejects.toMatchObject(refused("access.notOfWorkspace"));
   await expect(set([{ subject: { userId: "ghost" }, level: "view" }])).rejects.toMatchObject(refused("access.notOfWorkspace"));
-  await expect(set([{ subject: { userId: "rae" }, level: "edit" }])).rejects.toMatchObject(refused("access.readOnlyViews"));
+  await expect(set([{ subject: { userId: "rae" }, level: "edit" }])).rejects.toMatchObject(refused("access.readOnlyNone"));
   await expect(
     set([
       { subject: { userId: "sam" }, level: "view" },
@@ -457,12 +481,35 @@ test("access › a list names only the workspace's people and teams, each once, 
   const members = await builtin(s.owner.db, s.owner.workspaceId, "members");
   expect(
     await set([
-      { subject: { userId: "rae" }, level: "view" },
       { subject: { teamId: members }, level: "edit" },
       { subject: { userId: s.owner.ownerId }, level: "manage" },
     ]),
   ).toEqual({ version: expect.any(String) });
-  expect((await s.read(s.pat, id)).grants).toHaveLength(3);
+  expect((await s.read(s.pat, id)).grants).toHaveLength(2);
+});
+
+test("access › a refusal names only whom the directory gives: who a team of the roles lets in is counted, and the team is the way out", async () => {
+  const s = await setup();
+  await settable(s.owner.db);
+  await personContext(s.owner, "mia", "manager");
+  const consulted = await s.agent("pat", "private");
+  const asker = await s.agent("pat", "private");
+  await s.owner.db.update(agents).set({ consultMode: "whitelist" }).where(eq(agents.id, asker));
+  await s.owner.db.insert(agentConsults).values({ agentId: asker, consultedId: consulted });
+  const managers = await builtin(s.owner.db, s.owner.workspaceId, "managers");
+  const grants = [
+    { subject: { teamId: managers }, level: "view" as const },
+    { subject: { userId: "sam" }, level: "view" as const },
+  ];
+  const refused = await call(router.access.set, await checked(s.pat, { kind: "agent", id: asker, access: "custom", grants }), { context: s.pat });
+  expect(refused).toMatchObject({
+    refused: { people: { names: ["sam"], others: 0 }, counted: 2, missing: [{ userId: "sam" }, { teamId: managers }] },
+  });
+  // Mia, a manager, and the organization's owner, let in by Managers: counted, never named, in the fit neither.
+  expect(JSON.stringify(refused)).not.toMatch(new RegExp(`mia|${s.owner.ownerId}`));
+  // Without Sam the count is the same: naming someone says nothing of their role.
+  const alone = await call(router.access.set, await checked(s.pat, { kind: "agent", id: asker, access: "custom", grants: [grants[0]!] }), { context: s.pat });
+  expect(alone).toMatchObject({ refused: { people: { names: [], others: 0 }, counted: 2, missing: [{ teamId: managers }] } });
 });
 
 test("access › the directory gives the built-in teams apart, never who is in them", async () => {

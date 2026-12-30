@@ -1,3 +1,4 @@
+import { restrictedAt } from "../access/kinds.ts";
 import { and, eq, gt, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, runs, spending, spendingCalls, spendingLimits, stepRuns, triggers, user } from "../db/schema.ts";
@@ -22,7 +23,7 @@ import { hasRole } from "../workspace/authorize.ts";
 export const ofHiddenAgent = (
   reader: TriggerReader,
 ) => sql<boolean>`((exists (select 1 from ${agents} where ${agents.id} = ${spendingCalls.agentId} and (${openAgent(reader)}) is not true)
-  or (${spendingCalls.agentName} = 'Private agent' and not exists (select 1 from ${agents} where ${agents.id} = ${spendingCalls.agentId})
+  or (${spendingCalls.agentName} in ('Private agent', 'A restricted agent') and not exists (select 1 from ${agents} where ${agents.id} = ${spendingCalls.agentId})
     and not exists (select 1 from ${runs} where ${runs.id} = ${spendingCalls.runId} and ${runs.ownerId} = ${reader.ownerId}))) is true)`;
 
 /** Spend in millionths of a dollar, by kind: on keys and endpoints (estimated), and through a runner's plan login (subscription use). */
@@ -312,7 +313,7 @@ export async function otherLimits(db: Db | Tx, workspaceId: string, now: Date, s
 export type Reader = WaitsReader & { id: string; asJob?: boolean };
 
 /**
- * Who set each limit of a private agent, or of its trigger's, by name while they may still open the workspace: told to `ownerId`, the agent's
+ * Who set each limit of a restricted agent, or of its trigger's, by name while they may still open the workspace: told to `ownerId`, the agent's
  * owner, who alone reads it (`budget.set`'s Audit rows are the setter's). Null for anyone else and any other agent.
  */
 export async function settersOf(db: Db | Tx, workspaceId: string, ownerId: string, of: { agentId: string } | { triggerId: string }) {
@@ -320,7 +321,7 @@ export async function settersOf(db: Db | Tx, workspaceId: string, ownerId: strin
   const [mine] = await db
     .select({ id: agents.id })
     .from(agents)
-    .where(and(inArray(agents.id, typeof agentId === "string" ? [agentId] : agentId), eq(agents.access, "private"), eq(agents.ownerId, ownerId)));
+    .where(and(inArray(agents.id, typeof agentId === "string" ? [agentId] : agentId), restrictedAt(agents.access), eq(agents.ownerId, ownerId)));
   if (!mine) return null;
   const rows = await db
     .select({ kind: spendingLimits.kind, name: user.name })

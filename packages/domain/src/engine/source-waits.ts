@@ -1,3 +1,4 @@
+import { isRestricted } from "../access/kinds.ts";
 import { and, asc, eq, inArray, notInArray, type SQL, sql, type SQLWrapper } from "drizzle-orm";
 import { dataBlock, dataRule, dataTag } from "@dispand/runner-protocol";
 import type { Db, Tx } from "../db/client.ts";
@@ -500,7 +501,7 @@ export async function sourceOverText(
   // What it says of its person's private trigger is a private read of the conversation, kept in the same transaction.
   if (wait.triggerId) {
     const [watched] = await db.select({ access: triggers.access }).from(triggers).where(eq(triggers.id, wait.triggerId));
-    if (watched?.access === "private") await recordReads(db, runId, [TRIGGERS]);
+    if (watched && isRestricted(watched)) await recordReads(db, runId, [TRIGGERS]);
   }
   // A field its filters name that its trigger no longer lists: named, as its settings name it, only while the Job may read the trigger.
   if (state === "unmet" && wait.triggerId && wait.filters?.length) {

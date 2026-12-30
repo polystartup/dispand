@@ -1,3 +1,4 @@
+import { openToAllAt } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
 import { and, eq, exists, inArray, isNull, or, sql } from "drizzle-orm";
 import { accessible, type Caller as CheckCaller } from "../access/check.ts";
@@ -38,14 +39,14 @@ export async function requireHarness(
         ),
         shared
           ? and(
-              eq(harnesses.access, "workspace"),
+              openToAllAt(harnesses.access),
               or(
                 isNull(harnesses.runnerId),
                 exists(
                   db
                     .select({ one: sql`1` })
                     .from(runners)
-                    .where(and(eq(runners.id, harnesses.runnerId), eq(runners.access, "workspace"))),
+                    .where(and(eq(runners.id, harnesses.runnerId), openToAllAt(runners.access))),
                 ),
               ),
             )
@@ -65,7 +66,7 @@ export async function requireRuleHarnesses(db: Db | Tx, workspaceId: string, rul
   if (!rule?.harness.length) return;
   // `shared` (Stem): only ones that serve everyone's work, on a runner that does.
   const open = shared
-    ? sql`(${harnesses.access} = 'workspace' and (${harnesses.runnerId} is null or exists (select 1 from ${runners} where ${runners.id} = ${harnesses.runnerId} and ${runners.access} = 'workspace' and ${runners.revokedAt} is null)))`
+    ? sql`(${openToAllAt(harnesses.access)} and (${harnesses.runnerId} is null or exists (select 1 from ${runners} where ${runners.id} = ${harnesses.runnerId} and ${openToAllAt(runners.access)} and ${runners.revokedAt} is null)))`
     : and(
         accessible("harness", viewer, "view"),
         or(

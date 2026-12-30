@@ -1,3 +1,4 @@
+import { openToAll } from "../access/kinds.ts";
 import { and, count, eq, inArray, isNull, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { harnesses, modelPrices, runners, stepRuns, subscriptionEnrollments, tools, type Placement } from "../db/schema.ts";
@@ -144,7 +145,7 @@ export async function availableNow(db: Db | Tx, run: RunRow, stepId: string, c: 
   // into or out of skipping approvals (matched only when named) is no longer what the rule chose.
   if (h.runnerId !== c.runnerId || (h.permissionMode === "bypassPermissions") !== c.bypass) return null;
   // A Private harness or runner serves only its owner's own work, read again as the slot is handed (`runners/serves.ts`).
-  const person = h.access === "workspace" && (!runner || runner.access === "workspace") ? null : await servedFor(db, run);
+  const person = openToAll(h) && (!runner || openToAll(runner)) ? null : await servedFor(db, run);
   if (!(await harnessServes(db, h, run, person)) || (runner && !serves(runner, person))) return null;
   if (runner && !(await holdsRun(db, run.id, runner.id))) return null;
   // Read for the workspace's money alone: a candidate its owner pays for never asks a budget.

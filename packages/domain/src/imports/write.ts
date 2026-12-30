@@ -1,3 +1,4 @@
+import { ownersAlone } from "../access/kinds.ts";
 import { and, eq, getTableName, inArray, not, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { PLUGIN_MANIFESTS } from "@dispand/runner-protocol";
@@ -283,7 +284,7 @@ export class Writer {
   #privateOwner = (
     kind: "agents" | "triggers" | "pages" | "ownPages" | "workflows" | "deletedWorkflows" | "skills",
     r: { id: string; ownerId: string | null; access: "private" | "workspace" | "custom" },
-  ) => this.#by(kind, r.id, "ownerId", r.ownerId, r.access === "private" ? null : this.#at.into.ownerId);
+  ) => this.#by(kind, r.id, "ownerId", r.ownerId, ownersAlone(r) ? null : this.#at.into.ownerId);
 
   async #sources() {
     const { tx, into, archive, gitFileUrls, repair } = this.#at;
@@ -504,7 +505,7 @@ export class Writer {
       // Off until its person accepts their invitation, and theirs again then, as it was. A chat or a button goes on: it runs as whoever starts it.
       const waits = config.kind === "manual" ? undefined : ground.absent(t.ownerId);
       // A private one waits for its person with nobody's name on it: whoever loads the file doesn't see it.
-      const ownerId = waits ? (t.access === "private" ? null : into.ownerId) : await this.#privateOwner("triggers", t);
+      const ownerId = waits ? (ownersAlone(t) ? null : into.ownerId) : await this.#privateOwner("triggers", t);
       if (waits) {
         this.#waiting.set(id, waits);
         await this.#holder.off(waits, id, enabled);

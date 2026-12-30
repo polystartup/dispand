@@ -1,3 +1,5 @@
+import { openToAllAt, ownersAloneAt } from "../access/kinds.ts";
+import { openToAll, ownersAlone } from "../access/settings.ts";
 import { hasLevel } from "../access/items.ts";
 import { ORPCError } from "@orpc/server";
 import { ClaudePermissionMode, CodexPermissionMode } from "@dispand/runner-protocol";
@@ -43,7 +45,7 @@ type Row = typeof harnessesTable.$inferSelect;
 
 /** A Private harness whose owner no longer works in the workspace (Read-only, or gone): kept, serving nothing. */
 const pausedSql = (db: Db | Tx, workspaceId: string) =>
-  sql<boolean>`(${harnessesTable.access} = 'private' and not ${hasRole(db, harnessesTable.ownerId, workspaceId)})`;
+  sql<boolean>`(${ownersAloneAt(harnessesTable.access)} and not ${hasRole(db, harnessesTable.ownerId, workspaceId)})`;
 
 /**
  * A harness as the caller reads it. Who added it is never shown to the rest: its owner reads it as theirs (`mine`), and who
@@ -129,7 +131,7 @@ async function requireRunner(
     .for("share");
   if (!row) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
   // A Private runner serves its owner alone: only their own Private harnesses go there, as `runners.move` holds.
-  if (on && row.access === "private" && (on.access === "workspace" || on.ownerId !== row.ownerId)) bad("harness.privateRunner");
+  if (on && ownersAlone(row) && (openToAll(on) || on.ownerId !== row.ownerId)) bad("harness.privateRunner");
   if (kind && !row.clis[kind === "claude-code" ? "claude" : "codex"]) bad("harness.cliNotReported", { cli: kind === "codex" ? "Codex" : "Claude Code" });
 }
 
@@ -152,7 +154,7 @@ async function refuseWider(
   if (context.job ? await holds({ ...context, db }, "harnesses") : await managesOrMember(db, context.actorId, context.access, "harnesses")) return;
   if (cloud) throw new ORPCError("FORBIDDEN", message("harness.cloud.addressManagers"));
   const [runner] = await db.select({ access: runners.access, ownerId: runners.ownerId }).from(runners).where(eq(runners.id, fields.runnerId!));
-  if (context.job || runner?.access !== "private" || runner.ownerId !== context.actorId) throw new ORPCError("FORBIDDEN", message("harness.modeManagers"));
+  if (context.job || !runner || !ownersAlone(runner) || runner.ownerId !== context.actorId) throw new ORPCError("FORBIDDEN", message("harness.modeManagers"));
 }
 
 type Access = (typeof HARNESS_ACCESS)[number];
@@ -175,17 +177,17 @@ const callerOf = (context: Context & { job?: { runId: string } | undefined; appr
 async function changeable(context: Context, removing = false): Promise<SQL> {
   const ofWorkspace = eq(harnessesTable.workspaceId, context.access.workspaceId);
   // A Job changes none of its person's own: their harness stays theirs to change.
-  const own = and(eq(harnessesTable.access, "private"), eq(harnessesTable.ownerId, context.actorId), context.job ? sql`false` : undefined)!;
-  if (await holds(context, "harnesses")) return removing ? ofWorkspace : and(ofWorkspace, or(eq(harnessesTable.access, "workspace"), own))!;
+  const own = and(ownersAloneAt(harnessesTable.access), eq(harnessesTable.ownerId, context.actorId), context.job ? sql`false` : undefined)!;
+  if (await holds(context, "harnesses")) return removing ? ofWorkspace : and(ofWorkspace, or(openToAllAt(harnessesTable.access), own))!;
   return and(ofWorkspace, own)!;
 }
 
 /** Who adds a harness: anyone who works in the workspace for their own Private one, Manage harnesses for a Workspace one (a Job only so). */
 async function mayAdd(context: Context, access: Access) {
   // A Private one is a person's own, never a Job's, whatever its person may do.
-  if (access === "private" && context.job) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+  if (ownersAlone({ access }) && context.job) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
   if (await holds(context, "harnesses")) return;
-  if (access !== "private" || context.job) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+  if (!ownersAlone({ access }) || context.job) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
 }
 
 /** The harnesses the caller sees: those they may use, and for who oversees the workspace, everyone's, with its owner's name where shown. */
@@ -234,7 +236,7 @@ const Shared = z.object({ access: z.enum(HARNESS_ACCESS).default("workspace") })
 
 /** What a harness's deletion row keeps of who saw it: its access, and a Private one's owner (never a Workspace one's registrant). */
 const deletedAs = ({ access, ownerId }: { access: "private" | "workspace"; ownerId: string | null }) =>
-  access === "private" && ownerId ? { access, userId: ownerId } : { access };
+  ownersAlone({ access }) && ownerId ? { access, userId: ownerId } : { access };
 
 /** Records that a harness was made or removed, in the change's transaction: who, which harness, its name and kind, never its address or key. */
 const recordHarnessLife = (

@@ -19,6 +19,8 @@ import {
   runners,
   schedules,
   skillPackages,
+  teamMembers,
+  workspaceMembers,
   teams as teamsTable,
   triggers,
   user,
@@ -36,18 +38,22 @@ import { onStem } from "../skills/stem.ts";
 import { canonicalJson, takesItems } from "../triggers/model.ts";
 import { isChat, usesPrivate } from "../triggers/private-use.ts";
 import { updateIn } from "../triggers/procedures.ts";
+import { personOfCall } from "../runners/grants.ts";
+import { refuseChange, triggerTables } from "../data/managers-only.ts";
+import { recordedName } from "../triggers/access.ts";
 import { canRead, hasRole } from "../workspace/authorize.ts";
 import { managesOrMember, workspacePeopleRows } from "../workspace/people.ts";
 import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 import { teamPeople } from "../workspace/teams.ts";
 import { WIDENING } from "../harnesses/procedures.ts";
 import type { Caller } from "./check.ts";
-import { grantsOf, hasLevel, holders, type Item, itemRow, ownerNow, type Setting, versionOf, type Grant } from "./items.ts";
-import { type CheckedKind, everyone, KINDS, restricted } from "./kinds.ts";
+import { grantsOf, hasLevel, holders, type Item, itemRow, organizationOwner, ownerNow, type Setting, versionOf, type Grant } from "./items.ts";
+import { type CheckedKind, everyone, KINDS, READ_ONLY_VIEWS, restricted } from "./kinds.ts";
 import { missingAccess, usedBy } from "./missing.ts";
 import { agentIdsOf } from "../workflows/model.ts";
 import { type Notes, notesOf } from "./notes.ts";
 import { fixedAccount } from "../tools/access.ts";
+import { opensFrom } from "./settings.ts";
 
 // "Who has access" on an item: what it is, who may do what with it, what a change would do, and the change itself. A person's
 // own acts: no Job reaches them (`notJob`), and an agent changes access only through a proposal, once a kind takes one.
@@ -74,10 +80,10 @@ type ChangeInput = z.infer<typeof Change>;
  * The settings `set` accepts for each kind, which `get` tells the dialog: none, while a kind can't be changed. A kind's own
  * PR fills its list, with its refused saves, its Audit row and its tests. The one list both read.
  */
-// Private or Workspace; pages Custom too. A runner's and a harness's: their owner's own, or the workspace's (`HELD`).
+// Private, Workspace or Custom, as each kind takes. A runner's and a harness's: their owner's own, or the workspace's (`HELD`).
 export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = {
-  agent: ["private", "workspace"],
-  trigger: ["private", "workspace"],
+  agent: ["private", "workspace", "custom"],
+  trigger: ["private", "workspace", "custom"],
   page: ["private", "workspace", "custom"],
   runner: ["private", "workspace"],
   harness: ["private", "workspace"],
@@ -88,17 +94,17 @@ export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = {
 };
 
 /**
- * The settings an item may take: its kind's, but never Private for Stem or a plugin's agent (`mayBePrivate`), nor for a trigger
- * with no person to be private to, nor for a plugin's skill, the built-in one or one Stem carries; none for a conversation's trigger, where whoever writes uses their own access.
+ * The settings an item may take: its kind's, but only Workspace for Stem or a plugin's agent (`mayBePrivate`), never Custom for a
+ * plugin's trigger, which its plugin updates for the workspace (`fromPlugin`), nor Private for a trigger with no person to be private
+ * to, nor for a plugin's skill, the built-in one or one Stem carries; none for a conversation's trigger, where whoever writes uses their own access.
  */
 async function settingsOf(db: Db | Tx, workspaceId: string, item: Item): Promise<readonly Setting[]> {
   const all = SETTINGS_OF[item.kind];
-  const open = all.filter((s) => s !== "private");
   // A tool of private accounts, a runner's or a plugin's never changes.
   if (item.kind === "account") return (await fixedAccount(db, item.id)) ? [] : all;
   if (item.kind === "agent") {
     const [agent] = await db.select({ builtIn: agents.builtIn, pluginId: agents.pluginId }).from(agents).where(eq(agents.id, item.id));
-    return agent && !mayBePrivate(agent) ? open : all;
+    return agent && !mayBePrivate(agent) ? ["workspace"] : all;
   }
   if (item.kind === "skill") {
     // A plugin's skill and the built-in one are the workspace's, and so is one Stem carries, which is managed as Stem.
@@ -106,14 +112,26 @@ async function settingsOf(db: Db | Tx, workspaceId: string, item: Item): Promise
       .select({ builtIn: skillPackages.builtIn, pluginId: skillPackages.pluginId })
       .from(skillPackages)
       .where(eq(skillPackages.id, item.id));
-    return pkg && (pkg.builtIn || pkg.pluginId !== null || (await onStem(db, item.id))) ? open : all;
+    return pkg && (pkg.builtIn || pkg.pluginId !== null || (await onStem(db, item.id))) ? ["workspace"] : all;
   }
   if (item.kind !== "trigger") return all;
-  const [trigger] = await db.select({ ownerId: triggers.ownerId, config: triggers.config }).from(triggers).where(eq(triggers.id, item.id));
+  const [trigger] = await db
+    .select({ ownerId: triggers.ownerId, config: triggers.config, pluginId: triggers.pluginId })
+    .from(triggers)
+    .where(eq(triggers.id, item.id));
   if (!trigger) return all;
   if (isChat(trigger.config)) return [];
   const person = trigger.ownerId !== null && (await ownerNow(db, workspaceId, trigger.ownerId))?.userId === trigger.ownerId;
-  return person ? all : open;
+  // Private or Custom stands only while it has a person as owner (`standing`); a plugin's is never Custom.
+  return all.filter((s) => (s === "workspace" || person) && (s !== "custom" || trigger.pluginId === null));
+}
+
+/** Whether an agent or a trigger came from a plugin: the dialog says why it is never Custom. */
+async function fromPlugin(db: Db | Tx, item: Item): Promise<boolean> {
+  if (item.kind !== "agent" && item.kind !== "trigger") return false;
+  const { table } = KINDS[item.kind];
+  const [row] = await db.select({ pluginId: table.pluginId }).from(table).where(eq(table.id, item.id));
+  return !!row?.pluginId;
 }
 
 /** A trigger that reads its owner's private account, to anyone else: only they change who has access to it (`privateUseAfter`), so the dialog is read-only. */
@@ -169,10 +187,8 @@ async function closedAgentsOf(db: Db | Tx, item: Item): Promise<string[]> {
 /** Refuses a setting the item doesn't take, saying why when it has its own reason: a plugin's agent stays the workspace's. */
 async function refuseSetting(db: Db | Tx, workspaceId: string, item: Item, access: Setting): Promise<void> {
   if ((await settingsOf(db, workspaceId, item)).includes(access)) return;
-  if (item.kind === "agent" && access === "private") {
-    const [agent] = await db.select({ pluginId: agents.pluginId }).from(agents).where(eq(agents.id, item.id));
-    if (agent?.pluginId) throw new ORPCError("BAD_REQUEST", message("access.pluginAgent"));
-  }
+  if (access !== "workspace" && (await fromPlugin(db, item)))
+    throw new ORPCError("BAD_REQUEST", message(item.kind === "agent" ? "access.pluginAgent" : "access.pluginTrigger"));
   if (item.kind === "skill" && access === "private" && (await onStem(db, item.id))) throw new ORPCError("BAD_REQUEST", message("access.onStem"));
   throw new ORPCError("BAD_REQUEST", message("access.fixed"));
 }
@@ -354,6 +370,43 @@ async function someOf(db: Db | Tx, ids: string[]) {
   return { names: await namesOf(db, ids.slice(0, SHOWN)), others: Math.max(0, ids.length - SHOWN) };
 }
 
+/**
+ * Of `ids`, whom the caller may already name through `access.directory` and the item's list (`named`), and whom a built-in
+ * team whose people the directory doesn't give lets in (`counted`, with those teams): Managers the managers and the
+ * organization's owner, Members the members (`custom` in `check.ts`). On an item open to the workspace everyone is named; else
+ * who the list names, a custom team's people, the Admins (anyone may see who they are), and the caller. Counted whether or not
+ * they are named too, so that naming someone never tells their role.
+ */
+async function listable(context: Context, tx: Tx, item: Item, ids: string[]) {
+  const { workspaceId } = context.access;
+  const grants = await grantsOf(tx, workspaceId, item);
+  const row = await itemRow(tx, workspaceId, item);
+  if (!ids.length || row?.access === "workspace" || grants.some((g) => "everyone" in g.subject)) return { named: ids, counted: [], teams: [] };
+  const teamIds = grants.flatMap((g) => ("teamId" in g.subject ? [g.subject.teamId] : []));
+  const rows = !teamIds.length
+    ? []
+    : await tx
+        .select({ id: teamsTable.id, builtin: teamsTable.builtin, userId: teamMembers.userId })
+        .from(teamsTable)
+        .leftJoin(teamMembers, eq(teamMembers.teamId, teamsTable.id))
+        .where(inArray(teamsTable.id, teamIds));
+  const owner = (await organizationOwner(tx, workspaceId))?.userId;
+  const named = new Set([context.actorId, ...grants.flatMap((g) => ("userId" in g.subject ? [g.subject.userId] : []))]);
+  for (const r of rows) if (r.userId && (!r.builtin || r.builtin === "admins")) named.add(r.userId);
+  if (owner && rows.some((r) => r.builtin === "admins")) named.add(owner);
+  const roles = await tx
+    .select({ userId: workspaceMembers.userId, role: workspaceMembers.role })
+    .from(workspaceMembers)
+    .where(and(eq(workspaceMembers.workspaceId, workspaceId), inArray(workspaceMembers.userId, ids)));
+  const roleOf = (id: string) => (id === owner ? "owner" : roles.find((r) => r.userId === id)?.role);
+  const lets = (builtin: string | null, id: string) =>
+    builtin === "managers" ? ["manager", "owner"].includes(roleOf(id) ?? "") : builtin === "members" && roleOf(id) === "member";
+  const hidden = [...new Map(rows.filter((r) => r.builtin === "managers" || r.builtin === "members").map((r) => [r.id, r.builtin])).entries()];
+  const counted = ids.filter((id) => hidden.some(([, builtin]) => lets(builtin, id)));
+  const teams = hidden.filter(([, builtin]) => counted.some((id) => lets(builtin, id))).map(([id]) => id);
+  return { named: ids.filter((id) => named.has(id)), counted, teams };
+}
+
 const get = memberProcedure
   .use(notJob)
   .input(ItemInput)
@@ -382,6 +435,8 @@ const get = memberProcedure
       access: row.access,
       gives: KINDS[item.kind].gives,
       settings: [...settings],
+      // A plugin's agent or trigger: the dialog says why it is never Custom.
+      fromPlugin: await fromPlugin(db, item),
       grants,
       manage: await mayChangeAccess(context, db, item),
       you: context.actorId,
@@ -439,7 +494,7 @@ async function tried<T>(db: Db | Tx, work: (tx: Tx) => Promise<T>): Promise<T> {
  * Refuses a list that names anyone but the workspace's: a team of the workspace, built-in ones included, and a person who can
  * open it, the organization's owner included; a read-only person at View alone; each once.
  */
-async function checkSubjects(tx: Tx, workspaceId: string, grants: Grant[]): Promise<void> {
+async function checkSubjects(tx: Tx, workspaceId: string, kind: CheckedKind, grants: Grant[]): Promise<void> {
   const keys = grants.map(({ subject: s }) => ("userId" in s ? `u:${s.userId}` : "teamId" in s ? `t:${s.teamId}` : "everyone"));
   if (new Set(keys).size < keys.length) throw new ORPCError("BAD_REQUEST", message("access.namedTwice"));
   const teamIds = grants.flatMap(({ subject: s }) => ("teamId" in s ? [s.teamId] : []));
@@ -457,6 +512,8 @@ async function checkSubjects(tx: Tx, workspaceId: string, grants: Grant[]): Prom
       .from(workspaces)
       .where(eq(workspaces.id, workspaceId));
     if (!here?.reads) throw new ORPCError("BAD_REQUEST", message("access.notOfWorkspace"));
+    // Read-only people view tables and pages at most, and use no agent or trigger: named in a team, they just don't count (`accessible`).
+    if (!here.edits && !READ_ONLY_VIEWS.includes(kind)) throw new ORPCError("BAD_REQUEST", message("access.readOnlyNone"));
     if (!here.edits && level !== "view") throw new ORPCError("BAD_REQUEST", message("access.readOnlyViews"));
   }
 }
@@ -464,7 +521,7 @@ async function checkSubjects(tx: Tx, workspaceId: string, grants: Grant[]): Prom
 /** Writes a setting and list on an item, in the caller's transaction. Each subject must be of the workspace (`checkSubjects`). */
 async function apply(tx: Tx, workspaceId: string, item: Item, access: Setting, grants: Grant[]): Promise<void> {
   if (!SETTINGS_OF[item.kind].includes(access)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
-  if (access === "custom") await checkSubjects(tx, workspaceId, grants);
+  if (access === "custom") await checkSubjects(tx, workspaceId, item.kind, grants);
   const { table } = KINDS[item.kind];
   // Made Private, an item whose owner is gone becomes the one of whoever owns it now (`ownerNow`): private to nobody, nobody could open it.
   // Never what serves work (`HELD`): its owner holds it.
@@ -474,6 +531,33 @@ async function apply(tx: Tx, workspaceId: string, item: Item, access: Setting, g
     .update(table)
     .set({ access: access as never, ...owner })
     .where(eq(table.id, item.id));
+  await writeList(tx, workspaceId, item, access, grants);
+}
+
+/**
+ * A Custom trigger's list, changed without its setting: checked as any list, and of one that uses its owner's private account, their
+ * own to change, as its setting is (`privateUseAfter`). Recorded in the Audit, as its setting's changes are (`updateIn`).
+ */
+async function triggerListChanged(tx: Tx, context: Context, item: Item, grants: Grant[]): Promise<void> {
+  const { workspaceId } = context.access;
+  await checkSubjects(tx, workspaceId, item.kind, grants);
+  const [row] = await tx.select().from(triggers).where(eq(triggers.id, item.id));
+  if (!row) throw new ORPCError("NOT_FOUND", message("access.notFound"));
+  await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: triggerTables(row.config, row.doneWhen) });
+  if (row.ownerId !== personOfCall(context) && (await usesPrivate(tx, row.agentId, row.config)))
+    throw new ORPCError("FORBIDDEN", message("triggers.ownAccess"));
+  if (versionOf("custom", null, await grantsOf(tx, workspaceId, item)) === versionOf("custom", null, grants)) return;
+  await writeList(tx, workspaceId, item, "custom", grants);
+  await recordAudit(tx, {
+    ...calledBy(context),
+    action: "trigger.accessChanged",
+    resource: { type: "trigger", id: item.id },
+    details: { agentId: row.agentId, triggerName: recordedName(row), access: "custom" },
+  });
+}
+
+/** Writes an item's list: none but for Custom. A trigger's setting is written by its own path (`updateIn`), then its list here. */
+async function writeList(tx: Tx, workspaceId: string, item: Item, access: Setting, grants: Grant[]): Promise<void> {
   await tx.delete(accessGrants).where(and(eq(accessGrants.workspaceId, workspaceId), eq(accessGrants.itemType, item.kind), eq(accessGrants.itemId, item.id)));
   if (access !== "custom" || !grants.length) return;
   await tx.insert(accessGrants).values(
@@ -593,6 +677,8 @@ const preview = memberProcedure
 
 type Refused = {
   people: { names: string[]; others: number };
+  /** How many more a built-in team lets in, whose people the caller can't list: counted, some of them perhaps named too. */
+  counted?: number;
   missing: z.infer<typeof Subject>[];
   items: { kind: CheckedKind; id: string; name: string; manage: boolean; manager: string | null }[];
   restricted: number;
@@ -602,7 +688,7 @@ type Saved = { version: string } | { changed: true } | { refused: Refused };
 
 /**
  * Why a change just applied in `tx` is refused, or null: people it lets in (those holding View now and not `before`) can't open
- * what the item uses. Its ways out: the setting that fits (Custom without them, or Private for a kind that takes no Custom), and
+ * what the item uses. Its ways out: the setting that fits (Custom without them, or Private for an item that takes no Custom), and
  * giving them what they lack. A trigger or a workflow opened on an agent still private, with nobody let in, would start nothing,
  * not even for its owner: refused the same way, its agents named (`closedAgentsOf`).
  */
@@ -615,13 +701,26 @@ async function refusalOf(context: Context, tx: Tx, item: Item, before: string[],
   if (!missing.people.length && !closed.length) return null;
   const { open, restricted } = await shown(context, tx, closed.length ? closed.map((id) => ({ kind: "agent" as const, id })) : missing.items);
   const after = await holders(tx, workspaceId, item, "view");
-  const grants = after.filter((id) => !missing.people.includes(id)).map((userId) => ({ subject: { userId }, level: "view" as AccessLevel }));
+  // Someone the caller can't list is counted, never named: the way out gives the team that lets them in, and the fit leaves them out.
+  const list = await listable(context, tx, item, missing.people);
+  const kept = await listable(
+    context,
+    tx,
+    item,
+    after.filter((id) => !missing.people.includes(id)),
+  );
+  const grants = kept.named.map((userId) => ({ subject: { userId }, level: "view" as AccessLevel }));
   return {
-    people: await someOf(tx, missing.people),
-    missing: missing.people.map((userId) => ({ userId })),
+    people: await someOf(tx, list.named),
+    ...(list.counted.length ? { counted: list.counted.length } : {}),
+    missing: [...list.named.map((userId) => ({ userId })), ...list.teams.map((teamId) => ({ teamId }))],
     items: open,
     restricted,
-    fit: SETTINGS_OF[item.kind].includes("custom") ? { access: "custom" as const, grants } : { access: "private" as const, grants: [] },
+    // Nobody missing (a trigger on a private agent): Private, as a list naming its owner alone would start nothing either.
+    fit:
+      !closed.length && (await settingsOf(tx, workspaceId, item)).includes("custom")
+        ? { access: "custom" as const, grants }
+        : { access: "private" as const, grants: [] },
   };
 }
 
@@ -693,18 +792,22 @@ const set = memberProcedure
             // Its own path, with its rules: what its private period took goes, and the owner alone opens the use of their accounts.
             // As it is, nothing: which accounts it may use is its own page's to change (`allowAccount`).
             const takeOver = input.takeOver && isMain(item) ? { takeOver: true as const } : {};
-            if (from === save.access && !("takeOver" in takeOver)) continue;
-            const access = save.access as "private" | "workspace";
-            // Opened for the accounts its check named, and refused if more items wait than it said would go (`refuseMoreWaiting`):
-            // as it opens, or as a poll whose account's use it ends starts from the present (`resetsPoll`).
-            const accounts = notes.accounts?.map(({ tool, signIn }) => ({ tool, signIn }));
-            const [kind] = await tx.select({ kind: triggers.kind }).from(triggers).where(eq(triggers.id, item.id));
-            // As it is taken over too: what its check counted, of a poll of the owner's private account or a private one.
-            const counted = (from === "private" && access === "workspace" && takesItems(kind!.kind)) || notes.resetsPoll || notes.takenDrops;
-            const expected = counted ? (notes.drops?.waiting ?? 0) : undefined;
-            const updated = await updateIn(tx, context, { id: item.id, access, accounts, expected, ...takeOver }, now, { managed: true });
-            moved = updated.moves || moved;
-            out.push(...updated.settle);
+            if (from !== save.access || "takeOver" in takeOver) {
+              if (!SETTINGS_OF.trigger.includes(save.access)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
+              if (save.access === "custom") await checkSubjects(tx, workspaceId, item.kind, save.grants);
+              const { access } = save;
+              // Opened for the accounts its check named, and refused if more items wait than it said would go (`refuseMoreWaiting`):
+              // as it opens, or as a poll whose account's use it ends starts from the present (`resetsPoll`).
+              const accounts = notes.accounts?.map(({ tool, signIn }) => ({ tool, signIn }));
+              const [kind] = await tx.select({ kind: triggers.kind }).from(triggers).where(eq(triggers.id, item.id));
+              // As it is taken over too: what its check counted, of a poll of the owner's private account or a private one.
+              const counted = (opensFrom(from, access) && takesItems(kind!.kind)) || notes.resetsPoll || notes.takenDrops;
+              const expected = counted ? (notes.drops?.waiting ?? 0) : undefined;
+              const updated = await updateIn(tx, context, { id: item.id, access, accounts, expected, ...takeOver }, now, { managed: true });
+              moved = updated.moves || moved;
+              out.push(...updated.settle);
+              await writeList(tx, workspaceId, item, save.access, save.grants);
+            } else if (save.access === "custom") await triggerListChanged(tx, context, item, save.grants);
             continue;
           }
           await apply(tx, workspaceId, item, save.access, save.grants);

@@ -2,6 +2,7 @@ import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { ItemAccess } from "../access/ItemAccess.tsx";
+import { opensFrom } from "@dispand/domain/access/settings";
 import { extraOf, Opening } from "../access/KindNotes.tsx";
 import { List } from "../questions/ProposalPermissions.tsx";
 
@@ -66,8 +67,8 @@ export function AgentAccess({ agent, onOpened }: { agent: { id: string; access: 
       extraOf={extraOf}
       extra={{
         notes: (access, state, notes, close) =>
-          state.access === "private" && access === "workspace" ? (
-            <Opening id={agent.id} told={notes?.opening} close={close} />
+          opensFrom(state.access, access) ? (
+            <Opening id={agent.id} to={access} told={notes?.opening} close={close} />
           ) : state.access === "workspace" && access === "private" ? (
             <p>{t("access.narrow")}</p>
           ) : agent.plugin && !state.settings.includes("private") ? (

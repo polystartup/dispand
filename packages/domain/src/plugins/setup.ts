@@ -1,3 +1,4 @@
+import { openToAllAt, ownersAlone } from "../access/kinds.ts";
 import type { PluginContext } from "./common.ts";
 import { call, ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
@@ -329,13 +330,13 @@ async function followingAgents(db: Db | Tx, workspaceId: string, pluginId: strin
         await db
           .select({ id: agentsTable.id, name: agentsTable.name })
           .from(agentsTable)
-          .where(and(inArray(agentsTable.id, [...recorded.keys(), ""]), eq(agentsTable.workspaceId, workspaceId), eq(agentsTable.access, "workspace")))
+          .where(and(inArray(agentsTable.id, [...recorded.keys(), ""]), eq(agentsTable.workspaceId, workspaceId), openToAllAt(agentsTable.access)))
           .orderBy(asc(agentsTable.createdAt), asc(agentsTable.id))
       ).map((a) => ({ ...a, template: recorded.get(a.id) ?? null }))
     : await db
         .select({ id: agentsTable.id, template: agentsTable.pluginComponent, name: agentsTable.name })
         .from(agentsTable)
-        .where(and(eq(agentsTable.pluginId, pluginId), eq(agentsTable.workspaceId, workspaceId), eq(agentsTable.access, "workspace")))
+        .where(and(eq(agentsTable.pluginId, pluginId), eq(agentsTable.workspaceId, workspaceId), openToAllAt(agentsTable.access)))
         .orderBy(asc(agentsTable.createdAt), asc(agentsTable.id));
 }
 
@@ -558,7 +559,7 @@ async function agentSetup(
       else waiting.push({ definition: key, reason: say("plugins.setup.waiting.noConsult", { agent: c.agent }) });
     }
     // A private agent follows no template: it takes the plugin's instructions as its own, its additional ones after them.
-    const own = template?.access === "private";
+    const own = ownersAlone({ access: template?.access ?? "workspace" });
     if (!own && !madeHere.has(d.name.toLowerCase())) {
       agentOf.set(d.name.toLowerCase(), { $item: first + items.length });
       madeHere.add(d.name.toLowerCase());

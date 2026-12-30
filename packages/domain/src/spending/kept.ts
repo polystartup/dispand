@@ -1,7 +1,7 @@
 import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
 import { limitJobsOf } from "../access/limit-writes.ts";
 import type { Tx } from "../db/client.ts";
-import { eventFires, pollItems, runs, spendingLimits, type TriggerAccess, triggers } from "../db/schema.ts";
+import { accessGrants, eventFires, pollItems, runs, spendingLimits, type TriggerAccess, triggers } from "../db/schema.ts";
 import { lockFires, lockRuns, lockTriggers } from "../engine/step-rows.ts";
 import { emitLog } from "../telemetry/index.ts";
 import { recordedNameSql } from "../triggers/access.ts";
@@ -25,6 +25,8 @@ export async function deleteTriggers(tx: Tx, workspaceId: string, ids: string[])
   await limitJobsOf(tx, { trigger: ids });
   const gone = await tx.delete(triggers).where(inArray(triggers.id, ids)).returning({ id: triggers.id, name: recordedNameSql, access: triggers.access });
   await keepTriggerLimits(tx, workspaceId, gone);
+  // Their lists go with them: nothing else holds a grant to their ids.
+  await tx.delete(accessGrants).where(and(eq(accessGrants.workspaceId, workspaceId), eq(accessGrants.itemType, "trigger"), inArray(accessGrants.itemId, ids)));
   return gone;
 }
 

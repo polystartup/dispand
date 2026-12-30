@@ -1,3 +1,4 @@
+import { ownersAlone } from "../access/kinds.ts";
 import { MAX_GRANT_TTL_MS, type Grant } from "@dispand/runner-protocol";
 import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
@@ -165,7 +166,7 @@ const ofTrigger = (run: RunFacts) => run.source === "agent" && !!run.triggerId &
 async function ofOwnTrigger(db: Db | Tx, first: RunFacts): Promise<Pick<OwnedTrigger, "person" | "opened" | "openedFor" | "access"> | null> {
   if (!ofTrigger(first) || byOther(first)) return null;
   const trigger = await ownedTrigger(db, first.triggerId!);
-  if (trigger?.person !== first.ownerId || (trigger.access === "private" && first.conversationId !== first.id)) return null;
+  if (trigger?.person !== first.ownerId || (ownersAlone(trigger) && first.conversationId !== first.id)) return null;
   return {
     person: trigger.person,
     access: trigger.access,

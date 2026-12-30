@@ -113,7 +113,7 @@ export async function privateMail(holds: ("mail" | "shared")[] = ["mail", "share
     call(router.triggers.update, { id, ...(await sent(by, change)) }, { context: by });
   const row = async (id: string) => (await db.select().from(triggers).where(eq(triggers.id, id)))[0]!;
   /** As the page sends it: for the access it shows, as saved unless given. */
-  const allowAccount = async (by: Context, id: string, accounts?: (string | AccountShown)[], access?: "private" | "workspace") =>
+  const allowAccount = async (by: Context, id: string, accounts?: (string | AccountShown)[], access?: "private" | "workspace" | "custom") =>
     call(router.triggers.allowAccount, { id, accounts: await sentAs(by, accounts), access: access ?? (await row(id)).access }, { context: by });
 
   const mailbox: { id: string }[] = [];

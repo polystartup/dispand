@@ -111,6 +111,8 @@
     "titleRestricted": "Some people who can {{verb}} {{this}} can’t open everything it uses",
     "people_one": "{{names}}.",
     "people_other": "{{names}} and {{count}} others.",
+    "counted_one": "One person through a built-in team.",
+    "counted_other": "{{count}} people through a built-in team.",
     "why": "An item works only for people who can open everything it uses.",
     "whyRestricted": "They can’t open a restricted item it uses. Only someone who can open that item can give them access.",
     "titleNobody": "{{item}} is private, so {{this}} would start nothing",

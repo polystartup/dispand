@@ -1,4 +1,6 @@
 import { ORPCError } from "@orpc/server";
+import { openToAll } from "../access/settings.ts";
+import { ownersAloneAt } from "../access/kinds.ts";
 import { and, asc, eq, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAgentUpdated } from "../agents/audit.ts";
@@ -184,7 +186,7 @@ async function theirsAlone(db: Db | Tx, job: JobIdentity): Promise<boolean> {
   const [agent] = await db
     .select({ id: agents.id })
     .from(agents)
-    .where(and(eq(agents.id, job.agentId), eq(agents.access, "private"), eq(agents.ownerId, job.ownerId)));
+    .where(and(eq(agents.id, job.agentId), ownersAloneAt(agents.access), eq(agents.ownerId, job.ownerId)));
   return !!agent;
 }
 
@@ -221,7 +223,7 @@ const startsPrivate = async (db: Db | Tx, job: JobIdentity) => (await sharedWrit
 
 /** Why the Job may not change a Workspace skill, as a memory write others read is refused (`sharedWriteHeld`): its own limit on that skill alone holds nothing. */
 async function changeHeld(db: Db | Tx, job: JobIdentity, pkg: Pkg): Promise<string | null> {
-  if (pkg.access !== "workspace") return null;
+  if (!openToAll(pkg)) return null;
   const held = await sharedWriteHeld(db, job.runId, { itemType: "skill", itemId: pkg.id });
   return held ? HELD[held] : null;
 }

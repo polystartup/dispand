@@ -25,6 +25,7 @@ import {
   workflows,
   workspaces,
 } from "../db/schema.ts";
+import { ownersAloneAt } from "../access/kinds.ts";
 import { limitsOpenTo } from "../access/limits.ts";
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
@@ -317,7 +318,7 @@ export const leftPrivateRun = (db: Db | Tx) =>
       db
         .select({ id: workflows.id })
         .from(workflows)
-        .where(and(eq(workflows.id, runs.workflowId), eq(workflows.access, "private"))),
+        .where(and(eq(workflows.id, runs.workflowId), ownersAloneAt(workflows.access))),
     ),
   )!;
 /** A step at work or waiting: its run may be over, a branch's turn being left to finish (`Engine.closeEnded`). */

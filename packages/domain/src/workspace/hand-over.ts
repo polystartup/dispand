@@ -506,7 +506,8 @@ async function ownedIn(db: Db | Tx, workspaceId: string, userId: string): Promis
   const there = db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId));
   const byAccess = (rows: { access: string; n: number }[]) => ({
     workspace: rows.find((r) => r.access === "workspace")?.n ?? 0,
-    private: rows.find((r) => r.access === "private")?.n ?? 0,
+    // Not open to everyone: Private, or Custom (its list kept as it is).
+    private: rows.filter((r) => r.access !== "workspace").reduce((n, r) => n + r.n, 0),
   });
   const ownAgents = await db
     .select({ access: agents.access, n: count() })
@@ -517,7 +518,8 @@ async function ownedIn(db: Db | Tx, workspaceId: string, userId: string): Promis
   const ownTriggers = await db.select({ access: triggers.access, n: count() }).from(triggers).where(theirs).groupBy(triggers.access);
   // Each that uses a tool of private accounts now: handed over, it waits until its new owner allows theirs.
   const waiting = { workspace: 0, private: 0 };
-  for (const t of await db.select().from(triggers).where(theirs)) if ((await privateUse(db, t)).any) waiting[t.access]++;
+  for (const t of await db.select().from(triggers).where(theirs))
+    if ((await privateUse(db, t)).any) waiting[t.access === "workspace" ? "workspace" : "private"]++;
   const ownFlows = await db
     .select({ access: workflows.access, n: count() })
     .from(workflows)

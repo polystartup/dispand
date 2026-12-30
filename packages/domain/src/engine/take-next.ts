@@ -1,3 +1,4 @@
+import { openToAll } from "../access/settings.ts";
 import { inheritLimits } from "../access/limit-writes.ts";
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
@@ -575,7 +576,7 @@ async function servesList(
 ): Promise<boolean> {
   const facts = ruleRun(trigger, harness.workspaceId);
   const { runner } = harness;
-  const person = harness.access === "workspace" && (!runner || runner.access === "workspace") ? null : await servedFor(tx, facts);
+  const person = openToAll(harness) && (!runner || openToAll(runner)) ? null : await servedFor(tx, facts);
   if (!(await harnessServes(tx, harness, facts, person)) || (runner && !serves(runner, person))) return false;
   return !harness.runnerId || holdsRun(tx, facts, harness.runnerId);
 }

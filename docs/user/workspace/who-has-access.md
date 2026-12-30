@@ -60,6 +60,8 @@ A page works only for people who can open everything it uses: the triggers its f
 
 The dialog then names who is short and what they can't open: "Some people who can view this page can’t open Refund trigger", and says "Nothing was saved." Open that item to them first, or keep the page **Private**.
 
+People whom a built-in team on the list lets in, such as **Managers**, are counted, never named: "2 people through a built-in team." The list doesn't show who is in those teams. The way out then offers to open the item to that team.
+
 For the same reason, a form that starts a trigger some people in the workspace can't open can't be added to a Workspace page.
 
 ## People who oversee private items

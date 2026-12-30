@@ -39,7 +39,7 @@ import {
   type Setter,
   workspaceSpending,
 } from "./settings.ts";
-import { closedTriggers, openAgent, openTrigger, PRIVATE_AGENT, PRIVATE_NAME, privateAgents, triggerReader } from "../triggers/access.ts";
+import { CLOSED_NAMES, closedAgentName, closedName, closedTriggers, openAgent, openTrigger, privateAgents, triggerReader } from "../triggers/access.ts";
 import { opensWorkflow } from "../workflows/names.ts";
 
 // Settings › Spending: members read what the workspace may spend; only a person who manages it
@@ -81,7 +81,7 @@ async function privateAgentsIn(context: InitialContext & Admitted) {
   const told = <T extends object>(rows: T[]): T[] =>
     rows.flatMap((row) => {
       const { agentId, name, deleted } = row as { agentId?: string | null; name?: string; deleted?: boolean };
-      if (!manages && ((agentId && hidden.has(agentId)) || (!("triggerId" in row) && deleted && name === PRIVATE_AGENT))) return [];
+      if (!manages && ((agentId && hidden.has(agentId)) || (!("triggerId" in row) && deleted && closedAgentName(name)))) return [];
       const own = agentId ? mine.get(agentId) : undefined;
       return [own === undefined ? row : { ...row, ["triggerId" in row ? "agentName" : "name"]: own }];
     });
@@ -109,10 +109,10 @@ async function privateTriggers(context: InitialContext & Admitted) {
           await db
             .selectDistinct({ id: runs.jobTriggerId })
             .from(runs)
-            .where(and(eq(runs.workspaceId, access.workspaceId), eq(runs.ownerId, context.actorId), eq(runs.jobTriggerName, PRIVATE_NAME)))
+            .where(and(eq(runs.workspaceId, access.workspaceId), eq(runs.ownerId, context.actorId), inArray(runs.jobTriggerName, CLOSED_NAMES)))
         ).map((r) => r.id),
   );
-  const gone = (row: { triggerId: string; name?: string; deleted?: boolean }) => !!row.deleted && row.name === PRIVATE_NAME && !theirs.has(row.triggerId);
+  const gone = (row: { triggerId: string; name?: string; deleted?: boolean }) => !!row.deleted && closedName(row.name) && !theirs.has(row.triggerId);
   const mine = new Map(
     (
       await db
@@ -142,12 +142,12 @@ async function privateTriggers(context: InitialContext & Admitted) {
     const [spent] = await db
       .select({ id: spendingCalls.id })
       .from(spendingCalls)
-      .where(and(eq(spendingCalls.workspaceId, access.workspaceId), eq(spendingCalls.triggerId, triggerId), eq(spendingCalls.triggerName, PRIVATE_NAME)))
+      .where(and(eq(spendingCalls.workspaceId, access.workspaceId), eq(spendingCalls.triggerId, triggerId), inArray(spendingCalls.triggerName, CLOSED_NAMES)))
       .limit(1);
     const [held] = await db
       .select({ id: spendingLimits.id })
       .from(spendingLimits)
-      .where(and(eq(spendingLimits.workspaceId, access.workspaceId), eq(spendingLimits.triggerId, triggerId), eq(spendingLimits.name, PRIVATE_NAME)));
+      .where(and(eq(spendingLimits.workspaceId, access.workspaceId), eq(spendingLimits.triggerId, triggerId), inArray(spendingLimits.name, CLOSED_NAMES)));
     if (spent || held) refused();
   };
   return { closed, told, known, gone };

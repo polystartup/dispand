@@ -31,6 +31,7 @@ import {
 import type { FileStore } from "../data/file-store.ts";
 import { readNewTexts } from "../data/file-text.ts";
 import { newId } from "../ids.ts";
+import { ownersAloneAt } from "../access/kinds.ts";
 import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.ts";
 import { errorKind, logError } from "../log.ts";
 import { say, stored } from "../messages/index.ts";
@@ -1829,7 +1830,7 @@ export class Scheduler {
       .select({
         ...{ def: workflowVersions.def, workspaceId: workflows.workspaceId, access: workflows.access, ownerId: workflows.ownerId },
         // A Private workflow whose owner left starts nothing until they are back, as a private trigger fires nothing (`standing`).
-        stands: sql<boolean>`${workflows.access} <> 'private' or ${hasRole(tx, workflows.ownerId, workflows.workspaceId)}`,
+        stands: sql<boolean>`not ${ownersAloneAt(workflows.access)} or ${hasRole(tx, workflows.ownerId, workflows.workspaceId)}`,
       })
       .from(workflows)
       .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))

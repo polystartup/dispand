@@ -1,3 +1,4 @@
+import { opensFrom } from "./settings.ts";
 import { eq } from "drizzle-orm";
 import { openingOf } from "../agents/access.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -38,7 +39,7 @@ export async function notesOf(
   { from, to: access, takeOver = false }: { from: Setting; to: Setting; takeOver?: boolean },
 ): Promise<Notes> {
   const { workspaceId, actorId } = reader;
-  const opens = from === "private" && access === "workspace";
+  const opens = opensFrom(from, access);
   if (item.kind === "agent") return { opening: opens ? await openingOf(db, workspaceId, item.id, actorId) : null };
   if (item.kind === "harness") {
     if (from !== "workspace" || access !== "private") return {};

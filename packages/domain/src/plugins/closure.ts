@@ -1,4 +1,4 @@
-import { everyone, restricted } from "../access/kinds.ts";
+import { everyone, isRestricted, openToAll, restricted } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, eq, exists, getTableColumns, inArray, or, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
@@ -216,7 +216,7 @@ export async function inUse(db: Db | Tx, workspaceId: string, pluginId: string, 
     .from(triggers)
     .where(inArray(triggers.agentId, db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId))))
     .orderBy(asc(triggers.id));
-  const allTriggers = everyTrigger.filter((t) => t.access === "workspace");
+  const allTriggers = everyTrigger.filter(openToAll);
   const widgetRows = await db
     .select({ triggerId: widgets.triggerId, tableId: widgets.tableId })
     .from(widgets)
@@ -239,7 +239,7 @@ export async function inUse(db: Db | Tx, workspaceId: string, pluginId: string, 
     for (const t of own.filter((t) => t.pluginId === pluginId && t.overridden.length)) reasons.push(say("plugins.reason.changedTrigger", { name: t.name }));
     for (const t of own.filter((t) => t.pluginId !== pluginId)) reasons.push(say("plugins.reason.ownTrigger", { name: t.name }));
     for (const t of own.filter((t) => started(t.id))) reasons.push(say("plugins.reason.pageTrigger", { name: t.name }));
-    if (manages && everyTrigger.some((t) => t.agentId === a.id && t.access !== "workspace")) reasons.push(say("plugins.reason.privateTrigger"));
+    if (manages && everyTrigger.some((t) => t.agentId === a.id && isRestricted(t))) reasons.push(say("plugins.reason.privateTrigger"));
     const [job] = await db
       .select({ id: runs.id })
       .from(runs)

@@ -1,5 +1,6 @@
+import { ownersAlone, restrictedAt } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, inArray, isNull, ne, not, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, not, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -135,7 +136,7 @@ async function overseenPage(tx: Tx, context: PageCaller & { job?: unknown }, id:
   const [row] = await tx
     .select({ id: pagesTable.id })
     .from(pagesTable)
-    .where(and(eq(pagesTable.id, id), eq(pagesTable.workspaceId, context.access.workspaceId), ne(pagesTable.access, "workspace")))
+    .where(and(eq(pagesTable.id, id), eq(pagesTable.workspaceId, context.access.workspaceId), restrictedAt(pagesTable.access)))
     .for("update");
   return row ?? null;
 }
@@ -288,7 +289,7 @@ const closed = permittedTo("oversee")
     const rows = await db
       .select({ id: pagesTable.id, access: pagesTable.access, built: isBuilt, ownerId: pagesTable.ownerId, createdAt: pagesTable.createdAt })
       .from(pagesTable)
-      .where(and(eq(pagesTable.workspaceId, access.workspaceId), ne(pagesTable.access, "workspace"), not(accessible("page", triggerReader(context), "view"))))
+      .where(and(eq(pagesTable.workspaceId, access.workspaceId), restrictedAt(pagesTable.access), not(accessible("page", triggerReader(context), "view"))))
       .orderBy(asc(pagesTable.createdAt), asc(pagesTable.id));
     const ids = rows.flatMap((r) => r.ownerId ?? []);
     const owners = ids.length
@@ -457,7 +458,7 @@ const create = memberProcedure
         .returning();
       // Shared, the page opens only for people who can open the workflows its forms start: as `access.set` refuses it, nothing kept.
       const item = { kind: "page" as const, id: input.pageId };
-      const viewers = locked.access === "private" ? [] : await holders(tx, page.workspaceId, item, "view");
+      const viewers = ownersAlone(locked) ? [] : await holders(tx, page.workspaceId, item, "view");
       if (viewers.length && (await missingAccess(tx, page.workspaceId, item, viewers)).people.length)
         throw new ORPCError("BAD_REQUEST", message("pages.workflowFormClosed"));
       return inserted!;

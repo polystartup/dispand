@@ -1,3 +1,4 @@
+import { openToAll, ownersAlone } from "@dispand/domain/access/settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RadioGroup } from "radix-ui";
 import { useRef, useId, useState } from "react";
@@ -311,13 +312,14 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
   const polls = starts === "poll" && poll.toolId ? poll.toolId : undefined;
   const { used, polled, opened } = usePrivateTools(agentId, polls, starts === "chat");
   const [picksAccess, setAccess] = useState<Access | null>(null);
-  const asksAccess = used.length > 0 || (opened && trigger?.access === "private");
+  const asksAccess = used.length > 0 || (opened && ownersAlone({ access: trigger?.access ?? "" }));
   const was = trigger?.config;
   const wasChat = was?.kind === "manual" && was.placement === "chat";
   // As the server saves it (`privateUseAfter`): private once its owner has it start using one, unless they pick the workspace.
   const startsUsing = used.length > 0 && isYours(trigger) && (!was || wasChat || polled(polls) !== polled(was.kind === "poll" ? was.toolId : undefined));
   const { used: usedBefore } = usePrivateTools(agentId, was?.kind === "poll" ? was.toolId : undefined, wasChat);
-  const access = picksAccess ?? (startsUsing ? "private" : (trigger?.access ?? "private"));
+  // A Custom one's list is its dialog's: the form, shown only as it starts using an account, offers Private or Workspace.
+  const access = picksAccess ?? (!startsUsing && trigger && openToAll({ access: trigger.access ?? "" }) ? "workspace" : "private");
   // What the form shows: sent when picked, or when the save would choose it.
   // Chosen in the form as it is made, or as its owner has it start using one; else in its dialog (`TriggerItemAccess`).
   // A chat's stays in the form: its dialog has no setting to offer it (`access.get`).
@@ -515,7 +517,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
             <TriggerAccess used={used} usedBefore={usedBefore} saves={savesAccess} choose={inForm} trigger={trigger} value={access} onChange={setAccess} />
           )}
           {starts !== "chat" && starts !== "button" && <Recipient trigger={trigger} takeOver={takingOver} onTakeOver={takeItOver} />}
-          <Drops trigger={trigger} opening={inForm && asksAccess && access === "workspace"} takeOver={takingOver} />
+          <Drops trigger={trigger} opening={inForm && asksAccess && openToAll({ access })} takeOver={takingOver} />
           {!trigger && starts !== "chat" && starts !== "button" && (
             <p id="trigger-create-off-hint" className="text-[13px] text-muted">
               {t("sheet.createOffHint")}

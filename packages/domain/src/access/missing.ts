@@ -11,13 +11,15 @@ import {
   skillPackageTools,
   tools,
   triggers,
+  user,
   widgets,
   workflows,
   workflowVersions,
 } from "../db/schema.ts";
 import { agentIdsOf } from "../workflows/model.ts";
+import { hasRole } from "../workspace/authorize.ts";
 import { holders, type Item } from "./items.ts";
-import { everyone, type CheckedKind } from "./kinds.ts";
+import { everyone, type CheckedKind, READ_ONLY_VIEWS } from "./kinds.ts";
 
 // Who can't open what an item uses: the one function every refused save, proposal and start asks (`missingAccess`), over
 // one map of what each kind names (`USES`), which "what uses this" reads backwards (`usedBy`).
@@ -238,15 +240,28 @@ async function walk(db: Db | Tx, from: Item, next: typeof USES, seen: Map<string
 
 /**
  * Who of `people` can't view what the item uses, and which of its uses each lacks: `people` defaults to everyone who can view
- * the item now. An item is left out when nobody misses it. Read in the caller's transaction, as it stands there.
+ * the item now. An item is left out when nobody misses it. Read-only people never miss what they don't use: an agent or a trigger
+ * (`READ_ONLY_VIEWS`). Read in the caller's transaction, as it stands there.
  */
 export async function missingAccess(db: Db | Tx, workspaceId: string, item: Item, people?: string[]): Promise<{ people: string[]; items: Item[] }> {
   const users = people ?? (await holders(db, workspaceId, item, "view"));
   const missing = new Set<string>();
   const items: Item[] = [];
-  for (const used of await usesOf(db, item)) {
+  const uses = await usesOf(db, item);
+  const working =
+    uses.some((used) => !READ_ONLY_VIEWS.includes(used.kind)) && users.length
+      ? new Set(
+          (
+            await db
+              .select({ id: user.id })
+              .from(user)
+              .where(and(inArray(user.id, users), hasRole(db, user.id, workspaceId)))
+          ).map((r) => r.id),
+        )
+      : new Set<string>();
+  for (const used of uses) {
     const viewers = new Set(await holders(db, workspaceId, used, "view"));
-    const lacking = users.filter((u) => !viewers.has(u));
+    const lacking = users.filter((u) => !viewers.has(u) && (READ_ONLY_VIEWS.includes(used.kind) || working.has(u)));
     if (!lacking.length) continue;
     items.push(used);
     for (const u of lacking) missing.add(u);
