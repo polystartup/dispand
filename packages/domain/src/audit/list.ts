@@ -242,6 +242,13 @@ function decode(cursor: string): z.infer<typeof Cursor> {
 
 type Reader = { db: Db; ownerId: string; job: RunReader["job"]; noAccounts?: true };
 
+/** A scheduled workflow's hold or release (`triggers/access-wait.ts`) names it: read only by who may open it, as its item is its person's alone. */
+const openWorkflowHolds = (reader: Reader, workspaceId: string): SQL =>
+  // The workflows they open, read once for the page (`list-plan.test.ts`), never for each row.
+  sql`(${audit.resourceType} is distinct from 'workflow' or ${audit.action} not in ('trigger.held', 'trigger.released')
+    or ${audit.resourceId} in (select ${workflows.id} from ${workflows} where ${workflows.workspaceId} = ${workspaceId}
+      and ${accessible("workflow", { db: reader.db, ownerId: reader.ownerId, job: reader.job }, "view")}))`;
+
 /** The rows of the workspace `reader` may read that `filter` keeps, among a Job's `tables` (none for a person, who sees all). */
 function matching(reader: Reader, workspaceId: string, filter: AuditFilter, tables: TableScope | undefined): (SQL | undefined)[] {
   const where: (SQL | undefined)[] = [
@@ -251,6 +258,7 @@ function matching(reader: Reader, workspaceId: string, filter: AuditFilter, tabl
     openTriggers(reader, workspaceId),
     openAgents(reader, workspaceId),
     openPages(reader, workspaceId),
+    openWorkflowHolds(reader, workspaceId),
     reader.job ? readableRows(readableRun(reader)!) : undefined,
     openWorkflows(reader, workspaceId),
     reader.job || reader.noAccounts ? notInArray(audit.action, [...ACCOUNT_ACTIONS]) : undefined,

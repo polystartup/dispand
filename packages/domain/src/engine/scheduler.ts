@@ -48,7 +48,7 @@ import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
 import { signInFor } from "../tools/sign-in-for.ts";
 import { beforeSignIn, pollSignIn } from "./poll-sign-in.ts";
-import { accessHeld, recordedAgentNameSql, recordedName, recordedPrivate, standing, stands } from "../triggers/access.ts";
+import { accessHeld, closedToOwner, recordedAgentNameSql, recordedName, recordedPrivate, standing, stands } from "../triggers/access.ts";
 import { accessBack, scheduleWaits, waitForAccess } from "../triggers/access-wait.ts";
 import { canonicalJson, JOB, leavesOut, takesItems, type TriggerConfig } from "../triggers/model.ts";
 import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
@@ -797,6 +797,14 @@ export class Scheduler {
         continue;
       }
       await accessBack(tx, t, now);
+      // Closed to an owner who left: it reads nothing either, and nobody is told (a private one isn't due at all, `standing`).
+      if (await closedToOwner(tx, t)) {
+        await tx
+          .update(triggers)
+          .set({ nextFireAt: new Date(now.getTime() + ACCESS_RECHECK_MS) })
+          .where(eq(triggers.id, t.id));
+        continue;
+      }
       await tx
         .update(triggers)
         .set({ nextFireAt: new Date(now.getTime() + config.interval * 1000) })
@@ -905,8 +913,8 @@ export class Scheduler {
                   ? stored("engine.poll.changed")
                   : tool && (await pollSignIn(this.db, tool, trigger.id)).key !== c.signIn
                     ? stored("engine.poll.signIn")
-                    : // Its owner lost it or its agent since the claim: nothing more is read, its cursor as it is.
-                      (await accessHeld(this.db, trigger))
+                    : // Closed to its owner since the claim (or a private one whose owner left): nothing more is read, its cursor as it is.
+                      (await closedToOwner(this.db, trigger)) || !(await stands(this.db, trigger))
                       ? stored("engine.poll.accessLost")
                       : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action, trigger.id)) ??
                         (tool ? await signInProblem(this.db, tool, trigger.id) : null) ??

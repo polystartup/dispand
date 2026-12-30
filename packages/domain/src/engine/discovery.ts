@@ -81,7 +81,8 @@ export const triggerNotHeld = (db: Db | Tx, live = false) =>
 const accessWaiting = (db: Db | Tx) =>
   and(
     sql`exists (select 1 from ${questions} where ${questions.kind} = 'notice' and ${questions.status} = 'pending'
-      and ${questions.payload}->>'notice' = 'accessHeld' and ${questions.payload}->'source'->>'triggerId' = ${triggers.id})`,
+      and ${questions.payload}->>'notice' = 'accessHeld' and ${questions.payload}->'source'->>'triggerId' = ${triggers.id}
+      and ${questions.addresseeId} = ${triggers.ownerId})`,
     accessLost(db),
   )!;
 /** An event's root is paused (or absent: a person's write before its first Job). */

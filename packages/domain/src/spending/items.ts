@@ -637,7 +637,7 @@ export async function openAccessHeld(tx: Tx, workspaceId: string, addressee: str
 /** Takes away a schedule's item that waits for nothing any more, its schedule removed with what it missed: never shown again, even to a new schedule. */
 export async function retireAccessHeld(tx: Tx, workflowIds: string[]): Promise<void> {
   if (workflowIds.length === 0) return;
-  await tx
+  const gone = await tx
     .delete(questions)
     .where(
       and(
@@ -646,7 +646,22 @@ export async function retireAccessHeld(tx: Tx, workflowIds: string[]): Promise<v
         sql`${questions.payload}->>'notice' = 'accessHeld'`,
         inArray(sql`${questions.payload}->'source'->>'workflowId'`, workflowIds),
       ),
-    );
+    )
+    .returning({ spendingId: questions.spendingId, addresseeId: questions.addresseeId, payload: questions.payload });
+  // The hold ends with them, as `trigger.held` began it (`triggers/access-wait.ts`).
+  for (const q of gone) {
+    const [row] = await tx.select({ workspaceId: spending.workspaceId }).from(spending).where(eq(spending.id, q.spendingId!));
+    const source = (q.payload as AccessHeldPayload).source;
+    if (row && source.kind === "workflow")
+      await recordAudit(tx, {
+        workspaceId: row.workspaceId,
+        ownerId: q.addresseeId,
+        actor: { type: "scheduler" },
+        action: "trigger.released",
+        resource: { type: "workflow", id: source.workflowId },
+        details: { reason: "accessLost" },
+      });
+  }
 }
 
 /** Closes that item, as a tick finds access back or the source gone: false when none was open. */

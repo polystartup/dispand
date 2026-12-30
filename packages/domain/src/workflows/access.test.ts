@@ -411,6 +411,22 @@ test("a waiting schedule's item goes with the schedule: made a button, the workf
   expect(await items()).toEqual([]);
 });
 
+test("a Private workflow's held schedule is in the Audit only for who may open the workflow", async () => {
+  const { owner, bo, agent, created, scheduler, items } = await missedSchedule(true);
+  const mia = await personContext(owner, "mia", "manager");
+  await setAccess(bo, "workflow", created.id, "private");
+  // Bo's own agent stays theirs to run: the closed one is the owner's, made private after.
+  await owner.db.update(agents).set({ access: "private", ownerId: owner.ownerId }).where(eq(agents.id, agent.id));
+  await scheduler.tick();
+  expect(await items()).toHaveLength(1);
+  const held = async (context: typeof mia) =>
+    (await call(router.audit.list, { action: "trigger.held" }, { context })).rows.filter((r) => r.resourceId === created.id).length;
+  expect(await held(mia)).toBe(0);
+  // Opened to the workspace, its row is every manager's to read.
+  await owner.db.update(workflowsTable).set({ access: "workspace" }).where(eq(workflowsTable.id, created.id));
+  expect(await held(mia)).toBe(1);
+});
+
 test("a Private workflow whose owner left is not due: nothing fires, waits or is told", async () => {
   const { owner, bo, created, scheduler, fires, items } = await missedSchedule();
   await setAccess(bo, "workflow", created.id, "private");

@@ -101,6 +101,19 @@ export async function accessHeld(db: Db | Tx, trigger: { id: string; ownerId: st
   return !row.trigger ? "trigger" : !row.agent ? "agent" : null;
 }
 
+/**
+ * Whether a trigger is closed to its owner, whether they are still in the workspace or not: what it reads stops, a poll's
+ * included, though only one who is still there is told (`accessHeld`). Never for a trigger with no owner.
+ */
+export async function closedToOwner(db: Db | Tx, trigger: { id: string; ownerId: string | null }): Promise<boolean> {
+  if (!trigger.ownerId) return false;
+  const [row] = await db
+    .select({ id: triggers.id })
+    .from(triggers)
+    .where(and(eq(triggers.id, trigger.id), openTrigger({ db, ownerId: trigger.ownerId })));
+  return !row;
+}
+
 /** `accessHeld`, as a condition on a trigger's row: its owner, still in its workspace, may no longer open it or its agent. */
 export const accessLost = (db: Db | Tx): SQL =>
   and(
