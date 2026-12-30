@@ -81,7 +81,9 @@ function OnPage({ openers }: { openers: HTMLElement[] }) {
   }, [openers]);
   useEffect(() => {
     // Before Radix's own listener, which reads an outside press once it ends.
-    const press = () => void (times.current.pressed = performance.now());
+    const press = () => {
+      times.current.pressed = performance.now();
+    };
     document.addEventListener("pointerdown", press, true);
     return () => document.removeEventListener("pointerdown", press, true);
   }, [times]);
