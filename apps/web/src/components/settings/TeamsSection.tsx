@@ -58,7 +58,12 @@ export function TeamsSection({ scope, manager, viewerId }: { scope: Scope; manag
     setTimeout(() => setSaid(message), 50);
   };
   const halo = useOthersChanges(columns, mine, say);
-  const tick = useTick(scope, { write, hold }, reload, say, setAlert);
+  const { tick, pending } = useTick(scope, { write, hold }, reload, say, setAlert);
+  // A box shows its tick at once, in the click's own render, while the save runs: never put back by a render in between.
+  const shown = columns?.map((c) => {
+    const ticked = PERMISSIONS.filter((p) => pending.get(cellKey(c.key, p)) ?? c.held.includes(p));
+    return String(ticked) === String(c.held) ? c : { ...c, held: ticked };
+  });
 
   const closing = (event: Event) => {
     if (!returnTo.current) return;
@@ -105,8 +110,8 @@ export function TeamsSection({ scope, manager, viewerId }: { scope: Scope; manag
         </Button>
       </div>
     );
-  } else if (!columns) body = <Loading />;
-  else body = phone ? <Cards columns={columns} actions={actions} /> : <Grid columns={columns} actions={actions} />;
+  } else if (!shown) body = <Loading />;
+  else body = phone ? <Cards columns={shown} actions={actions} /> : <Grid columns={shown} actions={actions} />;
 
   return (
     <section aria-labelledby="teams-title" className="mt-8">
@@ -253,6 +258,8 @@ function useTick(
   setAlert: (alert?: Alert) => void,
 ) {
   const { t } = useTranslation("settings");
+  // The boxes ticked and not yet saved, by cell: the last click on each wins.
+  const [pending, setPending] = useState<ReadonlyMap<string, boolean>>(new Map());
   const tick = useMutation({
     networkMode: "always",
     // One at a time, in click order: a quick tick then untick never reaches the server reversed.
@@ -269,6 +276,14 @@ function useTick(
       await hold();
       write(column, permission, held);
     },
+    onSettled: (_, __, { column, permission, held }) =>
+      setPending((was) => {
+        const key = cellKey(column.key, permission);
+        if (was.get(key) !== held) return was;
+        const next = new Map(was);
+        next.delete(key);
+        return next;
+      }),
     onSuccess: (_, { column, permission, held }) =>
       say(`${t("teams.tickSaved")} ${t(held ? "teams.nowOn" : "teams.nowOff", { team: column.name, permission: t(`teams.permissions.${permission}`) })}`),
     onError: (error, variables) => {
@@ -285,12 +300,16 @@ function useTick(
         const names = { team: column.name, permission: t(`teams.permissions.${permission}`) };
         setAlert({
           text: t(held ? "teams.cellFailedOn" : "teams.cellFailedOff", names),
-          action: { label: t("teams.retry"), run: () => tick.mutate(variables) },
+          action: { label: t("teams.retry"), run: () => run(variables) },
         });
       }
     },
   });
-  return tick.mutate;
+  const run = (variables: Tick) => {
+    setPending((was) => new Map(was).set(cellKey(variables.column.key, variables.permission), variables.held));
+    tick.mutate(variables);
+  };
+  return { tick: run, pending };
 }
 
 type Actions = {
