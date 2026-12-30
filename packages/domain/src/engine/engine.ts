@@ -99,8 +99,7 @@ import type { SecretBox } from "../secrets.ts";
 import { JOB_STEP, jobDef, NOTES_PROPOSE_NAME } from "./job-def.ts";
 import { MAX_CONTEXT, MAX_CONTEXT_BYTES, takesContext } from "../jobs/context.ts";
 import { caseOf, currentCaseRun, type KeptInput, startOf } from "./kept-input.ts";
-import { inheritMark, markManagersOnly } from "./managers-mark.ts";
-import { eventRowWriters } from "./row-writers.ts";
+import { inheritFromRow, inheritMark, markManagersOnly } from "./managers-mark.ts";
 import { inheritLimits, limitJobsOf, limitStart } from "../access/limit-writes.ts";
 import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
 import { markSteered } from "./steering.ts";
@@ -266,12 +265,12 @@ async function conversationOf(
  */
 /**
  * What a Job a consult or a change starts carries from its start: its starter's mark and limits (`inheritMark`), and, given a
- * change's whole row, what each Job whose values the row still holds used, whoever made the change.
+ * change's row, the mark and limits of each Job whose values it held then, whoever made the change (`inheritFromRow`).
  */
 async function inheritAtStart(tx: Tx, runId: string, startedBy: string | undefined, cause: JobCause): Promise<void> {
   if (startedBy && (cause.kind === "consult" || cause.kind === "event"))
     await inheritMark(tx, runId, startedBy, cause.kind === "consult" ? { questionId: cause.questionId } : { eventId: cause.eventId });
-  if (cause.kind === "event") await inheritLimits(tx, runId, eventRowWriters(cause.eventId));
+  if (cause.kind === "event") await inheritFromRow(tx, runId, cause.eventId);
 }
 
 function creatorOf(ownerId: string | null, agentId: string, cause: JobCause, firing: RunTrigger): AuditActor {
@@ -826,7 +825,7 @@ export class Engine {
       .where(eq(events.id, eventId));
     if (!event || event.tableId === JOB) return;
     if (event.actor.type !== "user") await inheritMark(tx, runId, event.actor.runId, { eventId });
-    await inheritLimits(tx, runId, eventRowWriters(eventId));
+    await inheritFromRow(tx, runId, eventId);
     const [agent] = await tx
       .select({ dataTables: tableScope, table: tableMark })
       .from(agents)

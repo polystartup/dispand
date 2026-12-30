@@ -1227,9 +1227,14 @@ test("the managers-only mark comes from the row as it is: a managers-only Job's 
   await s.update(row.id, { [s.name.id]: "Lead, renamed" });
   const [marked] = await s.scheduler.tick();
   expect((await s.context.db.select({ m: runs.managersOnly }).from(runs).where(eq(runs.id, marked!)))[0]!.m).toBe(true);
-  // A person sets the priority: nothing of that Job is left in the row, and the next Job is no managers' record.
+  // A person sets the priority: the Job it starts is still given the value it replaced, so it is one too.
   await s.end(marked!);
   await s.update(row.id, { [s.priority.id]: 3 });
+  const [replaced] = await s.scheduler.tick();
+  expect((await s.context.db.select({ m: runs.managersOnly }).from(runs).where(eq(runs.id, replaced!)))[0]!.m).toBe(true);
+  // Changed again: nothing of that Job is left in the row or in the change, and the next Job is no managers' record.
+  await s.end(replaced!);
+  await s.update(row.id, { [s.name.id]: "Lead, again" });
   const [plain] = await s.scheduler.tick();
   expect((await s.context.db.select({ m: runs.managersOnly }).from(runs).where(eq(runs.id, plain!)))[0]!.m).toBe(false);
 });

@@ -1,8 +1,9 @@
 import { inheritLimits } from "../access/limit-writes.ts";
-import { and, eq, not } from "drizzle-orm";
+import { and, eq, not, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { runs } from "../db/schema.ts";
+import { eventRowWriters } from "./row-writers.ts";
 import { emitLog, meter, spanEvent } from "../telemetry/index.ts";
 
 // Managers' records: a run that used a table only managers open (`data/table-access.ts`), read or written, got a consult's
@@ -55,4 +56,16 @@ export async function inheritMark(tx: Tx, runId: string, starterId: string, by: 
   const [starter] = await tx.select({ marked: runs.managersOnly }).from(runs).where(eq(runs.id, starterId));
   if (starter?.marked ?? true) await markManagersOnly(tx, runId, by);
   await inheritLimits(tx, runId, starterId);
+}
+
+/**
+ * A Job a change starts, given the row as it was then (`eventRowWriters`): a managers' record if any Job whose values it held was
+ * one, or is gone (its mark with it), as Take next reads it (`carriesMark`), and keeping what each of them used.
+ */
+export async function inheritFromRow(tx: Tx, runId: string, eventId: string): Promise<void> {
+  const read = await tx.execute(
+    sql`select exists (select 1 from ${eventRowWriters(eventId)} as w(id) left join ${runs} on ${runs.id} = w.id where coalesce(${runs.managersOnly}, true)) as "marked"`,
+  );
+  if ((read as unknown as { rows: { marked: boolean }[] }).rows[0]?.marked) await markManagersOnly(tx, runId, { eventId });
+  await inheritLimits(tx, runId, eventRowWriters(eventId));
 }

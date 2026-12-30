@@ -225,7 +225,7 @@
   (`limits.ts`). Not kept, the call's answer isn't given, though what it changed stays done. Its own agent and trigger are kept at its start
   (`limitStart`), and every Job's at a deletion (`limitJobsOf`). What a run used goes with what it gives, in the transaction that gives it
   (`inheritLimits`): to the Job it consults or that a trigger on Jobs starts for it, back to its asker with a consult's answer, to its rerun,
-  to a case run from it, to a Job a row change or a Take next list starts on a row whose values it wrote (whoever made the change), and to a Job whose call names it (a run read or listed
+  to a case run from it, to a Job a Take next list starts on a row that still holds values it wrote, to a Job a row change starts when the row held values it wrote at that change, before it or with it, whoever made the change (`inheritFromRow`), and to a Job whose call names it (a run read or listed
   with `jobs_get`, `jobs_list` and the like) with what its conversation used. Keeping them takes its conversation's row for share and sharing takes it for
   update, so a share waits for a call's limits and is then refused, or ended first and the conversation is then read only by those who may open
   them (`agents/access.test.ts`).

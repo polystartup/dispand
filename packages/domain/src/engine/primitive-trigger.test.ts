@@ -748,6 +748,12 @@ test("managers only › a Job started by a row change of a managers' record, a J
     if (marked) await markManagersOnly(s.context.db, runId, { tableId: "tbl_pay" });
     const actor = kind === "job" ? { type: "job" as const, runId } : { type: "step" as const, runId, stepId: "ask" };
     const { ownerId, workspaceId } = s.context;
+    // A person's value first: the change is given the value it replaces too, and no earlier run's is in it.
+    const mine = { [s.city.id]: `before ${kind} ${marked}` };
+    await s.context.db.transaction((tx) =>
+      writeRow(tx, { ownerId, workspaceId, tableId: s.clients.id, rowId: ada.id, values: mine, actor: { type: "user", userId: ownerId } }),
+    );
+    await s.scheduler.tick();
     const values = { [s.city.id]: `${kind} ${marked}` };
     await s.context.db.transaction((tx) => writeRow(tx, { ownerId, workspaceId, tableId: s.clients.id, rowId: ada.id, values, actor }));
     await s.scheduler.tick();
@@ -761,7 +767,7 @@ test("managers only › a Job started by a row change of a managers' record, a J
     }
 });
 
-test("run limits › a Job a row change starts keeps what each Job whose values the row holds used, whoever made the change", async () => {
+test("run limits › a Job a row change starts keeps what each Job whose values the row held then used, and its mark, whoever made the change", async () => {
   const s = await setup();
   const trigger = await s.watch(s.clerk.id);
   const ada = await s.create({ [s.name.id]: "Ada" });
@@ -775,6 +781,7 @@ test("run limits › a Job a row change starts keeps what each Job whose values 
   const { ownerId, workspaceId } = s.context;
   const runId = await s.engine.startJob(button.id, ownerId);
   await s.context.db.insert(runLimits).values({ runId, itemType: "agent", itemId: "agent_gone" });
+  await markManagersOnly(s.context.db, runId, { tableId: "tbl_pay" });
   const write = (values: Parameters<typeof writeRow>[1]["values"], actor: Parameters<typeof writeRow>[1]["actor"]) =>
     s.context.db.transaction((tx) => writeRow(tx, { ownerId, workspaceId, tableId: s.clients.id, rowId: ada.id, values, actor }));
   await write({ [s.city.id]: "Paris" }, { type: "job", runId });
@@ -783,9 +790,21 @@ test("run limits › a Job a row change starts keeps what each Job whose values 
   await write({ [s.name.id]: "Ada L." }, { type: "user", userId: ownerId });
   await s.scheduler.tick();
   const limitsOf = async (id: string) => (await s.context.db.select().from(runLimits).where(eq(runLimits.runId, id))).map((l) => l.itemId);
-  const [byJob, byPerson] = (await s.jobsOf(trigger.id)).slice(-2);
+  // A person's overwrite of the Job's city: the change still gives the value it replaced.
+  await write({ [s.city.id]: "Lyon" }, { type: "user", userId: ownerId });
+  await s.scheduler.tick();
+  const [byJob, byPerson, overwritten] = (await s.jobsOf(trigger.id)).slice(-3);
   expect(await limitsOf(byJob!.id)).toContain("agent_gone");
   expect(await limitsOf(byPerson!.id)).toContain("agent_gone");
+  expect(await limitsOf(overwritten!.id)).toContain("agent_gone");
+  // Its managers-only mark goes with it alike.
+  expect([byJob!.managersOnly, byPerson!.managersOnly, overwritten!.managersOnly]).toEqual([true, true, true]);
+  // Once nothing of it is left in the row or the change, the next Job keeps none of it.
+  await write({ [s.name.id]: "Ada Lovelace" }, { type: "user", userId: ownerId });
+  await s.scheduler.tick();
+  const last = (await s.jobsOf(trigger.id)).at(-1)!;
+  expect(await limitsOf(last.id)).not.toContain("agent_gone");
+  expect(last.managersOnly).toBe(false);
 });
 
 test("managers only › a change still waiting when its table is deleted starts a managers' record, and only for a trigger's owner who manages the workspace", async () => {

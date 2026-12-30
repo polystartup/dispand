@@ -63,7 +63,7 @@
   that writes; a Job's own call never names one); and that person manages the workspace now. When one fails, the table isn't there: "Not found", as for a table outside
   its list, and no label, listing, page's code, trigger, workflow step or Audit row tells of it. The Job's tables bound it as well, so a name given since doesn't reach a running Job.
   Stem never opens one: its save refuses the name, a manager's too, and one it named before the table was marked counts for nothing. A connected AI app is Stem for its person.
-  A trigger on the table's changes starts a Job only by the same rule for the trigger's owner, asked again as it starts (`lostScope`).
+  A trigger on the table's changes starts a Job only by the same rule for the trigger's owner, asked again as it starts (`lostScope`). That Job is a managers' record when a value a managers' record wrote was in the row at that change, before it or with it, whoever made the change (`inheritFromRow`): it is given both.
   So does a Take next list (`engine/take-next.ts`), whose Jobs a scheduler tick starts with no one acting: each pick locks the roots of the Jobs whose values are
   still in the row, the agent and the trigger, then reads the row with its table's mark in one statement and asks the rule for the trigger's owner again
   (`mayOpenTable`). The Job is a managers' record when the table is one, or when a value a managers' record wrote is still in the row, whoever changed it last.
