@@ -250,7 +250,7 @@
       "disabled": "{{name}}'s action “{{action}}” is disabled workspace-wide.",
       "noAction": "{{name}} no longer has the action “{{action}}”.",
       "githubMerge": "{{name}} doesn't merge pull requests through its server's merge action, whatever its permissions say: use queue_merge.",
-      "githubApprove": "{{name}} doesn't approve pull requests: an approval comes from a person on GitHub. Comment or request changes instead.",
+      "githubApprove": "{{name}} approves a pull request only with approve_pull_request, an action of its own: its review actions comment or request changes.",
       "onRunner": "{{name}} runs on a runner: only an agent can use it.",
       "headers": "{{name}}'s headers couldn't be opened.",
       "failed": "The call to {{name}} failed.",

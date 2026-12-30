@@ -102,6 +102,11 @@
   so its card shows who opened it and whether it comes from a fork. Its card reads GitHub with the call's own
   shared sign-in only, never a person's private account. A lost answer settles only on GitHub showing it merged or queued
   at that head; anything else leaves the call uncertain.
+  `approve_pull_request` (`git/approve.ts`), served on the same tool, submits an approving review with the tool's token
+  on the commit the call names (`commit_id`). It is an action of its own, so its permission (asking by default) is set apart
+  from the GitHub server's review actions, which still never approve (`git/floors.ts`): a Run given to them covers comments
+  and requested changes only. GitHub refuses an approval of a pull request the token's account opened, and the branch's
+  rules decide what an approval counts for; Dispand adds no review check of its own. A lost answer leaves the call uncertain.
 - **A tool server's confirmation request is answered yes only for the person who approved that exact call, and only with a plain yes.**
   During a call (never a listing), Dispand's client declares MCP form elicitation alone, speaks the 2026-07-28 protocol where
   the server does (a confirmation comes back as `input_required`) and takes a 2025 server's pushed `elicitation/create`,

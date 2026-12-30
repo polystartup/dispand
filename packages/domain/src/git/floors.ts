@@ -1,6 +1,6 @@
 // What a GitHub catalog tool never does, whatever its permissions say: merge through its server's own action, which pins no
-// reviewed commit and knows no merge queue, or approve a pull request, since the token's account would approve it on GitHub
-// and a required approval must come from a person. Its server's direct file writes, which change a branch with no push the
+// reviewed commit and knows no merge queue (queue_merge does), or approve through its review actions, whose permission also
+// covers comments: an approval is approve_pull_request's, a permission of its own (`approve.ts`). Its server's direct file writes, which change a branch with no push the
 // approver sees first, start disabled instead (`catalog.ts`): a manager may turn them on.
 
 /** The GitHub server's actions that write files straight to a branch: disabled on every GitHub tool until a manager turns one on. */
