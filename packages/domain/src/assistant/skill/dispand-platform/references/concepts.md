@@ -31,6 +31,7 @@ the data they write) share a root cause; past the workspace's checkpoint<!-- ste
 (`workspace_checkpoint`)<!-- /stem-only -->, a person is asked before more of them go.
 
 <!-- stem-only -->`jobs_list` lists the latest Jobs (of an agent, a trigger, or with a status) you may read: every Job of
+
 the workspace outside any conversation, whoever started it, the shared
 conversations and, from a conversation with your person, their others with you, never those with another
 agent nor another person's (none, when another agent consults you); it gives what made each and its

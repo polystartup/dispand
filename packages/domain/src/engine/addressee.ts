@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, organizationMembers, runs, workspaces } from "../db/schema.ts";
+import { mayOpenLimits } from "../access/limits.ts";
 import { authorize, manages } from "../workspace/authorize.ts";
 
 /**
@@ -11,7 +12,7 @@ import { authorize, manages } from "../workspace/authorize.ts";
  * conversation's person alone, but for a checkpoint's Approval (`checkpoint`), which moves on. A managers' record outside a
  * conversation (`runs.managers_only`) asks only who manages the workspace; not so a `consult`, whose Job works for this person.
  * A Question only its person or a manager may decide (`decides`: a check's end of tries) goes past its person to its agent's creator
- * only while they manage the workspace.
+ * only while they manage the workspace. Nobody is asked who can't open every restricted item the run used (`run_limits`), but a conversation's person on its own questions.
  */
 export async function addresseeOf(db: Db | Tx, runId: string, { checkpoint = false, consult = false, decides = false } = {}): Promise<string> {
   const conversation = alias(runs, "conversation");
@@ -34,10 +35,13 @@ export async function addresseeOf(db: Db | Tx, runId: string, { checkpoint = fal
   // (`dispand_person_deleted()`), unless it was shared.
   if (run.person && !checkpoint) return run.person;
   // The run's person while they may still open its workspace (an archived or removed one counts as gone).
-  const admits = (userId: string) =>
-    run.managersOnly && !consult ? manages(db, run.workspaceId, userId) : authorize(db, userId, run.organizationId, run.workspaceId);
+  // And who may open every restricted item the run used.
+  const managersOnly = run.managersOnly && !consult;
+  const admits = async (userId: string, managing = managersOnly) =>
+    Boolean(await (managing ? manages(db, run.workspaceId, userId) : authorize(db, userId, run.organizationId, run.workspaceId))) &&
+    (await mayOpenLimits(db, userId, runId));
   if (run.ownerId && (await admits(run.ownerId))) return run.ownerId;
-  if (run.creator && (await (decides ? manages(db, run.workspaceId, run.creator) : admits(run.creator)))) return run.creator;
+  if (run.creator && (await admits(run.creator, decides || managersOnly))) return run.creator;
   const [owner] = await db
     .select({ userId: organizationMembers.userId })
     .from(organizationMembers)

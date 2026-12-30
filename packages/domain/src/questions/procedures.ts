@@ -42,7 +42,7 @@ import {
   withOwnNames,
 } from "../spending/items.ts";
 import { itemReads } from "../spending/item-reads.ts";
-import { ACTIVE_RUN, activeRun, forManagers } from "../engine/discovery.ts";
+import { ACTIVE_RUN, activeRun, forManagers, fromLimitedRun } from "../engine/discovery.ts";
 import { qualifies } from "../engine/routing.ts";
 import { lockRuns } from "../engine/step-rows.ts";
 import { answerable, closeAnswered, itemJobs, reconcileJobLimits } from "../spending/job-items.ts";
@@ -85,7 +85,7 @@ async function cards(context: { db: Db; secrets: SecretBox }, q: Parameters<type
   const merge = await mergeCard(context.db, context.secrets, q);
   return { publish: await publishCard(context.db, q), ...(merge ? { merge } : {}) };
 }
-/** What is checked at use of what waits for this person (escalations, and all a managers' record asks), optionally limited to a particular set of readable runs. */
+/** What is checked at use of what waits for this person (escalations, and all a managers' record or a run holding restricted items asks), optionally limited to a particular set of readable runs. */
 export function listedEscalations(db: Db, actorId: string, workspaceId: string, subset?: SQL) {
   return db
     .select({
@@ -93,11 +93,15 @@ export function listedEscalations(db: Db, actorId: string, workspaceId: string, 
       runId: questionsTable.runId,
       addresseeId: questionsTable.addresseeId,
       route: questionsTable.route,
+      rootId: questionsTable.rootId,
+      apart: questionsTable.apart,
       proposalId: questionsTable.proposalId,
       payload: questionsTable.payload,
     })
     .from(questionsTable)
-    .where(and(inbox(db, actorId, workspaceId), eq(questionsTable.status, "pending"), or(isNotNull(questionsTable.route), forManagers), subset));
+    .where(
+      and(inbox(db, actorId, workspaceId), eq(questionsTable.status, "pending"), or(isNotNull(questionsTable.route), forManagers, fromLimitedRun), subset),
+    );
 }
 
 /** What reading the Inbox moves on: nothing in a held workspace, which is read as it is. */

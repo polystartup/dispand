@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { WebPushError } from "web-push";
 import { expect, onTestFinished, test, vi } from "vitest";
 import {
+  agents,
   emailSends,
   notes,
   notificationSettings,
@@ -10,6 +11,7 @@ import {
   pushDeliveries,
   pushSubscriptions,
   questions,
+  runLimits,
   runs,
   triggers,
   user,
@@ -877,4 +879,22 @@ test("a note pushes only once its person turned notes on: its agent's name, neve
   await context.db.update(notes).set({ readAt: new Date() }).where(eq(notes.id, "note_read"));
   await sender().flush();
   expect(sent).toHaveLength(1);
+});
+
+test("a note or a question of a Job that used what its person may not open is never pushed to them: the sweep gives the question to who may", async () => {
+  const { context, runId, ask, note, sent, subscribe, sender } = await setup();
+  await call(router.notifications.update, { note: true }, { context });
+  await subscribe("phone");
+  // The Job used Cy's private agent, which its person may not open.
+  await personContext(context, "user_cy", "member");
+  const [run] = await context.db.select({ agentId: runs.agentId }).from(runs).where(eq(runs.id, runId));
+  await context.db.update(agents).set({ ownerId: "user_cy", access: "private" }).where(eq(agents.id, run!.agentId!));
+  await context.db.insert(runLimits).values({ runId, itemType: "agent", itemId: run!.agentId! });
+  await note("note_closed");
+  const id = await ask();
+  await sender().flush();
+  expect(sent).toEqual([]);
+  // The sweep gives the question to who may open it all.
+  await context.engine.sweepEscalations(new Date());
+  expect((await context.db.select({ addresseeId: questions.addresseeId }).from(questions).where(eq(questions.id, id)))[0]!.addresseeId).toBe("user_cy");
 });

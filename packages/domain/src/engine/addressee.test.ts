@@ -1,11 +1,12 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, organizationMembers, questions, roots, runs, user, workspaceMembers } from "../db/schema.ts";
+import { agents, audit, organizationMembers, questions, roots, runLimits, runs, user, workspaceMembers } from "../db/schema.ts";
 import { jobIdentity, ownerContext } from "../runners/test-support.ts";
 import { addresseeOf } from "./addressee.ts";
 import { ensureAssistant } from "../agents/builtin.ts";
 import { router } from "../rpc/router.ts";
+import { waitingOf } from "../questions/waiting.ts";
 
 test("a run's question goes to its person; with none, to its agent's creator, then the organization's owner once the creator lost the workspace", async () => {
   const context = await ownerContext();
@@ -122,4 +123,116 @@ test("an archived person's conversation with any agent stays theirs; its checkpo
     q_consulted: "user_bo",
     q_checkpoint: context.ownerId,
   });
+});
+
+test("a run's question goes only to whom may open every restricted item it used, and stays with the organization's owner when nobody nearer may", async () => {
+  const context = await ownerContext();
+  const { db, organizationId, workspaceId } = context;
+  const { runId, agentId } = await jobIdentity(context);
+  for (const id of ["user_bo", "user_cy"]) {
+    await db.insert(user).values({ id, name: id, email: `${id}@example.com` });
+    await db.insert(organizationMembers).values({ organizationId, userId: id, role: "member" });
+    await db.insert(workspaceMembers).values({ workspaceId, userId: id, role: "member" });
+  }
+  // Bo's Job used Cy's private agent: Bo may not open it, Cy, who made it, may.
+  await db.update(runs).set({ ownerId: "user_bo" }).where(eq(runs.id, runId));
+  await db.update(agents).set({ ownerId: "user_cy", access: "private" }).where(eq(agents.id, agentId));
+  expect(await addresseeOf(db, runId)).toBe("user_bo");
+  await db.insert(runLimits).values({ runId, itemType: "agent", itemId: agentId });
+  expect(await addresseeOf(db, runId)).toBe("user_cy");
+  // What waits on Bo moves on to Cy.
+  await db.insert(questions).values({
+    id: "q_bo",
+    ownerId: "user_bo",
+    addresseeId: "user_bo",
+    runId,
+    placement: "notifications",
+    kind: "question",
+    payload: { kind: "choice", questions: [] } as never,
+    status: "pending",
+  });
+  expect(await context.engine.sweepEscalations(new Date())).toBe(1);
+  const addressee = async () => (await db.select({ addresseeId: questions.addresseeId }).from(questions).where(eq(questions.id, "q_bo")))[0]!.addresseeId;
+  expect(await addressee()).toBe("user_cy");
+  // Cy gone from the workspace, nobody nearer may open it: the organization's owner, once, and there it stays.
+  await db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "user_cy"));
+  expect(await addresseeOf(db, runId)).toBe(context.ownerId);
+  expect(await context.engine.sweepEscalations(new Date())).toBe(1);
+  expect(await addressee()).toBe(context.ownerId);
+  expect(await context.engine.sweepEscalations(new Date())).toBe(0);
+  expect(await db.select().from(audit).where(eq(audit.action, "question.rerouted"))).toHaveLength(2);
+});
+
+test("a question whose run's person lost access to what it used goes to the organization's owner, who sees nothing of it if they may not open it either", async () => {
+  const context = await ownerContext();
+  const { db, organizationId, workspaceId } = context;
+  const { runId, agentId } = await jobIdentity(context);
+  for (const id of ["user_bo", "user_cy"]) {
+    await db.insert(user).values({ id, name: id, email: `${id}@example.com` });
+    await db.insert(organizationMembers).values({ organizationId, userId: id, role: "member" });
+    await db.insert(workspaceMembers).values({ workspaceId, userId: id, role: "member" });
+  }
+  // Bo's Job used Bo's own private agent; it was handed to Cy since, who then left the workspace.
+  await db.update(runs).set({ ownerId: "user_bo" }).where(eq(runs.id, runId));
+  await db.update(agents).set({ ownerId: "user_bo", access: "private" }).where(eq(agents.id, agentId));
+  await db.insert(runLimits).values({ runId, itemType: "agent", itemId: agentId });
+  await db.insert(questions).values({
+    id: "q_bo",
+    ownerId: "user_bo",
+    addresseeId: "user_bo",
+    runId,
+    placement: "notifications",
+    kind: "question",
+    payload: { kind: "choice", questions: [{ question: "Pay 9?", header: "Pay", multiSelect: false, options: [{ label: "Yes", description: "" }] }] } as never,
+    status: "pending",
+  });
+  expect(await waitingOf(db, "user_bo", workspaceId)).toMatchObject({ count: 1 });
+  await db.update(agents).set({ ownerId: "user_cy" }).where(eq(agents.id, agentId));
+  await db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "user_cy"));
+  expect(await waitingOf(db, "user_bo", workspaceId)).toMatchObject({ count: 0 });
+  expect(await context.engine.sweepEscalations(new Date())).toBe(1);
+  expect((await db.select({ addresseeId: questions.addresseeId }).from(questions).where(eq(questions.id, "q_bo")))[0]!.addresseeId).toBe(context.ownerId);
+  expect(await context.engine.sweepEscalations(new Date())).toBe(0);
+  // Theirs, it is neither listed, counted nor answered.
+  expect(await waitingOf(db, context.ownerId, workspaceId)).toMatchObject({ count: 0 });
+  expect((await call(router.questions.list, { status: "all" }, { context })).map((q: { id: string }) => q.id)).not.toContain("q_bo");
+  await expect(
+    call(router.questions.answer, { questionId: "q_bo", answer: { kind: "choice", answers: { "Pay 9?": "Yes" } } }, { context }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("a conversation's own question stays with its person whatever its run used; its checkpoint's Approval goes to who may open it all", async () => {
+  const context = await ownerContext();
+  const { db, organizationId, workspaceId } = context;
+  const { agentId } = await jobIdentity(context);
+  for (const id of ["user_bo", "user_cy"]) {
+    await db.insert(user).values({ id, name: id, email: `${id}@example.com` });
+    await db.insert(organizationMembers).values({ organizationId, userId: id, role: "member" });
+    await db.insert(workspaceMembers).values({ workspaceId, userId: id, role: "member" });
+  }
+  await db
+    .insert(runs)
+    .values({ id: "bos-chat", workspaceId, ownerId: "user_bo", agentId, source: "agent", conversationId: "bos-chat", version: 0, status: "running" });
+  await db.insert(roots).values({ id: "root_bo", workspaceId, ownerId: "user_bo", kind: "chat", runId: "bos-chat", state: "paused" });
+  for (const [id, rootId] of [
+    ["q_chat", null],
+    ["q_checkpoint", "root_bo"],
+  ] as const)
+    await db.insert(questions).values({
+      id,
+      ownerId: "user_bo",
+      addresseeId: "user_bo",
+      runId: "bos-chat",
+      rootId,
+      placement: "notifications",
+      kind: "approval",
+      payload: { kind: "choice", questions: [] } as never,
+      status: "pending",
+    });
+  // The chat used Cy's private agent, which Bo may not open.
+  await db.update(agents).set({ ownerId: "user_cy", access: "private" }).where(eq(agents.id, agentId));
+  await db.insert(runLimits).values({ runId: "bos-chat", itemType: "agent", itemId: agentId });
+  expect(await waitingOf(db, "user_bo", workspaceId)).toMatchObject({ count: 1 });
+  expect(await context.engine.checkEscalation("q_chat", { type: "scheduler" })).toBe("user_bo");
+  expect(await context.engine.checkEscalation("q_checkpoint", { type: "scheduler" })).toBe("user_cy");
 });

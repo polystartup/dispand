@@ -229,6 +229,12 @@
   with `jobs_get`, `jobs_list` and the like) with what its conversation used. Keeping them takes its conversation's row for share and sharing takes it for
   update, so a share waits for a call's limits and is then refused, or ended first and the conversation is then read only by those who may open
   them (`agents/access.test.ts`).
+  Whom a run's question, Approval or note reaches may open each of its limits too (`limitsOpenTo`, `mayOpenLimits`): its person, its agent's
+  creator and each hop of an escalation are passed over when they may not (`addresseeOf`, `admitted` in `engine/routing.ts`); what waits for
+  one who may no longer is checked at each use, as a managers' record's is, from the Inbox, a push and the sweep (`fromLimitedRun`,
+  `goneAddressee`), and moves on to whom comes next. A conversation's own questions stay with its person, by its own rules. An escalation
+  with no hop left ends unanswered (`nextMove`); any other item, with nobody nearer left, goes to the organization's owner and stays with them, unmoved. Whoever it waits on, it is
+  listed, counted, answered, pushed and mailed only to a person who may open the limits (`isFor`), so an owner who may not learns nothing of it. A note is pushed only to a person who may open them.
   Their private memory with the agent is recorded alike, as one thing (`memory`), by `memory_read` and by a start whose prompt holds an entry the conversation
   didn't write; migration 0181 recorded it on each chat of a Stem whose own memory it moved there.
   `runs.get` tells its person alone how many there were, and which runners keep a copy of the conversation ([Sessions](sessions.md)). `platform/private-reads.test.ts` lists every tool as recording or as telling nothing of

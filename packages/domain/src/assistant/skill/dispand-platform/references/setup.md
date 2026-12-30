@@ -78,13 +78,31 @@ way to write one that others read.
    and `tools_add` create something to name. For example, item 0 creates a table and item 1 adds a field to it:
 
    ```json
-   { "outcome": "Track new matters", "difference": "Each new matter is filed for the Clerk to pick up.", "items": [
-     { "tool": "tables_create", "input": { "name": "Matters" } },
-     { "tool": "fields_create", "input": { "tableId": { "$item": 0 }, "name": "Status", "type": "single-select", "choices": [{ "id": "open", "label": "Open" }] } },
-     { "tool": "tables_set_primitive", "input": { "id": { "$item": 0 }, "primitive": true } },
-     { "tool": "agents_create", "input": { "name": "Clerk", "harnessId": "<a harness id>", "systemPrompt": "…", "bundles": ["data"], "dataTables": [{ "$item": 0 }] } },
-     { "tool": "triggers_create", "input": { "agentId": { "$item": 3 }, "name": "New matter", "instructions": "…", "config": { "kind": "primitive", "tableId": { "$item": 0 }, "operations": ["created"] } } }
-   ] }
+   {
+     "outcome": "Track new matters",
+     "difference": "Each new matter is filed for the Clerk to pick up.",
+     "items": [
+       { "tool": "tables_create", "input": { "name": "Matters" } },
+       {
+         "tool": "fields_create",
+         "input": { "tableId": { "$item": 0 }, "name": "Status", "type": "single-select", "choices": [{ "id": "open", "label": "Open" }] }
+       },
+       { "tool": "tables_set_primitive", "input": { "id": { "$item": 0 }, "primitive": true } },
+       {
+         "tool": "agents_create",
+         "input": { "name": "Clerk", "harnessId": "<a harness id>", "systemPrompt": "…", "bundles": ["data"], "dataTables": [{ "$item": 0 }] }
+       },
+       {
+         "tool": "triggers_create",
+         "input": {
+           "agentId": { "$item": 3 },
+           "name": "New matter",
+           "instructions": "…",
+           "config": { "kind": "primitive", "tableId": { "$item": 0 }, "operations": ["created"] }
+         }
+       }
+     ]
+   }
    ```
 
 4. Lead with what the person gets, in their own words: `outcome`, a short title of the outcome

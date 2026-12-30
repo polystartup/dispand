@@ -12,6 +12,7 @@ import {
   pollItems,
   questions,
   roots,
+  runLimits,
   runners,
   runs,
   schedules,
@@ -23,6 +24,7 @@ import {
   workflows,
   workspaces,
 } from "../db/schema.ts";
+import { limitsOpenTo } from "../access/limits.ts";
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { hasRole, isManager } from "../workspace/authorize.ts";
@@ -180,6 +182,12 @@ const runWorkspace = sql`(select ${runs.workspaceId} from ${runs} where ${runs.i
 /** Asked by a managers' record in no conversation (`runs.managers_only`): only who manages the workspace has it. */
 export const forManagers = sql`exists (select 1 from ${runs} where ${runs.id} = ${questions.runId} and ${runs.managersOnly} and ${runs.conversationId} is null)`;
 /**
+ * Asked by a run holding restricted items it used (`run_limits`, its own or its conversation's), outside a conversation but for
+ * a checkpoint's Approval, and not asked apart about a person's own account (theirs alone): whom it may reach is checked at use (`qualifies`).
+ */
+export const fromLimitedRun = sql`exists (select 1 from ${runs} join ${runLimits} on ${runLimits.runId} in (${runs.id}, ${runs.conversationId})
+  where ${runs.id} = ${questions.runId} and (${runs.conversationId} is null or ${questions.rootId} is not null) and not ${questions.apart})`;
+/**
  * A check's end-of-tries Question (`askAtEnd`) held by someone other than its Job's person: only a manager decides it then
  * (`settleTries`). Told by its columns alone, as SYSTEM reads no JSON: the one Question of a run that no step asked, not asked apart
  * (a lost call's, `tools/effect-settling.ts`, is), and no checkpoint's.
@@ -191,18 +199,21 @@ const triesPastPerson = and(
   eq(questions.apart, false),
   sql`exists (select 1 from ${runs} where ${runs.id} = ${questions.runId} and ${runs.ownerId} is distinct from ${questions.addresseeId})`,
 )!;
+const ofConversation = sql`exists (select 1 from ${runs} where ${runs.id} = ${questions.runId} and ${runs.conversationId} is not null)`;
 /**
  * Whose addressee may no longer open its run's workspace (archived, removed from it, or deleted), or manages it no more where only
- * managers have it, or where only they decide past the Job's person (`triesPastPerson`).
+ * managers have it, or where only they decide past the Job's person (`triesPastPerson`), or, but in a conversation (whose own rules
+ * keep it private) for a checkpoint's Approval, may not open every restricted item its run used (`run_limits`).
  */
 const goneAddressee = (db: Db | Tx) =>
-  or(not(hasRole(db, questions.addresseeId, runWorkspace)), and(or(forManagers, triesPastPerson), not(isManager(db, questions.addresseeId, runWorkspace))));
+  or(
+    not(hasRole(db, questions.addresseeId, runWorkspace)),
+    and(or(forManagers, triesPastPerson), not(isManager(db, questions.addresseeId, runWorkspace))),
+    and(or(isNotNull(questions.rootId), not(ofConversation)), not(limitsOpenTo(db, questions.addresseeId, questions.runId))),
+  );
 // What a conversation asks is private: a question with no deadline (unrouted) waits for its person, or ends with it
 // once they left (`leftConversation`). A routed one ends unanswered (`nextMove`).
-const inConversation = and(
-  isNull(questions.answerBy),
-  sql`exists (select 1 from ${runs} where ${runs.id} = ${questions.runId} and ${runs.conversationId} is not null)`,
-)!;
+const inConversation = and(isNull(questions.answerBy), ofConversation)!;
 /**
  * A question that must move on by `now` (`Engine.sweepEscalations`): a routed one whose hop lapsed, or any whose
  * addressee is gone (a consult's goes to its agent, never a person). A checkpoint's Approval moves on wherever it was

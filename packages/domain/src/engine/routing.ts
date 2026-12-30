@@ -4,6 +4,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, type AnsweredBy, type JobCause, organizationMembers, type Route, runs, workflows, workspaces } from "../db/schema.ts";
 import { escalationRights } from "../agents/escalations.ts";
 import { mayReceive, type Received } from "../questions/receive.ts";
+import { mayOpenLimits } from "../access/limits.ts";
 import { authorize, manages } from "../workspace/authorize.ts";
 import { movedBy } from "./views.ts";
 
@@ -22,6 +23,7 @@ export const REFUSED_TEXT = "Your agent may not ask a person: decide, or end wit
 
 /** Where a run is, and who its hops may reach, read live. */
 type Place = {
+  runId: string;
   workspaceId: string;
   organizationId: string;
   /** The asking agent; null for a workflow run. */
@@ -66,6 +68,7 @@ async function placeOf(tx: Tx, runId: string): Promise<Place> {
     .where(eq(runs.id, runId));
   if (!run) throw new Error("no such run");
   return {
+    runId,
     workspaceId: run.workspaceId,
     organizationId: run.organizationId,
     agentId: run.agentId,
@@ -115,9 +118,13 @@ export async function orgOwner(tx: Db | Tx, organizationId: string): Promise<str
 /** Whether escalation is on for the run: always for a workflow run, which has no agent to set it. */
 const enabled = (place: Place) => place.agentId === null || place.mode !== "disabled";
 
-/** Whether `userId` may be asked what the run asks a person, whatever put them there: in its workspace, and managing it for a managers' record. */
+/**
+ * Whether `userId` may be asked what the run asks a person, whatever put them there: in its workspace, managing it for a managers'
+ * record, and, outside a conversation (private by its own rules), opening every restricted item the run used (`run_limits`).
+ */
 const admitted = async (tx: Tx, place: Place, userId: string): Promise<boolean> =>
-  place.managersOnly ? manages(tx, place.workspaceId, userId) : (await authorize(tx, userId, place.organizationId, place.workspaceId)) !== null;
+  (place.managersOnly ? await manages(tx, place.workspaceId, userId) : (await authorize(tx, userId, place.organizationId, place.workspaceId)) !== null) &&
+  (place.inConversation || (await mayOpenLimits(tx, userId, place.runId)));
 
 /** Whether `userId` may be asked on `hop` now: the same rule that put them there, read live. */
 async function allowed(tx: Tx, place: Place, hop: Route["hop"], userId: string): Promise<boolean> {
@@ -174,6 +181,8 @@ export const answerBy = (hop: Route["hop"], now = new Date()) => new Date(now.ge
 export const NOBODY_TEXT = "Nobody answered this question: decide, or end with what you have";
 
 type Escalation = { runId: string; addresseeId: string | null; route: Route | null };
+/** What `qualifies` reads of an item: whether it is a checkpoint's (`rootId`) or asked apart too. */
+type Asked = Escalation & Received & { rootId: string | null; apart: boolean };
 
 /** `allowed`, for the item's addressee as its route put them there: on its hop, or by a person's move. */
 const holds = async (tx: Tx, q: Escalation & Received & { route: Route }, userId: string): Promise<boolean> =>
@@ -181,14 +190,18 @@ const holds = async (tx: Tx, q: Escalation & Received & { route: Route }, userId
 
 /**
  * Whether a routed question's addressee may still be asked, read live: the rule that put them on
- * their hop (for an escalation, with escalation still enabled). Any other question (no route) is its addressee's, but a
- * managers' record's outside a conversation: theirs while they manage the workspace.
+ * their hop (for an escalation, with escalation still enabled). Any other question (no route) is its addressee's, but outside a
+ * conversation (but for a checkpoint's Approval) only while they may open every restricted item its run used, and a managers' record's
+ * while they manage the workspace.
  */
-export async function qualifies(tx: Tx, q: Escalation & Received): Promise<boolean> {
+export async function qualifies(tx: Tx, q: Asked): Promise<boolean> {
   if (!q.addresseeId) return true;
   if (!q.route) {
     const place = await placeOf(tx, q.runId);
-    return !place.managersOnly || place.inConversation || admitted(tx, place, q.addresseeId);
+    if (place.managersOnly && !place.inConversation && !(await admitted(tx, place, q.addresseeId))) return false;
+    // A conversation's own questions are its person's by its own rules, but a checkpoint's Approval; one asked apart about a person's
+    // own account stays theirs (it is never shown to them while they may not open the limits, `isFor`).
+    return (place.inConversation && !q.rootId) || q.apart || mayOpenLimits(tx, q.addresseeId, place.runId);
   }
   return holds(tx, { ...q, route: q.route }, q.addresseeId);
 }
@@ -198,7 +211,7 @@ export async function qualifies(tx: Tx, q: Escalation & Received): Promise<boole
  * person's answer only then): still its addressee, still in its workspace, and, for an escalation,
  * still allowed at its hop.
  */
-export async function answererHolds(tx: Tx, q: Escalation & Received & { answeredBy: AnsweredBy | null }): Promise<boolean> {
+export async function answererHolds(tx: Tx, q: Asked & { answeredBy: AnsweredBy | null }): Promise<boolean> {
   const by = q.answeredBy;
   if (by?.type !== "user" || by.userId !== q.addresseeId) return false;
   if (q.route) return holds(tx, { ...q, route: q.route }, by.userId);
