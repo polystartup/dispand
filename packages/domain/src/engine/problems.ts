@@ -128,6 +128,21 @@ async function presentAgents(db: Db | Tx, workspaceId: string, ids: string[], ow
   return new Set(rows.map((r) => r.id));
 }
 
+/**
+ * The agents of `def` a run of it would be refused because they are private now (`presentAgents`, as `runIssues` checks them), with
+ * their owners: still in the workspace, unlike a deleted one.
+ */
+export async function closedAgents(db: Db | Tx, workspaceId: string, def: WorkflowDef, owner: string | null) {
+  const ids = agentIdsOf(def);
+  const present = await presentAgents(db, workspaceId, ids, owner);
+  const missing = ids.filter((id) => !present.has(id));
+  if (missing.length === 0) return [];
+  return db
+    .select({ id: agents.id, ownerId: agents.ownerId })
+    .from(agents)
+    .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, missing)));
+}
+
 /** Whether each of these agents (each id once) is the workspace's still, or the own of whom the workflow is private to. */
 export const hasAgents = async (db: Db | Tx, workspaceId: string, ids: string[], owner: string | null = null): Promise<boolean> =>
   (await presentAgents(db, workspaceId, ids, owner)).size === ids.length;

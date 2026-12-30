@@ -334,10 +334,11 @@ test("a page's workflow form is refused when someone who opens the page can't op
 });
 
 /** Bo's hourly workflow, its last time missed, and a scheduler on a clock the test moves. */
-async function missedSchedule() {
+async function missedSchedule(step = false) {
   const s = await setup();
   const created = await call(router.workflows.create, { name: "Hourly" }, { context: s.bo });
-  await call(router.workflows.update, { id: created.id, name: "Hourly", def: onSchedule(created.def, "0 * * * *") }, { context: s.bo });
+  const def = onSchedule(step ? withStep(created.def, s.agent.id) : created.def, "0 * * * *");
+  await call(router.workflows.update, { id: created.id, name: "Hourly", def }, { context: s.bo });
   let now = new Date("2026-11-12T09:30:00Z");
   const hour = 60 * 60_000;
   const due = { nextFireAt: new Date(now.getTime() - hour / 2), lastCheckedAt: new Date(now.getTime() - 2 * hour) };
@@ -372,6 +373,23 @@ test("a schedule whose person, still a member, may no longer open its workflow f
   await scheduler.tick();
   expect(await fires()).toHaveLength(1);
   expect((await items())[0]).toMatchObject({ status: "answered", answer: { kind: "notice", action: "released" } });
+});
+
+test("a Workspace workflow's schedule whose step's agent someone else made private waits: its person is told to ask the agent's owner, and it fires once when the agent is open again", async () => {
+  const { owner, agent, scheduler, later, fires, items } = await missedSchedule(true);
+  await owner.db.update(agents).set({ access: "private", ownerId: owner.ownerId }).where(eq(agents.id, agent.id));
+  await scheduler.tick();
+  later(6 * 60_000);
+  await scheduler.tick();
+  expect(await fires()).toEqual([]);
+  expect(await items()).toEqual([
+    expect.objectContaining({ status: "pending", payload: expect.objectContaining({ closed: { kind: "agent", id: agent.id }, ask: owner.ownerId }) }),
+  ]);
+  await owner.db.update(agents).set({ access: "workspace" }).where(eq(agents.id, agent.id));
+  later(6 * 60_000);
+  await scheduler.tick();
+  expect(await fires()).toHaveLength(1);
+  expect((await items())[0]).toMatchObject({ status: "answered" });
 });
 
 test("a Private workflow whose owner left is not due: nothing fires, waits or is told", async () => {

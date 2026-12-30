@@ -1280,6 +1280,7 @@
       "agentNamed": "« {{name}} » attend : vous ne pouvez plus ouvrir son agent, {{agent}}.",
       "agentNobody": "Un de vos déclencheurs attend : vous ne pouvez plus ouvrir son agent.",
       "workflow": "Un de vos workflows planifiés attend : vous ne pouvez plus l’ouvrir.",
+      "workflowAgent": "« {{name}} » attend : vous ne pouvez plus ouvrir un agent qu’il utilise.",
       "text": "Son travail attend et démarre dès que vous avez de nouveau accès.",
       "ask": "Demandez l’accès à {{name}}.",
       "askManager": "Demandez l’accès à qui gère cet espace de travail.",

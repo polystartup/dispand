@@ -1,8 +1,9 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { accessible } from "../access/check.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, triggers, user, workflows } from "../db/schema.ts";
+import { closedAgents, privateTo } from "../engine/problems.ts";
+import { agents, triggers, user, workflowVersions, workflows } from "../db/schema.ts";
 import { type AccessHeldPayload, closeAccessHeld, openAccessHeld } from "../spending/items.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { type AccessHeld, openAgent, recordedName } from "./access.ts";
@@ -51,19 +52,33 @@ export async function scheduleWaits(tx: Tx, schedule: { workflowId: string; owne
     .select({
       workspaceId: workflows.workspaceId,
       ownerId: workflows.ownerId,
+      access: workflows.access,
+      def: workflowVersions.def,
       here: schedule.ownerId ? hasRole(tx, schedule.ownerId, workflows.workspaceId) : sql<boolean>`false`,
       opens: schedule.ownerId ? accessible("workflow", { db: tx, ownerId: schedule.ownerId }, "view") : sql<boolean>`true`,
     })
     .from(workflows)
-    .where(eq(workflows.id, schedule.workflowId));
+    .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
+    .where(and(eq(workflows.id, schedule.workflowId), isNull(workflows.archivedAt)));
   if (!w) return false;
   const source = { kind: "workflow" as const, workflowId: schedule.workflowId };
-  if (!w.here || w.opens || !schedule.ownerId) {
+  // The workflow itself, else an agent of the version it would run made private by someone else, as that run's check finds it.
+  // Their own private agent waits on nobody else: its run is refused, as one started by hand.
+  const agent = !w.here || !w.opens ? undefined : (await closedAgents(tx, w.workspaceId, w.def, privateTo(w))).find((a) => a.ownerId !== schedule.ownerId);
+  const held =
+    !w.here || !schedule.ownerId
+      ? null
+      : !w.opens
+        ? { kind: "workflow" as const, id: schedule.workflowId, ask: w.ownerId }
+        : agent
+          ? { kind: "agent" as const, id: agent.id, ask: agent.ownerId }
+          : null;
+  if (!held || !schedule.ownerId) {
     await closeAccessHeld(tx, w.workspaceId, source, now);
     return false;
   }
-  const closed = { kind: "workflow" as const, id: schedule.workflowId };
-  await openAccessHeld(tx, w.workspaceId, schedule.ownerId, { source, closed, ask: w.ownerId, openedAt: now.toISOString() }, now);
+  const { ask, ...closed } = held;
+  await openAccessHeld(tx, w.workspaceId, schedule.ownerId, { source, closed, ask, openedAt: now.toISOString() }, now);
   return true;
 }
 

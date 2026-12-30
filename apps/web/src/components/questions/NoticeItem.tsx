@@ -171,11 +171,15 @@ function useAccessHeldWords() {
     const title =
       notice.closed !== "agent"
         ? t(`notice.accessHeld.${notice.source.kind === "workflow" ? "workflow" : "trigger"}`)
-        : !name
-          ? t("notice.accessHeld.agentNobody")
-          : agent
-            ? t("notice.accessHeld.agentNamed", { name, agent })
-            : t("notice.accessHeld.agent", { name });
+        : notice.source.kind === "workflow"
+          ? name
+            ? t("notice.accessHeld.workflowAgent", { name })
+            : t("notice.accessHeld.workflow")
+          : !name
+            ? t("notice.accessHeld.agentNobody")
+            : agent
+              ? t("notice.accessHeld.agentNamed", { name, agent })
+              : t("notice.accessHeld.agent", { name });
     return {
       title,
       text: open ? [t("notice.accessHeld.text"), ask ? t("notice.accessHeld.ask", { name: ask }) : t("notice.accessHeld.askManager")] : [],
