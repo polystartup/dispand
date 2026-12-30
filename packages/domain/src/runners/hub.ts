@@ -901,7 +901,9 @@ export class RunnerHub {
         this.connections.delete(conn.runnerId);
         // Its replies can't come any more.
         for (const w of [...this.waiting.values()]) if (w.runnerId === conn.runnerId) w.reject(new RunnerRequestFailed("runner offline"));
-        const write = inScope(conn.scope, () => this.db.update(runners).set({ lastSeenAt: new Date() }).where(eq(runners.id, conn.runnerId)))
+        // Never back: the runner's next process may have said hello, and written a later time, before this lands.
+        const seen = sql`greatest(${runners.lastSeenAt}, ${new Date().toISOString()}::timestamptz)`;
+        const write = inScope(conn.scope, () => this.db.update(runners).set({ lastSeenAt: seen }).where(eq(runners.id, conn.runnerId)))
           .catch((err: unknown) => logError("runner last seen update failed", err, { runnerId: conn.runnerId }))
           .finally(() => this.lastSeenWrites.delete(write));
         this.lastSeenWrites.add(write);
