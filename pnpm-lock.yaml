@@ -1438,8 +1438,8 @@ packages:
     peerDependencies:
       hono: ^4 || ^5.0.0-0
 
-  '@isaacs/nonrecursive-glob-match@1.1.11':
-    resolution: {integrity: sha512-sOusAQgGncjOTVw+B4F9fZOiyW4Azu+iMCg7zGOSCCUE6G3NgYL7FITkl2vb1sKbSTbZq+7vbd9OYqcGi4ls2g==}
+  '@isaacs/nonrecursive-glob-match@1.1.14':
+    resolution: {integrity: sha512-eqjzNmPw1AyLqUOgS+CPLPCYk05vmZ1yXZeUg+Mv0Fg2YTCtPWVT87/Mf9Ybmhdvp4MSpUQofsme45w6pj+p9Q==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -5033,8 +5033,8 @@ packages:
   minimalistic-assert@1.0.1:
     resolution: {integrity: sha512-UtJcAD4yEaGtjPezWuO9wC4nwUnVH/8/Im3yEHQP4b67cXlD/Qr9hdITCU1xDbSEXg2XKNaP8jsReV7vQd00/A==}
 
-  minimatch@11.0.23:
-    resolution: {integrity: sha512-WHiydKyU5ZyO/Oyu3Cvgzx/P6Gxh8B7Gef9f+AprkOKVyFkCFuxPxvf1zCG1RUiQ1XkKINqazRCtpQSWgAm4Hw==}
+  minimatch@11.0.30:
+    resolution: {integrity: sha512-7jF/p7FDA/FuNluiP75H1ZBHTpJLQNAVOv4GLorK2Dua+jONERuMawbEJ3Za5UHmK4RxIe4Nth/44zpMQDD+uw==}
     engines: {node: 20 || >=22}
 
   minimist@1.2.8:
@@ -6818,7 +6818,7 @@ snapshots:
     dependencies:
       hono: 4.13.27
 
-  '@isaacs/nonrecursive-glob-match@1.1.11': {}
+  '@isaacs/nonrecursive-glob-match@1.1.14': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -10378,9 +10378,9 @@ snapshots:
 
   minimalistic-assert@1.0.1: {}
 
-  minimatch@11.0.23:
+  minimatch@11.0.30:
     dependencies:
-      '@isaacs/nonrecursive-glob-match': 1.1.11
+      '@isaacs/nonrecursive-glob-match': 1.1.14
       brace-expansion: 5.1.6
 
   minimist@1.2.8: {}
@@ -10877,7 +10877,7 @@ snapshots:
 
   readdir-glob@4.0.1:
     dependencies:
-      minimatch: 11.0.23
+      minimatch: 11.0.30
 
   readdirp@5.1.1: {}
 
