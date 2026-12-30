@@ -4,7 +4,7 @@ import { type JobCheckProof, runs, stagedPushes, stepRuns, tools } from "../db/s
 import { stepAgentId } from "../engine/tooling.ts";
 import type { SecretBox } from "../secrets.ts";
 import { signInFor } from "../tools/sign-in-for.ts";
-import { connectionTarget } from "../tools/store.ts";
+import { connectionTarget, toolMark } from "../tools/store.ts";
 import { isServed, PUBLISH_BRANCH, QUEUE_MERGE } from "./actions.ts";
 import { meter } from "../telemetry/index.ts";
 import { type Checks, type Condition, conditions, mergeCall, type MergeWay, ours, type PullState, readPull } from "./merge.ts";
@@ -111,24 +111,28 @@ export type MergeCard = { repository: string; pullRequest: number; head: string;
 /** One card read of a pull request, shared for a minute by everyone who opens that Job's card, so reloading uses no quota. */
 const PULL_SHARED_MS = 60_000;
 const PULLS_KEPT = 500;
-const pulls = new Map<string, { at: number; pull: PullState }>();
+const pulls = new Map<string, { at: number; pull: Promise<PullState | string> }>();
 const cardReads = meter("git").counter("dispand.git.merge_card_reads");
 
-async function sharedPull(key: string, read: () => Promise<PullState | string>): Promise<PullState | string> {
+/** The read in flight or done within the minute is shared, so openings at once ask GitHub once; one GitHub didn't answer isn't kept. */
+function sharedPull(key: string, read: () => Promise<PullState | string>): Promise<PullState | string> {
   const kept = pulls.get(key);
   if (kept && Date.now() - kept.at < PULL_SHARED_MS) {
     cardReads.add(1, { "dispand.result": "shared" });
     return kept.pull;
   }
-  const pull = await read();
-  cardReads.add(1, { "dispand.result": typeof pull === "string" ? "unread" : "read" });
-  // A read GitHub didn't answer isn't kept: the next opening asks again.
-  if (typeof pull !== "string") {
-    pulls.delete(key);
-    pulls.set(key, { at: Date.now(), pull });
-    if (pulls.size > PULLS_KEPT) pulls.delete(pulls.keys().next().value!);
-  }
-  return pull;
+  const entry = {
+    at: Date.now(),
+    pull: read().then((pull) => {
+      cardReads.add(1, { "dispand.result": typeof pull === "string" ? "unread" : "read" });
+      if (typeof pull === "string" && pulls.get(key) === entry) pulls.delete(key);
+      return pull;
+    }),
+  };
+  pulls.delete(key);
+  pulls.set(key, entry);
+  if (pulls.size > PULLS_KEPT) pulls.delete(pulls.keys().next().value!);
+  return entry.pull;
 }
 
 /**
@@ -166,13 +170,21 @@ export async function mergeCard(
   } catch {
     token = undefined;
   }
-  // Keyed by the Job: only those who may open it ever see its read.
-  const key = [run.id, tool.id, api, call.repository, call.pullRequest, call.head, call.base].join("\0");
+  // Keyed by the Job, so only those who may open it see its read, and by the tool's sign-in as it is now (`toolMark`), so a
+  // replaced token reads again.
+  const key = [run.id, tool.id, toolMark(secrets, chosen), api, call.repository, call.pullRequest, call.head, call.base].join("\0");
   const pull = token ? await sharedPull(key, () => readPull(api, token, call, AbortSignal.timeout(5_000))) : "no token";
   if (typeof pull === "string") return { ...asked, unread: "unreadable" };
   // The commit the Job's proof was for: a branch that has left it makes the proof out of date. Only shown: the call's own
-  // check of head and base, when it runs, decides.
-  const checked = (run.proof ?? []).findLast((p): p is JobCheckProof => p.kind === "check" && p.passed === true && p.sha !== null)?.sha;
+  // check of head and base, when it runs, decides. Only a check of this pull request's repository and branch counts.
+  const checked = (run.proof ?? []).findLast(
+    (p): p is JobCheckProof =>
+      p.kind === "check" &&
+      p.passed === true &&
+      p.sha !== null &&
+      p.branch === pull.branch &&
+      githubRepository(p.repository)?.key === repositoryKey(call.repository)?.key,
+  )?.sha;
   return {
     ...asked,
     title: pull.title,

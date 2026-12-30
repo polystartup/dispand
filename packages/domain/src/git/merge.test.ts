@@ -366,6 +366,17 @@ test("a queue_merge Approval's card shows the pull request as GitHub has it, che
     ...{ kind: "check" as const, requestId: `req_${sha}`, runnerId: null, repository: "https://github.com/acme/api", branch: "dispand/fix" },
     ...{ sha, passed, startedAt: "2026-12-30T10:00:00.000Z", at: "2026-12-30T10:01:00.000Z" },
   });
+  // A check of another branch or repository says nothing of this pull request's.
+  await s.context.db
+    .update(runs)
+    .set({
+      proof: [
+        { ...check("e".repeat(40), true), branch: "main" },
+        { ...check("f".repeat(40), true), repository: "https://github.com/acme/web" },
+      ],
+    })
+    .where(eq(runs.id, s.runId));
+  expect(await mergeCard(s.context.db, s.context.secrets, q(ARGS), s.api.url)).not.toHaveProperty("outdated");
   await s.context.db
     .update(runs)
     .set({ proof: [check("c".repeat(40), true), check("d".repeat(40), false)] })
@@ -376,6 +387,11 @@ test("a queue_merge Approval's card shows the pull request as GitHub has it, che
     .set({ proof: [check(HEAD, true)] })
     .where(eq(runs.id, s.runId));
   expect(await mergeCard(s.context.db, s.context.secrets, q(ARGS), s.api.url)).not.toHaveProperty("outdated");
+  expect(s.api.pr.reads).toBe(1);
+  // Openings at once share one read.
+  s.api.pr.reads = 0;
+  const fresh = { ...ARGS, base: "release" };
+  await Promise.all([1, 2, 3].map(() => mergeCard(s.context.db, s.context.secrets, q(fresh), s.api.url)));
   expect(s.api.pr.reads).toBe(1);
   // Asked in a step: the step's agent is the one whose published branch counts.
   const step = await launchedStep(s.context.db, s.runId);
