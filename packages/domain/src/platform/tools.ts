@@ -1740,6 +1740,11 @@ export const SKILLS_SEARCH: PlatformTool = {
 /** Every other procedure: not a tool. A new procedure goes here or above, or the walk test fails. */
 export const NOT_TOOLS: string[] = [
   "assistantCommands",
+  // Who has access to an item: a person's own act, never an agent's.
+  "access.get",
+  "access.directory",
+  "access.preview",
+  "access.set",
   // Signing in and the owner's account, and the browsers it pushes to.
   "push.subscribe",
   "push.refresh",

@@ -110,6 +110,8 @@ test("the scan finds what a statement locks or writes, and the order's helpers",
  * lock or write of another table (`?`: a builder locked later, a table chosen at run time).
  */
 const LISTED: Record<string, string[]> = {
+  // Who has access to an item: a table chosen at run time, its rows locked by id in a fixed order first (`set`), or a change tried in a transaction never kept (`preview`).
+  "access/procedures.ts": ["update ?", "update ?"],
   // An agent opened: the consult lock, then the agent alone, and its write.
   "agents/access.ts": ["lock agents no key update", "update agents"],
   // Stem: its skill, its triggers and its budget, rows of the agent it just made.

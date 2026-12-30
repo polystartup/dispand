@@ -54,7 +54,7 @@ const OTHERS: Record<string, string> = {
     "tools.create tools.add tools.refresh tools.authorize tools.connect tools.disconnectMine tools.shareMine tools.deleteMine tools.catalog tools.installFromCatalog tools.addFromCatalog tools.fillSettings",
   "how many agents a person owns, by access, before their removal: counts, never which": "workspace.ownedBy organization.ownedBy",
   "the workspace, its people and settings":
-    "workspace.invite workspace.invitations workspace.invitation workspace.invitationEmail workspace.invitationProvider workspace.invitationReturn workspace.acceptInvitation workspace.registerInvitation workspace.registrationPreview workspace.revokeInvitation workspace.mine workspace.managed workspace.removePerson workspace.checkpoint workspace.setCheckpoint workspace.filesLimit workspace.setFilesLimit workspace.strictPermissions workspace.setStrictPermissions workspace.create workspace.rename organization.directory organization.workspaceDeletion organization.deleteWorkspace organization.rename organization.assign organization.unassign organization.invite organization.removeMember organization.archiveMember organization.archived organization.restoreMember organization.transferOwnership organization.retention organization.setRetention organization.disableTwoFactor workspace.teams workspace.createTeam workspace.updateTeam workspace.deleteTeam workspace.builtinTeams workspace.teamCandidates workspace.setTeamPermission workspace.updateAdmins audit.traceUrl",
+    "workspace.invite workspace.invitations workspace.invitation workspace.invitationEmail workspace.invitationProvider workspace.invitationReturn workspace.acceptInvitation workspace.registerInvitation workspace.registrationPreview workspace.revokeInvitation workspace.mine workspace.managed workspace.removePerson workspace.checkpoint workspace.setCheckpoint workspace.filesLimit workspace.setFilesLimit workspace.strictPermissions workspace.setStrictPermissions workspace.create workspace.rename organization.directory organization.workspaceDeletion organization.deleteWorkspace organization.rename organization.assign organization.unassign organization.invite organization.removeMember organization.archiveMember organization.archived organization.restoreMember organization.transferOwnership organization.retention organization.setRetention organization.disableTwoFactor workspace.teams workspace.createTeam workspace.updateTeam workspace.deleteTeam workspace.builtinTeams workspace.teamCandidates workspace.setTeamPermission workspace.updateAdmins audit.traceUrl access.directory",
   "the workspace's own time zone, and a model's price": "spending.setTimeZone spending.setPrice",
   "a manager holding and releasing every automation of the workspace, whose release names only the triggers the reader may open (`workspace/automations.test.ts`)":
     "workspace.holdAutomations workspace.releaseAutomations",
@@ -199,6 +199,9 @@ const ACTS: Record<string, (s: Setup) => object[] | Promise<object[]>> = {
   ],
   "agents.delete": (s) => [{ id: s.id }],
   "agents.setAccess": (s) => [{ id: s.id, access: "workspace" }],
+  "access.get": (s) => [{ kind: "agent", id: s.id }],
+  "access.preview": (s) => [{ kind: "agent", id: s.id, access: "workspace", grants: [] }],
+  "access.set": (s) => [{ kind: "agent", id: s.id, access: "workspace", grants: [], version: "" }],
   "agents.privateCopy": (s) => [{ id: s.id, name: "Mine" }],
   "agents.duplicate": (s) => [{ id: s.id, name: "Mine" }],
   "agents.unlink": (s) => [{ id: s.id }],

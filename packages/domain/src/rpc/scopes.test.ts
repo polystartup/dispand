@@ -177,8 +177,12 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     .filter((p) => p.middlewares.includes(notJob))
     .map((p) => p.path)
     .sort();
-  // A person's own acts: which private agents and triggers other people have, who may open an agent of theirs, a webhook URL they are shown once and its signature check, dropping what waits on a trigger on hold, their workspaces, invitations, profile and what they hear about, the notes Jobs left them, subscriptions with their use, connected apps and access tokens, what they send a chat, who reads it, the artifacts they let run, the chat they open on an agent, what a model rule matches for them, the inputs they keep as cases and run again, whether it was changed since they wrote to it, a conversation's setup card, their setups in their Inbox, whom they pass an item of it to or take one over from, the pages they take no requests from, a download of the Audit, and the owner's say over plugins and native CLI rules.
+  // A person's own acts: which private agents and triggers other people have, who may open an agent of theirs, a webhook URL they are shown once and its signature check, dropping what waits on a trigger on hold, their workspaces, invitations, profile and what they hear about, the notes Jobs left them, subscriptions with their use, connected apps and access tokens, what they send a chat, who reads it, the artifacts they let run, the chat they open on an agent, what a model rule matches for them, the inputs they keep as cases and run again, whether it was changed since they wrote to it, a conversation's setup card, their setups in their Inbox, whom they pass an item of it to or take one over from, the pages they take no requests from, a download of the Audit, the owner's say over plugins and native CLI rules, and who has access to an item.
   expect(refusing).toEqual([
+    "access.directory",
+    "access.get",
+    "access.preview",
+    "access.set",
     "accessTokens.create",
     "accessTokens.list",
     "accessTokens.revoke",
@@ -394,6 +398,10 @@ test("every use of a reader variant and every direct read of workspace_members i
     // The shared item check: a reader is capped at View on what they may open, and a list gives only who can open the workspace.
     "access/check.ts#accessible canRead",
     "access/check.ts#granted canRead",
+    // Who has access to an item: everyone who can open the workspace, a reader capped at View by the check; and the people a list may name.
+    "access/items.ts#holders workspaceMembers",
+    "access/procedures.ts#directory canRead",
+    "access/procedures.ts#directory workspacePeopleRows",
     // Who an agent may ask: a reader's row is left out.
     "agents/escalations.ts#memberOf workspaceMembers",
     // The managers a member is told to ask.

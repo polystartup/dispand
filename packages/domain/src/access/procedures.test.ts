@@ -1,0 +1,251 @@
+import { call } from "@orpc/server";
+import { and, eq, sql } from "drizzle-orm";
+import { expect, onTestFinished, test } from "vitest";
+import { accessGrants, agentConsults, agents, teamMembers, teams, triggers, workspaceMembers } from "../db/schema.ts";
+import { router } from "../rpc/router.ts";
+import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
+import { SETTINGS_OF } from "./procedures.ts";
+
+// "Who has access" on an item: read by whoever may open it, previewed without being kept, changed only by whoever manages
+// its access, and refused, with nothing written, when someone it lets in can't open what it uses. No kind can be changed
+// yet, so the tests that change one register agents for themselves, Custom included (its column's check lifted).
+
+async function setup() {
+  const owner = await ownerContext();
+  const { db, workspaceId } = owner;
+  const pat = await personContext(owner, "pat", "member");
+  const sam = await personContext(owner, "sam", "member");
+  const rae = await personContext(owner, "rae", "reader");
+  const { harnessId } = await harnessIn(db, workspaceId, owner.ownerId);
+  let n = 0;
+  const agent = async (ownerId: string, access: "private" | "workspace") => {
+    const id = `agent_${++n}`;
+    await db.insert(agents).values({ id, workspaceId, ownerId, name: `Agent ${n}`, harnessId, systemPrompt: "", access });
+    return id;
+  };
+  const read = (context: typeof pat, id: string) => call(router.access.get, { kind: "agent", id }, { context });
+  return { owner, pat, sam, rae, agent, read };
+}
+
+/** Lets `set` change agents, Custom included, for this test alone. */
+async function settable(db: Awaited<ReturnType<typeof ownerContext>>["db"]) {
+  await db.execute(sql`alter table agents drop constraint if exists agents_access_check`);
+  const before = SETTINGS_OF.agent;
+  SETTINGS_OF.agent = ["private", "workspace", "custom"];
+  onTestFinished(() => {
+    SETTINGS_OF.agent = before;
+  });
+}
+
+const missing = { code: "NOT_FOUND", data: { key: "access.notFound" } };
+
+test("access › an item is read by whoever may open it, its list and who manages it; anyone else is told it doesn't exist", async () => {
+  const s = await setup();
+  const open = await s.agent("pat", "workspace");
+  const theirs = await s.agent("pat", "private");
+  const seen = await s.read(s.pat, open);
+  expect(seen).toMatchObject({
+    name: "Agent 1",
+    owner: { userId: "pat", name: "pat" },
+    access: "workspace",
+    gives: "edit",
+    settings: [],
+    grants: [],
+    manage: true,
+    you: "pat",
+  });
+  expect(seen.version).toEqual(expect.any(String));
+  expect(await s.read(s.sam, open)).toMatchObject({ manage: false, you: "sam" });
+  expect(await s.read(s.pat, theirs)).toMatchObject({ access: "private", manage: true });
+  // Someone else's private agent, one of no such id, and one of a kind the dialog doesn't serve read alike.
+  await expect(s.read(s.sam, theirs)).rejects.toMatchObject(missing);
+  await expect(s.read(s.sam, "agent_none")).rejects.toMatchObject(missing);
+  await expect(call(router.access.get, { kind: "table", id: open }, { context: s.pat })).rejects.toMatchObject(missing);
+});
+
+test("access › the directory names everyone who can open the workspace and the teams every member sees, never an e-mail", async () => {
+  const s = await setup();
+  const { db, workspaceId } = s.owner;
+  await db.insert(teams).values({ id: "team_fin", workspaceId, name: "Finance" });
+  await db.insert(teamMembers).values([
+    { teamId: "team_fin", userId: "pat" },
+    { teamId: "team_fin", userId: "rae" },
+  ]);
+  const listed = await call(router.access.directory, undefined, { context: s.sam });
+  expect(listed.people.map((p) => [p.userId, p.readOnly]).sort()).toEqual(
+    [
+      [s.owner.ownerId, false],
+      ["pat", false],
+      ["rae", true],
+      ["sam", false],
+    ].sort(),
+  );
+  expect(JSON.stringify(listed)).not.toContain("@example.com");
+  const shown = await call(router.workspace.teams, undefined, { context: s.sam });
+  expect(listed.teams).toEqual(shown.map((t) => ({ teamId: t.id, name: t.name, people: t.people.map((p) => p.userId) })));
+});
+
+test("access › a preview says who would lose the item and what would stop for them, and keeps nothing", async () => {
+  const s = await setup();
+  await settable(s.owner.db);
+  const consulted = await s.agent("pat", "workspace");
+  const asker = await s.agent("sam", "workspace");
+  await s.owner.db.update(agents).set({ consultMode: "whitelist" }).where(eq(agents.id, asker));
+  await s.owner.db.insert(agentConsults).values({ agentId: asker, consultedId: consulted });
+  const before = await s.read(s.pat, consulted);
+  const tried = await call(router.access.preview, { kind: "agent", id: consulted, access: "private", grants: [] }, { context: s.pat });
+  expect(tried.losing).toEqual({ names: expect.arrayContaining(["rae", "sam"]), others: 0 });
+  expect(tried.losing.names).toHaveLength(3);
+  expect(tried).toMatchObject({ using: { names: ["Agent 2"], restricted: 0 }, stopChanging: 0, selfLosesManage: false });
+  expect(await s.read(s.pat, consulted)).toEqual(before);
+  // What uses it is counted, never named, for whoever can't open that.
+  await s.owner.db.update(agents).set({ access: "private" }).where(eq(agents.id, asker));
+  const hidden = await call(router.access.preview, { kind: "agent", id: consulted, access: "private", grants: [] }, { context: s.pat });
+  expect(hidden.using).toEqual({ names: [], restricted: 1 });
+  // Only its manager tries a change: Sam may open it, and is refused before anything is written.
+  await expect(call(router.access.preview, { kind: "agent", id: consulted, access: "private", grants: [] }, { context: s.sam })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    data: { key: "access.notManager" },
+  });
+});
+
+test("access › no kind is changed yet", async () => {
+  const s = await setup();
+  const id = await s.agent("pat", "private");
+  const { version } = await s.read(s.pat, id);
+  await expect(call(router.access.set, { kind: "agent", id, version, access: "workspace", grants: [] }, { context: s.pat })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    data: { key: "access.fixed" },
+  });
+  await expect(call(router.access.preview, { kind: "agent", id, access: "workspace", grants: [] }, { context: s.pat })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    data: { key: "access.fixed" },
+  });
+  expect((await s.read(s.pat, id)).access).toBe("private");
+});
+
+test("access › a change takes Manage and the version read; a stale one is told it changed", async () => {
+  const s = await setup();
+  await settable(s.owner.db);
+  const id = await s.agent("pat", "private");
+  const first = await s.read(s.pat, id);
+  const custom = { kind: "agent" as const, id, access: "custom" as const, grants: [{ subject: { userId: "sam" }, level: "edit" as const }] };
+  expect(first.settings).toEqual(["private", "workspace", "custom"]);
+  const saved = await call(router.access.set, { ...custom, version: first.version }, { context: s.pat });
+  expect(saved).toEqual({ version: expect.any(String) });
+  expect(await s.read(s.sam, id)).toMatchObject({ access: "custom", grants: custom.grants, manage: false });
+  // Sam may edit it, not change who has access to it.
+  await expect(call(router.access.set, { ...custom, version: (saved as { version: string }).version }, { context: s.sam })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    data: { key: "access.notManager" },
+  });
+  expect(await call(router.access.set, { ...custom, grants: [], version: first.version }, { context: s.pat })).toEqual({ changed: true });
+  expect((await s.read(s.pat, id)).grants).toEqual(custom.grants);
+});
+
+test("access › a list names a person, a team and everyone; an owner gone counts as the organization's owner, who may take it over", async () => {
+  const s = await setup();
+  await settable(s.owner.db);
+  const { db, workspaceId } = s.owner;
+  await db.insert(teams).values({ id: "team_fin", workspaceId, name: "Finance" });
+  const id = await s.agent("pat", "workspace");
+  const grants = [
+    { subject: { everyone: true as const }, level: "view" as const },
+    { subject: { teamId: "team_fin" }, level: "edit" as const },
+    { subject: { userId: "sam" }, level: "manage" as const },
+  ];
+  // Everyone could open it already: the save lets nobody in.
+  const saved = await call(router.access.set, { kind: "agent", id, access: "custom", grants, version: (await s.read(s.pat, id)).version }, { context: s.pat });
+  expect(saved).toEqual({ version: expect.any(String) });
+  const read = (await s.read(s.pat, id)).grants;
+  expect(read).toHaveLength(3);
+  expect(read).toEqual(expect.arrayContaining(grants));
+  // Pat leaves the workspace: the organization's owner owns it now, and takes it over.
+  await db.delete(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, "pat")));
+  const now = await s.read(s.owner, id);
+  expect(now).toMatchObject({ owner: { userId: s.owner.ownerId }, manage: true });
+  const taken = await call(
+    router.access.set,
+    { kind: "agent", id, access: "workspace", grants: [], version: now.version, takeOver: true },
+    { context: s.owner },
+  );
+  expect(taken).toEqual({ version: expect.any(String) });
+  expect((await db.select({ ownerId: agents.ownerId }).from(agents).where(eq(agents.id, id)))[0]).toEqual({ ownerId: s.owner.ownerId });
+  // A change that closes it to nobody says so.
+  const same = await call(router.access.preview, { kind: "agent", id, access: "workspace", grants: [] }, { context: s.owner });
+  expect(same).toEqual({ losing: { names: [], others: 0 }, using: { names: [], restricted: 0 }, stopChanging: 0, selfLosesManage: false });
+});
+
+test("access › letting in someone who can't open what the item uses is refused, nothing written; with the way out, both save", async () => {
+  const s = await setup();
+  await settable(s.owner.db);
+  const consulted = await s.agent("pat", "private");
+  const asker = await s.agent("pat", "private");
+  await s.owner.db.update(agents).set({ consultMode: "whitelist" }).where(eq(agents.id, asker));
+  await s.owner.db.insert(agentConsults).values({ agentId: asker, consultedId: consulted });
+  const toSam = [{ subject: { userId: "sam" }, level: "view" as const }];
+  const askerNow = await s.read(s.pat, asker);
+  const refused = await call(router.access.set, { kind: "agent", id: asker, version: askerNow.version, access: "custom", grants: toSam }, { context: s.pat });
+  expect(refused).toEqual({
+    refused: {
+      people: { names: ["sam"], others: 0 },
+      missing: [{ userId: "sam" }],
+      items: [{ kind: "agent", id: consulted, name: "Agent 1", manage: true, manager: null }],
+      restricted: 0,
+      fit: { access: "custom", grants: [{ subject: { userId: "pat" }, level: "view" }] },
+    },
+  });
+  expect(await s.read(s.pat, asker)).toEqual(askerNow);
+  expect(await s.owner.db.select().from(accessGrants)).toEqual([]);
+  // Given access to what it consults in the same save, both are kept.
+  const consultedNow = await s.read(s.pat, consulted);
+  const both = await call(
+    router.access.set,
+    {
+      kind: "agent",
+      id: asker,
+      version: askerNow.version,
+      access: "custom",
+      grants: toSam,
+      with: { kind: "agent", id: consulted, version: consultedNow.version, access: "custom", grants: toSam },
+    },
+    { context: s.pat },
+  );
+  expect(both).toEqual({ version: expect.any(String) });
+  expect((await s.read(s.sam, asker)).access).toBe("custom");
+  expect((await s.read(s.sam, consulted)).access).toBe("custom");
+});
+
+test("access › agents that consult each other are each followed once", async () => {
+  const s = await setup();
+  await settable(s.owner.db);
+  const [one, two] = [await s.agent("pat", "private"), await s.agent("pat", "private")];
+  await s.owner.db.update(agents).set({ consultMode: "whitelist" });
+  await s.owner.db.insert(agentConsults).values([
+    { agentId: one, consultedId: two },
+    { agentId: two, consultedId: one },
+  ]);
+  const { version } = await s.read(s.pat, one);
+  const refused = await call(
+    router.access.set,
+    { kind: "agent", id: one, version, access: "custom", grants: [{ subject: { userId: "sam" }, level: "view" }] },
+    { context: s.pat },
+  );
+  expect(refused).toMatchObject({ refused: { items: [{ kind: "agent", id: two }] } });
+});
+
+test("access › a trigger names its agent", async () => {
+  const s = await setup();
+  const agent = await s.agent("pat", "workspace");
+  await s.owner.db.insert(triggers).values({
+    id: "trg_1",
+    ownerId: "pat",
+    agentId: agent,
+    kind: "manual",
+    name: "Start",
+    instructions: "Go.",
+    config: { kind: "manual", placement: "button" },
+    enabled: true,
+  } as never);
+  expect(await call(router.access.get, { kind: "trigger", id: "trg_1" }, { context: s.sam })).toMatchObject({ name: "Start", access: "workspace" });
+});

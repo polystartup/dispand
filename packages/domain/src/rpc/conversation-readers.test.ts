@@ -59,6 +59,11 @@ const OTHERS: Record<string, string[]> = {
   ],
   "numbers only of the Jobs it counts, private conversations' included: `agents/action-counts.test.ts`": ["agents.toolAsk"],
   "a plugin's agent templates, and what one would make: plugin text and counts": ["agents.templates", "agents.templatePreview"],
+  "who has access to an item, of no kind a conversation is yet: its name, its list and the people a list may name": [
+    "access.get",
+    "access.directory",
+    "access.preview",
+  ],
   "people and settings": [
     ...[
       "auth.setup",
