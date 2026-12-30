@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button";
 import { SaveButton } from "@/components/ui/save";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { orpc, type api } from "../../lib/api.ts";
+import { useWorkspaces } from "../../lib/workspace.tsx";
+import { type Candidate, HandOver, type Items, NO_QUERY, ownedInOrganization, ownedInWorkspace, type Left, useHandOver, useLeftSaid } from "./HandOver.tsx";
 import { List } from "./parts.tsx";
 
 type Directory = Awaited<ReturnType<typeof api.organization.directory>>;
@@ -28,9 +30,14 @@ export function OrganizationPeople({
 }) {
   const { t } = useTranslation(["settings", "common"]);
   const directory = useQuery(orpc.organization.directory.queryOptions({ retry: false }));
+  const organizationId = useWorkspaces().current?.organizationId ?? "";
   const status = useRef<HTMLParagraphElement>(null);
   const [said, setSaid] = useState("");
-  const done = (text: string) => ({ onSuccess: () => setSaid(text) });
+  const leftSaid = useLeftSaid();
+  // What stayed with the person, after what was done: a removal says it when it handed over less than they owned.
+  const done = (text: string, name = "") => ({
+    onSuccess: (result: unknown) => setSaid(`${text} ${leftSaid(name, (result as { left?: Left } | null)?.left)}`.trim()),
+  });
   const assign = useMutation(orpc.organization.assign.mutationOptions());
   const unassign = useMutation(orpc.organization.unassign.mutationOptions());
   const archive = useMutation(orpc.organization.archiveMember.mutationOptions());
@@ -55,6 +62,16 @@ export function OrganizationPeople({
   const names = new Map(directory.data.workspaces.map((w) => [w.workspaceId, w.name]));
   // What the owner keeps after handing ownership over: the roles they were given, if any.
   const kept = directory.data.people.flatMap((p) => (p.role === "owner" ? p.workspaces.map((w) => names.get(w.workspaceId)!) : []));
+  const youId = directory.data.people.find((p) => p.role === "owner")?.userId;
+  // Who may take what a person owns in these workspaces: someone else with a role other than Read-only in each, or the owner.
+  const takers = (person: Member, workspaceIds: string[]): Candidate[] =>
+    directory.data.people
+      .filter(
+        (p) =>
+          p.userId !== person.userId &&
+          (p.role === "owner" || workspaceIds.every((id) => p.workspaces.some((w) => w.workspaceId === id && w.role !== "reader"))),
+      )
+      .map((p) => ({ userId: p.userId, name: p.name, email: p.email }));
   const act = (run: () => void) => {
     setSaid("");
     assign.reset();
@@ -82,7 +99,18 @@ export function OrganizationPeople({
             retentionDays={retentionDays}
             kept={kept}
             focusStatus={() => status.current?.focus()}
-            onRemove={() => act(() => remove.mutate({ userId: person.userId }, done(t("organizationPeople.left", { name: person.name }))))}
+            handOver={(workspaceIds, wide) => ({
+              // A removal from the organization reads every workspace they have a role in now, as the server removes them.
+              query: wide ? ownedInOrganization(person.userId) : ownedInWorkspace({ organizationId, workspaceId: workspaceIds[0]! }, person.userId),
+              name: person.name,
+              candidates: () => takers(person, workspaceIds),
+              youId,
+              self: person.userId === youId,
+              ...(wide ? { organization: true } : {}),
+            })}
+            onRemove={(items) =>
+              act(() => remove.mutate({ userId: person.userId, items }, done(t("organizationPeople.left", { name: person.name }), person.name)))
+            }
             onTransfer={() => {
               setHeir({
                 name: person.name,
@@ -99,15 +127,15 @@ export function OrganizationPeople({
                 ),
               )
             }
-            onUnassign={(workspaceId) =>
+            onUnassign={(workspaceId, items) =>
               act(() =>
                 unassign.mutate(
-                  { userId: person.userId, workspaceId },
-                  done(t("organizationPeople.taken", { name: person.name, workspace: names.get(workspaceId) })),
+                  { userId: person.userId, workspaceId, items },
+                  done(t("organizationPeople.taken", { name: person.name, workspace: names.get(workspaceId) }), person.name),
                 ),
               )
             }
-            onDelete={() => act(() => archive.mutate({ userId: person.userId }, done(t("people.deleted", { name: person.name }))))}
+            onDelete={(items) => act(() => archive.mutate({ userId: person.userId, items }, done(t("people.deleted", { name: person.name }), person.name)))}
           />
         ))}
       </List>
@@ -142,6 +170,7 @@ function MemberRow({
   retentionDays,
   kept,
   focusStatus,
+  handOver,
   onAssign,
   onUnassign,
   onRemove,
@@ -155,11 +184,13 @@ function MemberRow({
   retentionDays: number;
   kept: string[];
   focusStatus: () => void;
+  /** What a removal from these workspaces asks of what the person owns. */
+  handOver: (workspaceIds: string[], wide?: boolean) => HandOverAsk;
   onAssign: (workspaceId: string, role: Role) => void;
-  onUnassign: (workspaceId: string) => void;
-  onRemove: () => void;
+  onUnassign: (workspaceId: string, items?: Items) => void;
+  onRemove: (items?: Items) => void;
   onTransfer: () => void;
-  onDelete: () => void;
+  onDelete: (items?: Items) => void;
 }) {
   const { t } = useTranslation("settings");
   const owner = person.role === "owner";
@@ -167,6 +198,7 @@ function MemberRow({
   const [workspaceId, setWorkspaceId] = useState("");
   const [role, setRole] = useState<Role>("member");
   const confirm = { busy, focusStatus };
+  const everywhere = person.workspaces.map((w) => w.workspaceId);
   const picked = open.some((w) => w.workspaceId === workspaceId) ? workspaceId : (open[0]?.workspaceId ?? "");
   return (
     <li className="flex flex-col gap-3 px-5 py-4">
@@ -194,6 +226,7 @@ function MemberRow({
               aria={t("organizationPeople.leavePerson", { name: person.name })}
               title={t("organizationPeople.leaveConfirm", { name: person.name })}
               effect={t("organizationPeople.leaveEffect", { email: person.email })}
+              handOver={everywhere.length ? handOver(everywhere, true) : undefined}
               onConfirm={onRemove}
             />
             <Confirm
@@ -202,6 +235,7 @@ function MemberRow({
               aria={t("people.deletePerson", { name: person.name })}
               title={t("people.deleteConfirm", { name: person.name })}
               effect={t("people.deleteEffect", { email: person.email, days: retentionDays })}
+              handOver={everywhere.length ? handOver(everywhere, true) : undefined}
               onConfirm={onDelete}
             />
           </div>
@@ -214,22 +248,7 @@ function MemberRow({
           {person.workspaces.length === 0 ? (
             <p className="text-[13px] text-muted">{t("organizationPeople.noWorkspace")}</p>
           ) : (
-            <ul className="flex flex-wrap gap-2" aria-label={t("organizationPeople.workspacesOf", { name: person.name })}>
-              {person.workspaces.map((w) => (
-                <li key={w.workspaceId} className="flex items-center gap-2 rounded-full bg-hover pl-3 pr-1 py-0.5 text-[13px]">
-                  <span>{t("organizationPeople.roleIn", { workspace: names.get(w.workspaceId), role: t(`people.role.${w.role}`) })}</span>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={busy}
-                    aria-label={t("organizationPeople.take", { name: person.name, workspace: names.get(w.workspaceId) })}
-                    onClick={() => onUnassign(w.workspaceId)}
-                  >
-                    {t("organizationPeople.remove")}
-                  </Button>
-                </li>
-              ))}
-            </ul>
+            <WorkspaceRoles person={person} names={names} confirm={confirm} handOver={handOver} onUnassign={onUnassign} />
           )}
           {open.length > 0 && (
             <form
@@ -284,7 +303,60 @@ function MemberRow({
   );
 }
 
-/** A button that asks before it acts; once confirmed, the focus goes to where the outcome is said. */
+/** The workspaces a person has a role in, each with the button that takes it away, asking first. */
+function WorkspaceRoles({
+  person,
+  names,
+  confirm,
+  handOver,
+  onUnassign,
+}: {
+  person: Member;
+  names: Map<string, string>;
+  confirm: { busy: boolean; focusStatus: () => void };
+  handOver: (workspaceIds: string[], wide?: boolean) => HandOverAsk;
+  onUnassign: (workspaceId: string, items?: Items) => void;
+}) {
+  const { t } = useTranslation("settings");
+  return (
+    <ul className="flex flex-wrap gap-2" aria-label={t("organizationPeople.workspacesOf", { name: person.name })}>
+      {person.workspaces.map((w) => {
+        const workspace = names.get(w.workspaceId);
+        return (
+          <li key={w.workspaceId} className="flex items-center gap-2 rounded-full bg-hover pl-3 pr-1 py-0.5 text-[13px]">
+            <span>{t("organizationPeople.roleIn", { workspace, role: t(`people.role.${w.role}`) })}</span>
+            <Confirm
+              {...confirm}
+              variant="ghost"
+              label={t("organizationPeople.remove")}
+              aria={t("organizationPeople.take", { name: person.name, workspace })}
+              title={t("organizationPeople.takeConfirm", { name: person.name, workspace })}
+              effect={t("organizationPeople.takeEffect", { name: person.name, workspace })}
+              handOver={handOver([w.workspaceId])}
+              onConfirm={(items) => onUnassign(w.workspaceId, items)}
+            />
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** What a removal asks of what the person owns (`HandOver`): its counts, its name, and who may take them. */
+export type HandOverAsk = {
+  query: Parameters<typeof useHandOver>[0];
+  name: string;
+  candidates: () => Candidate[];
+  youId?: string;
+  /** The remover removes themselves. */
+  self?: boolean;
+  organization?: boolean;
+};
+
+/**
+ * A button that asks before it acts; once confirmed, the focus goes to where the outcome is said. `handOver`: it also asks what becomes
+ * of what the person owns, and gives the choice to `onConfirm`.
+ */
 export function Confirm({
   label,
   aria,
@@ -293,6 +365,8 @@ export function Confirm({
   busy,
   focusStatus,
   onConfirm,
+  handOver,
+  variant = "outline",
 }: {
   label: string;
   aria: string;
@@ -300,20 +374,25 @@ export function Confirm({
   effect: string;
   busy: boolean;
   focusStatus: () => void;
-  onConfirm: () => void;
+  onConfirm: (items?: Items) => void;
+  handOver?: HandOverAsk;
+  variant?: "outline" | "ghost";
 }) {
-  const { t } = useTranslation("common");
+  const { t } = useTranslation(["common", "settings"]);
   const [open, setOpen] = useState(false);
   const submitted = useRef(false);
+  const ask = useHandOver(handOver?.query ?? NO_QUERY, open && handOver !== undefined, handOver?.self);
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!next || !busy) setOpen(next);
+        if (next && busy) return;
+        if (next) ask.reset();
+        setOpen(next);
       }}
     >
       <DialogTrigger asChild>
-        <Button size="sm" variant="outline" aria-disabled={busy} aria-label={aria}>
+        <Button size="sm" variant={variant} aria-disabled={busy} aria-label={aria}>
           {label}
         </Button>
       </DialogTrigger>
@@ -327,19 +406,22 @@ export function Confirm({
       >
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription className="wrap-anywhere">{effect}</DialogDescription>
-        <div className="flex justify-end gap-2">
+        {handOver && <HandOver state={ask} {...handOver} />}
+        <div className="flex flex-wrap justify-end gap-2">
           <DialogClose asChild>
             <Button variant="outline">{t("actions.cancel")}</Button>
           </DialogClose>
           <Button
             variant="destructive"
+            aria-disabled={ask.missing || ask.loading}
             onClick={() => {
+              if (ask.missing || ask.loading) return;
               submitted.current = true;
               setOpen(false);
-              onConfirm();
+              onConfirm(ask.items);
             }}
           >
-            {label}
+            {ask.missing ? t("settings:handOver.missing") : label}
           </Button>
         </div>
       </DialogContent>

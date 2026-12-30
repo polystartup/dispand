@@ -5,14 +5,15 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { SaveButton } from "@/components/ui/save";
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { DataRetention } from "../components/settings/DataRetention.tsx";
 import { DeleteWorkspace } from "../components/settings/DeleteWorkspace.tsx";
 import { DeletedPeople } from "../components/settings/DeletedPeople.tsx";
 import { MoveWorkspace } from "../components/settings/MoveWorkspace.tsx";
 import { Names } from "../components/settings/Names.tsx";
-import { Confirm, OrganizationPeople } from "../components/settings/OrganizationPeople.tsx";
+import { HandOver, type Items, ownedInWorkspace, useHandOver, useLeftSaid } from "../components/settings/HandOver.tsx";
+import { Confirm, type HandOverAsk, OrganizationPeople } from "../components/settings/OrganizationPeople.tsx";
 import { TeamsSection } from "../components/settings/TeamsSection.tsx";
 import { WorkspaceInvitations } from "../components/settings/WorkspaceInvitations.tsx";
 import { focusOnMount, List } from "../components/settings/parts.tsx";
@@ -124,6 +125,8 @@ function Directory({ scope, owner }: { scope: Scope; owner: boolean }) {
   const directory = useQuery({ ...orpc.organization.directory.queryOptions(), enabled: false });
   const status = useRef<HTMLParagraphElement>(null);
   const remove = useMutation(orpc.workspace.removePerson.mutationOptions());
+  const me = useQuery(orpc.auth.me.queryOptions());
+  const leftSaid = useLeftSaid();
   const disable = useMutation(orpc.organization.disableTwoFactor.mutationOptions());
   // The organization's owner changes a role, as it gives one (`OrganizationPeople`): `assign` also changes an existing one.
   const assign = useMutation(orpc.organization.assign.mutationOptions());
@@ -140,8 +143,9 @@ function Directory({ scope, owner }: { scope: Scope; owner: boolean }) {
   const said = () => {
     if (remove.isPending) return t("people.removing", { name });
     if (disable.isPending) return t("people.twoFactorTurningOff", { name });
-    if (remove.isSuccess) return t("people.removed", { name });
-    if (assign.isSuccess) return t(role === "reader" ? "people.nowReadOnly" : "people.nowRole", { name, role: t(`people.role.${role}`) });
+    if (remove.isSuccess) return `${t("people.removed", { name })} ${leftSaid(name, "left" in remove.data ? remove.data.left : undefined)}`.trim();
+    if (assign.isSuccess)
+      return `${t(role === "reader" ? "people.nowReadOnly" : "people.nowRole", { name, role: t(`people.role.${role}`) })} ${leftSaid(name, "left" in assign.data ? assign.data.left : undefined)}`.trim();
     return disable.isSuccess && t("people.twoFactorTurnedOff", { name });
   };
   if (people.isError || people.fetchStatus === "paused") return <p role="alert">{t("people.loadFailed")}</p>;
@@ -155,14 +159,24 @@ function Directory({ scope, owner }: { scope: Scope; owner: boolean }) {
         busy={remove.isPending || disable.isPending || assign.isPending}
         saving={assign.isPending ? assign.variables.userId : undefined}
         focusStatus={() => status.current?.focus()}
-        onRemove={(person) => act(person, () => remove.mutate({ ...scope, userId: person.userId }))}
+        handOver={(person) => ({
+          query: ownedInWorkspace(scope, person.userId),
+          name: person.name,
+          // Who keeps a role other than Read-only here, never the person removed.
+          candidates: () =>
+            people.data.filter((p) => p.userId !== person.userId && p.role !== "reader").map((p) => ({ userId: p.userId, name: p.name, email: p.email })),
+          youId: me.data?.ownerId,
+          // Until who you are is known, as if it were you: no deleting that the server would refuse.
+          self: !me.data || person.userId === me.data.ownerId,
+        })}
+        onRemove={(person, items) => act(person, () => remove.mutate({ ...scope, userId: person.userId, items }))}
         onDisableTwoFactor={(person) => act(person, () => disable.mutate({ userId: person.userId }))}
         onRole={
           owner
-            ? (person, next, onSuccess) =>
+            ? (person, next, onSuccess, items) =>
                 act(person, () => {
                   setRole(next);
-                  assign.mutate({ userId: person.userId, workspaceId: scope.workspaceId, role: next }, { onSuccess });
+                  assign.mutate({ userId: person.userId, workspaceId: scope.workspaceId, role: next, items }, { onSuccess });
                 })
             : undefined
         }
@@ -187,7 +201,19 @@ const ROLE_CHOICES = ["manager", "member", "reader"] as const;
  * The role a person has, for the organization's owner to pick another and save it: Read-only asks first. The selector
  * stays enabled while it saves, so it can hold the focus.
  */
-function RoleForm({ person, busy, saving, onRole }: { person: Person; busy: boolean; saving: boolean; onRole: (role: Role, onSuccess: () => void) => void }) {
+function RoleForm({
+  person,
+  busy,
+  saving,
+  handOver,
+  onRole,
+}: {
+  person: Person;
+  busy: boolean;
+  saving: boolean;
+  handOver: HandOverAsk;
+  onRole: (role: Role, onSuccess: () => void, items?: Items) => void;
+}) {
   const { t } = useTranslation("settings");
   // Undefined: the role they have.
   const [picked, setPicked] = useState<Role>();
@@ -195,14 +221,19 @@ function RoleForm({ person, busy, saving, onRole }: { person: Person; busy: bool
   const select = useRef<HTMLSelectElement>(null);
   const role = picked ?? person.role;
   // Kept when it fails, or when another is picked meanwhile.
-  const save = (next: Role) => onRole(next, () => setPicked((now) => (now === next ? undefined : now)));
+  const save = (next: Role, items?: Items) => onRole(next, () => setPicked((now) => (now === next ? undefined : now)), items);
+  // Made Read-only, they own nothing that runs: what they own is asked about, as when they are removed.
+  const ask = useHandOver(handOver.query, asking, handOver.self);
   return (
     <form
       className="flex flex-wrap items-center gap-2"
       onSubmit={(e) => {
         e.preventDefault();
         if (!picked) return;
-        if (picked === "reader") return setAsking(true);
+        if (picked === "reader") {
+          ask.reset();
+          return setAsking(true);
+        }
         select.current?.focus();
         save(picked);
       }}
@@ -247,18 +278,21 @@ function RoleForm({ person, busy, saving, onRole }: { person: Person; busy: bool
         >
           <DialogTitle>{t("people.readOnlyConfirm", { name: person.name })}</DialogTitle>
           <DialogDescription>{t("people.readOnlyEffect")}</DialogDescription>
+          <HandOver state={ask} {...handOver} />
           <div className="flex flex-wrap justify-end gap-2">
             <DialogClose asChild>
               <Button variant="outline">{t("people.keepRole", { role: t(`people.role.${person.role}`) })}</Button>
             </DialogClose>
             <Button
               variant="destructive"
+              aria-disabled={ask.missing || ask.loading}
               onClick={() => {
+                if (ask.missing || ask.loading) return;
                 setAsking(false);
-                save("reader");
+                save("reader", ask.items);
               }}
             >
-              {t("people.makeReadOnly")}
+              {ask.missing ? t("handOver.missing") : t("people.makeReadOnly")}
             </Button>
           </div>
         </DialogContent>
@@ -273,6 +307,7 @@ function PeopleList({
   busy,
   saving,
   focusStatus,
+  handOver,
   onRemove,
   onDisableTwoFactor,
   onRole,
@@ -284,15 +319,15 @@ function PeopleList({
   /** Whose role is being saved. */
   saving?: string;
   focusStatus: () => void;
-  onRemove: (person: Person) => void;
+  /** What removing the person, or making them Read-only, asks of what they own. */
+  handOver: (person: Person) => HandOverAsk;
+  onRemove: (person: Person, items?: Items) => void;
   onDisableTwoFactor: (person: Person) => void;
   /** Only for the organization's owner. */
-  onRole?: (person: Person, role: Role, onSuccess: () => void) => void;
+  onRole?: (person: Person, role: Role, onSuccess: () => void, items?: Items) => void;
 }) {
   const { t } = useTranslation(["settings", "common"]);
   const { person: target } = Route.useSearch();
-  const submitted = useRef(false);
-  const [selected, setSelected] = useState<string>();
   return (
     <>
       <List>
@@ -318,7 +353,13 @@ function PeopleList({
               )}
             </span>
             {onRole && person.role !== "owner" ? (
-              <RoleForm person={person} busy={busy} saving={saving === person.userId} onRole={(role, onSuccess) => onRole(person, role, onSuccess)} />
+              <RoleForm
+                person={person}
+                busy={busy}
+                saving={saving === person.userId}
+                handOver={handOver(person)}
+                onRole={(role, onSuccess, items) => onRole(person, role, onSuccess, items)}
+              />
             ) : (
               <span className="text-sm text-muted">{t(`people.role.${person.role}`)}</span>
             )}
@@ -345,45 +386,16 @@ function PeopleList({
               />
             )}
             {person.role !== "owner" && (
-              <Dialog
-                open={selected === person.userId}
-                onOpenChange={(open) => {
-                  if (!open || !busy) setSelected(open ? person.userId : undefined);
-                }}
-              >
-                <DialogTrigger asChild>
-                  <Button size="sm" variant="outline" aria-disabled={busy} aria-label={t("people.removePerson", { name: person.name })}>
-                    {t("people.remove")}
-                  </Button>
-                </DialogTrigger>
-                <DialogContent
-                  onCloseAutoFocus={(event) => {
-                    if (submitted.current) {
-                      event.preventDefault();
-                      submitted.current = false;
-                      focusStatus();
-                    }
-                  }}
-                >
-                  <DialogTitle>{t("people.confirm", { name: person.name })}</DialogTitle>
-                  <DialogDescription>{t("people.effect", { email: person.email })}</DialogDescription>
-                  <div className="flex justify-end gap-2">
-                    <DialogClose asChild>
-                      <Button variant="outline">{t("common:actions.cancel")}</Button>
-                    </DialogClose>
-                    <Button
-                      variant="destructive"
-                      onClick={() => {
-                        submitted.current = true;
-                        setSelected(undefined);
-                        onRemove(person);
-                      }}
-                    >
-                      {t("people.remove")}
-                    </Button>
-                  </div>
-                </DialogContent>
-              </Dialog>
+              <Confirm
+                label={t("people.remove")}
+                aria={t("people.removePerson", { name: person.name })}
+                title={t("people.confirm", { name: person.name })}
+                effect={t("people.effect", { email: person.email })}
+                busy={busy}
+                focusStatus={focusStatus}
+                handOver={handOver(person)}
+                onConfirm={(items) => onRemove(person, items)}
+              />
             )}
           </li>
         ))}
