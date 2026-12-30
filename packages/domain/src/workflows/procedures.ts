@@ -799,16 +799,19 @@ type StopContext = Pick<InitialContext, "db" | "job"> & { actorId: string; acces
  * The Jobs still going in the reader's workspace, in no conversation, that they can't open for a restricted item each used (`limitsOpen`):
  * what they may stop unseen while they oversee private items (`runs.closed`), as nobody who can open such a Job may be left to answer or stop it.
  */
-const closedJobs = (context: StopContext) =>
-  and(
+const closedJobs = (context: StopContext) => {
+  const workspace = sql`${runsTable.workspaceId}`;
+  const open = limitsOpen({ db: context.db, ownerId: context.actorId }, runsTable, workspace);
+  return and(
     eq(runsTable.workspaceId, context.access.workspaceId),
     eq(runsTable.source, "agent"),
     isNull(runsTable.conversationId),
     inArray(runsTable.status, ACTIVE_RUN),
     // Closed by what it used alone: a managers' record stays its managers', as `readableRun` keeps it.
     or(not(runsTable.managersOnly), isManager(context.db, context.actorId, runsTable.workspaceId)),
-    sql`(${limitsOpen({ db: context.db, ownerId: context.actorId }, runsTable, sql`${runsTable.workspaceId}`)}) is not true`,
+    sql`(${open}) is not true`,
   );
+};
 
 /**
  * To who oversees private items, the Jobs still going they can't open (`closedJobs`): that each is there, when it started, its status, what it cost and
