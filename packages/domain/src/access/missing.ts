@@ -79,7 +79,7 @@ const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = 
 const pagesNaming = async (db: Db | Tx, condition: ReturnType<typeof sql>): Promise<Item[]> =>
   (await db.select({ id: pageVersions.pageId }).from(pageVersions).where(and(latest, condition))).map((r) => ({ kind: "page" as const, id: r.id }));
 
-/** What names an item: the agents that consult an agent by name, its triggers and the pages that switch them; the pages that press or switch a trigger; a harness's agents; a runner's harnesses. */
+/** What names an item: the agents that consult an agent by name, its triggers and the pages that switch them; the pages that press or switch a trigger; a harness's agents; a runner's harnesses; an account's agents and poll triggers. */
 const USED_BY: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = {
   agent: async (db, id) => [
     ...(
@@ -101,7 +101,25 @@ const USED_BY: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>>
   harness: async (db, id) =>
     (await db.select({ id: agents.id }).from(agents).where(eq(agents.harnessId, id))).map((r) => ({ kind: "agent" as const, id: r.id })),
   runner: async (db, id) =>
-    (await db.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.runnerId, id))).map((r) => ({ kind: "harness" as const, id: r.id })),
+    (await db.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.runnerId, id))).map((r) => ({ kind: "harness" as const, id: r.id })), // The agents that use an account, by their own tools or their skill packages', and the triggers that poll it.
+  account: async (db, id) => {
+    const own = await db.select({ id: agentTools.agentId }).from(agentTools).where(eq(agentTools.toolId, id));
+    const brought = await db
+      .selectDistinct({ id: agentSkills.agentId })
+      .from(skillPackageTools)
+      .innerJoin(skillPackages, eq(skillPackages.id, skillPackageTools.packageId))
+      .innerJoin(agentSkills, eq(agentSkills.packageId, skillPackages.id))
+      .innerJoin(agents, and(eq(agents.id, agentSkills.agentId), eq(agents.workspaceId, skillPackages.workspaceId)))
+      .where(eq(skillPackageTools.toolId, id));
+    const polls = await db
+      .select({ id: triggers.id })
+      .from(triggers)
+      .where(sql`${polledBy} = ${id}`);
+    return [
+      ...[...new Set([...own, ...brought].map((r) => r.id))].map((agentId) => ({ kind: "agent" as const, id: agentId })),
+      ...polls.map((r) => ({ kind: "trigger" as const, id: r.id })),
+    ];
+  },
 };
 
 const key = (i: Item) => `${i.kind}:${i.id}`;

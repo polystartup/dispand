@@ -72,13 +72,21 @@ test("account access › the dialog reads a shared account as Workspace, and a t
       call(router.access.set, { kind: "account", id: fixed, access: "workspace", grants: [], version: got.version }, { context: s.owner }),
     ).rejects.toThrow(/can't be changed|fixed/i);
   }
-  // Each change is in the Audit, as who made it, on the tool.
-  await call(router.access.set, { kind: "account", id: shared, access: "workspace", grants: [], version: read.version }, { context: s.owner });
-  const rows = await db
-    .select({ type: audit.resourceType, id: audit.resourceId, details: audit.details })
-    .from(audit)
-    .where(eq(audit.action, "tool.accessChanged"));
-  expect(rows).toEqual([{ type: "tool", id: shared, details: { access: "workspace" } }]);
+  // Each change is in the Audit, as who made it, on the tool; a save that changes nothing writes none. A save takes the version its check gave.
+  const save = async (id: string) => {
+    const change = { kind: "account" as const, id, access: "workspace" as const, grants: [] };
+    const { items } = await call(router.access.preview, change, { context: s.owner });
+    expect(await call(router.access.set, { ...change, version: items[0]!.version }, { context: s.owner })).toHaveProperty("version");
+  };
+  const rows = () =>
+    db.select({ type: audit.resourceType, id: audit.resourceId, details: audit.details }).from(audit).where(eq(audit.action, "tool.accessChanged"));
+  await save(shared);
+  expect(await rows()).toEqual([]);
+  // Back from a Custom list (set here, as Custom isn't open yet) to Workspace: a change, on the tool.
+  const listed = await s.tool();
+  await s.custom(listed);
+  await save(listed);
+  expect(await rows()).toEqual([{ type: "tool", id: listed, details: { access: "workspace" } }]);
 });
 
 test("account access › a Workspace account is everyone's to use; a Custom one only its list's, and changing one takes its use first", async () => {
@@ -114,7 +122,7 @@ test("account access › an agent or a poll trigger names its accounts: opened t
   const other = await s.tool();
   await db.insert(agentTools).values({ agentId, toolId: other });
   const preview = await call(router.access.preview, { kind: "account", id: other, access: "workspace", grants: [] }, { context: s.owner });
-  expect(preview.using).toEqual({ names: [], restricted: 0 });
+  expect(preview.items[0]!.using).toEqual({ names: [], restricted: 0 });
   const poller = await s.agent("Poller");
   await db.insert(triggers).values({
     id: "trigger_poll",

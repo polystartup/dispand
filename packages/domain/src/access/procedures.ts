@@ -329,8 +329,12 @@ async function checksOf(context: Context, tx: Tx, changes: ChangeInput[], takenO
     await refuseSetting(tx, workspaceId, item, change.access);
     if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
     const taken = takenOver?.kind === change.kind && takenOver.id === change.id;
+    // What uses it, with who each already misses: the change stops it only for people it newly misses.
+    const missedBefore = new Map<Item, Set<string>>();
+    for (const user of await usedBy(tx, item)) missedBefore.set(user, new Set((await missingAccess(tx, workspaceId, user)).people));
     read.push({
       change,
+      missedBefore,
       item,
       // What a trigger's refusal on a private agent is for: a save that opens it, or takes it over.
       widens: (row.access !== "workspace" && change.access === "workspace") || taken,
@@ -348,10 +352,10 @@ async function checksOf(context: Context, tx: Tx, changes: ChangeInput[], takenO
   const locking = read.toSorted((a, b) => `${a.item.kind}:${a.item.id}`.localeCompare(`${b.item.kind}:${b.item.id}`));
   for (const { item, change } of locking) await apply(tx, workspaceId, item, change.access, change.grants);
   const checks = [];
-  for (const { change, item, version, before, owner, notes, widens } of read) {
+  for (const { change, item, version, before, owner, notes, widens, missedBefore } of read) {
     const after = new Set(await holders(tx, workspaceId, item, "view"));
     const stopping: Item[] = [];
-    for (const user of await usedBy(tx, item)) if ((await missingAccess(tx, workspaceId, user)).people.length) stopping.push(user);
+    for (const [user, missed] of missedBefore) if ((await missingAccess(tx, workspaceId, user)).people.some((id) => !missed.has(id))) stopping.push(user);
     const { open, restricted } = await shown(context, tx, stopping);
     const check = {
       ...item,
@@ -502,7 +506,12 @@ const set = memberProcedure
           const access = save.access as "private" | "workspace";
           const taken = input.takeOver && isMain(item) && ownerId !== context.actorId ? { userId: context.actorId } : {};
           if (action && (from !== access || "userId" in taken))
-            await recordAudit(tx, { ...calledBy(context), action, resource: { type: item.kind === "account" ? "tool" : (item.kind as AuditResource), id: item.id }, details: { access, ...taken } });
+            await recordAudit(tx, {
+              ...calledBy(context),
+              action,
+              resource: { type: item.kind === "account" ? "tool" : (item.kind as AuditResource), id: item.id },
+              details: { access, ...taken },
+            });
         }
         return { version: versionOf(row.access, row.ownerId, await grantsOf(tx, workspaceId, main)) };
       });
