@@ -25,8 +25,16 @@ test("a run that used a restricted item writes no memory others read: only that 
   expect(await refuseProposedWrite(context, job, { scope: "workspace", ...entry("shared.md") })).toEqual(LIMITED);
   expect(await tool("memory_add", { scope: "agent", ...entry("own.md") })).toMatchObject({ ok: true });
 
-  // A second restricted item: not even its agent's own memory.
+  // A trigger open to everyone on its restricted agent holds that agent: its own memory still, not the workspace's.
   const [trigger] = await context.db.select({ id: triggers.id }).from(triggers).where(eq(triggers.agentId, job.agentId));
+  await context.db.delete(runLimits).where(eq(runLimits.runId, job.runId));
+  await context.db.insert(runLimits).values({ runId: job.runId, itemType: "trigger", itemId: trigger!.id });
+  expect(await tool("memory_add", { scope: "workspace", ...entry("shared.md") })).toEqual({ ok: false, error: LIMITED });
+  expect(await tool("memory_add", { scope: "agent", ...entry("by-trigger.md") })).toMatchObject({ ok: true });
+  await context.db.delete(runLimits).where(eq(runLimits.runId, job.runId));
+  await context.db.insert(runLimits).values({ runId: job.runId, itemType: "agent", itemId: job.agentId });
+
+  // A second restricted item: not even its agent's own memory.
   await context.db.update(triggers).set({ access: "private", ownerId: context.ownerId }).where(eq(triggers.id, trigger!.id));
   await context.db.insert(runLimits).values({ runId: job.runId, itemType: "trigger", itemId: trigger!.id });
   expect(await tool("memory_add", { scope: "agent", ...entry("again.md") })).toEqual({ ok: false, error: LIMITED });

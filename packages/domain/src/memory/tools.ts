@@ -1,7 +1,7 @@
 import { ID as MAX_ID } from "@dispand/runner-protocol";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { restricted } from "../access/kinds.ts";
+import { everyone, restricted } from "../access/kinds.ts";
 import { agents, runLimits, runs, triggers } from "../db/schema.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { privacyOf, readableIds, writePrivacyOf } from "../workspace/access.ts";
@@ -173,20 +173,30 @@ const LIMITED =
  * leave the run to its own person. A kind the shared check doesn't cover yet holds nothing.
  */
 async function heldLimits(db: Db, runId: string): Promise<{ itemType: string; itemId: string }[]> {
-  return db
-    .select({ itemType: runLimits.itemType, itemId: runLimits.itemId })
+  // A trigger holds with its agent too, as `limitsOpen` reads it: one open to everyone on a restricted agent holds that agent.
+  const agentOf = sql`case ${runLimits.itemType} when 'agent' then ${runLimits.itemId} when 'trigger' then ${triggers.agentId} end`;
+  const rows = await db
+    .select({
+      itemType: runLimits.itemType,
+      itemId: runLimits.itemId,
+      agentId: agents.id,
+      triggerOpen: sql<boolean>`(${triggers.id} is not null and ${everyone("trigger")})`,
+    })
     .from(runLimits)
-    .leftJoin(agents, and(eq(runLimits.itemType, "agent"), eq(agents.id, runLimits.itemId)))
     .leftJoin(triggers, and(eq(runLimits.itemType, "trigger"), eq(triggers.id, runLimits.itemId)))
+    .leftJoin(agents, eq(agents.id, agentOf))
     .where(
       and(
         or(eq(runLimits.runId, runId), sql`${runLimits.runId} = (select ${runs.conversationId} from ${runs} where ${runs.id} = ${runId})`),
         or(
           and(eq(runLimits.itemType, "agent"), or(isNull(agents.id), restricted("agent"))),
-          and(eq(runLimits.itemType, "trigger"), or(isNull(triggers.id), restricted("trigger"))),
+          and(eq(runLimits.itemType, "trigger"), or(isNull(triggers.id), restricted("trigger"), isNull(agents.id), restricted("agent"))),
         ),
       ),
     );
+  return rows.map((l) =>
+    l.itemType === "trigger" && l.triggerOpen ? { itemType: "agent", itemId: l.agentId ?? "" } : { itemType: l.itemType, itemId: l.itemId },
+  );
 }
 
 const MANAGERS =
