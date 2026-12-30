@@ -466,6 +466,20 @@ test("account access › a Job told an account's details keeps it as a limit; it
     expect(JSON.stringify(told)).toContain("mcp1.example.com");
     expect(await limitsOf(runId)).toEqual([listed]);
   }
+  // Pat's Job reading the agent is told its name: whichever read shows it, the run keeps it. One open to all keeps nothing.
+  await db.insert(agentTools).values({ agentId: clerk, toolId: await s.tool({ name: "Notes" }) });
+  const agentRead = await callPlatformTool(s.owner, await job("run_agent", "pat"), "agents_get", { id: clerk });
+  expect(JSON.stringify(agentRead)).toContain("Payroll");
+  expect(JSON.stringify(agentRead)).toContain("Notes");
+  expect(await limitsOf("run_agent")).toEqual([listed]);
+  // An account left with its connector's own name: the catalog shows that name to all, so only its id alongside counts.
+  const gmail = await s.tool({ name: "Gmail", ownerId: "pat", catalogId: "gmail" });
+  await s.custom(gmail);
+  const catalog = await callPlatformTool(s.owner, await job("run_catalog", "pat"), "tools_catalog", {});
+  expect(JSON.stringify(catalog)).toContain("Gmail");
+  expect(await limitsOf("run_catalog")).toEqual([]);
+  await callPlatformTool(s.owner, await job("run_gmail", "pat"), "tools_get", { id: gmail });
+  expect(await limitsOf("run_gmail")).toEqual([gmail]);
   // The Audit, as a Job reads it: a row whose details it is told keeps the account; one held back from it, nothing.
   const mia = await personContext(s.owner, "mia", "manager");
   await db.insert(accessGrants).values({ id: "grant_mia", workspaceId, itemType: "account", itemId: listed, userId: "mia", level: "view" });
@@ -473,7 +487,8 @@ test("account access › a Job told an account's details keeps it as a limit; it
     ["run_max", max, []],
     ["run_mia", mia, [listed]],
   ] as const) {
-    const read = await call(router.audit.list, { resourceType: "tool", resourceId: listed }, { context: { ...reader, job: await job(runId, reader.ownerId) } });
+    const told = await callPlatformTool(s.owner, await job(runId, reader.ownerId), "audit_list", { resourceType: "tool", resourceId: listed });
+    const read = (told as { output: { rows: { action: string; details: unknown }[] } }).output;
     expect(read.rows.filter((r) => r.action === "tool.created").map((r) => (r.details as { toolName?: string }).toolName)).toEqual([
       kept.length ? "Payroll" : "A restricted item",
     ]);
@@ -490,8 +505,8 @@ test("account access › a Job told an account's details keeps it as a limit; it
     result: "ok",
     details: {},
   } as never);
-  const signed = await call(router.audit.list, { action: "tool.signedIn", resourceId: listed }, { context: { ...mia, job: await job("run_signed", "mia") } });
-  expect(signed.rows.map((r) => r.id)).toEqual(["audit_signed"]);
+  const signed = await callPlatformTool(s.owner, await job("run_signed", "mia"), "audit_list", { action: "tool.signedIn", resourceId: listed });
+  expect((signed as { output: { rows: { id: string }[] } }).output.rows.map((r) => r.id)).toEqual(["audit_signed"]);
   expect(await limitsOf("run_signed")).toEqual([]);
   // What a Job did, read by another (`jobs_did`): its calls name the account and the action to one who may use it alone.
   for (const [reader, kept] of [
@@ -511,7 +526,7 @@ test("account access › a Job told an account's details keeps it as a limit; it
       details: { toolId: listed, toolName: "Payroll", action: "search" },
     } as never);
     const reading = await job(`run_did_${reader.ownerId}`, reader.ownerId);
-    const did = await call(router.jobs.did, { runId: source.runId }, { context: { ...reader, job: reading } });
+    const did = await callPlatformTool(s.owner, reading, "jobs_did", { runId: source.runId });
     expect(JSON.stringify(did).includes("Payroll")).toBe(kept.length > 0);
     expect(await limitsOf(reading.runId)).toEqual(kept);
   }

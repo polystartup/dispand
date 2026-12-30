@@ -2,6 +2,7 @@ import { and, type Column, eq, inArray, isNotNull, isNull, not, or, type SQL, sq
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, conversationReads, pages, runLimits, runs, tools, triggers } from "../db/schema.ts";
+import { catalogEntry } from "../tools/catalog.ts";
 import { openAgent, openTrigger } from "../triggers/access.ts";
 import { AGENTS, TRIGGERS } from "../workspace/private-reads.ts";
 import { accessible, type Caller } from "./check.ts";
@@ -49,7 +50,7 @@ export async function limitUsed(db: Db, job: JobRef, used: { input: string[]; an
       select holder, l.item_type, l.item_id from ${runLimits} l cross join ${holders} as held(holder)
       where l.run_id in ${withConversation(named)}
       on conflict do nothing`);
-    // An account's id or hidden name gives nothing of it: what does is kept where it is given (`limitAccount`).
+    // An account's id names nothing of it: its name does, below.
     for (const kind of CHECKED.filter((kind) => kind !== "account")) {
       const { table, workspaceId } = KINDS[kind];
       await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id)
@@ -57,6 +58,19 @@ export async function limitUsed(db: Db, job: JobRef, used: { input: string[]; an
         where ${and(sql`${workspaceId} = ${job.workspaceId}`, restricted(kind), sql`${table.id} in ${given}`)}
         on conflict do nothing`);
     }
+    // A restricted account whose name the answer shows, whichever read shows it; its id alone, or a hidden name, gives nothing.
+    // A name its connector's catalog entry gives ("Gmail") counts with its id alongside only: the catalog shows it to all.
+    const answer = new Set(used.answer);
+    const shown = await tx
+      .select({ id: tools.id, name: tools.name, catalogId: tools.catalogId })
+      .from(tools)
+      .where(and(eq(tools.workspaceId, job.workspaceId), restricted("account"), sql`${tools.name} in ${strings([...answer])}`));
+    const told = shown.filter((t) => t.name !== catalogEntry(t.catalogId)?.name || answer.has(t.id)).map((t) => t.id);
+    if (told.length)
+      await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id)
+        select holder, 'account', ${tools.id} from ${tools} cross join ${holders} as held(holder)
+        where ${inArray(tools.id, told)}
+        on conflict do nothing`);
   });
 }
 
@@ -107,10 +121,9 @@ export async function limitStart(tx: Tx, runId: string, agentId: string, trigger
 }
 
 /**
- * Before a call with a tool's shared account not everyone may use, or before a read gives its details (`tools_list`,
- * `tools_get`): kept as a limit of its run and of its conversation, in one transaction, as `limitUsed`, so that whoever
- * reads what it gave needs access to it. One open to everyone, or a person's own sign-in (always Workspace), keeps none.
- * Its id alone, or a hidden name, gives nothing of it, so `limitUsed` never keeps one.
+ * Before a call with a tool's shared account not everyone may use: kept as a limit of its run and of its conversation, in
+ * one transaction, as `limitUsed` (which keeps one an answer names), so that whoever reads what it gave needs access to
+ * it. One open to everyone, or a person's own sign-in (always Workspace), keeps none.
  */
 export async function limitAccount(db: Db, runId: string, toolIds: string[]): Promise<void> {
   if (!toolIds.length) return;
