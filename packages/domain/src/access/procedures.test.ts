@@ -164,6 +164,9 @@ test("access › a list names a person, a team and everyone; an owner gone count
   // Sam manages it, and is told that made Private it is Pat's, not theirs.
   const narrowed = await call(router.access.preview, { kind: "agent", id, access: "private", grants: [] }, { context: s.sam });
   expect(narrowed).toMatchObject({ privateTo: "pat", selfLosesManage: true });
+  // Whoever loses it, never its owner, who keeps it whatever the setting.
+  expect(narrowed.losing.names).not.toContain("pat");
+  expect(narrowed.losing.names).toContain("sam");
   // Pat leaves the workspace: the organization's owner owns it now, and takes it over.
   await db.delete(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, "pat")));
   const now = await s.read(s.owner, id);
@@ -177,7 +180,14 @@ test("access › a list names a person, a team and everyone; an owner gone count
   expect((await db.select({ ownerId: agents.ownerId }).from(agents).where(eq(agents.id, id)))[0]).toEqual({ ownerId: s.owner.ownerId });
   // A change that closes it to nobody says so.
   const same = await call(router.access.preview, { kind: "agent", id, access: "workspace", grants: [] }, { context: s.owner });
-  expect(same).toEqual({ losing: { names: [], others: 0 }, using: { names: [], restricted: 0 }, stopChanging: 0, selfLosesManage: false, privateTo: null });
+  expect(same).toEqual({
+    losing: { names: [], others: 0 },
+    using: { names: [], restricted: 0 },
+    stopChanging: 0,
+    selfLosesManage: false,
+    privateTo: null,
+    refused: null,
+  });
 });
 
 test("access › letting in someone who can't open what the item uses is refused, nothing written; with the way out, both save", async () => {

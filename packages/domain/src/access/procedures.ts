@@ -313,6 +313,8 @@ const preview = memberProcedure
         selfLosesManage: !(await hasLevel(callerOf(context, tx), workspaceId, item, "manage")),
         // Made Private by someone else, it is private to whoever owns it, not to them.
         privateTo: input.access === "private" && owner && owner.userId !== context.actorId ? owner.name : null,
+        // What its save would answer, said as the setting is chosen: nothing is saved then.
+        refused: await refusalOf(context, tx, item, before),
       };
     });
   });
@@ -325,6 +327,31 @@ type Refused = {
   fit: { access: Setting; grants: Grant[] };
 };
 type Saved = { version: string } | { changed: true } | { refused: Refused };
+
+/**
+ * Why a change just applied in `tx` is refused, or null: people it lets in (those holding View now and not `before`) can't open
+ * what the item uses. Its ways out: the setting that fits (Custom without them, or Private for a kind that takes no Custom), and
+ * giving them what they lack. A trigger opened on an agent still private, with nobody let in, would start nothing, not even for
+ * its owner: refused the same way, its agent named.
+ */
+async function refusalOf(context: Context, tx: Tx, item: Item, before: string[]): Promise<Refused | null> {
+  const { workspaceId } = context.access;
+  const added = (await holders(tx, workspaceId, item, "view")).filter((id) => !before.includes(id));
+  const missing = added.length ? await missingAccess(tx, workspaceId, item, added) : { people: [], items: [] };
+  const onPrivate = !missing.people.length && item.kind === "trigger" && (await triggerOnPrivate(tx, item.id));
+  if (!missing.people.length && !onPrivate) return null;
+  const [agent] = onPrivate ? await tx.select({ id: triggers.agentId }).from(triggers).where(eq(triggers.id, item.id)) : [];
+  const { open, restricted } = await shown(context, tx, agent ? [{ kind: "agent", id: agent.id }] : missing.items);
+  const after = await holders(tx, workspaceId, item, "view");
+  const grants = after.filter((id) => !missing.people.includes(id)).map((userId) => ({ subject: { userId }, level: "view" as AccessLevel }));
+  return {
+    people: await someOf(tx, missing.people),
+    missing: missing.people.map((userId) => ({ userId })),
+    items: open,
+    restricted,
+    fit: SETTINGS_OF[item.kind].includes("custom") ? { access: "custom" as const, grants } : { access: "private" as const, grants: [] },
+  };
+}
 
 /**
  * Changes who has access to an item, and with it, in the same transaction, a second one (`with`: the way out a refusal offered),
@@ -393,25 +420,9 @@ const set = memberProcedure
           await tx.update(KINDS[main.kind].table).set({ ownerId: context.actorId }).where(eq(KINDS[main.kind].table.id, main.id));
         // Only what the save adds counts: people it lets in, each checked against what the item uses.
         for (const { item, before } of items) {
-          const added = (await holders(tx, workspaceId, item, "view")).filter((id) => !before.includes(id));
-          const missing = added.length ? await missingAccess(tx, workspaceId, item, added) : { people: [], items: [] };
-          // Opened on an agent still private, with nobody let in: it would start nothing, not even for its owner.
-          if (!missing.people.length && item.kind === "trigger" && (await triggerOnPrivate(tx, item.id)))
-            throw new ORPCError("BAD_REQUEST", message("triggers.agentPrivate"));
-          if (!missing.people.length) continue;
-          const { open, restricted } = await shown(context, tx, missing.items);
-          const after = await holders(tx, workspaceId, item, "view");
-          const fit = after.filter((id) => !missing.people.includes(id)).map((userId) => ({ subject: { userId }, level: "view" as AccessLevel }));
+          const refused = await refusalOf(context, tx, item, before);
           // Nothing of the save is kept.
-          throw new Tried<Saved>({
-            refused: {
-              people: await someOf(tx, missing.people),
-              missing: missing.people.map((userId) => ({ userId })),
-              items: open,
-              restricted,
-              fit: { access: "custom" as const, grants: fit },
-            },
-          });
+          if (refused) throw new Tried<Saved>({ refused });
         }
         const row = (await itemRow(tx, workspaceId, main))!;
         // Each change, as who made it, once nothing refused it; a save that changed nothing writes none.

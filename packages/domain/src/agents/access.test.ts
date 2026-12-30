@@ -211,7 +211,7 @@ test("agent access › made private again, what still names it keeps it, and eac
   });
 });
 
-test("agent access › alone in a workspace, its owner opens no trigger of an agent still private: it would start nothing", async () => {
+test("agent access › alone in a workspace, opening a trigger of an agent still private is refused with its ways out: it would start nothing", async () => {
   const owner = await ownerContext();
   const { harnessId } = await harnessIn(owner.db, owner.workspaceId, owner.ownerId);
   const agent = await call(router.agents.create, { name: "Solo", harnessId, systemPrompt: "", access: "private" }, { context: owner });
@@ -221,7 +221,21 @@ test("agent access › alone in a workspace, its owner opens no trigger of an ag
     { context: owner },
   );
   expect(button.access).toBe("private");
-  await expect(setAccess(owner, "trigger", button.id, "workspace")).rejects.toMatchObject({ data: { key: "triggers.agentPrivate" } });
+  // Refused with its ways out, as the dialog said on choosing it: keep it private, or open the agent too.
+  const refused = {
+    people: { names: [], others: 0 },
+    missing: [],
+    items: [{ kind: "agent", id: agent.id, name: "Solo", manage: true, manager: null }],
+    restricted: 0,
+    fit: { access: "private", grants: [] },
+  };
+  const told = await call(router.access.preview, { kind: "trigger", id: button.id, access: "workspace", grants: [] }, { context: owner });
+  expect(told.refused).toEqual(refused);
+  expect(await setAccess(owner, "trigger", button.id, "workspace")).toEqual({ refused });
+  expect((await call(router.triggers.get, { id: button.id }, { context: owner })).access).toBe("private");
+  const { version } = await call(router.access.get, { kind: "agent", id: agent.id }, { context: owner });
+  const both = await setAccess(owner, "trigger", button.id, "workspace", { with: { kind: "agent", id: agent.id, access: "workspace", grants: [], version } });
+  expect(both).toEqual({ version: expect.any(String) });
 });
 
 test("agent access › Stem and an agent of a plugin are never made private", async () => {
