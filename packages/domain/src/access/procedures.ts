@@ -45,7 +45,10 @@ const AUDITED: Record<CheckedKind, AuditAction | null> = { agent: null, trigger:
 type Context = InitialContext & Admitted;
 const callerOf = (context: Context, db: Db | Tx = context.db): Caller => ({ db, ownerId: context.actorId });
 const notFound = () => new ORPCError("NOT_FOUND", message("access.notFound"));
-const checked = (kind: string): kind is CheckedKind => Object.hasOwn(KINDS, kind);
+// shortcut: a runner's or a harness's dialog would name who registered it, which ties them to its CLI login's use; served once
+// its own PR decides what the dialog shows of one.
+const UNSERVED: readonly string[] = ["runner", "harness"];
+const checked = (kind: string): kind is CheckedKind => Object.hasOwn(KINDS, kind) && !UNSERVED.includes(kind);
 
 /** The item, while the caller may open it: anything else, of another workspace or none, is the same "not found". */
 async function opened(context: Context, db: Db | Tx, input: { kind: string; id: string }) {
