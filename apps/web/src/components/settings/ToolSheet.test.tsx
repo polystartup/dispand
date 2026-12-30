@@ -622,3 +622,27 @@ test("a client saved by a sign-in that couldn't start is tried again from the di
     expect(fake.tools.connect.mock.lastCall![0]).toMatchObject({ client: { clientId: "wrong" }, reviewed });
   }
 });
+
+test("a shared account's sheet says who may use it; one of private accounts, each person's own sign-in, says nothing", async () => {
+  fake.access.get.mockResolvedValue({
+    version: "v1",
+    name: "Mail",
+    owner: { userId: "u_ana", name: "Ana" },
+    access: "workspace",
+    settings: ["workspace"],
+    gives: "view",
+    grants: [],
+    manage: true,
+    you: "u_ana",
+    workspace: "W",
+  });
+  sheet();
+  expect(await screen.findByText("Who has access: Workspace")).toBeTruthy();
+  expect(fake.access.get).toHaveBeenCalledWith({ kind: "account", id: tool.id });
+  cleanup();
+  fake.access.get.mockClear();
+  sheet({ ...tool, signInMode: "private" });
+  expect(screen.getByRole("button", { name: "Save" })).toBeTruthy();
+  expect(screen.queryByText(/Who has access/)).toBeNull();
+  expect(fake.access.get).not.toHaveBeenCalled();
+});
