@@ -3,6 +3,7 @@ import { commandPaths, isCheckFile, scriptsChanged, scriptsOf } from "./check-fi
 
 test("a check's command names its paths, never options, variables or addresses", () => {
   expect(commandPaths(undefined)).toEqual([]);
+  expect(commandPaths(`node "scripts/verify release.mjs" && sh 'ci/a b.sh'`)).toEqual(["scripts/verify release.mjs", "ci/a b.sh"]);
   expect(commandPaths("./scripts/ci.sh --fast && pytest tests/ -k x; FOO=$BAR curl https://x.io/a.sh | node run.mjs")).toEqual([
     "scripts/ci.sh",
     "tests",
@@ -25,6 +26,12 @@ test("a check file looks like a test, decides what runs, or is named by the comm
   ])
     expect(isCheckFile(path, []), path).toBe(true);
   for (const path of ["src/app.ts", "contest.py", "testing.md", "vite.ts", "package.json"]) expect(isCheckFile(path, []), path).toBe(false);
+  // A long name is classified at once, never rescanned.
+  const long = `${".test".repeat(50_000)}x`;
+  const start = performance.now();
+  expect(isCheckFile(long, [])).toBe(true);
+  expect(performance.now() - start).toBeLessThan(100);
+  expect(isCheckFile(".test.", [])).toBe(false);
   expect(isCheckFile("ci/run/x.sh", ["ci/run"])).toBe(true);
   expect(isCheckFile("ci/runner.sh", ["ci/run"])).toBe(false);
 });
