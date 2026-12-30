@@ -121,6 +121,16 @@
   regular file, at most 10 MiB) for a session the runner holds, and uploaded only to the request the server minted for
   that session (`POST /runner/files/<requestId>`). It reads nothing outside that session's run folder.
 
+- **A Private runner or model key serves only its owner's own work, read at each use.** Whose own work a run is,
+  for these, is one function (`servedFor`, `runners/serves.ts`), asked by every check: a rule's match, a queued slot's
+  handing, a start, a resume, a message, an answer and each call to a model's provider. It is their chat they haven't
+  shared and what it consults, and the Jobs of their private trigger; never a shared chat, a Job of a Workspace
+  trigger (opening one for a private account on a tool consents to that tool alone), one started by hand on a
+  Workspace button, or Stem's, which works for everyone. A Take next list's next Job is read as it will be once made.
+  A session refused for it fails and is told to end, a turn under way included. Stem and a rule saved for it name no
+  Private one, and an agent is saved only on a harness and runner its saver may use. The table test of
+  `runners/serves.test.ts` lists each case; no Private runner or key can be made yet.
+
 ## Runner updates
 
 Installer-managed runners poll the authenticated `/runner/update` control channel independently

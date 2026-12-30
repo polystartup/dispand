@@ -31,6 +31,8 @@ type Host = {
   holdNow(stepId: string, action: PendingAction): Promise<void>;
   personalAnswer(q: QuestionRow): Promise<boolean>;
   personalUse(stepId: string): Promise<boolean>;
+  /** Whether the session's harness and runner serve its run now (`servesNow`); not, the step is failed and its session told to end. */
+  served(step: StepRow): Promise<boolean>;
   publish(out: Out[]): void;
   turn(tx: Tx, step: StepRow, status: TurnStatus, out: Out[]): Promise<void>;
   steerSession(step: StepRow): Promise<void>;
@@ -313,6 +315,7 @@ export class Delivery {
     // already, nothing is checked again, rewritten or sent. Either way its receipt says when it arrived.
     if (!row || row.carriedIn !== null || (row.input !== null && (await this.adapter.onItsWay?.(sessionId, row.input)))) return true;
     if (await this.steeredFirst(step)) return false;
+    if (!(await this.host.served(step))) return false;
     const checked = await this.checkedAnswer(runBound(row));
     // A personal step's checks its actor and enrollment again before it goes.
     if (step.placement?.kind === "personal" && checked.stepRunId && !(await this.host.personalAnswer(checked))) return this.held(step, checked.input);
@@ -368,6 +371,7 @@ export class Delivery {
     const files = row.files ?? [];
     // Its checks first: held by them, it isn't written, and an unnumbered one lets the next go (`held`).
     const admitted =
+      (await this.host.served(step)) &&
       (step.placement?.kind !== "personal" ||
         ((await this.host.personalUse(step.id)) && (!!steer || step.harness?.kind === "codex" || (await this.personalTakes(step.id))))) &&
       (!!steer || step.harness?.kind !== "codex" || (await this.admitCodexInput(sessionId, row.id)));

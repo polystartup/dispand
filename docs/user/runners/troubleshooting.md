@@ -65,6 +65,10 @@ Dispand shows `this runner image starts no session, CLI or tool until its sandbo
 
 `this runner's host has no gVisor: it runs only Claude Code and restricted Jobs there, not this Codex session`. Install gVisor (`runsc`) on the machine and register it with Docker, then restart the runner. Runners set up with `cloud-init.sh` already have it.
 
+## A Job is refused because of a private runner or key
+
+`This agent's model runs on a private runner or key, which serves only its owner's own work. Choose another model for the agent, or another runner.` A private runner or model key runs only its owner's own work: their chats they haven't shared, with what those chats consult, and the Jobs of their private triggers. A Job someone started by hand on a button open to the workspace, a shared chat, or anyone else's work doesn't run there, the owner's included. Stem runs only on a runner and key open to the workspace. Put the agent on a harness open to the workspace. An agent that picks its model by a rule passes over a private one for the next it matches.
+
 ## The model key is missing
 
 `<runner> has no <provider> model key, which every run there needs except a subscriber's own work, run on their subscription: set it with dispand-runner model-key <provider> on that runner.` Run it, then restart the runner: see [Model keys and machine logins](credentials.md).

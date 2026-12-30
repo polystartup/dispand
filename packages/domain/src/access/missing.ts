@@ -13,16 +13,21 @@ const latest = sql`${pageVersions.version} = (select max(v.version) from ${pageV
 const pressed = sql`coalesce(${pageVersions.powers}->'startAgents', '[]'::jsonb) || coalesce(${pageVersions.powers}->'switchTriggers'->'triggers', '[]'::jsonb)`;
 const switched = sql`coalesce(${pageVersions.powers}->'switchTriggers'->'agents', '[]'::jsonb)`;
 
-/** What an item of each kind names: a trigger its agent; an agent the agents it consults by name; a page the triggers and agents its powers and forms start or switch; a CLI harness its runner. Only kinds the check covers. */
+/**
+ * What an item of each kind names: a trigger its agent; an agent its harness and the agents it consults by name; a page the
+ * triggers and agents its powers and forms start or switch; a CLI harness its runner. Only kinds the check covers.
+ */
 const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = {
-  agent: async (db, id) =>
-    (
+  agent: async (db, id) => [
+    ...(await db.select({ id: agents.harnessId }).from(agents).where(eq(agents.id, id))).map((r) => ({ kind: "harness" as const, id: r.id })),
+    ...(
       await db
         .select({ id: agentConsults.consultedId })
         .from(agentConsults)
         .innerJoin(agents, eq(agents.id, agentConsults.agentId))
         .where(and(eq(agentConsults.agentId, id), eq(agents.consultMode, "whitelist")))
     ).map((r) => ({ kind: "agent" as const, id: r.id })),
+  ],
   trigger: async (db, id) =>
     (await db.select({ id: triggers.agentId }).from(triggers).where(eq(triggers.id, id))).map((r) => ({ kind: "agent" as const, id: r.id })),
   page: async (db, id) => {
@@ -51,7 +56,7 @@ const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = 
 const pagesNaming = async (db: Db | Tx, condition: ReturnType<typeof sql>): Promise<Item[]> =>
   (await db.select({ id: pageVersions.pageId }).from(pageVersions).where(and(latest, condition))).map((r) => ({ kind: "page" as const, id: r.id }));
 
-/** What names an item: the agents that consult an agent by name, its triggers and the pages that switch them; the pages that press or switch a trigger; a runner's harnesses. */
+/** What names an item: the agents that consult an agent by name, its triggers and the pages that switch them; the pages that press or switch a trigger; a harness's agents; a runner's harnesses. */
 const USED_BY: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = {
   agent: async (db, id) => [
     ...(
@@ -70,8 +75,8 @@ const USED_BY: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>>
   ],
   // Nothing names a page.
   page: async () => [],
-  // shortcut: an agent doesn't count its harness yet; add it to `USES.agent` when a harness can be Private.
-  harness: async () => [],
+  harness: async (db, id) =>
+    (await db.select({ id: agents.id }).from(agents).where(eq(agents.harnessId, id))).map((r) => ({ kind: "agent" as const, id: r.id })),
   runner: async (db, id) =>
     (await db.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.runnerId, id))).map((r) => ({ kind: "harness" as const, id: r.id })),
 };

@@ -1,0 +1,235 @@
+import { call } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
+import { expect, onTestFinished, test } from "vitest";
+import { harnesses, runners, runs, stepRuns, triggers } from "../db/schema.ts";
+import { Engine } from "../engine/engine.ts";
+import { JOB_STEP } from "../engine/job-def.ts";
+import { FakeAdapter } from "../engine/test-support.ts";
+import { router } from "../rpc/router.ts";
+import type { RunFacts } from "./grants.ts";
+import { servedFor, serves, servesNow } from "./serves.ts";
+import { asCli, harnessIn, ownerContext, personContext, runnerWithClis } from "./test-support.ts";
+
+// A Private runner or harness serves only its owner's own work (`ownWork`); a Workspace one anyone's.
+
+async function setup() {
+  const context = await ownerContext();
+  await personContext(context, "mia", "member");
+  const { runnerId } = await runnerWithClis(context, "Desk");
+  await context.db
+    .update(runners)
+    .set({ clis: { claude: "2.1.248", modelKeys: ["anthropic"] } })
+    .where(eq(runners.id, runnerId));
+  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "Be brief." }, { context });
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: agent.id, name: "Go", instructions: "Sort the mail.", config: { kind: "manual", placement: "button" } },
+    { context },
+  );
+  const adapter = new FakeAdapter();
+  const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
+  onTestFinished(() => engine.stop());
+  /** A Job the owner started by hand, nobody's own work, and its step once it went as far as it could. */
+  const job = async () => {
+    const runId = await context.db.transaction((tx) =>
+      engine.createJob(tx, {
+        ownerId: context.ownerId,
+        agentId: agent.id,
+        triggerId: trigger.id,
+        cause: { kind: "user", depth: 0 },
+        firing: { type: "manual" },
+      }),
+    );
+    await engine.continueRun(runId);
+    const [step] = await context.db
+      .select()
+      .from(stepRuns)
+      .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)));
+    return { runId, step: step! };
+  };
+  return { context, engine, adapter, runnerId, harnessId: harness.id, agentId: agent.id, triggerId: trigger.id, job };
+}
+
+test("a Private harness or runner serves none of the work that isn't its owner's own, and says what to do", async () => {
+  const { context, runnerId, harnessId, job } = await setup();
+  const { db } = context;
+  expect((await job()).step.status).toBe("running");
+  await db.update(harnesses).set({ access: "private", ownerId: "mia" }).where(eq(harnesses.id, harnessId));
+  const onKey = await job();
+  expect(onKey.step).toMatchObject({ status: "failed" });
+  expect(onKey.step.error).toContain("engine.fail.notServed");
+  // Nor is it put on an agent by anyone but its owner.
+  await expect(call(router.agents.create, { name: "Other", harnessId, systemPrompt: "Hi." }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(
+    call(
+      router.agents.create,
+      {
+        name: "Tags",
+        harnessId: (await harnessIn(db, context.workspaceId, context.ownerId, "harness_open")).harnessId,
+        systemPrompt: "Hi.",
+        modelRule: { v: 1, harness: [harnessId] } as never,
+      },
+      { context },
+    ),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // Its own owner's, as a Job nobody's own work, neither.
+  await db.update(harnesses).set({ ownerId: context.ownerId }).where(eq(harnesses.id, harnessId));
+  expect((await job()).step.error).toContain("engine.fail.notServed");
+  await db.update(harnesses).set({ access: "workspace" }).where(eq(harnesses.id, harnessId));
+  await db.update(runners).set({ access: "private", ownerId: "mia" }).where(eq(runners.id, runnerId));
+  expect((await job()).step.error).toContain("engine.fail.notServed");
+  await db.update(runners).set({ access: "workspace" }).where(eq(runners.id, runnerId));
+  expect((await job()).step.status).toBe("running");
+});
+
+test("whose own work a run is, for a Private runner or harness: one answer, case by case", async () => {
+  const { context, agentId, triggerId: button, job } = await setup();
+  const { db, ownerId } = context;
+  const setButton = (values: Partial<typeof triggers.$inferInsert>) => db.update(triggers).set(values).where(eq(triggers.id, button));
+  const chatWith = async (agent: string) => {
+    const { triggerId } = await call(router.agents.chat, { agentId: agent }, { context });
+    return (await call(router.jobs.start, { triggerId }, { context })).runId;
+  };
+  /** The facts of a Take next list's next Job on the button, not made yet. */
+  const next = (person: string) =>
+    ({
+      source: "agent",
+      cause: null,
+      trigger: { type: "event", eventId: "", outputs: {} },
+      ownerId: person,
+      workspaceId: context.workspaceId,
+      triggerId: button,
+      workflowId: null,
+    }) as const;
+  const { agentId: stem } = await call(router.agents.ensureAssistant, {}, { context });
+  const cases: [string, () => Promise<string | RunFacts | undefined>, string | null][] = [
+    ["their own chat", () => chatWith(agentId), ownerId],
+    [
+      "their chat, shared",
+      async () => {
+        const id = await chatWith(agentId);
+        await db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, id));
+        return id;
+      },
+      null,
+    ],
+    [
+      "a consult from their own chat",
+      async () => {
+        const asker = await chatWith(agentId);
+        const id = `run_consult_${asker}`;
+        await db.insert(runs).values({
+          ...{ id, workspaceId: context.workspaceId, version: 0, status: "running", source: "agent", ownerId, conversationId: asker },
+          ...{ cause: { kind: "consult", questionId: "q", jobId: asker, depth: 1 }, trigger: { type: "consult", questionId: "q", outputs: {} } },
+        });
+        return id;
+      },
+      ownerId,
+    ],
+    ["a Job they started by hand on a Workspace button", async () => (await job()).runId, null],
+    [
+      "a Job of a Workspace trigger they opened for their account on a tool",
+      async () => {
+        await setButton({ access: "workspace", privateOpenedBy: ownerId });
+        return (await job()).runId;
+      },
+      null,
+    ],
+    [
+      "a Job of their private trigger, not opened for an account",
+      async () => {
+        await setButton({ access: "private", privateOpenedBy: null });
+        return (await job()).runId;
+      },
+      ownerId,
+    ],
+    ["Take next's next Job on their private trigger", async () => next(ownerId), ownerId],
+    ["Take next's next Job on someone else's private trigger", async () => next("mia"), null],
+    [
+      "Take next's next Job on a Workspace trigger",
+      async () => {
+        await setButton({ access: "workspace", privateOpenedBy: null });
+        return next(ownerId);
+      },
+      null,
+    ],
+    ["their chat with Stem", () => chatWith(stem), null],
+    ["no run", async () => undefined, null],
+  ];
+  const answers: [string, string | null][] = [];
+  for (const [what, run] of cases) answers.push([what, await servedFor(db, await run())]);
+  expect(answers).toEqual(cases.map(([what, , who]) => [what, who]));
+  const mine = { access: "private", ownerId };
+  expect([serves(mine, ownerId), serves(mine, "mia"), serves(mine, null), serves({ access: "workspace", ownerId: "mia" }, null)]).toEqual([
+    true,
+    false,
+    false,
+    true,
+  ]);
+});
+
+test("a session's harness is read again at each use: a conversation shared since is nobody's own work", async () => {
+  const { context, runnerId, harnessId, agentId } = await setup();
+  const { db } = context;
+  await db.update(harnesses).set({ access: "private" }).where(eq(harnesses.id, harnessId));
+  const { triggerId } = await call(router.agents.chat, { agentId }, { context });
+  const { runId } = await call(router.jobs.start, { triggerId }, { context });
+  const on = { id: harnessId, runnerId };
+  expect(await servesNow(db, runId, on)).toBe(true);
+  await db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, runId));
+  expect(await servesNow(db, runId, on)).toBe(false);
+  // A Private runner the same; a harness since deleted is no harness's to refuse.
+  await db.update(harnesses).set({ access: "workspace" }).where(eq(harnesses.id, harnessId));
+  await db.update(runners).set({ access: "private" }).where(eq(runners.id, runnerId));
+  expect(await servesNow(db, runId, on)).toBe(false);
+  expect(await servesNow(db, runId, null)).toBe(true);
+});
+
+test("a session refused once its harness no longer serves it fails, and is told to end", async () => {
+  const { context, engine, adapter, harnessId, agentId } = await setup();
+  const { db } = context;
+  await db.update(harnesses).set({ access: "private" }).where(eq(harnesses.id, harnessId));
+  const { triggerId } = await call(router.agents.chat, { agentId }, { context });
+  const { runId } = await call(router.jobs.start, { triggerId }, { context: { ...context, engine } });
+  await engine.continueRun(runId);
+  const [step] = await db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  expect(step).toMatchObject({ status: "running" });
+  // Shared since: its next message is no use of its owner's own work.
+  await db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, runId));
+  await call(router.runs.sendChat, { runId, text: "And then?" }, { context: { ...context, engine } }).catch(() => undefined);
+  await engine.idle();
+  const [now] = await db.select().from(stepRuns).where(eq(stepRuns.id, step!.id));
+  expect(now).toMatchObject({ status: "failed" });
+  expect(now!.error).toContain("engine.fail.notServed");
+  expect(adapter.stops).toContain(step!.sessionId);
+});
+
+test("Stem goes only on a harness and runner that serve everyone's work; a model list only from one the caller may use", async () => {
+  const { context, runnerId, harnessId } = await setup();
+  const { db } = context;
+  const mia = await personContext(context, "mia2", "member");
+  await db.update(runners).set({ access: "private" }).where(eq(runners.id, runnerId));
+  await expect(call(router.agents.ensureAssistant, { harnessId }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await db.update(runners).set({ access: "workspace" }).where(eq(runners.id, runnerId));
+  const { agentId: stemId } = await call(router.agents.ensureAssistant, { harnessId }, { context });
+  await db.update(harnesses).set({ access: "private" }).where(eq(harnesses.id, harnessId));
+  const { id: _id, ...fields } = await call(router.agents.get, { id: stemId }, { context });
+  await expect(call(router.agents.update, { id: stemId, name: fields.name, harnessId, systemPrompt: fields.systemPrompt }, { context })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+  await expect(call(router.harnesses.models, { harnessId }, { context: mia })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // Nor through its rule: a Workspace harness to fall back on, and only the owner's Private one named.
+  const open = (await harnessIn(db, context.workspaceId, context.ownerId, "harness_open")).harnessId;
+  await expect(
+    call(
+      router.agents.update,
+      { id: stemId, name: fields.name, harnessId: open, systemPrompt: fields.systemPrompt, modelRule: { v: 1, harness: [harnessId] } as never },
+      { context },
+    ),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // A Workspace harness on someone else's Private runner is put on no agent of another's.
+  await db.update(harnesses).set({ access: "workspace" }).where(eq(harnesses.id, harnessId));
+  await db.update(runners).set({ access: "private", ownerId: "mia2" }).where(eq(runners.id, runnerId));
+  await expect(call(router.agents.create, { name: "Other", harnessId, systemPrompt: "Hi." }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});

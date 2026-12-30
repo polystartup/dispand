@@ -852,6 +852,7 @@
       },
       "codexMissing": "Codex isn't installed on {{runner}}.",
       "cliTooOld": "{{cli}} on {{runner}} is too old: update it to {{min}} or later there, then refresh the CLIs in Harnesses › Runners.",
+      "notServed": "This agent's model runs on a private runner or key, which serves only its owner's own work. Choose another model for the agent, or another runner.",
       "personalOnly": "The CLI on {{runner}} runs only its subscriber's own work: for the rest, set the runner's model key there, with `dispand-runner model-key anthropic` for Claude Code or `dispand-runner model-key openai` for Codex.",
       "codexSignIn": "Sign in to Codex on {{runner}}: run `codex login` there, then refresh the CLIs in Harnesses › Runners.",
       "modelKeyRefused": "The {{provider}} API refused the model key of {{runner}}: on its machine, set it again with `sudo docker exec -it dispand-runner dispand-runner model-key {{provider}}`, then run `sudo docker restart dispand-runner`. If `npx dispand runner` made this runner in a VM, run both inside that VM: the docs page “Add a runner on a Mac” gives the commands.",
