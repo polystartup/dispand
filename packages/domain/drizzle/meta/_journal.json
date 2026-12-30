@@ -2192,6 +2192,13 @@
       "when": 1798565301766,
       "tag": "0376_helper_stop",
       "breakpoints": true
+    },
+    {
+      "idx": 313,
+      "version": "7",
+      "when": 1798585729477,
+      "tag": "0377_native_manifest_review",
+      "breakpoints": true
     }
   ]
 }

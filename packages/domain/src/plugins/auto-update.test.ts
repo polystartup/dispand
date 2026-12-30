@@ -176,6 +176,21 @@ test("quietUpdate moves skill text and native changes, as the manager who turned
   }
 });
 
+test("quietUpdate moves an approved native revision, but never pins one where none is approved", async () => {
+  const s = await setUp();
+  try {
+    await call(router.plugins.setAutoUpdate, { id: s.pluginId, on: true }, { context: s.ctx });
+    // No approved native revision, as when one is sent back for review.
+    await s.ctx.db.update(schema.plugins).set({ nativeDigest: null, nativeSha: null, nativeScanDigest: null }).where(eq(schema.plugins.id, s.pluginId));
+    await s.ctx.db.delete(schema.pluginNativeFiles).where(eq(schema.pluginNativeFiles.pluginId, s.pluginId));
+    const sha = await s.publish({ [SKILL]: `${s.files[SKILL]}\nCite the court and the date.\n`, "run.sh": "echo new\n" });
+    expect(await s.move(sha)).toMatchObject({ moved: true, to: sha });
+    expect(await s.row()).toMatchObject({ sha, nativeSha: null, nativeDigest: null });
+  } finally {
+    s.remove();
+  }
+});
+
 test("quietUpdate waits when an agent's or a trigger's instructions change, on a new definition, and on a worse scan", async () => {
   const s = await setUp();
   try {

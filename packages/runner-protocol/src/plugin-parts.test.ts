@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
-import { INERT_MANIFEST_KEYS, isRefusedPluginPath, REFUSED_MANIFEST_KEYS, SHOWN_MANIFEST_KEYS, SHOWN_PATHS } from "./plugin-parts.ts";
+import { INERT_MANIFEST_KEYS, isRefusedPluginPath, PLUGIN_MANIFESTS, REFUSED_MANIFEST_KEYS, SHOWN_MANIFEST_KEYS, SHOWN_PATHS } from "./plugin-parts.ts";
 
 /**
  * What each pinned CLI reads from a plugin's folder, read from that version: Claude Code's
@@ -28,7 +28,16 @@ const READ = {
       ...["$schema", "name", "version", "description", "author", "homepage", "repository", "license", "keywords"],
       ...["skills", "mcpServers", "apps", "hooks", "interface", "extensions", "commands"],
     ],
-    paths: [".codex-plugin/plugin.json", ".claude-plugin/plugin.json", "plugin.json", "skills/", "hooks/hooks.json", ".mcp.json", ".app.json"],
+    paths: [
+      ".codex-plugin/plugin.json",
+      ".claude-plugin/plugin.json",
+      ".cursor-plugin/plugin.json",
+      "plugin.json",
+      "skills/",
+      "hooks/hooks.json",
+      ".mcp.json",
+      ".app.json",
+    ],
   },
 };
 
@@ -37,6 +46,19 @@ const pinned = (file: string) => (JSON.parse(readFileSync(new URL(file, import.m
 test("the lists below were read from the CLIs the runner pins", () => {
   expect(pinned("../../../apps/runner/clis/claude-code/package.json")["@anthropic-ai/claude-code"]).toBe(READ["claude-code"].version);
   expect(pinned("../../../apps/runner/clis/package.json")["@openai/codex"]).toBe(READ.codex.version);
+});
+
+/**
+ * The manifest files each CLI reads, checked on these versions with the real binaries: Codex's `find_plugin_manifest_path` and its
+ * `DISCOVERABLE_PLUGIN_MANIFEST_PATHS`, Claude Code's loader. Updating a CLI: check again, then add its version here.
+ */
+const MANIFESTS_CHECKED_ON = { "claude-code": ["2.1.337", "2.1.358"], codex: ["0.174.0", "0.180.0"] };
+
+test("the manifest files the review and the runner read are those the pinned CLIs read, checked on their versions", () => {
+  expect(MANIFESTS_CHECKED_ON["claude-code"]).toContain(pinned("../../../apps/runner/clis/claude-code/package.json")["@anthropic-ai/claude-code"]);
+  expect(MANIFESTS_CHECKED_ON.codex).toContain(pinned("../../../apps/runner/clis/package.json")["@openai/codex"]);
+  const read = new Set(Object.values(READ).flatMap(({ paths }) => paths.filter((p) => p.endsWith("plugin.json"))));
+  expect([...PLUGIN_MANIFESTS].sort()).toEqual([...read].sort());
 });
 
 test.each(Object.entries(READ))("every manifest key and path %s reads is shown, inert or refused", (_cli, { keys, paths }) => {

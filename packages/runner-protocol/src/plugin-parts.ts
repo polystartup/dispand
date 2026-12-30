@@ -6,6 +6,14 @@
  * are in `plugin-parts.test.ts`: a CLI update that reads a new part fails there until it is classed.
  */
 
+/**
+ * Every manifest file a pinned CLI reads, the one list for the review screen and the runner: the
+ * dot-folder ones in Codex's order of choice (it takes a root `plugin.json` declaring its `$schema`
+ * first, then the first of these that exists), then the root one. Checked against each pinned CLI
+ * in `plugin-parts.test.ts`.
+ */
+export const PLUGIN_MANIFESTS = [".codex-plugin/plugin.json", ".claude-plugin/plugin.json", ".cursor-plugin/plugin.json", "plugin.json"];
+
 /** Manifest keys that describe the plugin and load nothing: kept as they are. */
 export const INERT_MANIFEST_KEYS = ["$schema", "name", "displayName", "version", "description", "author", "homepage", "repository", "license", "keywords"];
 
@@ -45,9 +53,7 @@ export const REFUSED_FILES = ["settings.json", ".app.json"];
 
 /** Files and folders a CLI reads by convention whose parts the review screen shows. */
 export const SHOWN_PATHS = [
-  ".claude-plugin/plugin.json",
-  ".codex-plugin/plugin.json",
-  "plugin.json",
+  ...PLUGIN_MANIFESTS,
   ".mcp.json",
   "mcp.json",
   "hooks/hooks.json",

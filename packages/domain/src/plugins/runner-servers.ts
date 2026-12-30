@@ -34,6 +34,11 @@ export function movesNativePin(context: { job?: unknown; approvedBy?: string; au
   return (!context.job || !!context.approvedBy) && !((context.autoUpdate || context.pageAct) && !context.pluginScans);
 }
 
+/** Whether an update moves the native pin: one nobody looked at (by itself, or a page's) moves an approved pin, never makes one where none is. */
+export function updateMovesNativePin(context: Parameters<typeof movesNativePin>[0], pinned: string | null): boolean {
+  return movesNativePin(context) && (!!pinned || !(context.autoUpdate || context.pageAct));
+}
+
 /**
  * Replaces the plugin's native files with these, and gives their content digest: the plugin's new
  * native revision (`plugins.native_digest`). None (a plugin too large for a runner): null.

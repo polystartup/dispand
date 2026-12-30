@@ -13,6 +13,7 @@ export {
   INERT_MANIFEST_KEYS,
   isKeptManifestKey,
   isRefusedPluginPath,
+  PLUGIN_MANIFESTS,
   REFUSED_FILES,
   REFUSED_FOLDERS,
   REFUSED_MANIFEST_KEYS,

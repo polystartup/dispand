@@ -52,7 +52,7 @@ import { DATA_OVERHEAD, TEXT } from "@dispand/runner-protocol";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { findAssistant } from "../agents/builtin.ts";
 import { componentsOf, type PluginContents } from "./read-plugin.ts";
-import { movesNativePin, nativePin, pinnedFiles, pluginServers, storePluginFiles } from "./runner-servers.ts";
+import { movesNativePin, nativePin, pinnedFiles, pluginServers, storePluginFiles, updateMovesNativePin } from "./runner-servers.ts";
 import { nativeReview, shownFile } from "./native-code.ts";
 import { acted, Id, chosenSkills, PluginRow, findPlugin, recordPluginLife, recordUnscanned } from "./common.ts";
 import { validatePackage } from "../skills/package.ts";
@@ -773,7 +773,7 @@ export const update = permittedTo("plugins")
             .update(tableOf(e.kind))
             .set({ upstream: changes(e) ? e.previous : e.plan.upstream })
             .where(eq(tableOf(e.kind).id, e.id));
-        const pin = movesNativePin(context) ? await nativePin(tx, row.id, nativeFiles, sha, scanned.digest) : undefined;
+        const pin = updateMovesNativePin(context, locked.nativeDigest) ? await nativePin(tx, row.id, nativeFiles, sha, scanned.digest) : undefined;
         if (pin && pin.nativeDigest !== locked.nativeDigest) await recordNativeVersion(tx, context, row.id, nativeFiles ?? [], true);
         const servers = await pluginServers(tx, row.id);
         await tx

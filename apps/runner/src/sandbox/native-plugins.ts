@@ -4,7 +4,7 @@
 import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { join, posix, relative } from "node:path";
 import { contentDigest } from "@dispand/runner-protocol/digest";
-import { isKeptManifestKey, isNativePluginPath, isRefusedPluginPath } from "@dispand/runner-protocol";
+import { isKeptManifestKey, isNativePluginPath, isRefusedPluginPath, PLUGIN_MANIFESTS as MANIFESTS } from "@dispand/runner-protocol";
 import { z } from "zod";
 import { checkFiles, MAX_BYTES, PluginRefused, writeReadOnly } from "../plugin-servers.ts";
 import { stringify } from "yaml";
@@ -87,7 +87,6 @@ export async function sweepNativePlugins(stateDir: string): Promise<void> {
 
 /** Where a Claude plugin, or an Agent Plugins one, declares MCP servers: these files, and the manifests' `mcpServers`. */
 const SERVER_FILES = [".mcp.json", "mcp.json"];
-const MANIFESTS = [".codex-plugin/plugin.json", ".claude-plugin/plugin.json", "plugin.json"];
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 /** A manifest's `mcpServers` naming server files only (a path, or a list of them). */
@@ -261,14 +260,28 @@ export function withoutServers(files: Files, managed: string[], launchOnly = fal
 }
 
 /**
+ * The paths left out of the plugin for its `.<name>-plugin/` folders whose manifest isn't one the
+ * CLIs read (`PLUGIN_MANIFESTS`): the whole folder, or only its `plugin.json` when a listed manifest
+ * names a file in it. A CLI that reads another manifest later finds none there.
+ */
+function unlistedManifestFolders(files: Files): (path: string) => boolean {
+  const listed = files.filter((f) => MANIFESTS.includes(f.path)).map((f) => f.content.toString("utf8"));
+  const folders = new Set(files.map((f) => f.path.split("/")[0]!).filter((d) => /^\.[^/]+-plugin$/i.test(d) && !MANIFESTS.includes(`${d}/plugin.json`)));
+  const whole = [...folders].filter((d) => !listed.some((text) => text.includes(`${d}/`)));
+  return (path) => whole.some((d) => path.startsWith(`${d}/`)) || [...folders].some((d) => path === `${d}/plugin.json`);
+}
+
+/**
  * The plugin with only the parts the review screen shows, or that load nothing (`plugin-parts.ts`
- * in the runner protocol): every other manifest key, and every file a CLI reads by convention for
- * a refused part (`settings.json`, `themes/`...), left out. A manifest that isn't a JSON object is
- * dropped whole: no CLI reads from it a part the screen didn't show.
+ * in the runner protocol): every other manifest key, every file a CLI reads by convention for a
+ * refused part (`settings.json`, `themes/`...) and every manifest the CLIs don't read
+ * (`unlistedManifestFolders`), left out. A manifest that isn't a JSON object is dropped whole: no
+ * CLI reads from it a part the screen didn't show.
  */
 export function onlyShownParts(files: Files): Files {
+  const unlisted = unlistedManifestFolders(files);
   return files.flatMap((f) => {
-    if (isRefusedPluginPath(f.path)) return [];
+    if (isRefusedPluginPath(f.path) || unlisted(f.path)) return [];
     if (!MANIFESTS.includes(f.path)) return [f];
     let manifest: unknown;
     try {
@@ -624,8 +637,8 @@ export const CODEX_MARKETPLACE = `${NATIVE_PLUGINS}/.claude-plugin/marketplace.j
 export async function codexMarketplace(viewsDir: string, plugins: { pluginId: string; dir: string }[]): Promise<{ dir: string; names: string[] }> {
   const entries: { name: string; source: string }[] = [];
   for (const { pluginId, dir } of plugins) {
-    // The manifest Codex reads (0.169): a root one declaring its `$schema` first, then its own,
-    // then a Claude plugin's, then a root one without.
+    // The manifest Codex reads: a root one declaring its `$schema` first, then the first of the
+    // listed dot-folder ones, then a root one without.
     const read = (path: string) =>
       readFile(join(dir, path), "utf8").then(
         (t) => {
@@ -641,8 +654,7 @@ export async function codexMarketplace(viewsDir: string, plugins: { pluginId: st
     let manifest: { name?: unknown } = {};
     for (const found of [
       typeof root?.$schema === "string" ? root : undefined,
-      await read(".codex-plugin/plugin.json"),
-      await read(".claude-plugin/plugin.json"),
+      ...(await Promise.all(MANIFESTS.filter((p) => p !== "plugin.json").map(read))),
       root,
     ]) {
       if (found === undefined) continue;
