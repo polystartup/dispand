@@ -399,9 +399,9 @@ test("every use of a reader variant and every direct read of workspace_members i
   expect(readerReads()).toEqual([
     // The shared item check: a reader is capped at View on what they may open, and a list gives only who can open the workspace.
     "access/check.ts#accessible canRead",
-    "access/check.ts#granted canRead",
-    // The built-in teams a list may name: Managers and Members are read from the role.
-    "access/check.ts#granted workspaceMembers",
+    // A Custom item's list (`custom`): read only while the person can open the workspace, a reader capped at View by `accessible`;
+    // the built-in teams a list may name, Managers and Members, are read from the role.
+    "access/check.ts#custom workspaceMembers",
     // Who has access to an item: everyone who can open the workspace, a reader capped at View by the check; and the people a list may name.
     "access/items.ts#holders workspaceMembers",
     // A list names only people who can open the workspace; a reader is named at View only.

@@ -1,4 +1,4 @@
-import { and, type Column, eq, exists, inArray, not, or, type SQL, sql } from "drizzle-orm";
+import { and, type Column, eq, exists, inArray, isNotNull, isNull, ne, not, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -10,6 +10,7 @@ import {
   runs,
   teamMembers,
   teams,
+  user,
   workspaceMembers,
   workspaces,
 } from "../db/schema.ts";
@@ -42,7 +43,7 @@ export function accessible(kind: CheckedKind, caller: Caller, level: AccessLevel
     or(
       and(eq(table.access, "workspace"), above(level, gives) ? owns : undefined),
       and(eq(table.access, "private"), privateOwner(table.ownerId, caller)),
-      and(sql`${table.access} = 'custom'`, or(owns, granted(db, person, { kind, id: table.id, workspaceId }, level))),
+      and(sql`${table.access} = 'custom'`, or(eq(table.ownerId, person), custom(db, table.ownerId, person, { kind, id: table.id, workspaceId }, level))),
     ),
   )!;
 }
@@ -69,55 +70,83 @@ function ownsNow(db: Db | Tx, ownerId: Column, person: string | Column | SQL, wo
 }
 
 /**
- * Whether a Custom item's list gives `person` `level`: by name, through one of their teams in its workspace, or as everyone, while they can open the workspace.
- * The built-in teams are read from the role, never copied: Managers holds the managers and the organization's owner, Members the members, and Admins
- * the organization's owner and its own rows.
+ * Whether `person` has `level` on a Custom item, beside naming its owner (`ownsNow`): the organization's owner once its owner is gone, or its
+ * list gives it, by name, through one of their teams in its workspace, or as everyone, while they can open the workspace. The built-in teams are
+ * read from the role, never copied: Managers holds the managers and the organization's owner, Members the members, and Admins the organization's
+ * owner and its own rows. One subquery reads the person's standing in the workspace once, so that the statement plans fast; `custom.test.ts` holds
+ * it to the same answers as each piece read on its own.
  */
-function granted(
+function custom(
   db: Db | Tx,
+  ownerId: Column,
   person: string | Column | SQL,
   item: { kind: AccessKind; id: Column | string; workspaceId: Column | SQL | string },
   level: AccessLevel,
 ): SQL {
-  const theirTeams = db
-    .select({ id: teamMembers.teamId })
-    .from(teamMembers)
-    .innerJoin(teams, eq(teams.id, teamMembers.teamId))
-    .where(and(eq(teamMembers.userId, person), eq(teams.workspaceId, item.workspaceId)));
-  // Aliased: `person` may be the outer statement's own `workspace_members.user_id` (`holders`). Managers and Members match the role
-  // by name ("manager" + "s"); the organization's owner is in Managers and Admins, and never in Members.
-  const roleOf = alias(workspaceMembers, "role_of");
-  const owner = isOrganizationOwner(db, person, item.workspaceId);
-  const byRole = db
-    .select({ id: teams.id })
-    .from(teams)
-    .leftJoin(roleOf, and(eq(roleOf.userId, person), eq(roleOf.workspaceId, teams.workspaceId)))
-    .where(
-      and(
-        eq(teams.workspaceId, item.workspaceId),
-        sql`case when ${owner} then ${teams.builtin} in ('managers', 'admins') else ${teams.builtin} = ${roleOf.role} || 's' end`,
+  // Aliased: `person` may be the outer statement's own `workspace_members.user_id` (`holders`).
+  const [ws, member, signedUp, role] = [
+    alias(workspaces, "custom_ws"),
+    alias(organizationMembers, "custom_member"),
+    alias(user, "custom_user"),
+    alias(workspaceMembers, "custom_role"),
+  ];
+  const [grant, team, inTeam] = [alias(accessGrants, "custom_grant"), alias(teams, "custom_team"), alias(teamMembers, "custom_in_team")];
+  const owner = eq(member.role, "owner");
+  // `hasRole` of its owner, in the workspace read below.
+  const [itsOwner, itsOwnerUser, itsOwnerRole] = [
+    alias(organizationMembers, "custom_owner"),
+    alias(user, "custom_owner_user"),
+    alias(workspaceMembers, "custom_owner_role"),
+  ];
+  const ownerOpens = exists(
+    db
+      .select({ one: sql`1` })
+      .from(itsOwner)
+      .innerJoin(itsOwnerUser, and(eq(itsOwnerUser.id, itsOwner.userId), isNull(itsOwnerUser.archivedAt)))
+      .leftJoin(itsOwnerRole, and(eq(itsOwnerRole.workspaceId, ws.id), eq(itsOwnerRole.userId, itsOwner.userId)))
+      .where(
+        and(eq(itsOwner.organizationId, ws.organizationId), eq(itsOwner.userId, ownerId), or(eq(itsOwner.role, "owner"), ne(itsOwnerRole.role, "reader"))),
       ),
-    );
-  return and(
-    canRead(db, person, item.workspaceId),
-    exists(
-      db
-        .select({ one: sql`1` })
-        .from(accessGrants)
-        .where(
-          and(
-            eq(accessGrants.workspaceId, item.workspaceId),
-            eq(accessGrants.itemType, item.kind),
-            eq(accessGrants.itemId, item.id),
-            inArray(accessGrants.level, ACCESS_LEVELS.slice(ACCESS_LEVELS.indexOf(level))),
-            or(
-              eq(accessGrants.userId, person),
-              eq(accessGrants.everyone, true),
-              inArray(accessGrants.teamId, theirTeams),
-              inArray(accessGrants.teamId, byRole),
-            ),
+  );
+  // Managers and Members match the role by name ("manager" + "s"); the organization's owner is in Managers and Admins, and never in Members.
+  const listed = exists(
+    db
+      .select({ one: sql`1` })
+      .from(grant)
+      .leftJoin(team, and(eq(team.id, grant.teamId), eq(team.workspaceId, ws.id)))
+      .leftJoin(inTeam, and(eq(inTeam.teamId, team.id), eq(inTeam.userId, member.userId)))
+      .where(
+        and(
+          eq(grant.workspaceId, ws.id),
+          eq(grant.itemType, item.kind),
+          eq(grant.itemId, item.id),
+          inArray(grant.level, ACCESS_LEVELS.slice(ACCESS_LEVELS.indexOf(level))),
+          or(
+            eq(grant.userId, member.userId),
+            eq(grant.everyone, true),
+            isNotNull(inTeam.teamId),
+            sql`case when ${owner} then ${team.builtin} in ('managers', 'admins') else ${team.builtin} = ${role.role} || 's' end`,
           ),
         ),
-    ),
-  )!;
+      ),
+  );
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(ws)
+      .innerJoin(member, and(eq(member.organizationId, ws.organizationId), eq(member.userId, person)))
+      .leftJoin(signedUp, and(eq(signedUp.id, member.userId), isNull(signedUp.archivedAt)))
+      .leftJoin(role, and(eq(role.workspaceId, ws.id), eq(role.userId, member.userId)))
+      .where(
+        and(
+          eq(ws.id, item.workspaceId),
+          or(
+            // Its owner gone, or no longer able to open the workspace: the organization's owner's.
+            and(owner, not(ownerOpens)),
+            // `canRead`, and its list.
+            and(isNotNull(signedUp.id), or(owner, isNotNull(role.role)), listed),
+          ),
+        ),
+      ),
+  );
 }
