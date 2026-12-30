@@ -41,7 +41,6 @@ export function recordToolCall(
       ...(reason ? { reason } : {}),
       ...(called ? { personAsked: called.asked ? ("yes" as const) : ("no" as const) } : {}),
       ...(called?.confirmation ? { confirmation: called.confirmation } : {}),
-      // A merge that landed in another base than the one called: said to the agent, and kept here.
       ...(called?.ok && called.result.retargeted ? { outcome: "retargeted" } : {}),
       ...(called?.limited ? { limit: "allowed" as const } : {}),
       ...(outcome !== "not-approved" && "refusedBy" in outcome ? { limit: "refused" as const, rule: outcome.refusedBy } : {}),
