@@ -1571,6 +1571,7 @@
     "remembered": "If you remember it, the agent's later pushes go to GitHub without anyone seeing their commits first."
   },
   "merge": {
+    "outdated": "Check out of date: it was for {{checked}}, the branch is now at {{now}}",
     "label": "What this merge does",
     "asks": "Merges #{{number}} of {{repository}} into {{base}}, at {{head}} only: if its branch moves, nothing merges.",
     "commit": "Commit {{head}}",

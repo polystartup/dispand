@@ -1571,6 +1571,7 @@
     "remembered": "Si vous le retenez, les pushs suivants de l’agent partent sur GitHub sans que personne n’en voie les commits avant."
   },
   "merge": {
+    "outdated": "Vérification périmée : elle portait sur {{checked}}, la branche est maintenant à {{now}}",
     "label": "Ce que fait cette fusion",
     "asks": "Fusionne la #{{number}} de {{repository}} dans {{base}}, à {{head}} seulement : si sa branche bouge, rien n’est fusionné.",
     "commit": "Commit {{head}}",

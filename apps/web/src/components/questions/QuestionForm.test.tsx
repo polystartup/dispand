@@ -513,6 +513,11 @@ test("a queue_merge Approval names the pull request, its head and base, how it m
   expect(card.textContent).toContain("No checks ran on this commit");
   expect(card.textContent).not.toContain("Checks passed");
   expect(screen.getByRole("link", { name: "Fix the login" }).getAttribute("href")).toBe("https://github.com/acme/api/pull/7");
+  expect(screen.queryByText(/Check out of date/)).toBeNull();
+  // The Job's check passed on another commit than the branch is at now: said, with both.
+  const outdated = { ...read({ passed: 0, failed: 0, pending: 0 }), outdated: { checked: "a1b2c3d".padEnd(40, "0"), now: "9f8e7d6".padEnd(40, "0") } };
+  rerender(<QuestionForm question={{ payload, about, merge: outdated }} onAnswer={vi.fn()} />);
+  expect(screen.getByText("Check out of date: it was for a1b2c3d, the branch is now at 9f8e7d6")).toBeTruthy();
   // Its branch moved since the call: the card says the call would be refused.
   rerender(<QuestionForm question={{ payload, about, merge: read({ passed: 3, failed: 0, pending: 0 }, false) }} onAnswer={vi.fn()} />);
   expect(screen.getByText(/3 passed, 0 failed, 0 not finished/)).toBeTruthy();
