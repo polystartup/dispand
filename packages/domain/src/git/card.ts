@@ -115,9 +115,10 @@ const pulls = new Map<string, { at: number; pull: Promise<PullState | string> }>
 const cardReads = meter("git").counter("dispand.git.merge_card_reads");
 
 /** The read in flight or done within the minute is shared, so openings at once ask GitHub once; one GitHub didn't answer isn't kept. */
-function sharedPull(key: string, read: () => Promise<PullState | string>): Promise<PullState | string> {
+function sharedPull(key: string, notBefore: number, read: () => Promise<PullState | string>): Promise<PullState | string> {
   const kept = pulls.get(key);
-  if (kept && Date.now() - kept.at < PULL_SHARED_MS) {
+  // One started before the Job's last pass may show a head older than the commit that pass was for: read again.
+  if (kept && Date.now() - kept.at < PULL_SHARED_MS && kept.at >= notBefore) {
     cardReads.add(1, { "dispand.result": "shared" });
     return kept.pull;
   }
@@ -172,8 +173,9 @@ export async function mergeCard(
   }
   // Keyed by the Job, so only those who may open it see its read, and by the tool's sign-in as it is now (`toolMark`), so a
   // replaced token reads again.
+  const lastPass = Math.max(0, ...(run.proof ?? []).flatMap((p) => (p.kind === "check" && p.passed === true && p.at ? [Date.parse(p.at)] : [])));
   const key = [run.id, tool.id, toolMark(secrets, chosen), api, call.repository, call.pullRequest, call.head, call.base].join("\0");
-  const pull = token ? await sharedPull(key, () => readPull(api, token, call, AbortSignal.timeout(5_000))) : "no token";
+  const pull = token ? await sharedPull(key, lastPass, () => readPull(api, token, call, AbortSignal.timeout(5_000))) : "no token";
   if (typeof pull === "string") return { ...asked, unread: "unreadable" };
   // The commit the Job's proof was for: a branch that has left it makes the proof out of date. Only shown: the call's own
   // check of head and base, when it runs, decides. Only a check of this pull request's repository and branch counts.

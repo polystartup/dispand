@@ -364,7 +364,7 @@ test("a queue_merge Approval's card shows the pull request as GitHub has it, che
   expect(again).not.toHaveProperty("outdated");
   const check = (sha: string, passed: boolean) => ({
     ...{ kind: "check" as const, requestId: `req_${sha}`, runnerId: null, repository: "https://github.com/acme/api", branch: "dispand/fix" },
-    ...{ sha, passed, startedAt: "2026-12-30T10:00:00.000Z", at: "2026-12-30T10:01:00.000Z" },
+    ...{ sha, passed, startedAt: "2026-01-01T10:00:00.000Z", at: "2026-01-01T10:01:00.000Z" },
   });
   // A check of another branch or repository says nothing of this pull request's.
   await s.context.db
@@ -388,7 +388,18 @@ test("a queue_merge Approval's card shows the pull request as GitHub has it, che
     .where(eq(runs.id, s.runId));
   expect(await mergeCard(s.context.db, s.context.secrets, q(ARGS), s.api.url)).not.toHaveProperty("outdated");
   expect(s.api.pr.reads).toBe(1);
+  // A pass recorded after the shared read began: read again, so the head shown is never older than the pass.
+  await s.context.db
+    .update(runs)
+    .set({ proof: [{ ...check(HEAD, true), at: new Date(Date.now() + 1000).toISOString() }] })
+    .where(eq(runs.id, s.runId));
+  await mergeCard(s.context.db, s.context.secrets, q(ARGS), s.api.url);
+  expect(s.api.pr.reads).toBe(2);
   // Openings at once share one read.
+  await s.context.db
+    .update(runs)
+    .set({ proof: [check(HEAD, true)] })
+    .where(eq(runs.id, s.runId));
   s.api.pr.reads = 0;
   const fresh = { ...ARGS, base: "release" };
   await Promise.all([1, 2, 3].map(() => mergeCard(s.context.db, s.context.secrets, q(fresh), s.api.url)));
