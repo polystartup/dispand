@@ -1,9 +1,11 @@
 import { and, asc, eq, isNull, notInArray, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
+import { accessible } from "../access/check.ts";
 import { agents, fields, harnesses, memories, pages, plugins, runners, skillPackages, tables, tools, user, workflows } from "../db/schema.ts";
 import { hiddenTables, openTables, tableCaller } from "../data/table-access.ts";
 import { allowed, notJob, readerProcedure } from "../rpc/context.ts";
 import { readableMemory } from "../memory/store.ts";
+import { isBuilt } from "../pages/built.ts";
 import { openAgent, triggerReader } from "../triggers/access.ts";
 import { StorableText } from "../text.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
@@ -38,7 +40,9 @@ export const searchResources = readerProcedure
           pages: await db
             .select({ id: pages.id, name: pages.title })
             .from(pages)
-            .where(and(eq(pages.workspaceId, workspaceId), or(reads ? undefined : eq(pages.ownerId, actorId), isNull(pages.ownerId)), matches(pages.title)))
+            .where(
+              and(eq(pages.workspaceId, workspaceId), accessible("page", { db, ownerId: actorId }, "view"), reads ? isBuilt : undefined, matches(pages.title)),
+            )
             .orderBy(asc(pages.title), asc(pages.id))
             .limit(LIMIT),
           tables: await db

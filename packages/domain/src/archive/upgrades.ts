@@ -27,8 +27,20 @@ const nativeManifests: Upgrade = (kind, record) => {
   return { ...r, native: { ...r.native, manifests: [".codex-plugin/plugin.json", ".claude-plugin/plugin.json", "plugin.json"] } };
 };
 
+/**
+ * Format 4: a page says who owns it and who opens it. One of format 3 that an agent built was the workspace's with no owner, and
+ * a person's own page was theirs alone.
+ */
+const pageAccess: Upgrade = (kind, record) => {
+  const r = record as Record_;
+  if (kind === "manifest") return { ...r, format: 4 };
+  if (kind === "pages") return { ...r, ownerId: null, access: "workspace" };
+  if (kind === "ownPages") return { ...r, access: "private" };
+  return record;
+};
+
 /** The step at `n` reads format `n + 1` as format `n + 2`. */
-export const UPGRADES: Upgrade[] = [githubDefaults, nativeManifests];
+export const UPGRADES: Upgrade[] = [githubDefaults, nativeManifests, pageAccess];
 
 /** A record of format `from` as the current format has it. */
 export const upgraded = (kind: Kind | "manifest", record: unknown, from: number, steps = UPGRADES): unknown =>

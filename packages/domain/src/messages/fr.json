@@ -1088,6 +1088,7 @@
     "fieldNotInTable": "Un champ choisi n’est pas un champ de cette table.",
     "coverFiles": "La couverture doit être un champ de fichiers de cette table.",
     "manualTriggerForm": "Seul un déclencheur manuel peut avoir un formulaire.",
+    "triggerFormClosed": "Une personne qui peut ouvrir cette page ne peut pas ouvrir ce déclencheur : son formulaire n'est pas ajouté.",
     "manualWorkflowForm": "Seul un workflow manuel peut avoir un formulaire.",
     "formNoFields": "Un formulaire n’a pas de champs à choisir.",
     "lineNeedsDate": "Une courbe demande un regroupement par date ou par date de création.",

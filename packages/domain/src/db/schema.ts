@@ -2587,16 +2587,25 @@ export const questions = pgTable(
   ],
 );
 
-/** A page: a person's own, with their widgets, or the workspace's (no owner), built by an agent: what its latest version shows. */
-export const pages = pgTable("pages", {
-  id: text("id").primaryKey(),
-  ownerId: text("owner_id").references(() => user.id, { onDelete: "cascade" }),
-  workspaceId: text("workspace_id")
-    .notNull()
-    .references(() => workspaces.id, { onDelete: "cascade" }),
-  title: text("title").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-});
+/** Who a page is open to (`accessible`): its owner alone, or everyone who may open its workspace. */
+export const PAGE_ACCESS = ["private", "workspace"] as const;
+
+/** A page: a person's own, with their widgets, or one an agent built (it has versions): what its latest version shows. */
+export const pages = pgTable(
+  "pages",
+  {
+    id: text("id").primaryKey(),
+    // Purged, its owner takes their Private pages with them (`dispand_person_deleted()`); a Workspace page stays, with no owner.
+    ownerId: text("owner_id").references(() => user.id, { onDelete: "set null" }),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    access: text("access", { enum: PAGE_ACCESS }).notNull().default("private"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [oneOf(t.access, PAGE_ACCESS)],
+);
 
 /** What each approval of a built page let it run: a copy of the artifact's code, which goes with its conversation. The latest is the page. */
 export const pageVersions = pgTable(
@@ -2696,9 +2705,8 @@ export const widgets = pgTable(
   "widgets",
   {
     id: text("id").primaryKey(),
-    ownerId: text("owner_id")
-      .notNull()
-      .references(() => user.id, { onDelete: "cascade" }),
+    // Who added it; purged, the widget stays on its page, which goes with them only if it is Private.
+    ownerId: text("owner_id").references(() => user.id, { onDelete: "set null" }),
     pageId: text("page_id")
       .notNull()
       .references(() => pages.id, { onDelete: "cascade" }),

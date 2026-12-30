@@ -1,3 +1,4 @@
+import { accessible } from "../access/check.ts";
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
@@ -184,7 +185,7 @@ export async function usesOf(reader: TriggerReader, workspaceId: string, tableId
     .selectDistinctOn([pages.id], { id: pages.id, name: pages.title, powers: pageVersions.powers })
     .from(pages)
     .innerJoin(pageVersions, eq(pageVersions.pageId, pages.id))
-    .where(and(eq(pages.workspaceId, workspaceId), isNull(pages.ownerId)))
+    .where(and(eq(pages.workspaceId, workspaceId), accessible("page", reader, "view")))
     .orderBy(pages.id, desc(pageVersions.version));
   const links = await db
     .select({ id: fields.id, name: fields.name, tableId: tables.id, table: tables.name })

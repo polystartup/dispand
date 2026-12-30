@@ -1,5 +1,5 @@
 import type { ChartConfig, GridConfig, NumberConfig, TableConfig } from "../pages/config.ts";
-import { and, eq, isNotNull, type SQL, sql } from "drizzle-orm";
+import { and, eq, isNotNull, not, type SQL, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { Subject as AskedSubject } from "../agents/remember.ts";
 import { toolPermissionTarget } from "../agents/tool-ask.ts";
@@ -12,6 +12,7 @@ import { TOOL_RESTARTED } from "../engine/errors.ts";
 import { type Harness, isCloud, type StartParams } from "../engine/harness.ts";
 import { caseOf, pollSource } from "../engine/kept-input.ts";
 import { ofToolKey } from "../tools/cloud.ts";
+import { isBuilt } from "../pages/built.ts";
 import { toolMark } from "../tools/store.ts";
 import { type DoneWhen, INTERACTION, JOB } from "../triggers/model.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
@@ -66,7 +67,7 @@ export async function numberHistory(at: Source, names: Names): Promise<void> {
   await number("audit", audit, eq(audit.workspaceId, w), ...by(audit.at, audit.id));
   await number("privateMemories", memories, and(eq(memories.workspaceId, w), eq(memories.scope, "person"))!, ...by(memories.id));
   await number("revisions", memoryRevisions, in_.memory(memoryRevisions.memoryId), ...by(memoryRevisions.createdAt, memoryRevisions.id));
-  await number("ownPages", pages, and(eq(pages.workspaceId, w), isNotNull(pages.ownerId))!, ...by(pages.createdAt, pages.id));
+  await number("ownPages", pages, and(eq(pages.workspaceId, w), not(isBuilt))!, ...by(pages.createdAt, pages.id));
   await number("widgets", widgets, in_.page(widgets.pageId), ...by(widgets.createdAt, widgets.id));
 }
 
@@ -1044,9 +1045,10 @@ function ownKinds(h: Ground): Pick<HistoryModel, "privateMemories" | "revisions"
             : { type: "agent", agentId: named("agents", r.author.agentId), jobId: job(r.author.runId), configure: r.author.configure },
       }),
     ),
-    ownPages: each(db.pages, { where: and(eq(db.pages.workspaceId, w), isNotNull(db.pages.ownerId)), order: [db.pages.createdAt, db.pages.id] }, (p) => ({
+    ownPages: each(db.pages, { where: and(eq(db.pages.workspaceId, w), not(isBuilt)), order: [db.pages.createdAt, db.pages.id] }, (p) => ({
       id: named("ownPages", p.id),
-      ownerId: named("people", p.ownerId!),
+      ownerId: its("people", p.ownerId),
+      access: p.access,
       title: p.title,
       createdAt: p.createdAt,
     })),

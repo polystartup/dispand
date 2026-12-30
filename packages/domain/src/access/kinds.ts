@@ -1,20 +1,22 @@
 import { type Column, not, type SQL, sql } from "drizzle-orm";
-import { accessGrants, type AccessKind, type AccessLevel, agents, triggers } from "../db/schema.ts";
+import { accessGrants, type AccessKind, type AccessLevel, agents, pages, triggers } from "../db/schema.ts";
 
 // The kinds the shared check covers, and whether everyone may see an item of one. It imports the schema alone: modules
 // build SQL with it as they load (record names, `triggers/access.ts`), before the check's own imports could be ready.
 
-/** Where a kind keeps its access and owner, which workspace an item is in, and what Workspace gives everyone of it. */
-type Kind = { table: typeof agents | typeof triggers; workspaceId: Column | SQL; gives: AccessLevel; named: SQL };
+/** Where a kind keeps its access, owner and name, which workspace an item is in, and what Workspace gives everyone of it. */
+type Kind = { table: typeof agents | typeof triggers | typeof pages; name: Column; workspaceId: Column | SQL; gives: AccessLevel; named: SQL };
 
 export const KINDS = {
-  agent: { table: agents, workspaceId: agents.workspaceId, gives: "edit", named: sql`'agent'` },
+  agent: { table: agents, name: agents.name, workspaceId: agents.workspaceId, gives: "edit", named: sql`'agent'` },
   trigger: {
     table: triggers,
+    name: triggers.name,
     workspaceId: sql`(select ${agents.workspaceId} from ${agents} where ${agents.id} = ${triggers.agentId})`,
     gives: "edit",
     named: sql`'trigger'`,
   },
+  page: { table: pages, name: pages.title, workspaceId: pages.workspaceId, gives: "edit", named: sql`'page'` },
 } satisfies Partial<Record<AccessKind, Kind>>;
 
 /** The kinds this check covers so far: the others still keep their own (`access/readers.test.ts`). */

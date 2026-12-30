@@ -32,7 +32,8 @@ const Save = Change.extend({ version: z.string().max(64) });
  * The settings `set` accepts for each kind, which `get` tells the dialog: none, while a kind can't be changed. A kind's own
  * PR fills its list, with its refused saves, its Audit row and its tests. The one list both read.
  */
-export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = { agent: [], trigger: [] };
+// Pages: Private or Workspace; Custom comes later.
+export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = { agent: [], trigger: [], page: ["private", "workspace"] };
 
 const settingsOf = (kind: CheckedKind): readonly Setting[] => SETTINGS_OF[kind];
 
@@ -129,9 +130,12 @@ async function tried<T>(db: Db, work: (tx: Tx) => Promise<T>): Promise<T> {
 async function apply(tx: Tx, workspaceId: string, item: Item, access: Setting, grants: Grant[]): Promise<void> {
   if (!SETTINGS_OF[item.kind].includes(access)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
   const { table } = KINDS[item.kind];
+  // Made Private, an item whose owner is gone becomes the one of whoever owns it now (`ownerNow`): private to nobody, nobody could open it.
+  const [row] = access === "private" ? await tx.select({ ownerId: table.ownerId }).from(table).where(eq(table.id, item.id)) : [];
+  const owner = row ? { ownerId: (await ownerNow(tx, workspaceId, row.ownerId))?.userId ?? row.ownerId } : {};
   await tx
     .update(table)
-    .set({ access: access as never })
+    .set({ access: access as never, ...owner })
     .where(eq(table.id, item.id));
   await tx.delete(accessGrants).where(and(eq(accessGrants.workspaceId, workspaceId), eq(accessGrants.itemType, item.kind), eq(accessGrants.itemId, item.id)));
   if (access !== "custom" || !grants.length) return;

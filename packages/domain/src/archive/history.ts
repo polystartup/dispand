@@ -31,6 +31,7 @@ import {
   EVENT_OPERATIONS,
   harnesses,
   messages,
+  PAGE_ACCESS,
   pluginConflicts,
   pluginReadings,
   POLL_STATUSES,
@@ -1341,7 +1342,11 @@ const RevisionRecord = only({
 });
 
 /** A page of a person's own, with the widgets that name it. */
-const OwnPageRecord = only({ id: Id("ownPages"), ownerId: Id("people"), title: PageTitle, createdAt: Time });
+const OwnPageRecord = only({ id: Id("ownPages"), ownerId: Person, access: z.enum(PAGE_ACCESS), title: PageTitle, createdAt: Time }).refine(
+  // A private one goes with its person; one with no owner is the workspace's.
+  (p) => p.ownerId !== null || p.access === "workspace",
+  { path: ["ownerId"] },
+);
 /** As low as it is: a new one goes below every other, past what a person may drag one to. */
 const Position = only({ ...GridPos.shape, y: Count });
 const widget = {

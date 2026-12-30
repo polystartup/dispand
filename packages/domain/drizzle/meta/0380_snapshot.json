@@ -1,6 +1,6 @@
 {
-  "id": "fd4cf8e8-09c1-4a1d-9f7e-00bc329af9ac",
-  "prevId": "a64082a6-18a1-476f-8fa3-7aa1e4789673",
+  "id": "13ef18cc-72f2-4ee4-8d02-8bdbdb573b7d",
+  "prevId": "6079a74c-5509-4b61-bc09-72e183108d68",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -7558,6 +7558,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "access": {
+          "name": "access",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'private'"
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -7578,7 +7585,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "pages_workspace_id_workspaces_id_fk": {
@@ -7598,7 +7605,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "pages_access_check": {
+          "name": "pages_access_check",
+          "value": "\"pages\".\"access\" in ('private', 'workspace')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.personal_grants": {
@@ -16412,6 +16424,36 @@
           "primaryKey": false,
           "notNull": false
         },
+        "repository": {
+          "name": "repository",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pull_request": {
+          "name": "pull_request",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "until": {
+          "name": "until",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "seen": {
+          "name": "seen",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "look_at": {
+          "name": "look_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "due_at": {
           "name": "due_at",
           "type": "timestamp with time zone",
@@ -16568,6 +16610,22 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "waits_look_idx": {
+          "name": "waits_look_idx",
+          "columns": [
+            {
+              "expression": "look_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"waits\".\"state\" = 'waiting' and \"waits\".\"kind\" = 'pull_request'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -16617,7 +16675,7 @@
       "checkConstraints": {
         "waits_kind_check": {
           "name": "waits_kind_check",
-          "value": "\"waits\".\"kind\" in ('time', 'linked', 'event', 'row')"
+          "value": "\"waits\".\"kind\" in ('time', 'linked', 'event', 'row', 'pull_request')"
         },
         "waits_match_check": {
           "name": "waits_match_check",
@@ -16630,6 +16688,10 @@
         "waits_operation_check": {
           "name": "waits_operation_check",
           "value": "\"waits\".\"operation\" in ('created', 'updated')"
+        },
+        "waits_until_check": {
+          "name": "waits_until_check",
+          "value": "\"waits\".\"until\" in ('checks', 'review', 'merged')"
         }
       },
       "isRLSEnabled": false
@@ -16648,7 +16710,7 @@
           "name": "owner_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "page_id": {
           "name": "page_id",
@@ -16785,7 +16847,7 @@
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "set null",
           "onUpdate": "no action"
         },
         "widgets_page_id_pages_id_fk": {

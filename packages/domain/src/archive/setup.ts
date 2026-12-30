@@ -29,6 +29,7 @@ import {
   MARKETPLACE_KINDS,
   OAUTH_STATUSES,
   organizationMembers,
+  PAGE_ACCESS,
   PERMISSIONS,
   POLL_ITEM_STATUSES,
   TAKE_STATES,
@@ -797,6 +798,10 @@ const WorkflowRecord = only({
 /** A page of the workspace's: what each approval of it let it run. The latest is the page. */
 const PageRecord = only({
   id: Id("pages"),
+  /** Whose Job built it; null for one built before that was kept, or whose person was deleted. */
+  ownerId: Person,
+  /** `private`: its owner's alone. */
+  access: z.enum(PAGE_ACCESS),
   title: PageTitle,
   createdAt: Time,
   approvals: z

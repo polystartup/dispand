@@ -66,6 +66,7 @@ const READERS: Record<string, (at: Reader) => Promise<string[]>> = {
     return found.sort();
   },
   "pages.owner_id": async (at) => (await call(router.pages.list, undefined, { context: at })).map((p) => p.title).sort(),
+  "pages.access": async (at) => (await call(router.pages.list, undefined, { context: at })).map((p) => p.title).sort(),
   "agents.access": agentsRead,
   "triggers.access": async (at) => {
     const found: string[] = [];

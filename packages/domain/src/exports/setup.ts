@@ -9,6 +9,7 @@ import { type Repair, unopened } from "../archive/repairs.ts";
 import type { Cell } from "../data/fields.ts";
 import * as db from "../db/schema.ts";
 import { withoutCredentials } from "../harnesses/model.ts";
+import { isBuilt } from "../pages/built.ts";
 import { apiKeyAad } from "../harnesses/cloud.ts";
 import { agentsWithTables } from "../platform/rights.ts";
 import { SecretError } from "../secrets.ts";
@@ -82,10 +83,7 @@ export async function numberSetup(at: Source, names: Names) {
       order: [db.workflows.createdAt, db.workflows.id],
     }),
   );
-  const pages = await numbered(
-    "pages",
-    rowsOf(tx, db.pages, { where: and(eq(db.pages.workspaceId, w), isNull(db.pages.ownerId)), order: [db.pages.createdAt, db.pages.id] }),
-  );
+  const pages = await numbered("pages", rowsOf(tx, db.pages, { where: and(eq(db.pages.workspaceId, w), isBuilt), order: [db.pages.createdAt, db.pages.id] }));
   // Numbered, as those held for someone who hasn't accepted yet come after them (`held.ts`).
   const grants = await numbered(
     "grants",
@@ -433,7 +431,7 @@ async function workKinds(g: Ground) {
       };
     }),
     pages: pages.map((p) => ({
-      ...{ id: id("pages", p.id), title: p.title, createdAt: p.createdAt },
+      ...{ id: id("pages", p.id), ownerId: its("people", p.ownerId), access: p.access, title: p.title, createdAt: p.createdAt },
       approvals: approvals
         .filter((v) => v.pageId === p.id)
         .map((v) => ({

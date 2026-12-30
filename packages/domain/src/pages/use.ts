@@ -1,6 +1,7 @@
 import { call, ORPCError } from "@orpc/server";
 import { and, desc, eq } from "drizzle-orm";
 import { z } from "zod";
+import { accessible, type Caller } from "../access/check.ts";
 import type { AuditDetails } from "../audit/model.ts";
 import { type AuditEntry, calledBy, recordAudit, recordAuditAfter } from "../audit/record.ts";
 import { auditResource } from "../audit/resource.ts";
@@ -11,6 +12,7 @@ import { message } from "../messages/index.ts";
 import type { PlatformTool } from "../platform/tools.ts";
 import { readerProcedure, validationKey } from "../rpc/context.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
+import { triggerReader } from "../triggers/access.ts";
 import { permissionOf, powerOf, tableIdsOf } from "./powers.ts";
 import { can } from "../workspace/permissions.ts";
 
@@ -57,7 +59,7 @@ export const use = readerProcedure
       import("./reads.ts"),
       import("./acts.ts"),
     ]);
-    const [latest] = await latestOf(db, input.id, access.workspaceId);
+    const [latest] = await latestOf(db, input.id, access.workspaceId, triggerReader(context));
     // One that names a table the person may not open answers them as if it weren't there.
     if (!latest || (await hiddenTables(db, tableCaller(context), tableIdsOf(latest.powers))).size > 0)
       throw new ORPCError("NOT_FOUND", message("pages.notFound"));
@@ -109,7 +111,7 @@ export const use = readerProcedure
         const hold = async (tx: Tx) => {
           const page = and(eq(pages.id, input.id), eq(pages.workspaceId, access.workspaceId));
           const [held] = await tx.select({ id: pages.id }).from(pages).where(page).for("share");
-          const [now] = held ? await latestOf(tx, input.id, access.workspaceId) : [];
+          const [now] = held ? await latestOf(tx, input.id, access.workspaceId, triggerReader(context)) : [];
           if (!now) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
           if (now.version !== input.version) throw new ORPCError("CONFLICT", message("pages.newVersion"));
         };
@@ -191,13 +193,13 @@ export function changedBy(tool: PlatformTool, input: unknown, made: string | und
   };
 }
 
-/** A page's latest version, which is the page, with what it was approved for. */
-const latestOf = (db: Db | Tx, id: string, workspaceId: string) =>
+/** A page's latest version, which is the page, with what it was approved for: none when `caller` may not open the page. */
+const latestOf = (db: Db | Tx, id: string, workspaceId: string, caller: Caller) =>
   db
     .select({ version: pageVersions.version, powers: pageVersions.powers })
     .from(pageVersions)
     .innerJoin(pages, eq(pages.id, pageVersions.pageId))
-    .where(and(eq(pages.id, id), eq(pages.workspaceId, workspaceId)))
+    .where(and(eq(pages.id, id), eq(pages.workspaceId, workspaceId), accessible("page", { ...caller, db }, "view")))
     .orderBy(desc(pageVersions.version))
     .limit(1);
 

@@ -148,7 +148,7 @@ tool, or deleting one but a shared account they began and never finished connect
 (changing or removing them ends the tool's connection for everyone); a shared account someone else connected, to disconnect or sign in to again;
 another person's private account, through any call of theirs, and which agents that person allowed on it; another person's private trigger or private agent and its Jobs, that it exists included; who an agent is open to, their own included;
 registering, renaming, revoking or updating runners; plugins, marketplaces and native plugin grants;
-the workspace's settings, its Audit (what one Job did is counted from its rows for anyone who may read that Job, `jobs.did` and `jobs_did`: ids, names and counts, another person's private memory left out, and for an agent only its own tables) and its memberships; another person's access tokens, widget pages and
+the workspace's settings, its Audit (what one Job did is counted from its rows for anyone who may read that Job, `jobs.did` and `jobs_did`: ids, names and counts, another person's private memory left out, and for an agent only its own tables) and its memberships; another person's access tokens, Private widget pages and
 Inbox; any stored secret's value; other workspaces.
 A Job held at a budget tells whoever may read the Job whom the budget's Inbox item went to and
 whether they chose to wait (`spending.job`): so a member knows whom to ask. That is the item's
@@ -183,7 +183,7 @@ all of its members. [workspaces.md](workspaces.md), [agents.md](agents.md),
   manager. Never another person's private conversation, which it can't read, nor their workflow run, which it reads;
   a Job of a conversation they shared, it can.
 
-**Out of reach:** another person's conversations, private memory, widget pages and Inbox through the app (but see the harness
+**Out of reach:** another person's conversations, private memory, Private widget pages and Inbox through the app (but see the harness
 above); a stored secret's value; the organization's files limit and data retention.
 
 **What Dispand does:** a manager is trusted with the workspace. A tool pointed at another origin

@@ -144,7 +144,7 @@ Any other fits a line. They are split rather than moved to files, as what a page
 | `changes` | `ch1` | A change of a row that triggers still have to see |
 | `takes` | `tk1` | A Take next trigger's last decision on a row of its table, at the row's version then: a row its Job did is not taken again, wherever the workspace goes on, until it changes. A decline names the Job it came from (`declinedJobId`); one not in the copy is a gone id, so the decline is shown to nobody |
 | `workflows` | `w1` | Its current version, and its schedule's times |
-| `pages` | `pg1` | A shared page: each approval's code and powers. The latest is the page. An import keeps each approval for exactly that code and those powers, so a move feels like nothing happened, and never widens it: a power this install doesn't know, or a value its rules refuse (`Powers`), refuses the file |
+| `pages` | `pg1` | A page an agent built: whose Job built it (`ownerId`), who opens it (`access`: `workspace`, or `private` to its owner), and each approval's code and powers. The latest is the page. An import keeps each approval for exactly that code and those powers, so a move feels like nothing happened, and never widens it: a power this install doesn't know, or a value its rules refuse (`Powers`), refuses the file |
 | `grants` | `gr1` | Who may view, edit or manage a Custom item: the item by its kind and id (`item`), and one person, one team or everyone who can open the workspace (`subject`), with the level. An item not in the copy is a gone id, so the grant names nothing once loaded; one given to someone who hasn't accepted yet waits for them |
 | `memories` | `me1` | An entry of the workspace's memory, a table's or an agent's |
 | `settings` | `st1` | The workspace's, at most one record |
@@ -226,7 +226,7 @@ transcripts and setup steps, that is the only order there is.
 | `toolEffects` | `te1` | Each call of a Job that may change something, its tool, action and person (one made with a person's private account stays theirs alone: with them away or gone, it is told to nobody, and the Question asked about it is held for them, nobody's until they accept), its Tool step and the Question asked about it, what came of it and who settled it (its agent, nobody, or a person): one still under way when it was written is `uncertain`, as no answer comes to it there, and one `uncertain` is loaded as declined by nobody, so nothing makes it again by itself and its agent can lift that once it has checked. Never its input, nor the key that matched a call again: on another install it matches none |
 | `deletedWorkflows`, `versions` | `dw1`, `v1` | A deleted workflow; a version its runs started on, but the current one of a workflow that isn't deleted |
 | `privateMemories`, `revisions` | `pm1`, `rv1` | A person's own memory with an agent; every memory's earlier versions, shared or private |
-| `ownPages`, `widgets`, `pins` | `op1`, `wi1`, `pi1` | A person's own page, its widgets, and the pages in their sidebar |
+| `ownPages`, `widgets`, `pins` | `op1`, `wi1`, `pi1` | A page of widgets, with who opens it (`access`: `private` to its owner, or `workspace`), its widgets, and the pages in their sidebar. A `workspace` one whose owner was deleted has none (`ownerId: null`); a `private` one always has one |
 
 ```json
 {"id":"j1","ownerId":"p2","source":"agent",…,"conversationId":"j1","sharedAt":null,"shareVersion":0,…}
@@ -247,7 +247,7 @@ transcripts and setup steps, that is the only order there is.
   | `files` | As the Job of its `jobId`'s, until a table takes it |
   | `privateMemories` | `personId`'s alone; their `revisions` too. `memories` are everyone's |
   | `cases` | Everyone's. One of a Job in a conversation is refused |
-  | `ownPages`, their `widgets`; `pins` | `ownerId`'s; `personId`'s. `pages` are everyone's |
+  | `ownPages`, their `widgets`; `pins` | `ownerId`'s, whatever their `access`, and everyone's with no owner; `personId`'s. `pages` are everyone's, one `private` its owner's once they accept |
   | `audit` | As the product's Audit page shows them, by `ownerId`, `action`, `details` and the Jobs a row names |
 
   A person is an id of `people`, refused when it isn't there. `null` is someone since purged: a conversation of theirs that wasn't
@@ -405,6 +405,7 @@ Format 2: a GitHub tool's file writes (`create_or_update_file`, `push_files`, `d
 Format 3: a plugin's native pin names the manifest files its review read (`native.manifests`, `PLUGIN_MANIFESTS` when
 written; a format-2 pin names format 2's list). On loading, a pin whose native files hold a listed manifest it doesn't
 name is approved again by a manager.
+Format 4: a page has `ownerId` and `access`. A format-3 `pages` record comes with no owner and `workspace`, and an `ownPages` one `private`, as they were.
 
 It trusts nothing in the archive. In order, each only once the one before found nothing:
 

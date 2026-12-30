@@ -1,3 +1,4 @@
+import { accessible } from "../access/check.ts";
 import { everyone } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
 import { JOB_SERVER_NAME, storable } from "@dispand/runner-protocol";
@@ -48,6 +49,7 @@ import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { recordCreated } from "../plugins/created.ts";
+import { isBuilt } from "../pages/built.ts";
 import { declared, destroys, pagePermissions, type PageShown, type Powers, tableIdsOf as pageTables, withoutAddresses } from "../pages/powers.ts";
 import { english, isMessageKey, message, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
 import { keptTeamName } from "../workspace/teams.ts";
@@ -2322,7 +2324,8 @@ export async function itemsView(
       db
         .select({ id: pages.id, name: pages.title })
         .from(pages)
-        .where(and(inArray(pages.id, w), eq(pages.workspaceId, workspaceId), isNull(pages.ownerId))),
+        // One they may not open goes unnamed, as a trigger's.
+        .where(and(inArray(pages.id, w), eq(pages.workspaceId, workspaceId), isBuilt, triggersOf ? accessible("page", triggersOf, "view") : everyone("page"))),
     (r) => ({ name: r.name }),
   );
   // A person by name only while they are a member, and only to a person: who an escalation may reach.

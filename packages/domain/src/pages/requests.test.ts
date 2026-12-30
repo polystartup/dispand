@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, questions, rows as rowsTable, teamMembers, workspaceMembers } from "../db/schema.ts";
+import { audit, pages as pagesTable, questions, rows as rowsTable, teamMembers, workspaceMembers } from "../db/schema.ts";
 import { PushSender, type Send } from "../push/sender.ts";
 import { inbox } from "../questions/answer.ts";
 import { router } from "../rpc/router.ts";
@@ -61,6 +61,10 @@ test("a page asks a person it names; on their yes the change is made as them, an
   expect(await s.use("approvals_mine", {}, s.pat, false)).toMatchObject([{ id: asked.id, state: "approved", answeredAt: expect.any(Date) }]);
   // One answer settles it.
   await expect(s.answer(s.ben, item!.id, "deny")).rejects.toMatchObject({ code: "CONFLICT" });
+  // Made Private since, its owner's alone, the page goes unnamed in Ben's history.
+  await s.owner.db.update(pagesTable).set({ ownerId: s.owner.ownerId, access: "private" }).where(eq(pagesTable.id, s.id));
+  expect(await s.inbox(s.ben, "all")).toMatchObject([{ id: item!.id, pageTitle: "Private page" }]);
+  await s.owner.db.update(pagesTable).set({ ownerId: null, access: "workspace" }).where(eq(pagesTable.id, s.id));
   // Its rows: Pat's ask, then Ben's change, naming the request's Approval.
   const rows = await s.owner.db
     .select({ actor: audit.actor, action: audit.action, details: audit.details })

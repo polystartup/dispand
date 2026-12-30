@@ -120,7 +120,7 @@ export class Ground {
       this.#addressee[at] = numberOf(n.addresseeId);
     },
     privateMemories: (m, at) => (this.#ofMemory[at] = numberOf(m.personId)),
-    ownPages: (p, at) => (this.#ofPage[at] = numberOf(p.ownerId)),
+    ownPages: (p, at) => (this.#ofPage[at] = p.ownerId === null ? 0 : numberOf(p.ownerId)),
   };
 
   /** Every record once, in the order of `KINDS`. */

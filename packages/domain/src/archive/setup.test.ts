@@ -65,6 +65,7 @@ import {
   setup,
   type Setup,
   T,
+  withHistory,
   written,
 } from "./test-fixture.ts";
 import { all, decode, each, editManifest, encode, forge, forgeRecord, manifestOf, onLine, problems } from "./test-support.ts";
@@ -97,6 +98,15 @@ test("a GitHub tool of a format-1 archive comes with its file writes and its ser
   expect(back.filter((t) => t.id !== "tl1")).toEqual(tools.filter((t) => t.id !== "tl1"));
   // Of this format, the tool's switches load as they were saved: file writes a manager turned back on stay on.
   expect((await readBack(await written({ tools }))).tools.find((t) => t.id === "tl1")!.disabled).toEqual(["send"]);
+});
+
+test("a page of a format-3 archive has who opens it as it was: a built one the workspace's with no owner, a person's own theirs alone", async () => {
+  const older = await withHistory();
+  editManifest(older, (m) => Object.assign(m, { format: 3 }));
+  forgeRecord(older, "pages", "pg1", (p) => (delete p.ownerId, delete p.access));
+  forgeRecord(older, "ownPages", "op1", (p) => delete p.access);
+  expect((await readBack(older)).pages[0]).toMatchObject({ id: "pg1", ownerId: null, access: "workspace" });
+  expect((await readHistory(older)).ownPages).toEqual([{ id: "op1", ownerId: "p2", access: "private", title: "Mine", createdAt: T(3) }]);
 });
 
 test("a tool keeps every action switched off or allowed to poll, past as many as a server may list", async () => {

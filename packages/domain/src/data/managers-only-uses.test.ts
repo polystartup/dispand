@@ -70,7 +70,7 @@ async function setup() {
     steps: [{ id: "ask", key: "ask", type: "agent", name: "Ask", agentId, prompt: "Go" } as never],
     edges: [{ from: "start", to: "ask" }],
   });
-  await owner.db.insert(pages).values({ id: "page_pay", workspaceId: owner.workspaceId, title: "Payroll" });
+  await owner.db.insert(pages).values({ id: "page_pay", workspaceId: owner.workspaceId, title: "Payroll", access: "workspace" });
   await owner.db.insert(pageVersions).values([
     { pageId: "page_pay", version: 1, code: "<p>old</p>", powers: { read: [clients.id] }, agentId: clerk.id, approvedBy: owner.ownerId },
     { pageId: "page_pay", version: 2, code: "<p>Boss earns 9</p>", powers: { read: [salaries.id] }, agentId: clerk.id, approvedBy: owner.ownerId },
@@ -209,7 +209,7 @@ test("managers only › a built page that names it opens for managers alone, and
 test('managers only › a page on "all" tables reaches none of them, even for a manager', async () => {
   const s = await setup();
   await s.mark(true);
-  await s.owner.db.insert(pages).values({ id: "page_all", workspaceId: s.owner.workspaceId, title: "All" });
+  await s.owner.db.insert(pages).values({ id: "page_all", workspaceId: s.owner.workspaceId, title: "All", access: "workspace" });
   await s.owner.db
     .insert(pageVersions)
     .values({ pageId: "page_all", version: 1, code: "", powers: { read: "all" }, agentId: s.clerk.id, approvedBy: s.owner.ownerId });
