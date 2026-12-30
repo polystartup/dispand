@@ -182,7 +182,7 @@ test("a reader opens the built pages, told nothing of the agent; a page reads fo
   const { owner, rae, agent, table, nameField, row, page } = await setup();
   const own = await call(router.pages.create, { title: "Widgets" }, { context: owner });
   const listed = await call(router.pages.list, undefined, { context: rae });
-  expect(listed).toEqual([{ id: page.id, title: "Books page", built: true, builtBy: null, builtById: null, pinnedAt: null }]);
+  expect(listed).toEqual([{ id: page.id, title: "Books page", access: "workspace", built: true, builtBy: null, builtById: null, pinnedAt: null }]);
   const opened = await call(router.pages.get, { id: page.id }, { context: rae });
   expect(opened).toMatchObject({ title: "Books page", built: { version: 1, code: "<p>Books</p>" }, widgets: [] });
   expect(JSON.stringify([listed, opened])).not.toContain(agent.id);

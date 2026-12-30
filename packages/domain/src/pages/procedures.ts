@@ -125,12 +125,13 @@ const builder = (column: typeof agents.name | typeof agents.id, reader: TriggerR
 >`(select ${column} from ${pageVersions} left join ${agents} on ${agents.id} = ${pageVersions.agentId} and ${openAgent(reader)}
   where ${pageVersions.pageId} = ${pagesTable.id} order by ${pageVersions.version} desc limit 1)`;
 
-/** The pages a person sees, in the order they were made, each with whether an agent built it (which one, not told to a reader) and when they pinned it to their sidebar (null: not pinned). */
+/** The pages a person sees, in the order they were made, each with who has access to it (`access`), whether an agent built it (which one, not told to a reader) and when they pinned it to their sidebar (null: not pinned). */
 const list = readerProcedure.handler(({ context }) =>
   context.db
     .select({
       id: pagesTable.id,
       title: pagesTable.title,
+      access: pagesTable.access,
       built: isBuilt,
       builtBy: context.access.role === "reader" ? sql<null>`null` : builder(agents.name, triggerReader(context)),
       builtById: context.access.role === "reader" ? sql<null>`null` : builder(agents.id, triggerReader(context)),

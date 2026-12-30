@@ -191,6 +191,17 @@ test("a refused save says why and that nothing was saved; changing this page's a
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Save access" })));
 });
 
+test("a refused save offers no list that fits when the item can't be Custom, and Cancel takes the focus", async () => {
+  const api = fakeApi({ ...base, access: "private", grants: [], settings: ["private", "workspace"] });
+  api.set.mockResolvedValueOnce({ refused: refusal });
+  open(api);
+  await userEvent.click(await screen.findByRole("radio", { name: /Workspace/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Save access" }));
+  const alert = await screen.findByRole("alertdialog", { name: "Some people who can view this page can’t open Payroll" });
+  expect(within(alert).queryByRole("button", { name: "Change who can view this page" })).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(within(alert).getByRole("button", { name: "Cancel" })));
+});
+
 test("without the right on the other item, the refusal says whom to ask instead of offering it", async () => {
   const api = fakeApi();
   api.set.mockResolvedValueOnce({ refused: { ...refusal, items: [{ ...refusal.items[0]!, manage: false, manager: "Ana Diaz" }] } });

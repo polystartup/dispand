@@ -282,6 +282,7 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
         <Refused
           kind={item.kind}
           refusal={refusal}
+          settings={state.settings}
           onChange={() => {
             setDraft((d) => ({ ...d, ...refusal.fit }));
             setRefusal(null);
@@ -654,6 +655,8 @@ function Consequences({ state, draft, preview }: { state: AccessState; draft: Dr
 type RefusedProps = {
   kind: AccessKind;
   refusal: AccessRefusal;
+  /** What this item takes: the list that fits is offered only when its setting is one. */
+  settings: Access[];
   onChange: () => void;
   /** Absent in the other item's dialog: one save carries two items at most. */
   onGive: ((other: AccessRefusal["items"][number]) => void) | undefined;
@@ -662,7 +665,8 @@ type RefusedProps = {
 };
 
 /** The refused save, as an alert over the dialog: why, that nothing was saved, and the ways out. */
-function Refused({ kind, refusal, onChange, onGive, onCancel, returnFocus }: RefusedProps) {
+function Refused({ kind, refusal, settings, onChange, onGive, onCancel, returnFocus }: RefusedProps) {
+  const fits = settings.includes(refusal.fit.access);
   const { t, i18n } = useTranslation("access");
   const verb = t(`verb.${viewWord(kind)}`);
   const one = refusal.items.length === 1 && refusal.restricted === 0 ? refusal.items[0]! : null;
@@ -698,7 +702,7 @@ function Refused({ kind, refusal, onChange, onGive, onCancel, returnFocus }: Ref
             </p>
           ))}
         <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button variant="ghost" onClick={onCancel}>
+          <Button ref={fits ? undefined : primary} variant="ghost" onClick={onCancel}>
             {t("cancel")}
           </Button>
           {one?.manage && onGive && (
@@ -706,9 +710,11 @@ function Refused({ kind, refusal, onChange, onGive, onCancel, returnFocus }: Ref
               {t("refused.give", { item: one.name })}
             </Button>
           )}
-          <Button ref={primary} onClick={onChange}>
-            {t("refused.change", { verb, this: t(`this.${kind}`) })}
-          </Button>
+          {fits && (
+            <Button ref={primary} onClick={onChange}>
+              {t("refused.change", { verb, this: t(`this.${kind}`) })}
+            </Button>
+          )}
         </div>
       </DialogContent>
     </Dialog>

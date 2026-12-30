@@ -55,7 +55,10 @@ function Pages() {
                   <Link to="/p/$pageId" params={{ pageId: page.id }} className="min-w-0 flex-1 px-5 py-3 transition hover:bg-hover">
                     <span className="block truncate text-[15px] font-medium">{title}</span>
                     <span className="block text-[13px] text-muted">
-                      {page.built ? (page.builtBy ? t("pages.builtBy", { agent: page.builtBy }) : t("pages.builtByGone")) : t("pages.onlyYou")}
+                      {t(page.built ? (page.builtBy ? "pages.builtBy" : "pages.builtByGone") : "pages.widgets", {
+                        agent: page.builtBy,
+                        access: t(`pages.access.${page.access}`),
+                      })}
                     </span>
                   </Link>
                 )}

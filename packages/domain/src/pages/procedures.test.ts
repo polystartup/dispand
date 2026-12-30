@@ -116,7 +116,10 @@ test("pages: create, list, rename, delete with its widgets", async () => {
   const projects = await call(router.pages.create, { title: "  Projects " }, { context });
   expect(projects).toEqual({ id: expect.stringMatching(/^page_/), title: "Projects" });
   const later = await call(router.pages.create, { title: "Projects" }, { context });
-  expect((await call(router.pages.list, undefined, { context })).map((p) => p.id)).toEqual([projects.id, later.id]);
+  expect((await call(router.pages.list, undefined, { context })).map((p) => [p.id, p.access])).toEqual([
+    [projects.id, "private"],
+    [later.id, "private"],
+  ]);
 
   await call(router.pages.rename, { id: projects.id, title: "Portfolio" }, { context });
   const wf = await call(router.workflows.create, { name: "Write a post" }, { context });

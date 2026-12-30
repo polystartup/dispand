@@ -7,8 +7,10 @@ sidebar:
 
 A page is a small tool your team opens from the sidebar: a refund tracker, a checklist, a form that fills a table. There are two kinds:
 
-- **Built pages** are made by an agent as one HTML document. A person approves it, then everyone in the workspace can open it. The list of pages labels them "Built by" and the agent's name, then "Everyone in this workspace".
-- **Widget pages** are your own pages, made of widgets you add yourself. They are labelled "Widgets · Only you".
+- **Built pages** are made by an agent as one HTML document. A person approves it, then everyone in the workspace can open it: it starts as **Workspace**. The list of pages labels them "Built by" and the agent's name, then who has access ("Built by Support agent · Workspace").
+- **Widget pages** are made of widgets you add yourself. They start as **Private**, labelled "Widgets · Private".
+
+Each page's owner can change who has access to it from the page's header: see [Who has access](../workspace/who-has-access.md).
 
 Open the account menu, then **Pages**. Pinned pages also show in the sidebar.
 
@@ -116,7 +118,7 @@ Page menu, **Versions**. Each version was approved by a person, and the list say
 
 A widget page is yours alone. Click **New widget page**, type its title and click **Create**: the page opens, pinned to your sidebar. Then click **Add widget**:
 
-- **Workflow form**: a form that starts a workflow. It shows the last run ("Last run: done", "Last run: failed"). Under a button, a line says "Everyone in this workspace can read the run it starts.": the page is yours alone, but every member can read a run started by a button, as with any run outside a chat (see [Jobs](../automate/jobs.md)). A trigger's button says the same.
+- **Workflow form**: a form that starts a workflow. It shows the last run ("Last run: done", "Last run: failed"). Under a button, a line says "Everyone in this workspace can read the run it starts.": even on a Private page, every member can read a run started by a button, as with any run outside a chat (see [Jobs](../automate/jobs.md)). A trigger's button says the same.
 - **Grid**: the rows of a table as cards. Choose its fields (the first is the card's title) and an optional **Cover** (a **Files** field). It shows the first 100 rows.
 - **Table**: the rows of a table as a table, with the fields you choose as columns and an optional **Sort by**. It shows 50 rows at a time, with **Load more**.
 - **Number**: one figure worked out from the rows of a table. See [Number widgets](#number-widgets).
