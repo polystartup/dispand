@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
+import { isCheckFile, scriptsChanged } from "./check-files.ts";
 import { logError } from "../log.ts";
 import { sizeOf } from "../plugins/git.ts";
 
@@ -73,7 +74,7 @@ export async function inBodyRoom<T>(workspaceId: string, bytes: number, work: ()
 }
 
 /** `in-history`: changed in a new commit, not in the result, so its content lands in the branch's history only. */
-export type PushFlag = "ci-config" | "submodule" | "large-file" | "symlink" | "lfs-pointer" | "in-history";
+export type PushFlag = "ci-config" | "submodule" | "large-file" | "symlink" | "lfs-pointer" | "in-history" | "check";
 export type PushSummary = {
   commits: { sha: string; subject: string; author: string }[];
   /** All the new commits, past what `commits` lists. */
@@ -111,6 +112,8 @@ export type StageInput = {
   replacing?: { onto: string; ontoTip: string | null; oldBase: string; oldCommits: number };
   /** Why the branch may not be replaced, when a push isn't a fast-forward of it and that isn't only because it must be one. */
   notReplaced?: string;
+  /** The paths the Job's check command names (`commandPaths`): flagged with the tests and what runs them (`check`). */
+  checkPaths?: string[];
   /** Tests only: a host on plain http, or a local path. */
   insecure?: boolean;
 };
@@ -215,7 +218,7 @@ export async function stagePush(input: StageInput): Promise<Staged | { refused: 
         base = from;
         break;
       }
-    const summary = await summarize(git, repo, { newSha: input.newSha, not, base, commitCount });
+    const summary = await summarize(git, repo, { newSha: input.newSha, not, base, commitCount, named: input.checkPaths ?? [] });
     if (replaced)
       summary.replaces = {
         sha: input.tip!,
@@ -294,7 +297,7 @@ const isAncestor = (git: Git, repo: string, ancestor: string, of: string) =>
 async function summarize(
   git: Git,
   repo: string,
-  { newSha, not, base, commitCount }: { newSha: string; not: string[]; base: string | null; commitCount: number },
+  { newSha, not, base, commitCount, named }: { newSha: string; not: string[]; base: string | null; commitCount: number; named: string[] },
 ): Promise<PushSummary> {
   const log = (await git(["log", "-z", `--max-count=${PUSH_LIMITS.summaryCommits}`, "--format=%H%x00%an%x00%s", newSha, ...not], repo)).toString("utf8");
   const fields = log.split("\0");
@@ -397,6 +400,8 @@ async function summarize(
   const flag = (f: PushFlag, path: string) => flagged.set(`${f}\0${path}`, { flag: f, path });
   for (const e of read) {
     if (isCiConfig(e.path)) flag("ci-config", e.path);
+    // By name only: a hint that the tests or what runs them changed, never a proof they didn't.
+    if (isCheckFile(e.path, named)) flag("check", e.path);
     if (e.history && e.status !== "D" && !held.has(`${e.path}\0${e.newBlob}`)) flag("in-history", e.path);
     if (e.status === "D") continue;
     if (e.newMode === "160000" || e.path === ".gitmodules") flag("submodule", e.path);
@@ -405,6 +410,22 @@ async function summarize(
     if (size > PUSH_LIMITS.fileBytes) throw new Refusal(`${e.path} is larger than 100 MiB, more than the host takes: keep large files out of the branch.`);
     if (size > PUSH_LIMITS.largeFile) flag("large-file", e.path);
     else if (pointers.has(e.newBlob)) flag("lfs-pointer", e.path);
+  }
+  // A package.json decides what a check runs only through its scripts: flagged when they differ from the base's
+  // (one the base lacks has none; one git can't read counts as changed).
+  for (const e of result.filter((e) => e.path === "package.json" || e.path.endsWith("/package.json"))) {
+    const text = async (rev: string | null) =>
+      rev
+        ? await git(["cat-file", "-e", `${rev}:${e.path}`], repo).then(
+            () =>
+              git(["cat-file", "blob", `${rev}:${e.path}`], repo).then(
+                (b) => b.toString("utf8"),
+                () => "",
+              ),
+            () => null,
+          )
+        : null;
+    if (scriptsChanged(await text(base), e.status === "D" ? null : await text(newSha))) flag("check", e.path);
   }
   // Every flag is on the card, or the push is refused: none is cut.
   if (flagged.size > PUSH_LIMITS.summaryFiles)

@@ -1536,6 +1536,7 @@
     "replacesDiffer_one": "The changes differ from {{old}} in {{count}} file: read it again. The commits and files below count from {{onto}}.",
     "replacesDiffer_other": "The changes differ from {{old}} in {{count}} files: read them again. The commits and files below count from {{onto}}.",
     "from": "It grows from {{from}}, not the default branch: it also carries what {{from}} changed, which isn't listed below except its CI configuration.",
+    "checkChanged": "This commit changes the tests or the check itself: read those files before you approve.",
     "flagsTitle": "Look at these twice",
     "flag": {
       "ci-config": "CI configuration, which runs on the host",
@@ -1543,7 +1544,8 @@
       "symlink": "Symbolic link",
       "large-file": "File over 10 MiB",
       "lfs-pointer": "Git LFS pointer: its content isn't in this push",
-      "in-history": "Changed in a commit, not in the result: its content stays in the branch's history"
+      "in-history": "Changed in a commit, not in the result: its content stays in the branch's history",
+      "check": "Test, or what runs the check"
     },
     "commits_one": "{{count}} commit",
     "commits_other": "{{count}} commits",

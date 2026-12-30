@@ -7,6 +7,7 @@ import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
 import type { PlatformApp } from "../platform/call.ts";
 import type { JobIdentity } from "../platform/rights.ts";
+import { commandPaths } from "./check-files.ts";
 import { grantOf, refuse, type Result } from "./gateway.ts";
 import { hostTips, readAtMost, replacedRange } from "./host.ts";
 import { GITHUB } from "./publish.ts";
@@ -141,6 +142,7 @@ async function stage(
       advertised: [...tips.refs].filter(([ref]) => ref.startsWith("refs/heads/")).map(([ref, sha]) => ({ branch: ref.slice("refs/heads/".length), sha })),
       newSha: command.newSha,
       pack: read.pack,
+      checkPaths: await checkPathsOf(app.db, job.runId),
       ...(replacing ? { replacing } : {}),
       ...(notReplaced ? { notReplaced } : {}),
       insecure,
@@ -229,4 +231,10 @@ async function stage(
     logError("git push not staged", err, { ref: job.runId, step: step === "staging" ? stagingStep(err) : step });
     return answer(command.ref, "Dispand couldn't stage the push: try again later");
   }
+}
+
+/** The paths the Job's own check command names, if it has one (`commandPaths`). */
+async function checkPathsOf(db: PlatformApp["db"], runId: string): Promise<string[]> {
+  const [run] = await db.select({ trigger: runs.trigger }).from(runs).where(eq(runs.id, runId));
+  return commandPaths(run && "doneWhen" in run.trigger ? run.trigger.doneWhen?.passes?.command : undefined);
 }

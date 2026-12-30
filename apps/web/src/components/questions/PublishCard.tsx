@@ -13,7 +13,7 @@ type LayerView = {
     commitCount: number;
     files: { path: string; from?: string; added: number | null; removed: number | null; status: "A" | "M" | "D" | "R" | "T" }[];
     fileCount: number;
-    flags: { flag: "ci-config" | "submodule" | "large-file" | "symlink" | "lfs-pointer" | "in-history"; path: string }[];
+    flags: { flag: "ci-config" | "submodule" | "large-file" | "symlink" | "lfs-pointer" | "in-history" | "check"; path: string }[];
     from?: string;
     replaces?: { sha: string; commits: number; onto: string; differs: string[] };
   };
@@ -90,6 +90,8 @@ function Layer({ card, label, below = false }: { card: LayerView; label: string;
       <p className={card.checkedAt ? "text-success" : "text-muted"}>
         {card.checkedAt ? t("publish.checked", { when: format.dateTimeSeconds(card.checkedAt) }) : t("publish.notChecked")}
       </p>
+      {/* By file names only: no line never means the tests are untouched, so nothing is said then. */}
+      {summary.flags.some((f) => f.flag === "check") && <p className="font-medium text-danger">{t("publish.checkChanged")}</p>}
       {below && <p className="text-muted">{t("publish.includesBelow")}</p>}
       {summary.replaces && (
         <div role="note" className="rounded-lg bg-hover px-3 py-2 text-[13px]">

@@ -77,10 +77,11 @@ const LISTED: [string, string][] = [
   ],
   [
     "packages/domain/src/git/card.ts",
-    "reads the run and step of an Approval its caller already read, to choose that call's sign-in, and answers only GitHub's pull request",
+    "reads the run and step of an Approval its caller already read, to choose that call's sign-in, and answers only GitHub's pull request and when the Job's check passed on the pushed commit",
   ],
   ["packages/domain/src/git/credential.ts", OWN_JOB],
   ["packages/domain/src/git/narrow.ts", "reads by the session or Job its caller starts or narrows, and answers only registry names"],
+  ["packages/domain/src/git/push.ts", "reads the trigger of the one Job whose push it stages, and keeps only the paths its check's command names"],
   ["packages/domain/src/harnesses/procedures.ts", COUNTS],
   [
     "packages/domain/src/imports/join.ts",

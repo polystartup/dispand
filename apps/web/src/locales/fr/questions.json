@@ -1536,6 +1536,7 @@
     "replacesDiffer_one": "Les changements diffèrent de {{old}} dans {{count}} fichier : relisez-le. Les commits et fichiers ci-dessous comptent à partir de {{onto}}.",
     "replacesDiffer_other": "Les changements diffèrent de {{old}} dans {{count}} fichiers : relisez-les. Les commits et fichiers ci-dessous comptent à partir de {{onto}}.",
     "from": "Elle part de {{from}}, pas de la branche par défaut : elle porte aussi ce que {{from}} a changé, qui n’est pas listé ci-dessous, sauf sa configuration CI.",
+    "checkChanged": "Ce commit modifie les tests ou la vérification elle-même : lisez ces fichiers avant d’approuver.",
     "flagsTitle": "À regarder de près",
     "flag": {
       "ci-config": "Configuration de CI, exécutée chez l’hébergeur",
@@ -1543,7 +1544,8 @@
       "symlink": "Lien symbolique",
       "large-file": "Fichier de plus de 10 Mio",
       "lfs-pointer": "Pointeur Git LFS : son contenu n’est pas dans ce push",
-      "in-history": "Modifié dans un commit, pas dans le résultat : son contenu reste dans l’historique de la branche"
+      "in-history": "Modifié dans un commit, pas dans le résultat : son contenu reste dans l’historique de la branche",
+      "check": "Test, ou ce qui lance la vérification"
     },
     "commits_one": "{{count}} commit",
     "commits_other": "{{count}} commits",
