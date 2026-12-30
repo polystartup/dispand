@@ -3,9 +3,9 @@ import { openingOf } from "../agents/access.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { triggers } from "../db/schema.ts";
 import { serverName } from "../tools/store.ts";
-import { type Drops, dropsOf } from "../triggers/drops.ts";
+import { type Drops, dropsOf, pollResetDrops } from "../triggers/drops.ts";
 import { takesItems } from "../triggers/model.ts";
-import { openedTo, signInsOn } from "../triggers/private-use.ts";
+import { openedTo, privatePolled, signInsOn } from "../triggers/private-use.ts";
 import type { Item, Setting } from "./items.ts";
 
 // What "Who has access" says of an item's own kind as a setting is chosen, read with the rest of its check (`checksOf`), and
@@ -22,6 +22,10 @@ export type Notes = {
   drops?: Drops | null;
   /** Opening a private poll or webhook: all it collected goes (`leavePrivatePeriod`). */
   opensItems?: boolean;
+  /** A poll of its owner's account whose sign-in stopped working: the change ends that use, so it starts from the present, what waits refused (`drops`). */
+  resetsPoll?: boolean;
+  /** Taken over from someone else: a poll of their private account, or a private trigger, drops what waits, counted in `drops`. */
+  takenDrops?: boolean;
 };
 
 /** The notes of changing the item `from` its setting now `to` another, read by `actorId`. */
@@ -29,7 +33,7 @@ export async function notesOf(
   db: Db | Tx,
   reader: { workspaceId: string; actorId: string },
   item: Item,
-  { from, to: access }: { from: Setting; to: Setting },
+  { from, to: access, takeOver = false }: { from: Setting; to: Setting; takeOver?: boolean },
 ): Promise<Notes> {
   const { workspaceId, actorId } = reader;
   const opens = from === "private" && access === "workspace";
@@ -40,10 +44,15 @@ export async function notesOf(
   const mine = row.ownerId === actorId ? await signInsOn(db, row.agentId, row.config, actorId) : null;
   const dropped: string[] = [];
   if (mine && from !== access) for (const s of mine) if (s.status === "reauthorize" && (await openedTo(db, row, s.tool))) dropped.push(serverName(s));
+  const reset = !opens && from !== access ? await pollResetDrops(db, row, actorId) : null;
+  // Another's trigger taken over: a poll of their private account starts from the present, a private one's period ends (`updateIn`).
+  const taken = takeOver && row.ownerId !== actorId && (row.access === "private" || (await privatePolled(db, row.config)) !== null);
+  if (taken) return { accounts: null, dropped: [], drops: await dropsOf(db, row, actorId), opensItems: opens && takesItems(row.kind), takenDrops: true };
   return {
     accounts: mine && mine.filter((s) => s.status === "connected").map((s) => ({ tool: s.tool, signIn: s.signIn, name: serverName(s) })),
     dropped,
-    drops: opens ? await dropsOf(db, row, actorId) : null,
+    drops: opens ? await dropsOf(db, row, actorId) : reset?.waiting ? reset : null,
     opensItems: opens && takesItems(row.kind),
+    ...(reset ? { resetsPoll: true } : {}),
   };
 }

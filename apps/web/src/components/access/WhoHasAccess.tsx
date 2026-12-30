@@ -218,8 +218,11 @@ function Heading({ kind, state }: { kind: AccessKind; state: AccessState }) {
  * when there is one, for every item the save writes. Complete only once read for this very draft and not being read again; the
  * save sends exactly the versions it gave, and a save the server finds otherwise is `changed`.
  */
-function useChecked(api: AccessApi, state: AccessState, draft: AccessDraft, first: AccessDraft | undefined, enabled: boolean) {
-  const asked = first ? { ...first, with: draft } : draft;
+type Taking = AccessDraft & { takeOver: boolean };
+function useChecked(api: AccessApi, state: AccessState, draft: Taking, first: Taking | undefined, enabled: boolean) {
+  // Taken over too, as the save sends it: what that drops is in the check.
+  const { takeOver, ...main } = first ?? draft;
+  const asked = { ...main, ...(first ? { with: changeOf(draft, draft) } : {}), ...(takeOver ? { takeOver: true } : {}) };
   const check = useQuery({
     queryKey: ["access", "check", state.version, asked],
     queryFn: () => api.preview(asked),
@@ -267,7 +270,8 @@ function Editor({ item, api, extra, extraOf, state, onClose, onSaved, saving, se
   const dirty = draft.access !== initial.access || draft.takeOver || (draft.access === "custom" && !sameList(draft.grants, initial.grants));
   const change = changeOf(item, draft);
   const first = companion?.first;
-  const { check, items, mine } = useChecked(api, state, change, first && changeOf(first, first), dirty || !!companion);
+  const taking = (of: Item, d: Draft) => ({ ...changeOf(of, d), takeOver: d.takeOver });
+  const { check, items, mine } = useChecked(api, state, taking(item, draft), first && taking(first, first), dirty || !!companion);
   // Refused as it is chosen, it is said in the dialog and Save waits; a refused save is said over it.
   const refusedNow = mine?.refused;
   const shown = refusal ?? refusedNow;
