@@ -433,7 +433,7 @@ test(
 
 test("private agent › who manages the workspace is told that it is there, whose, and what it costs, and may delete it; a member neither", async () => {
   const s = await setup();
-  expect(await call(router.agents.closed, undefined, { context: s.mia })).toEqual([{ id: s.id, owner: { name: "pat" } }]);
+  expect(await call(router.agents.closed, undefined, { context: s.mia })).toEqual([{ id: s.id, owner: { name: "pat" }, createdAt: expect.any(Date) }]);
   expect(await call(router.agents.closed, undefined, { context: s.pat }).catch((e: { code: string }) => e.code)).toBe("FORBIDDEN");
   // Its triggers are part of it: no list tells of them apart.
   expect(await call(router.triggers.closed, undefined, { context: s.mia })).toEqual([]);

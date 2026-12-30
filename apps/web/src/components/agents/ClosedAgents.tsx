@@ -26,6 +26,8 @@ export function ClosedAgents() {
     below.current?.focus();
   };
   const personOf = (r: (typeof rows)[number]) => r.owner?.name ?? t("access.someone");
+  // Who it is and when it was made: one person's several private agents told apart.
+  const named = (r: (typeof rows)[number]) => ({ person: personOf(r), date: format.date(r.createdAt) });
   // Closed without deleting, it forgets a refusal: opened again, it asks afresh.
   const close = () => {
     remove.reset();
@@ -39,7 +41,8 @@ export function ClosedAgents() {
             const spend = month.data?.byAgent.find((a) => a.agentId === r.id)?.spend;
             const budget = month.data?.budgets.find((b) => b.scope === "agent" && b.agentId === r.id);
             const jobLimit = month.data?.jobLimits.find((l) => l.scope === "agent" && l.agentId === r.id);
-            const limits = [
+            const details = [
+              t("access.made", { date: format.date(r.createdAt) }),
               ...(budget?.limitMicros ? [t(`access.budget_${budget.period}`, { amount: format.money.limit(budget.limitMicros / 10_000) })] : []),
               ...(jobLimit ? [t("access.jobLimit", { amount: format.money.limit(jobLimit.cents) })] : []),
             ];
@@ -50,14 +53,14 @@ export function ClosedAgents() {
                 </span>
                 <span className="min-w-0 flex-1">
                   <span className="block">{t("access.managerRow", { person: personOf(r) })}</span>
-                  {limits.length > 0 && <span className="block text-[13px] text-muted">{limits.join(" · ")}</span>}
+                  <span className="block text-[13px] text-muted">{details.join(" · ")}</span>
                 </span>
                 {spend && (
                   <span className="text-muted">
                     <SpendAmount spend={spend} />
                   </span>
                 )}
-                <Button variant="outline" size="sm" aria-label={t("access.managerDeleteNamed", { person: personOf(r) })} onClick={() => setDeleting(r)}>
+                <Button variant="outline" size="sm" aria-label={t("access.managerDeleteNamed", named(r))} onClick={() => setDeleting(r)}>
                   {t("access.managerDelete")}
                 </Button>
               </li>
@@ -73,7 +76,7 @@ export function ClosedAgents() {
           }}
         >
           <DialogContent>
-            <DialogTitle>{t("access.deleteTitle", { person: personOf(deleting) })}</DialogTitle>
+            <DialogTitle>{t("access.deleteTitle", named(deleting))}</DialogTitle>
             <DialogDescription>{t("access.deleteText")}</DialogDescription>
             {remove.error && (
               <p role="alert" className="text-[13px] text-danger">

@@ -203,8 +203,8 @@ test("the workspace's agent offers no way to make it private, and Stem says noth
 
 test("who manages the workspace reads whose private agent is there and its cost, and may delete it; a member reads nothing", async () => {
   fake.agents.closed.mockResolvedValue([
-    { id: "agent_9", owner: { name: "Ann" } },
-    { id: "agent_8", owner: null },
+    { id: "agent_9", owner: { name: "Ann" }, createdAt: new Date("2026-12-01T12:00:00Z") },
+    { id: "agent_8", owner: null, createdAt: new Date("2026-12-02T12:00:00Z") },
   ]);
   fake.spending.month.mockResolvedValue({
     byAgent: [{ agentId: "agent_9", name: "Private agent", spend: { estimatedMicros: 2_500_000, subscriptionMicros: 0 }, triggers: [] }],
@@ -217,10 +217,11 @@ test("who manages the workspace reads whose private agent is there and its cost,
   expect(screen.getByText("Private, someone's")).toBeTruthy();
   expect(await screen.findByText(/\$2\.50/)).toBeTruthy();
   // Its limits, and nothing of what they hold.
-  expect(screen.getByText("Budget: $20 per month · Limit per Job: $0.50")).toBeTruthy();
+  expect(screen.getByText("Made Dec 1, 2026 · Budget: $20 per month · Limit per Job: $0.50")).toBeTruthy();
+  expect(screen.getByText("Made Dec 2, 2026")).toBeTruthy();
   expect(screen.queryByText("Private agent")).toBeNull();
-  await user.click(screen.getByRole("button", { name: "Delete Ann's private agent" }));
-  const dialog = await screen.findByRole("dialog", { name: "Delete Ann's private agent?" });
+  await user.click(screen.getByRole("button", { name: "Delete Ann's private agent made Dec 1, 2026" }));
+  const dialog = await screen.findByRole("dialog", { name: "Delete Ann's private agent made Dec 1, 2026?" });
   expect(fake.agents.delete).not.toHaveBeenCalled();
   await user.click(within(dialog).getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(fake.agents.delete.mock.calls[0]?.[0]).toEqual({ id: "agent_9" }));
@@ -232,14 +233,27 @@ test("who manages the workspace reads whose private agent is there and its cost,
   expect(fake.agents.closed).not.toHaveBeenCalled();
 });
 
+test("one person's several private agents are told apart by when each was made, on its row and in its confirmation, in French too", async () => {
+  fake.agents.closed.mockResolvedValue([
+    { id: "agent_9", owner: { name: "Ann" }, createdAt: new Date("2026-12-01T12:00:00Z") },
+    { id: "agent_7", owner: { name: "Ann" }, createdAt: new Date("2026-12-20T12:00:00Z") },
+  ]);
+  fake.spending.month.mockResolvedValue({ byAgent: [], budgets: [], jobLimits: [] } as never);
+  const user = show(<ClosedAgents />, "fr");
+  expect(await screen.findByText("Créé le 1er déc. 2026")).toBeTruthy();
+  expect(screen.getByText("Créé le 20 déc. 2026")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Supprimer l’agent privé de Ann créé le 20 déc. 2026" }));
+  expect(await screen.findByRole("dialog", { name: "Supprimer l’agent privé de Ann créé le 20 déc. 2026 ?" })).toBeTruthy();
+});
+
 test("a private agent's deletion that fails says why and keeps it; Cancel or Escape closes, and opened again, it asks afresh", async () => {
-  fake.agents.closed.mockResolvedValue([{ id: "agent_9", owner: { name: "Ann" } }]);
+  fake.agents.closed.mockResolvedValue([{ id: "agent_9", owner: { name: "Ann" }, createdAt: new Date("2026-12-01T12:00:00Z") }]);
   fake.spending.month.mockResolvedValue({ byAgent: [], budgets: [], jobLimits: [] } as never);
   fake.agents.delete.mockRejectedValue(new Error("This agent doesn't exist"));
   const user = show(<ClosedAgents />);
   const open = async () => {
-    await user.click(await screen.findByRole("button", { name: "Delete Ann's private agent" }));
-    return screen.findByRole("dialog", { name: "Delete Ann's private agent?" });
+    await user.click(await screen.findByRole("button", { name: "Delete Ann's private agent made Dec 1, 2026" }));
+    return screen.findByRole("dialog", { name: "Delete Ann's private agent made Dec 1, 2026?" });
   };
 
   let dialog = await open();
