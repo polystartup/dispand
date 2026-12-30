@@ -49,6 +49,7 @@ test('installing github seals "Bearer x" in Authorization', async () => {
     "publish_branch",
     "queue_merge",
     "wait_for_pull_request",
+    "approve_pull_request",
   ]);
   expect(targets).toEqual([
     {

@@ -249,7 +249,7 @@
       "disabled": "L’action « {{action}} » de {{name}} est désactivée pour tout l’espace de travail.",
       "noAction": "{{name}} n’a plus l’action « {{action}} ».",
       "githubMerge": "{{name}} ne fusionne pas de pull request par l’action de fusion de son serveur, quelles que soient ses permissions : utilisez queue_merge.",
-      "githubApprove": "{{name}} n’approuve pas de pull request : une approbation vient d’une personne sur GitHub. Commentez ou demandez des modifications à la place.",
+      "githubApprove": "{{name}} n’approuve une pull request qu’avec approve_pull_request, une action à part : ses actions de revue commentent ou demandent des modifications.",
       "onRunner": "{{name}} tourne sur un runner : seul un agent peut l’utiliser.",
       "headers": "Les en-têtes de {{name}} n’ont pas pu être ouverts.",
       "failed": "L’appel à {{name}} a échoué.",

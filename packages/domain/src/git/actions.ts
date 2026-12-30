@@ -7,6 +7,7 @@ export const CHECKOUT_REPOSITORY = "checkout_repository";
 export const PUBLISH_BRANCH = "publish_branch";
 export const QUEUE_MERGE = "queue_merge";
 export const WAIT_FOR_PULL_REQUEST = "wait_for_pull_request";
+export const APPROVE_PULL_REQUEST = "approve_pull_request";
 
 const checkout: ToolAction = {
   name: CHECKOUT_REPOSITORY,
@@ -114,9 +115,26 @@ const waitForPull: ToolAction = {
   },
 };
 
+const approve: ToolAction = {
+  name: APPROVE_PULL_REQUEST,
+  description:
+    "Approves a pull request with this tool's account, on the commit you reviewed (`head`): the approval is for that commit. GitHub refuses an approval of a pull request this account opened, and the branch's rules decide what an approval counts for. The GitHub server's own review actions comment or request changes; only this action approves.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      repository: { type: "string", description: "The repository as owner/name, such as octo-org/api." },
+      pull_request: { type: "integer", description: "The pull request's number." },
+      head: { type: "string", description: "The full commit (40 characters) you reviewed." },
+      body: { type: "string", description: "What the approval says, if anything." },
+    },
+    required: ["repository", "pull_request", "head"],
+    additionalProperties: false,
+  },
+};
+
 /** What Dispand serves on a tool of the catalog entry `catalogId`. */
 export function servedActions(catalogId: string | null): ToolAction[] {
-  return catalogId === "github" ? [checkout, publish, merge, waitForPull] : [];
+  return catalogId === "github" ? [checkout, publish, merge, waitForPull, approve] : [];
 }
 
 /** Whether `action` of a tool of `catalogId` is Dispand's to answer. */
