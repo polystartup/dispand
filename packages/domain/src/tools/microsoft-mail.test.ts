@@ -243,9 +243,10 @@ test("a write Graph takes and never answers says so before the call's own deadli
   await connect(s);
   s.ms.answer("never");
   const message = { to: ["ada@example.com"], subject: "Hi", body: "Hello" };
-  // Every deadline a hundred times shorter, in the same order.
+  // Every deadline a hundred times shorter, in the same order. Rounded: the call's is what is left of it (`left()`), 299999 ms
+  // once a millisecond has passed, and a delay that isn't whole throws.
   const timeout = AbortSignal.timeout.bind(AbortSignal);
-  const shorter = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(ms / 100));
+  const shorter = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => timeout(Math.ceil(ms / 100)));
   try {
     expect(await callAction(s, "send_message", message)).toMatchObject({ result: { isError: true, text: expect.stringContaining("Check Sent Items") } });
     expect(await callAction(s, "create_draft", message)).toMatchObject({ result: { isError: true, text: expect.stringContaining("Check Drafts") } });
