@@ -168,7 +168,7 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
     retry: false,
   });
   // A save waits until what it changes is known, and the list until its names are.
-  const ready = (!dirty || preview.isSuccess) && (draft.access !== "custom" || dir.isSuccess);
+  const ready = (!dirty || preview.data !== undefined) && (draft.access !== "custom" || dir.data !== undefined);
 
   async function save() {
     setSaving(true);
@@ -190,8 +190,7 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
   }
 
   const set = (grants: Grant[]) => setDraft((d) => ({ ...d, grants }));
-  const names = new Map<string, string>();
-  for (const p of dir.data?.people ?? []) names.set(`u:${p.userId}`, p.name);
+  const names = new Map((dir.data?.people ?? []).map((p) => [`u:${p.userId}`, p.name]));
   const readOnly = new Set((dir.data?.people ?? []).filter((p) => p.readOnly).map((p) => `u:${p.userId}`));
 
   return (
@@ -284,9 +283,12 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
           label={t("saveBoth", { the: t(`the.${item.kind}`) })}
           save={(other) => api.save({ ...change, with: other })}
           onClose={() => setOpened(null)}
-          onChanged={async () => {
+          onChanged={() => {
             setOpened(null);
-            onChanged?.(state, await api.get(item));
+            api.get(item).then(
+              (now) => onChanged?.(state, now),
+              () => setProblem("failed"),
+            );
           }}
           onSaved={() => {
             setOpened(null);
