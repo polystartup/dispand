@@ -312,6 +312,17 @@ test("only the settings the server takes are offered, with the item's own settin
   expect(screen.queryByRole("radio", { name: /Custom/ })).toBeNull();
 });
 
+test("a kind whose access can't be changed yet is shown read-only, even to someone who manages it", async () => {
+  open(fakeApi({ ...base, settings: [] }));
+  expect(await screen.findByRole("radio", { name: /Custom/ })).toHaveProperty("checked", true);
+  expect(screen.getByRole("group").matches(":disabled")).toBe(true);
+  expect(screen.queryByRole("button", { name: "Save access" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /Remove/ })).toBeNull();
+  cleanup();
+  render(<AccessLine state={{ ...base, settings: [] }} onChange={() => {}} />);
+  expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+});
+
 test("an item whose owner left says it has no owner, and someone who manages it may make it theirs", async () => {
   const api = fakeApi({ ...base, owner: null, you: "ben" });
   open(api);

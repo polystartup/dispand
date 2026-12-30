@@ -26,6 +26,8 @@ const OPTIONS: Access[] = ["private", "workspace", "custom"];
 /** What the server takes for this item, and the setting it has now. */
 const offered = (state: AccessState) => OPTIONS.filter((a) => state.settings.includes(a) || a === state.access);
 const isYours = (state: AccessState) => state.owner?.userId === state.you;
+/** Read-only unless the caller manages its access and the server takes a setting for its kind. */
+const changeable = (state: AccessState) => state.manage && state.settings.length > 0;
 /** The answer to an item the caller can't open, whether or not it exists: nothing to try again. */
 const notFound = (error: unknown) => (error as { code?: unknown } | null)?.code === "NOT_FOUND";
 /** The word for View: using an agent, reading a conversation. */
@@ -62,7 +64,7 @@ export function AccessLine({ state, onChange }: { state: AccessState; onChange: 
         {only && mine ? t("line.customOnly") : only && state.owner ? t("line.customOwner", { name: state.owner.name }) : t(`line.${state.access}`)}
       </span>
       <span className="text-muted">{state.owner ? t("ownerLine", { name: state.owner.name }) : t("noOwner")}</span>
-      {state.manage && (
+      {changeable(state) && (
         <Button variant="secondary" size="sm" onClick={onChange}>
           {t("change")}
         </Button>
@@ -224,7 +226,7 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
         kind={item.kind}
         state={state}
         value={draft.access}
-        disabled={!state.manage || saving}
+        disabled={!changeable(state) || saving}
         onChange={(access) => setDraft((d) => ({ ...d, access }))}
       />
       {draft.access === "custom" && !dir.data && (
@@ -239,7 +241,7 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
           names={names}
           readOnly={readOnly}
           live={live}
-          disabled={!state.manage || saving}
+          disabled={!changeable(state) || saving}
           onGrants={set}
           onTakeOver={() => setDraft((d) => ({ ...d, takeOver: true }))}
         />
@@ -262,7 +264,7 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
         <Button variant="ghost" onClick={onClose}>
           {t("cancel")}
         </Button>
-        {state.manage && (
+        {changeable(state) && (
           <Button
             ref={saveButton}
             disabled={saving || (!dirty && !companion)}
@@ -425,7 +427,7 @@ function List({ kind, state, draft, directory, names, readOnly, live, disabled, 
             {isYours(state) && <span className="rounded-full bg-soft px-2.5 text-[12px]">{t("you")}</span>}
           </span>
           <span className="px-3 text-[14px] text-muted">{t("owner")}</span>
-          {state.manage && !isYours(state) && !draft.takeOver && (
+          {changeable(state) && !isYours(state) && !draft.takeOver && (
             <Button variant="secondary" size="sm" disabled={disabled} onClick={onTakeOver}>
               {t("makeItMine")}
             </Button>
