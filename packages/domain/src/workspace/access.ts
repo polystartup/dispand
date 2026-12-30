@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { and, eq, exists, inArray, isNotNull, isNull, ne, not, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
+import { prepared } from "../db/prepared.ts";
 import { organizationMembers, runs, stepRuns, workspaceMembers, workspaces } from "../db/schema.ts";
 import { limitsOpen } from "../access/limits.ts";
 import { privatePerson } from "./private-person.ts";
@@ -177,10 +178,7 @@ export async function inReadableRun<T>(
       context,
       runId!,
       async () => {
-        const [run] = await context.db
-          .select()
-          .from(runs)
-          .where(and(eq(runs.id, runId!), readableRun(context)));
+        const [run] = await (context.job ? jobRow : personRow)(context.db, { ...values(context), runId });
         if (!run) throw notFound();
         return read(run, place!);
       },
@@ -196,9 +194,38 @@ export async function inReadableRun<T>(
 export async function readableIds(context: RunReader, ids: (string | null | undefined)[]): Promise<Set<string>> {
   const asked = [...new Set(ids.filter((id) => id != null))];
   if (!asked.length) return new Set();
-  const rows = await context.db
-    .select({ id: runs.id })
-    .from(runs)
-    .where(and(inArray(runs.id, asked), readableRun(context)));
+  const rows = await (asked.length === 1 ? (context.job ? jobId : personId) : context.job ? jobIds : personIds)(context.db, {
+    ...values(context),
+    ids: asked,
+    id: asked[0],
+  });
   return new Set(rows.map((r) => r.id));
 }
+
+/** A placeholder the prepared statement fills in at each call: `readableRun`'s shape never depends on its reader. */
+const slot = (name: string) => sql.placeholder(name) as unknown as string;
+const reader = (db: Db | Tx, job: boolean): RunReader => ({
+  db,
+  ownerId: slot("ownerId"),
+  job: job ? { runId: slot("jobId"), agentId: slot("agentId"), ownerId: slot("ownerId"), workspaceId: slot("jobWorkspaceId") } : undefined,
+});
+const values = ({ ownerId, job }: RunReader) => ({ ownerId, jobId: job?.runId, agentId: job?.agentId });
+// Planned anew on every call, they spent more time planning and building their SQL than running. Each reader's kind is another shape.
+// The ids are joined to the runs by their key (`unnest`): a generic plan of `= any($1)` may scan another index instead. One id has a
+// shape of its own: costed for the ten ids PostgreSQL assumes an array holds, the generic plan would never replace its custom plans.
+const readable = (db: Db | Tx, job: boolean, one: boolean) =>
+  db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(one ? eq(runs.id, slot("id")) : sql`${runs.id} in (select unnest(${sql.placeholder("ids")}::text[]))`, readableRun(reader(db, job))));
+const personId = prepared("runs.readable_id", (db) => readable(db, false, true));
+const jobId = prepared("runs.readable_id.job", (db) => readable(db, true, true));
+const personIds = prepared("runs.readable_ids", (db) => readable(db, false, false));
+const jobIds = prepared("runs.readable_ids.job", (db) => readable(db, true, false));
+const row = (db: Db | Tx, job: boolean) =>
+  db
+    .select()
+    .from(runs)
+    .where(and(eq(runs.id, slot("runId")), readableRun(reader(db, job))));
+const personRow = prepared("runs.readable_row", (db) => row(db, false));
+const jobRow = prepared("runs.readable_row.job", (db) => row(db, true));
