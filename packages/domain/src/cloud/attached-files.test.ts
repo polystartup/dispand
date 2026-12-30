@@ -3,6 +3,7 @@ import { collect, fakeFetch } from "./fake-fetch.ts";
 import { bomb, cellText, docx, ole, wordP, wordTable, xlsx, zipOf } from "./test-office.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { createModelClient } from "./clients.ts";
+import { readLimits } from "../data/office.ts";
 import {
   budgetContext,
   budgetFiles,
@@ -378,6 +379,17 @@ test("a read that failed for a passing reason is tried again: only what the file
   for (const bytes of [bomb("word", 600, true), ole(true)]) for (const _ of [1, 2]) await sentAs(`retry_${bytes.length}`, "a.docx", bytes);
   const results = t.spans().filter((s) => s.name === "office.read");
   expect(results.map((s) => s.attributes["dispand.result"])).toEqual(["too-complex", "too-complex", "protected"]);
+});
+
+test("an Office file the busy server couldn't read in time says to try again, and is read at the next call", async () => {
+  onTestFinished(() => void (readLimits.wallMs = 60_000));
+  readLimits.wallMs = 1;
+  expect(await sentAs("busy_1", "a.docx", OFFER)).toEqual({
+    kind: "note",
+    text: "The attached file “a.docx” can't be read: Dispand is too busy to read it just now, so try again in a moment.",
+  });
+  readLimits.wallMs = 60_000;
+  expect((await sentAs("busy_1", "a.docx", OFFER)).kind).toBe("text");
 });
 
 test("the texts kept of Office files are bounded: past 20 million characters, the one used longest ago is read again", async () => {

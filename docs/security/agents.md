@@ -609,7 +609,9 @@
 - **A Word or Excel file is opened only in a child process, and nothing in it runs.** Anyone who can get a file to an agent
   (a mail, a form, a member) chooses its bytes, so the server's process only compares the first ones; `officeRead`
   (`data/office.ts`) hands the file to a child Node process with no environment, whose permissions leave it no network, no
-  process to start and no write, and kills it past 10 seconds, 256 MB of heap, 512 MB of memory in all or 8 MB of answer.
+  process to start and no write, started through `/bin/sh` only to set its processor-time limit (`ulimit -t`, node and its
+  arguments passed as arguments, never in the shell's script), and kills it past 20 seconds of processor time, 256 MB of heap,
+  512 MB of memory in all or 8 MB of answer; one past 60 seconds on the clock is killed too, as a busy server's, never the file's verdict.
   At most two such children run at once in the server's process, and the other reads wait, so many files sent together cost no more than two. The
   memory in all is the zip bomb's bound: what a zip inflates to is held outside the heap, and the sizes a zip declares can lie.
   The child tells what the file is by its content types, never by its name. No macro is opened, no formula computed, no

@@ -175,6 +175,7 @@ From an Excel file:
 - A date with a time comes in as the date in a Date field, and with its time in a text field (2026-01-08 14:30). A time alone comes in as 14:30, and a duration as its total hours and minutes, such as 30:00: a Date field takes neither.
 - Macros are never run or kept, and links to other files are never followed.
 - A workbook protected by a password, an old `.xls` file and a workbook too large to read are refused, with what to do instead. So is a workbook that has a chart on a sheet of its own: move the chart into a worksheet.
+- When the server is too busy to read a workbook within a minute, the import says so: try again in a moment.
 
 An import takes at most 5,000 rows, in a file of 10 MiB at most. A CSV file whose rows hold more cells than its header has columns is refused: check its separator and quotes. A table whose rows must each have a parent can't be imported into yet. Each import leaves one row in the Audit, with the table and the counts.
 

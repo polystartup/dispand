@@ -599,6 +599,7 @@
       "protected": "This workbook is protected by a password. Save a copy without it, then import that.",
       "tooComplex": "This workbook is too large to read here. Keep only the sheet you need, or save it as CSV.",
       "notStarted": "The file couldn't be read just now. Try again in a moment.",
+      "busy": "The server is busy and couldn't read this file in time. Try again in a moment.",
       "noSheet": "This workbook has no sheet called “{{sheet}}”."
     },
     "summary": {

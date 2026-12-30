@@ -14,6 +14,7 @@ import { captureTelemetry } from "../telemetry/testing.ts";
 import type { FileStore } from "./file-store.ts";
 import { foldText, MAX_KEPT_CHARS, MAX_TEXTS_PER_PASS, readNewTexts, textScopes } from "./file-text.ts";
 import { sweepAttachments, storeJobFiles } from "./files.ts";
+import { readLimits } from "./office.ts";
 import { bomb, cellText, docx, ole, wordP, xlsx, zipOf } from "../cloud/test-office.ts";
 import { writeRow } from "./rows.ts";
 
@@ -373,6 +374,21 @@ test("files the store fails to give don't hold back the others, and are tried ag
   await pass();
   await pass();
   for (const id of bad) expect(await kept(s.context, id)).toMatchObject({ state: "ok" });
+});
+
+test("a Word file the busy server couldn't read in time keeps no state, and a later pass reads it", async () => {
+  const s = await setup();
+  const id = await s.upload(docx(wordP("later")));
+  onTestFinished(() => void (readLimits.wallMs = 60_000));
+  readLimits.wallMs = 1;
+  const failed = new Set<string>();
+  await readNewTexts(s.context.db, s.context.files, { failed });
+  expect(await kept(s.context, id)).toBeUndefined();
+  readLimits.wallMs = 60_000;
+  // The first pass leaves it out, as a file whose read threw; the next, with no other waiting, reads it.
+  await readNewTexts(s.context.db, s.context.files, { failed });
+  await readNewTexts(s.context.db, s.context.files, { failed });
+  expect(await kept(s.context, id)).toMatchObject({ state: "ok", text: "later\n" });
 });
 
 test("two passes reading the same file, or a file deleted while it is read, end well", async () => {
