@@ -428,19 +428,18 @@ test("account access › a Job told an account's details keeps it as a limit; it
     details: { toolName: "Payroll" },
   } as never);
   const job = async (runId: string, ownerId: string) => {
-    await db
-      .insert(runs)
-      .values({
-        id: runId,
-        workspaceId,
-        ownerId,
-        version: 1,
-        status: "running",
-        source: "agent",
-        agentName: "Clerk",
-        agentId: clerk,
-        snapshot: { bundles: ["configure"] },
-      } as never);
+    await db.insert(runs).values({
+      id: runId,
+      workspaceId,
+      ownerId,
+      version: 1,
+      status: "running",
+      source: "agent",
+      agentName: "Clerk",
+      agentId: clerk,
+      snapshot: { bundles: ["configure"] },
+      cause: { kind: "user" },
+    } as never);
     return { runId, ownerId, workspaceId, agentId: clerk };
   };
   const limitsOf = async (runId: string) => (await db.select({ id: runLimits.itemId }).from(runLimits).where(eq(runLimits.runId, runId))).map((l) => l.id);
@@ -466,5 +465,18 @@ test("account access › a Job told an account's details keeps it as a limit; it
     const told = await callPlatformTool(s.owner, await job(runId, "pat"), name, input);
     expect(JSON.stringify(told)).toContain("mcp1.example.com");
     expect(await limitsOf(runId)).toEqual([listed]);
+  }
+  // The Audit, as a Job reads it: a row whose details it is told keeps the account; one held back from it, nothing.
+  const mia = await personContext(s.owner, "mia", "manager");
+  await db.insert(accessGrants).values({ id: "grant_mia", workspaceId, itemType: "account", itemId: listed, userId: "mia", level: "view" });
+  for (const [runId, reader, kept] of [
+    ["run_max", max, []],
+    ["run_mia", mia, [listed]],
+  ] as const) {
+    const read = await call(router.audit.list, { resourceType: "tool", resourceId: listed }, { context: { ...reader, job: await job(runId, reader.ownerId) } });
+    expect(read.rows.filter((r) => r.action === "tool.created").map((r) => (r.details as { toolName?: string }).toolName)).toEqual([
+      kept.length ? "Payroll" : "A restricted item",
+    ]);
+    expect(await limitsOf(runId)).toEqual(kept);
   }
 });
