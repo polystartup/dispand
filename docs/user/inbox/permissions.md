@@ -130,7 +130,7 @@ An agent that can change the workspace (**Change tables and fields**) has one mo
 
 Choosing **Keep its own settings** changes only that. The Job is still steered: every change through Dispand (tables, fields, rows, agents, triggers, memory) waits for a person's approval, it consults no other agent, and nothing is remembered. And if the Job also gets text from the skill directory, a marketplace or a community skill, or the consulted agent's own Job did, its tools ask before every action again: on a runner, its session stops and goes on in a new session where every command asks.
 
-Any member can change it, unless the agent names a **Managers only** table: then only a manager can. Agents, Stem included, can't: not on their own, and not through a proposal you approve. A new agent, a copy, an agent made from a plugin's template or one brought in with a workspace import starts at **Keep asking**, and so does an agent that loses **Change tables and fields**. Changing it applies at once to its Jobs already steered.
+Any member can change it, unless the agent names a **Managers only** table: then only a manager can. Agents, Stem included, can't: not on their own, and not through a proposal you approve. A new agent, a copy, an agent made from a plugin's template or one brought in with a workspace import starts at **Keep asking**, and so does an agent that loses **Change tables and fields**. Changing it applies at once to its Jobs already steered. Going back to **Keep asking** applies to Dispand tools at once and to the CLI's own commands from the next message; to stop a Job now, stop it.
 
 ## Workspace-wide switches
 

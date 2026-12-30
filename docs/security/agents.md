@@ -379,7 +379,8 @@
   unsteered, in the harness's own permission mode (`STEERED_SESSION_OWED`, read at every start, every write to a session and
   the Job endpoint). Switched off, or once other outside text clears the flag (which also marks the Job's runner steps as
   started unsteered, in the same transaction), such a session receives nothing more and resumes in a steered start that
-  asks (`owesSteeredStart`). Everything else above still holds for it: changes through Dispand need an
+  asks (`owesSteeredStart`): switching off applies to Dispand tools at once and to the CLI's own commands from the next
+  message, so a command the session runs before then isn't stopped; to stop now, a person stops the Job. Everything else above still holds for it: changes through Dispand need an
   approved item, it consults nobody, and nothing is remembered. Only a person sets it
   (`agents.setConsultSteering`: a member, a manager for an agent that names a Managers only table, never a Job, a
   proposal or a page; never a tool); `agents.create` and `agents.update` don't take it, so no draft, template or import
