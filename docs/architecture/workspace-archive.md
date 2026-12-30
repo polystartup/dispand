@@ -247,7 +247,7 @@ transcripts and setup steps, that is the only order there is.
   | `files` | As the Job of its `jobId`'s, until a table takes it |
   | `privateMemories` | `personId`'s alone; their `revisions` too. `memories` are everyone's |
   | `cases` | Everyone's. One of a Job in a conversation is refused |
-  | `ownPages`, their `widgets`; `pins` | `ownerId`'s, whatever their `access`, and everyone's with no owner; `personId`'s. `pages` are everyone's, one `private` its owner's once they accept |
+  | `ownPages`, their `widgets`; `pins` | A `private` one's `ownerId`'s; `personId`'s. A `workspace` one and `pages` are everyone's, whoever loads it theirs until their owner accepts; one `private` of `pages` its owner's once they accept |
   | `audit` | As the product's Audit page shows them, by `ownerId`, `action`, `details` and the Jobs a row names |
 
   A person is an id of `people`, refused when it isn't there. `null` is someone since purged: a conversation of theirs that wasn't

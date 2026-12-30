@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, not, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -190,7 +190,8 @@ const createPage = memberProcedure.input(z.object({ title: PageTitle })).handler
     const [n] = await tx
       .select({ n: count() })
       .from(pagesTable)
-      .where(and(eq(pagesTable.ownerId, context.actorId), eq(pagesTable.workspaceId, workspaceId)));
+      // Their pages of widgets: the built ones they own count with the workspace's (`buildPage`).
+      .where(and(eq(pagesTable.ownerId, context.actorId), eq(pagesTable.workspaceId, workspaceId), not(isBuilt)));
     if (n!.n >= MAX_PAGES) throw new ORPCError("BAD_REQUEST", message("pages.tooMany", { max: MAX_PAGES }));
     const [page] = await tx
       .insert(pagesTable)

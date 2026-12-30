@@ -280,7 +280,7 @@ export class Writer {
   }
   #owner = (kind: Kind, r: { id: string; ownerId: string | null }) => this.#by(kind, r.id, "ownerId", r.ownerId);
   /** A private one's owner: until someone the file names accepts, nobody's, so that nobody else opens it (`openAgent`). */
-  #privateOwner = (kind: "agents" | "triggers" | "pages", r: { id: string; ownerId: string | null; access: "private" | "workspace" }) =>
+  #privateOwner = (kind: "agents" | "triggers" | "pages" | "ownPages", r: { id: string; ownerId: string | null; access: "private" | "workspace" }) =>
     this.#by(kind, r.id, "ownerId", r.ownerId, r.access === "private" ? null : this.#at.into.ownerId);
 
   async #sources() {
@@ -1292,7 +1292,10 @@ export class Writer {
         where memory_id in (select id from ${memories} where ${written}) order by memory_id, revision desc) r
       where r.memory_id = ${memories.id} and ${written}`);
     const owners = new Map<string, string | null>();
-    await this.#all("ownPages", ({ id, ownerId, access, title, createdAt }) => {
+    // A Workspace one whose owner isn't here yet is whoever loads it until they accept, as a built page.
+    await this.#all("ownPages", async (p) => {
+      const { id, access, title, createdAt } = p;
+      const ownerId = await this.#privateOwner("ownPages", p);
       owners.set(id, ownerId);
       return this.#add(schema.pages, { id, workspaceId, ownerId, title, access, createdAt });
     });

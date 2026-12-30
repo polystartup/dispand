@@ -34,6 +34,8 @@ const nativeManifests: Upgrade = (kind, record) => {
 const pageAccess: Upgrade = (kind, record) => {
   const r = record as Record_;
   if (kind === "manifest") return { ...r, format: 4 };
+  // Each line is read as it comes: the record's last part, the one without `more`, takes them, once.
+  if (r?.more === true) return record;
   if (kind === "pages") return { ...r, ownerId: null, access: "workspace" };
   if (kind === "ownPages") return { ...r, access: "private" };
   return record;

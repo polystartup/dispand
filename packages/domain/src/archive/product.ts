@@ -587,7 +587,8 @@ export function productProblem<K extends SetupKind | LaterKind>(kind: K, record:
 /** What the product counts across records as it makes one: the most there may be for one `of`; null for a record that isn't counted. */
 export const COUNTS: { [K in SetupKind | LaterKind]?: { at: string; max: number; of: (record: RecordOf<K>, known: Known) => unknown[] | null } } = {
   pages: { at: "pages", max: MAX_PAGES, of: () => [] },
-  ownPages: { at: "ownPages", max: MAX_PAGES, of: (p) => [p.ownerId] },
+  // Pages whose owner is gone are nobody's: they count for no one.
+  ownPages: { at: "ownPages", max: MAX_PAGES, of: (p) => (p.ownerId === null ? null : [p.ownerId]) },
   // A removed one isn't live.
   memories: { at: "memories", max: MAX_MEMORY_ENTRIES, of: (m) => (m.removedAt === null ? [m.tableId, m.agentId] : null) },
   privateMemories: { at: "privateMemories", max: MAX_MEMORY_ENTRIES, of: (m) => (m.removedAt === null ? [m.personId, m.agentId] : null) },
