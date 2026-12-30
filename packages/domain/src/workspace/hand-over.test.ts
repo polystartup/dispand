@@ -1,10 +1,11 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, audit, pollItems, teamMembers, teamPermissions, teams, triggers, workspaceMembers } from "../db/schema.ts";
+import { agents, agentTables, audit, pollItems, teamMembers, teamPermissions, teams, triggers, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
+import { calling, MINUTE } from "../triggers/test-support-private.ts";
 import { ORGANIZATION_HEADER } from "./authorize.ts";
 import { ensureBuiltinTeams } from "./permissions.ts";
 
@@ -54,7 +55,7 @@ async function setup() {
 
 test("removing a person may hand everything they own to someone who stays: agents and triggers, private ones too", async () => {
   const s = await setup();
-  expect(await s.remove({ to: "sam" })).toEqual({ removed: true, left: { agents: 0, triggers: 0 } });
+  expect(await s.remove({ to: "sam" })).toEqual({ removed: true, left: { agents: 0, triggers: 0, schedules: 0 } });
   expect(Object.values(await s.owners())).toEqual(["sam", "sam", "sam", "sam", "sam"]);
   expect(await s.removedRow()).toMatchObject({
     userId: "pat",
@@ -121,7 +122,7 @@ test("removed from the organization, they hand over in every workspace, to someo
   const { harnessId } = await harnessIn(s.owner.db, b.workspaceId, s.owner.ownerId);
   const there = await call(router.agents.create, { name: "Pat's other", harnessId, systemPrompt: "" }, { context: { ...s.owner, ...b } });
   await s.owner.db.update(agents).set({ ownerId: "pat" }).where(eq(agents.id, there.id));
-  expect(await removeMember({ to: "sam" })).toEqual({ removed: true, left: { agents: 0, triggers: 0 } });
+  expect(await removeMember({ to: "sam" })).toEqual({ removed: true, left: { agents: 0, triggers: 0, schedules: 0 } });
   expect((await s.owner.db.select({ ownerId: agents.ownerId }).from(agents).where(eq(agents.id, there.id)))[0]!.ownerId).toBe("sam");
   expect(Object.values(await s.owners())).toEqual(["sam", "sam", "sam", "sam", "sam"]);
   const rows = await s.owner.db
@@ -165,25 +166,31 @@ test("made Read-only, they hand over what they own there as when removed; a role
           deletedTriggers: 0,
           leftAgents: 0,
           leftTriggers: 0,
+          leftSchedules: 0,
         }),
       ),
     );
   expect(row).toBeDefined();
 });
 
-test("someone with People but not Oversee removes them all the same: the Workspace items go, the private ones stay closed, counted", async () => {
-  const s = await setup();
+/** Sam, a member, given People by the built-in Members team, without Oversee. */
+async function samHasPeople(s: Awaited<ReturnType<typeof setup>>) {
   await ensureBuiltinTeams(s.owner.db, s.owner.workspaceId);
   const [members] = await s.owner.db
     .select({ id: teams.id })
     .from(teams)
     .where(and(eq(teams.workspaceId, s.owner.workspaceId), eq(teams.builtin, "members")));
   await s.owner.db.insert(teamPermissions).values({ teamId: members!.id, permission: "people" });
-  const remove = (items: unknown) =>
+  return (items: unknown) =>
     call(router.workspace.removePerson, { organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId, userId: "pat", items } as never, {
       context: s.sam,
     });
-  expect(await remove({ deletePrivate: true })).toEqual({ removed: true, left: { agents: 1, triggers: 2 } });
+}
+
+test("someone with People but not Oversee removes them all the same: the Workspace items go, the private ones stay closed, counted", async () => {
+  const s = await setup();
+  const remove = await samHasPeople(s);
+  expect(await remove({ deletePrivate: true })).toEqual({ removed: true, left: { agents: 1, triggers: 2, schedules: 0 } });
   expect(await s.owners()).toEqual({
     [s.open.id]: "sam",
     [s.mine.id]: "pat",
@@ -204,11 +211,45 @@ test("whoever oversees may take them themselves: a private trigger comes without
   await s.owner.db
     .insert(pollItems)
     .values({ id: "item_1", triggerId: s.triggered.aside.id, itemId: "mail_1", content: "Pat's letter", firstSeen: new Date(), status: "deferred" });
-  expect(await s.remove({ to: s.owner.ownerId })).toEqual({ removed: true, left: { agents: 0, triggers: 0 } });
+  expect(await s.remove({ to: s.owner.ownerId })).toEqual({ removed: true, left: { agents: 0, triggers: 0, schedules: 0 } });
   expect(new Set(Object.values(await s.owners()))).toEqual(new Set([s.owner.ownerId]));
   const [aside] = await s.owner.db.select().from(triggers).where(eq(triggers.id, s.triggered.aside.id));
   expect(aside).toMatchObject({ access: "private", workspaceKey: true, webhookFiltered: {} });
   expect(await s.owner.db.select({ status: pollItems.status, content: pollItems.content }).from(pollItems).where(eq(pollItems.id, "item_1"))).toEqual([
     { status: "baseline", content: "" },
   ]);
+});
+
+test("an item naming a table only managers open is handed over only by a manager: else it stays the person's, counted left", async () => {
+  const s = await setup();
+  const salaries = await call(router.tables.create, { name: "Salaries" }, { context: s.owner });
+  await call(router.tables.setManagersOnly, { id: salaries.id, managersOnly: true }, { context: s.owner });
+  await s.owner.db.insert(agentTables).values({ agentId: s.open.id, tableId: salaries.id });
+  const remove = await samHasPeople(s);
+  // Its trigger names no table, but goes with its agent's: both stay.
+  expect(await remove({ to: "sam" })).toEqual({ removed: true, left: { agents: 2, triggers: 3, schedules: 0 } });
+  expect((await s.owners())[s.open.id]).toBe("pat");
+});
+
+test("a Workspace poll of the person's own account, handed over: what waits from it is refused, and it starts from the present", async () => {
+  const s = await calling();
+  const { id } = await s.make(s.pat, s.poll("mail"), { access: "workspace" });
+  await s.update(s.pat, id, { rateCap: 1 });
+  const tick = async () => {
+    s.time.add(6 * MINUTE);
+    await s.scheduler.tick();
+  };
+  await tick();
+  s.mailbox.push({ id: "m1" }, { id: "m2" });
+  await tick();
+  expect(await s.itemsOf(id)).toEqual({ m1: "started", m2: "deferred" });
+  const at = s.time.now().toISOString();
+  await s.db
+    .update(triggers)
+    .set({ pollCursor: { lastPoll: at, startedAt: at, token: "next" } })
+    .where(eq(triggers.id, id));
+  const where = { organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId, userId: "pat", items: { to: "sam" } };
+  await call(router.workspace.removePerson, where, { context: s.owner });
+  expect(await s.itemsOf(id)).toEqual({ m1: "started", m2: "refused" });
+  expect(await s.row(id)).toMatchObject({ ownerId: "sam", access: "workspace", workspaceKey: true, pollCursor: null, lastCheckedAt: null });
 });

@@ -424,6 +424,7 @@ export const AuditDetails = z
     /** Private ones it left closed and stopped, as they were: the remover doesn't oversee private items, or may not delete them. */
     leftAgents: n,
     leftTriggers: n,
+    leftSchedules: n,
     /** What an export of the setup (`setup.exported`) carried beside those, what it left behind, and its values that look like a key. */
     workflows: n,
     leftBehind: n,

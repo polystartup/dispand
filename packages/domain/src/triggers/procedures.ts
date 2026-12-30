@@ -837,20 +837,27 @@ async function leavePrivate(tx: Tx, previous: Row, now: Date): Promise<number> {
 }
 
 /**
- * A removed person's private trigger `id`, held, given to `ownerId` as a take-over's save gives it (`workspace/hand-over.ts`): what its
- * workspace held for it first, then what it took and what waits on it go (`leavePrivate`), its filtered counts too, and a poll of a private
- * account starts from the present. The new owner gets none of it. On the workspace's key until they take it over.
+ * A removed person's trigger `id`, held, given to `ownerId` as a take-over's save gives it (`workspace/hand-over.ts`): what its workspace
+ * held for it first; a private one's taken and waiting items go (`leavePrivate`), its filtered counts too; a poll of a private account
+ * refuses what waits from it and starts from the present. The new owner gets none of it. On the workspace's key until they take it over.
  */
-export async function handPrivateTrigger(tx: Tx, context: Parameters<typeof calledBy>[0], id: string, ownerId: string, now: Date): Promise<void> {
+export async function handTrigger(tx: Tx, context: Parameters<typeof calledBy>[0], id: string, ownerId: string, now: Date): Promise<void> {
   const [previous] = await tx.select().from(triggersTable).where(eq(triggersTable.id, id));
   if (!previous) return;
   await replayHeld(tx, context.access.workspaceId, previous);
   const pollTaken = (await privatePolled(tx, previous.config)) !== null;
-  const gone = await leavePrivate(tx, previous, now);
+  const leaves = previous.access === "private";
+  const gone = leaves ? await leavePrivate(tx, previous, now) : pollTaken ? await refuseWaiting(tx, previous.id) : 0;
   if (previous.heldAt && gone) await recordTrigger(tx, context, "trigger.dropped", previous, { items: gone });
   await tx
     .update(triggersTable)
-    .set({ ownerId, workspaceKey: true, webhookFiltered: {}, ...(pollTaken ? { pollCursor: null, lastCheckedAt: null } : {}), updatedAt: now })
+    .set({
+      ownerId,
+      workspaceKey: true,
+      ...(leaves ? { webhookFiltered: {} } : {}),
+      ...(pollTaken ? { pollCursor: null, lastCheckedAt: null } : {}),
+      updatedAt: now,
+    })
     .where(eq(triggersTable.id, id));
 }
 
