@@ -36,7 +36,7 @@ export const PendingAction = z.object({
       kind: z.enum(["event", "row", "pull_request"]).optional(),
       // A pull request wait's number, and what it waits for (`PULL_UNTIL`).
       pullRequest: z.number().int().optional(),
-      on: z.enum(["checks"]).optional(),
+      on: z.enum(["checks", "review", "merged"]).optional(),
       until: z.iso.datetime({ offset: true }),
       // When it was made: a new deadline may be at most `MAX_WAIT_DAYS` after it.
       made: z.iso.datetime({ offset: true }).optional(),

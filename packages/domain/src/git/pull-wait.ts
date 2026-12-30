@@ -1,6 +1,6 @@
 import { dataBlock, dataRule, dataTag } from "@dispand/runner-protocol";
 import { z } from "zod";
-import { PULL_UNTIL } from "../db/schema.ts";
+import type { PULL_UNTIL } from "../db/schema.ts";
 import type { Condition } from "../engine/conditions.ts";
 import type { Waited } from "../engine/engine.ts";
 import { DAY_MS, WAITING_TEXT } from "../engine/waits.ts";
@@ -42,7 +42,8 @@ const counts = meter("git");
 const WaitArgs = z.strictObject({
   repository: z.string().max(200),
   pull_request: z.number().int().positive().max(2_147_483_647),
-  until: z.enum(PULL_UNTIL),
+  // shortcut: the tool offers checks alone for now; review and merged (`PULL_UNTIL`) come next.
+  until: z.enum(["checks"]),
   deadline: z.iso.datetime({ offset: true }).optional(),
 });
 

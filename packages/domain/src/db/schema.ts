@@ -2349,7 +2349,7 @@ export type WaitKind = (typeof WAIT_KINDS)[number];
 export const WAIT_MATCHES = ["all", "any"] as const;
 export const WAIT_STATES = ["waiting", "met", "timedOut", "unmet", "ended", "cancelled"] as const;
 /** What a pull request wait waits for (`wait_for_pull_request`): its checks finished on its current head. */
-export const PULL_UNTIL = ["checks"] as const;
+export const PULL_UNTIL = ["checks", "review", "merged"] as const;
 export type WaitState = (typeof WAIT_STATES)[number];
 
 /**
