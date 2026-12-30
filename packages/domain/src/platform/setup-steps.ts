@@ -13,6 +13,7 @@ import { setupAsksAgain } from "./setup-inbox.ts";
 import { isConversation } from "./manager-items.ts";
 import { managerNames, managersOf, settleInterrupted } from "./proposals.ts";
 import { english } from "../messages/index.ts";
+import { itemsPermissions } from "../questions/receive.ts";
 
 // What a conversation's agent needs its person to do themselves, outside Dispand (turn a setting on in
 // another service): the agent lists it (`setup_steps`), the setup card shows it, the person ticks it. It
@@ -117,11 +118,19 @@ export function askSteps(app: PlatformApp, job: JobIdentity, input: AskSteps): P
       return { ok: false, error: "Send a manager's step in a call of its own, without steps to add or remove" };
     if (input.send) {
       const send = input.send;
-      const to = (await managersOf(app.db, job.runId)).filter((p) => p.name.toLowerCase() === send.to.toLowerCase());
+      // Offered to whoever holds every permission the step's items need; its send checks them again.
+      const [step] = await app.db
+        .select({ manager: setupSteps.manager })
+        .from(setupSteps)
+        .where(and(eq(setupSteps.id, send.stepId), eq(setupSteps.runId, job.runId)));
+      // No such manager's step of this conversation: refused as its send would, naming nobody.
+      if (!step?.manager) return { ok: false, error: english("tools.managerStep.notFound") };
+      const needs = await itemsPermissions(step.manager.items);
+      const to = (await managersOf(app.db, job.runId, needs)).filter((p) => p.name.toLowerCase() === send.to.toLowerCase());
       if (to.length !== 1)
         return {
           ok: false,
-          error: `${to.length ? "Several people" : "Nobody"} who manage the workspace ${to.length ? "are" : "is"} called ${send.to}: ask your person which of ${(await managerNames(app.db, job.runId)).join(", ")}`,
+          error: `${to.length ? "Several people" : "Nobody"} who manage the workspace ${to.length ? "are" : "is"} called ${send.to}: ask your person which of ${(await managerNames(app.db, job.runId, needs)).join(", ")}`,
         };
       // Loaded here: the platform's tools read this module.
       const { sendManagerStep } = await import("./manager-steps.ts");

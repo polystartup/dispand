@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { MAX_AGENT_TABLES } from "../platform/bundles.ts";
 import type { ROW_OPERATIONS } from "../triggers/model.ts";
+import type { Permission } from "../db/schema.ts";
 
 // Pure: what a page an agent builds may do, for its approval, the server and the web app.
 
@@ -13,8 +14,8 @@ import type { ROW_OPERATIONS } from "../triggers/model.ts";
  * `clicks`: its calls that change Dispand itself, so go through only on the person's click in the page (`apps/web/src/lib/page-calls.ts`);
  * its other calls read.
  * `dispand`: it reaches Dispand itself, beyond tables and starts, so the page runs with its exits closed (`closesExits`).
- * `manager`: it uses the opener's manager rights, so only someone who manages the workspace approves or restores a version
- * holding it, and its calls go through only for an opener who manages it now. Every other power runs with a member's reach.
+ * `permission`: it uses the opener's right to do what the permission covers, so only someone who holds it approves or restores a
+ * version holding it, and its calls go through only for an opener who holds it now. Every other power runs with a member's reach.
  */
 export const PAGE_POWERS = {
   deleteTables: { calls: ["tables_delete"], destroys: true },
@@ -33,49 +34,49 @@ export const PAGE_POWERS = {
   seeTriggerEvents: { calls: ["trigger_events"], reads: true, dispand: true },
   seeTimeline: { calls: ["row_timeline"], reads: true, dispand: true },
   stopJobs: { calls: ["jobs_stop"], dispand: true, clicks: ["jobs_stop"] },
-  stopAnyJobs: { calls: ["jobs_stop_any"], dispand: true, manager: true, clicks: ["jobs_stop_any"] },
-  readAudit: { calls: ["audit_list"], reads: true, dispand: true, manager: true },
-  deleteAgents: { calls: ["agents_remove"], destroys: true, dispand: true, manager: true, clicks: ["agents_remove"] },
+  stopAnyJobs: { calls: ["jobs_stop_any"], dispand: true, permission: "budgets", clicks: ["jobs_stop_any"] },
+  readAudit: { calls: ["audit_list"], reads: true, dispand: true, permission: "audit" },
+  deleteAgents: { calls: ["agents_remove"], destroys: true, dispand: true, permission: "oversee", clicks: ["agents_remove"] },
   changeAgents: {
     calls: ["agents_overview", "agents_add", "agents_change"],
     dispand: true,
-    manager: true,
+    permission: "settings",
     clicks: ["agents_add", "agents_change"],
   },
   setBudgets: {
     calls: ["budgets_overview", "budgets_set", "job_limits_set", "time_zone_set"],
     dispand: true,
-    manager: true,
+    permission: "budgets",
     clicks: ["budgets_set", "job_limits_set", "time_zone_set"],
   },
-  setPrices: { calls: ["prices_overview", "prices_set"], dispand: true, manager: true, clicks: ["prices_set"] },
-  removePeople: { calls: ["people_list", "people_remove"], destroys: true, dispand: true, manager: true, clicks: ["people_remove"] },
+  setPrices: { calls: ["prices_overview", "prices_set"], dispand: true, permission: "budgets", clicks: ["prices_set"] },
+  removePeople: { calls: ["people_list", "people_remove"], destroys: true, dispand: true, permission: "people", clicks: ["people_remove"] },
   changeTeams: {
     calls: ["teams_overview", "teams_add", "teams_change", "teams_remove"],
     destroys: true,
     dispand: true,
-    manager: true,
+    permission: "teams",
     clicks: ["teams_add", "teams_change", "teams_remove"],
   },
   changeToolPermissions: {
     calls: ["tool_permissions", "tool_permissions_set"],
     destroys: true,
     dispand: true,
-    manager: true,
+    permission: "settings",
     clicks: ["tool_permissions_set"],
   },
   managePlugins: {
     calls: ["plugins_installed", "plugin_removal", "plugins_update", "plugins_uninstall"],
     destroys: true,
     dispand: true,
-    manager: true,
+    permission: "plugins",
     clicks: ["plugins_update", "plugins_uninstall"],
   },
-  installPlugins: { calls: ["plugins_available", "plugin_add"], dispand: true, manager: true, clicks: ["plugin_add"] },
+  installPlugins: { calls: ["plugins_available", "plugin_add"], dispand: true, permission: "plugins", clicks: ["plugin_add"] },
   invitePeople: {
     calls: ["invitations_status", "people_invite"],
     dispand: true,
-    manager: true,
+    permission: "people",
     clicks: ["people_invite"],
   },
   read: { calls: ["tables_list", "tables_get", "rows_list", "rows_get", "rows_summary"], reads: true },
@@ -86,7 +87,7 @@ export const PAGE_POWERS = {
     destroys?: true;
     reads?: true;
     dispand?: true;
-    manager?: true;
+    permission?: Permission;
     clicks?: readonly string[];
     fires?: readonly (typeof ROW_OPERATIONS)[number][];
   }
@@ -286,11 +287,17 @@ export const changes = (call: string): boolean => {
   return !!power && !reads(power) && (!("clicks" in PAGE_POWERS[power]) || clicked(call));
 };
 
-/** Whether a power uses the opener's manager rights. */
-export const manager = (power: PagePower): boolean => "manager" in PAGE_POWERS[power];
+/** The permission a power uses of its opener's, if any. */
+export const permissionOf = (power: PagePower): Permission | undefined => (PAGE_POWERS[power] as { permission?: Permission }).permission;
 
-/** Whether these powers hold one that uses manager rights: only a manager approves or restores such a version. */
-export const managerPage = (powers: Powers): boolean => declared(powers).some(manager);
+/** Whether a power uses a permission of its opener's. */
+export const manager = (power: PagePower): boolean => permissionOf(power) !== undefined;
+
+/** The permissions these powers use, each once: only someone who holds them all approves or restores such a version. */
+export const pagePermissions = (powers: Powers): Permission[] => [...new Set(declared(powers).flatMap((power) => permissionOf(power) ?? []))];
+
+/** Whether these powers use any permission of their opener's. */
+export const managerPage = (powers: Powers): boolean => pagePermissions(powers).length > 0;
 
 /** Whether a power changes nothing. */
 export const reads = (power: PagePower): boolean => "reads" in PAGE_POWERS[power];

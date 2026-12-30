@@ -52,9 +52,9 @@ const WRITES = ["workspace_create_team", "workspace_update_team", "workspace_del
 
 test("teams › the read is a configure tool, the writes are manager items, and each says it isn't Microsoft Teams", () => {
   const found = ALL_TOOLS.filter((t) => t.name === "workspace_teams" || WRITES.includes(t.name));
-  expect(found.map(({ name, bundle, grant, manager }) => ({ name, bundle, grant, manager }))).toEqual([
-    { name: "workspace_teams", bundle: "configure", grant: undefined, manager: undefined },
-    ...WRITES.map((name) => ({ name, bundle: "configure", grant: true, manager: true })),
+  expect(found.map(({ name, bundle, grant, permission }) => ({ name, bundle, grant, permission }))).toEqual([
+    { name: "workspace_teams", bundle: "configure", grant: undefined, permission: undefined },
+    ...WRITES.map((name) => ({ name, bundle: "configure", grant: true, permission: "teams" })),
   ]);
   for (const t of found) expect(t.description).toMatch(/^Dispand workspace teams: named groups of this workspace's people, not Microsoft Teams\. /);
   expect(managerStepTitle(WRITES.map((tool) => ({ tool, input: {} })))).toBe(

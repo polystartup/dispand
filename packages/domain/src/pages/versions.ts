@@ -11,9 +11,9 @@ import { inScope, type TableMark, tableMark } from "../data/table-access.ts";
 import { itemsView } from "../platform/proposals.ts";
 import { memberProcedure } from "../rpc/context.ts";
 import { JOB } from "../triggers/model.ts";
-import { declared, managerPage, PAGE_POWERS, type PageShown, type Powers, tableIdsOf, withoutAddresses } from "./powers.ts";
+import { declared, pagePermissions, PAGE_POWERS, type PageShown, type Powers, tableIdsOf, withoutAddresses } from "./powers.ts";
 import { withdrawOpen } from "./requests.ts";
-import { manages } from "../workspace/authorize.ts";
+import { can, holdsAll } from "../workspace/permissions.ts";
 
 // The versions of a page agents built: one per approval. The latest is the page, for everyone.
 
@@ -95,7 +95,8 @@ export const versions = memberProcedure.input(z.object({ id: z.string() })).hand
     .where(and(eq(pages.id, input.id), isNull(pages.ownerId), eq(pages.workspaceId, access.workspaceId)))
     .orderBy(desc(pageVersions.version));
   if (found.length === 0) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
-  const shown = await manages(db, access.workspaceId, context.actorId);
+  // The addresses a page would invite are for who invites people.
+  const shown = await can(db, access.workspaceId, context.actorId, "people");
   const rows = shown ? found : found.map((row) => ({ ...row, powers: withoutAddresses(row.powers) }));
   const starts = await startedBy(
     db,
@@ -152,8 +153,8 @@ export const restore = memberProcedure
         .where(and(eq(pageVersions.pageId, id), eq(pageVersions.version, input.version)));
       if (!old) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
       await refuseNaming(tx, context, tableIdsOf(old.powers), "data.table.managersOnlyPage");
-      // One that uses manager rights is a manager's to bring back, read in this transaction.
-      if (managerPage(old.powers) && !(await manages(tx, context.access.workspaceId, context.actorId)))
+      // One that uses permissions is for who holds them all to bring back, read in this transaction.
+      if (!(await holdsAll(tx, context.access.workspaceId, context.actorId, pagePermissions(old.powers))))
         throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
       const version = page.version + 1;
       const withdrew = await addVersion(tx, context.access.workspaceId, { ...old, pageId: id, version, approvedBy: context.actorId });

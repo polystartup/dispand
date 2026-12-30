@@ -7,7 +7,7 @@ import { say, stored } from "../messages/index.ts";
 import { AuditListInput } from "../audit/list.ts";
 import { ALL_TOOLS } from "./call.ts";
 import { proposable } from "./proposals.ts";
-import { PERMISSIONS } from "../db/schema.ts";
+import { type Permission, PERMISSIONS } from "../db/schema.ts";
 import { manager, permitted } from "../rpc/context.ts";
 import { englishSetup, englishStored, NOT_TOOLS, PLATFORM_TOOLS, procedureOf, procedurePaths } from "./tools.ts";
 
@@ -357,30 +357,31 @@ test("what an agent reads of a stored failure or a returned message is its Engli
     expect(PLATFORM_TOOLS.find((t) => t.path === path)!.filter, path).toBe(englishStored);
 });
 
-test("every item tool marks whether its procedure is a manager's, as the procedure's own middleware says", () => {
+test("every item tool names the permission its procedure takes, as the procedure's own middleware says", () => {
   const middlewares = (path: string) => (procedureOf(router, path) as unknown as { "~orpc": { middlewares: unknown[] } })["~orpc"].middlewares;
   const items = ALL_TOOLS.filter(proposable);
   expect(items.length).toBeGreaterThan(10);
   // The item tools that run here, no procedure, each classified by hand: a new one fails until it is. A spending change
-  // is a manager's (it checks its approver at apply); a page, a memory write and a skill take any approver.
-  const RUN_HERE: Record<string, boolean> = {
-    memory_add: false,
-    memory_update: false,
-    memory_remove: false,
-    pages_build: false,
+  // takes budgets (it checks its approver at apply); a page (by its powers, `pagePermissions`), a memory write and a skill take any approver.
+  const RUN_HERE: Record<string, Permission | undefined> = {
+    memory_add: undefined,
+    memory_update: undefined,
+    memory_remove: undefined,
+    pages_build: undefined,
     // Any member may edit a skill today: any approver.
-    skills_write: false,
-    spending_set_budget: true,
-    spending_set_job_limit: true,
-    spending_set_price: true,
-    spending_set_time_zone: true,
-    spending_set_runner_plan_limit: true,
+    skills_write: undefined,
+    spending_set_budget: "budgets",
+    spending_set_job_limit: "budgets",
+    spending_set_price: "budgets",
+    spending_set_time_zone: "budgets",
+    spending_set_runner_plan_limit: "budgets",
     // Its subscriber's alone, manager or not: checked at apply too.
-    spending_set_plan_limit: false,
+    spending_set_plan_limit: undefined,
   };
   expect(items.filter((tool) => tool.run).map((tool) => tool.name)).toEqual(Object.keys(RUN_HERE));
-  // A permission gate stands for the manager's while managers alone hold it: `rpc/managers-only-readers.test.ts` › "a permission that opens such a procedure…".
-  const gated = (path: string) => middlewares(path).includes(manager) || PERMISSIONS.some((p) => middlewares(path).includes(permitted[p]));
-  const managers = (tool: (typeof items)[number]) => (tool.run ? RUN_HERE[tool.name] : gated(tool.path));
-  expect(items.filter((tool) => (tool.manager === true) !== managers(tool)).map((tool) => tool.name)).toEqual([]);
+  // No item's procedure is on the manager gate: each takes a permission, or none.
+  expect(items.filter((tool) => !tool.run && middlewares(tool.path).includes(manager)).map((tool) => tool.name)).toEqual([]);
+  const gate = (path: string) => PERMISSIONS.find((p) => middlewares(path).includes(permitted[p]));
+  const needs = (tool: (typeof items)[number]) => (tool.run ? RUN_HERE[tool.name] : gate(tool.path));
+  expect(items.filter((tool) => tool.permission !== needs(tool)).map((tool) => tool.name)).toEqual([]);
 });

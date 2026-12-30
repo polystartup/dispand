@@ -25,8 +25,9 @@ import { message, say, sentence } from "../messages/index.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "../platform/call.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { hiddenTables } from "../data/table-access.ts";
-import { managerPage, type PageShown, Powers, tableIdsOf, withoutAddresses } from "./powers.ts";
-import { manages, roleIn } from "../workspace/authorize.ts";
+import { pagePermissions, type PageShown, Powers, tableIdsOf, withoutAddresses } from "./powers.ts";
+import { roleIn } from "../workspace/authorize.ts";
+import { holdsAll } from "../workspace/permissions.ts";
 import { MAX_PAGES, PageTitle } from "./procedures.ts";
 import { addVersion, holdPage, missingTable, startedBy } from "./versions.ts";
 import { jobReader, openTrigger } from "../triggers/access.ts";
@@ -241,9 +242,9 @@ export function buildPageTool(app: PlatformApp, job: JobIdentity, input: unknown
       const found = await pageCode(tx, job, artifactId);
       if ("refused" in found) return { ok: false, error: found.refused };
       if (!approvedBy) return { ok: false, error: "Nobody approved this page: propose it again" };
-      // A page that uses manager rights stands only on the approval of someone who manages the workspace now, read in this transaction.
-      if (managerPage(powers) && !(await manages(tx, job.workspaceId, approvedBy)))
-        return { ok: false, error: "Only someone who manages this workspace approves a page that uses manager rights: propose it again to a manager" };
+      // A page that uses permissions stands only on the approval of someone who holds them all now, read in this transaction.
+      if (!(await holdsAll(tx, job.workspaceId, approvedBy, pagePermissions(powers))))
+        return { ok: false, error: "Only someone who may do what this page does approves it: propose it again to one of them" };
       const { workspaceId, agentId } = job;
       // To name a table only managers open is a manager's act: its approver's.
       const hidden = await hiddenTables(tx, { type: "user", userId: approvedBy, workspaceId }, tableIdsOf(powers));

@@ -1,11 +1,13 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, directorySkills, pageVersions, proposals } from "../db/schema.ts";
+import { audit, directorySkills, pageVersions, proposals, teamPermissions, teams } from "../db/schema.ts";
+import { approvalPermissions, mayReceive, type Received } from "../questions/receive.ts";
+import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
-import { approveAs, asCli, ownerContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
+import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { lawFirmMarket } from "../plugins/test-support.ts";
 import { KEPT_VERSIONS } from "./versions.ts";
 
@@ -38,7 +40,7 @@ async function setup() {
       difference: "Everyone sees it.",
       items: [{ tool: "pages_build", input: { artifactId, title: "Stock", ...(powers && { powers }) } }],
     });
-  return { context, job, start, tool, show, propose };
+  return { context, harness, job, start, tool, show, propose };
 }
 
 test("pages build › a page is made of the artifact its person approved, for the whole workspace, and is pinned for them", async () => {
@@ -155,6 +157,30 @@ test("pages build › the addresses a page would invite are shown to a manager d
   const seen = async (reader: string | JobIdentity) => (await proposalView(s.context.db, reader, proposalId))!.items[0]!;
   expect(await seen(s.context.ownerId)).toMatchObject({ input: { powers: { invitePeople: { people } } } });
   expect(await seen(s.job)).toMatchObject({ input: { powers: { invitePeople: { people: [{ email: "", role: "member" }] } } } });
+});
+
+test("pages build › a page's Approval goes only to someone who holds every permission its powers name", async () => {
+  const s = await setup();
+  const { proposalId } = ((await s.propose(await s.show(CODE), { readAudit: true, stopJobs: true })) as { output: { proposalId: string } }).output;
+  // As the Approval of the proposal reads it: its run, the proposal, an Approval's payload.
+  // A run every manager reads, not the owner's own chat.
+  const agent = await call(router.agents.create, { name: "Desk", harnessId: s.harness.id, systemPrompt: "" }, { context: s.context });
+  const press = { agentId: agent.id, name: "Press", instructions: "Help.", config: { kind: "manual", placement: "button" } } as const;
+  const trigger = await call(router.triggers.create, press, { context: s.context });
+  const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: s.context });
+  const q = { runId, proposalId, payload: { kind: "permission", toolName: "propose" } } as Received;
+  expect(await approvalPermissions(s.context.db, q)).toEqual(["audit"]);
+  await s.context.db.delete(teams).where(eq(teams.workspaceId, s.context.workspaceId));
+  await ensureBuiltinTeams(s.context.db, s.context.workspaceId);
+  await personContext(s.context, "mia", "manager");
+  expect(await mayReceive(s.context.db, "mia", q)).toBe(true);
+  const [managers] = await s.context.db
+    .select({ id: teams.id })
+    .from(teams)
+    .where(and(eq(teams.workspaceId, s.context.workspaceId), eq(teams.builtin, "managers")));
+  await s.context.db.delete(teamPermissions).where(and(eq(teamPermissions.teamId, managers!.id), eq(teamPermissions.permission, "audit")));
+  expect(await mayReceive(s.context.db, "mia", q)).toBe(false);
+  expect(await mayReceive(s.context.db, s.context.ownerId, q)).toBe(true);
 });
 
 test("pages build › a page that installs plugins is proposed only as plugins_preview read them, and its card names each entry's marketplace and commit", async () => {

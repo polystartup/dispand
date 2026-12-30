@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { expect, test } from "vitest";
 import type { Db } from "../db/client.ts";
 import { eq } from "drizzle-orm";
-import { agents, questions, runs, spending, spendingCalls } from "../db/schema.ts";
+import { agents, questions, runs, spending, spendingCalls, teamMembers, teamPermissions, teams } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, runnerWithClis, secondWorkspace } from "../runners/test-support.ts";
 import { recordAudit } from "../audit/record.ts";
@@ -188,4 +188,25 @@ test("a page with manager rights reads the Audit as its manager does, never peop
   expect(rows.find((r) => r.action === "page.used")).toMatchObject({ actorName: expect.any(String), details: { tool: "jobs_stop" } });
   await expect(read(s.pat)).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.managersOnly" } });
   await expect(read(s.mia, { cursor: "invalid" })).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "audit.badCursor" } });
+});
+
+test("a page's Audit is read by a member who holds Read the Audit, and not by one who holds another permission", async () => {
+  const s = await setup();
+  const id = await s.page({ readAudit: true });
+  const read = () => call(router.pages.use, { id, version: 1, call: "audit_list", input: {} }, { context: s.pat });
+  await s.owner.db.insert(teams).values({ id: "team_fin", workspaceId: s.owner.workspaceId, name: "Finance" });
+  await s.owner.db.insert(teamMembers).values({ teamId: "team_fin", userId: s.pat.ownerId });
+  await s.owner.db.insert(teamPermissions).values({ teamId: "team_fin", permission: "budgets" });
+  await expect(read()).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "pages.managersOnly" } });
+  await s.owner.db.insert(teamPermissions).values({ teamId: "team_fin", permission: "audit" });
+  // A permission never opens a table only managers open: its Audit rows stay the managers'.
+  const salaries = await call(router.tables.create, { name: "Salaries" }, { context: s.owner });
+  await call(router.tables.setManagersOnly, { id: salaries.id, managersOnly: true }, { context: s.owner });
+  const ids = async (context: typeof s.owner) =>
+    ((await call(router.pages.use, { id, version: 1, call: "audit_list", input: {} }, { context })) as { rows: { resourceId: string | null }[] }).rows.map(
+      (r) => r.resourceId,
+    );
+  expect(await ids(s.mia)).toContain(salaries.id);
+  expect(await ids(s.pat)).not.toContain(salaries.id);
+  expect((await ids(s.pat)).length).toBeGreaterThan(0);
 });

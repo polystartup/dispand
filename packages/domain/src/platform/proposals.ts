@@ -36,6 +36,8 @@ import {
   type NotesDraft,
   type AccountShown,
   type ProposalItem,
+  PERMISSIONS,
+  type Permission,
 } from "../db/schema.ts";
 import { assistantGuard } from "../agents/builtin.ts";
 import { addresseeOf } from "../engine/addressee.ts";
@@ -46,7 +48,7 @@ import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { recordCreated } from "../plugins/created.ts";
-import { declared, destroys, managerPage, type PageShown, type Powers, tableIdsOf as pageTables, withoutAddresses } from "../pages/powers.ts";
+import { declared, destroys, pagePermissions, type PageShown, type Powers, tableIdsOf as pageTables, withoutAddresses } from "../pages/powers.ts";
 import { english, isMessageKey, message, type Message, type MessageValues, say, sentence, type Text } from "../messages/index.ts";
 import { keptTeamName } from "../workspace/teams.ts";
 import { canonical } from "./approvals.ts";
@@ -72,13 +74,14 @@ import { tableIdsOf } from "../workflows/data-steps.ts";
 import { agentIdsOf, type WorkflowDef, workflowEffects } from "../workflows/model.ts";
 import { toolIdsOf } from "../workflows/tool-steps.ts";
 import { readableRun } from "../workspace/access.ts";
-import { canRead, manages, placeOfRun } from "../workspace/authorize.ts";
+import { canRead, placeOfRun } from "../workspace/authorize.ts";
 import { notHeld } from "../workspace/gate.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 import { identities, isConversation, leaveOut, type LeftOut, managerStepTitle } from "./manager-items.ts";
 import type { BuildInput } from "../pages/build.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import type { PlatformTool } from "./tools.ts";
+import { can, permissionsOf, permissionsOfEach } from "../workspace/permissions.ts";
 
 // Proposals: what changes what agents may do is a person's decision. An agent lists the exact
 // writes it wants to make (each a configuration write, with its input), asks for them with
@@ -461,28 +464,36 @@ async function guardedItem(db: Db, workspaceId: string, tool: string, input: unk
 }
 
 /**
- * Why what only a manager may approve (`PlatformTool.manager`) could never be made as this Job would ask it: its
- * Approval goes to someone (`addresseeOf`, as the Approval reads it) who doesn't manage the
- * workspace, and it is a single call stored for them (`proposeCall`). Names who does, for the agent to say; the write
- * checks the approver again.
+ * Why what needs a permission (`PlatformTool.permission`, a page's `pagePermissions`) could never be made as this Job would ask it: its
+ * Approval goes to someone (`addresseeOf`, as the Approval reads it) who doesn't hold `needs`, and it is a single call stored
+ * for them (`proposeCall`). Names who does, for the agent to say; the write checks the approver again.
  */
-async function unapprovable(db: Db, job: JobIdentity): Promise<string> {
-  return `Only a person who manages the workspace can approve this, and an approval you ask for goes to someone who doesn't. Tell them who can: ${(await managerNames(db, job.runId)).join(", ")}. One of them makes the change themselves, or asks an agent for it in a chat of their own.`;
+async function unapprovable(db: Db, job: JobIdentity, needs: readonly Permission[]): Promise<string> {
+  return `Only a person who manages the workspace can approve this, and an approval you ask for goes to someone who doesn't. Tell them who can: ${(await managerNames(db, job.runId, needs)).join(", ")}. One of them makes the change themselves, or asks an agent for it in a chat of their own.`;
 }
 
-/** The people who manage the workspace a run is in, now: whom to ask for what only they may approve. */
-export async function managersOf(db: Db | Tx, runId: string): Promise<{ userId: string; name: string }[]> {
+/**
+ * The people of the workspace a run is in who hold every one of `needs` now (every permission when left out: today's managers
+ * and owner): whom to ask for what only they may approve. Their permissions read in one query, whatever their number.
+ */
+export async function managersOf(db: Db | Tx, runId: string, needs: readonly Permission[] = PERMISSIONS): Promise<{ userId: string; name: string }[]> {
   const place = (await placeOfRun(db, runId))!;
-  const managing = await workspacePeopleRows(
+  const people = await workspacePeopleRows(
     db,
     place,
-    and(isNull(user.archivedAt), or(eq(organizationMembers.role, "owner"), eq(workspaceMembers.role, "manager"))),
+    and(isNull(user.archivedAt), or(eq(organizationMembers.role, "owner"), inArray(workspaceMembers.role, ["manager", "member"]))),
   );
-  return managing.map((p) => ({ userId: p.userId, name: p.name }));
+  const held = await permissionsOfEach(
+    db,
+    place.workspaceId,
+    people.map((p) => ({ userId: p.userId, role: p.organizationRole === "owner" ? ("owner" as const) : p.workspaceRole })),
+  );
+  return people.filter((p) => needs.every((n) => held.get(p.userId)!.includes(n))).map((p) => ({ userId: p.userId, name: p.name }));
 }
 
 /** Their names, for a refusal to say. */
-export const managerNames = async (db: Db | Tx, runId: string): Promise<string[]> => (await managersOf(db, runId)).map((p) => p.name);
+export const managerNames = async (db: Db | Tx, runId: string, needs?: readonly Permission[]): Promise<string[]> =>
+  (await managersOf(db, runId, needs)).map((p) => p.name);
 
 const everyString = (value: unknown, ok: (s: string) => boolean): boolean =>
   typeof value === "string"
@@ -540,10 +551,12 @@ export async function createProposal(
   // What a reference stands for while its item is parsed: no text an agent could write.
   const nonce = randomBytes(12).toString("hex");
   const [run] = await db.select({ workspaceId: runs.workspaceId }).from(runs).where(eq(runs.id, job.runId));
-  // Whom its Approval goes to, read now: a member's proposal of the agent's own leaves a manager's items out.
-  const managing = await manages(db, job.workspaceId, to ?? (await addresseeOf(db, job.runId)));
-  // Only a conversation has a setup card to hold the step: a Job with no chat is refused what only a manager may approve, as before.
-  const split = !managing && words === "agent" && (await isConversation(db, job.runId));
+  // Whom its Approval goes to, and what they may do, read now: a proposal of the agent's own to someone who lacks a permission
+  // leaves the items that need it out.
+  const held = await permissionsOf(db, job.workspaceId, to ?? (await addresseeOf(db, job.runId)));
+  const holds = (needs: readonly Permission[]) => needs.every((p) => held.includes(p));
+  // Only a conversation has a setup card to hold the step: a Job with no chat is refused what its addressee may not approve, as before.
+  const split = !holds(PERMISSIONS) && words === "agent" && (await isConversation(db, job.runId));
   let items: ProposalItem[] = [];
   let size = 0;
   // What each item's names stand for: the fields as the items before it leave them, read in the card's order.
@@ -564,10 +577,11 @@ export async function createProposal(
       return {
         error: `${at}: changes of what the workspace may spend (budgets, limits per Job, prices, the time zone, the checkpoint) come first in a proposal, before any other write: move it up`,
       };
-    if (tool.manager && !managing && !split) return { error: `${at}: ${await unapprovable(db, job)}` };
-    // A page that uses manager rights goes to a manager, or isn't proposed: no setup card holds a page.
-    if (name === "pages_build" && managerPage(((item.input ?? {}) as { powers?: Powers }).powers ?? {}) && !managing)
-      return { error: `${at}: ${await unapprovable(db, job)}` };
+    const needs = tool.permission;
+    if (needs && !holds([needs]) && !split) return { error: `${at}: ${await unapprovable(db, job, [needs])}` };
+    // A page that uses permissions goes to someone who holds them all, or isn't proposed: no setup card holds a page.
+    const pageNeeds = name === "pages_build" ? pagePermissions(((item.input ?? {}) as { powers?: Powers }).powers ?? {}) : [];
+    if (!holds(pageNeeds)) return { error: `${at}: ${await unapprovable(db, job, pageNeeds)}` };
     // Each reference names an earlier item that creates something.
     const placeholders = new Map<string, ItemRef>();
     const place = (ref: ItemRef) => {
@@ -645,7 +659,11 @@ export async function createProposal(
         db,
         job.workspaceId,
         { items, groups, plugin: parsed.data.plugin },
-        (name) => tools.find((t) => t.name === name)?.manager === true,
+        (name) => {
+          const tool = tools.find((t) => t.name === name);
+          const needs = tool?.permission;
+          return !!needs && !holds([needs]);
+        },
         tools.find((t) => t.name === "agents_draft")?.input,
       )
     : null;
@@ -1437,7 +1455,7 @@ export async function proposalView(db: Db, reader: string | Pick<JobIdentity, "r
   const person = typeof reader !== "string" ? null : { userId: readerId, ...(ownerId === readerId ? { runId: row.runId } : {}) };
   // The addresses a page would invite are managers' to read (`withoutAddresses`): the Job and any other reader see their roles.
   const shownItems =
-    typeof reader === "string" && (await manages(db, workspaceId, readerId))
+    typeof reader === "string" && (await can(db, workspaceId, readerId, "people"))
       ? row.items
       : row.items.map((item) =>
           item.tool === "pages_build" && (item.input as { powers?: Powers } | null)?.powers

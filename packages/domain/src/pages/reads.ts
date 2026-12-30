@@ -11,6 +11,8 @@ import { AuditDetails } from "../audit/model.ts";
 import { AuditCursorError, AuditListInput, listAudit } from "../audit/list.ts";
 import { ORPCError } from "@orpc/server";
 import { message } from "../messages/index.ts";
+import { personScope } from "../data/table-access.ts";
+import { can } from "../workspace/permissions.ts";
 import { add, NONE, type Spend, spendColumns, spendOf, total } from "../spending/rows.ts";
 import { workspaceSpending } from "../spending/settings.ts";
 import { PRIVATE_AGENT, triggerReader } from "../triggers/access.ts";
@@ -243,7 +245,11 @@ const auditList: PageRead = {
     next: z.string().nullable().describe("Give it as cursor for the next page"),
   }),
   read: async (context, { cursor, ...filter }: z.infer<typeof AuditListInput>) => {
-    const listed = await listAudit(context.db, { id: context.actorId, noAccounts: true }, context.access.workspaceId, filter, cursor).catch((err: unknown) => {
+    const { workspaceId } = context.access;
+    // Read the Audit, held now; and, as the app's own list, no row of a table only managers open unless the person manages.
+    if (!(await can(context.db, workspaceId, context.actorId, "audit"))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
+    const tables = await personScope(context.db, workspaceId, context.actorId);
+    const listed = await listAudit(context.db, { id: context.actorId, noAccounts: true }, workspaceId, filter, cursor, tables).catch((err: unknown) => {
       // As the app's own list says it (`auditPage`).
       if (err instanceof AuditCursorError) throw new ORPCError("BAD_REQUEST", message("audit.badCursor"));
       throw err;

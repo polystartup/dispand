@@ -9,7 +9,7 @@ import { canonicalHash } from "../platform/canonical.ts";
 import { agentsWithTables } from "../platform/rights.ts";
 import { agentValues } from "../plugins/update.ts";
 import type { SecretBox } from "../secrets.ts";
-import { manages } from "../workspace/authorize.ts";
+import { can } from "../workspace/permissions.ts";
 import type { ActPage, PageAct } from "./acts.ts";
 import type { PageRead } from "./reads.ts";
 import { asShown, shownToken } from "./shown.ts";
@@ -137,8 +137,9 @@ async function through(
   let saved: string | undefined;
   const act = async (tx: Tx, id: string) => {
     await pageAct(tx, id);
-    // The procedures admit a member: whoever has the page open still manages the workspace, read with the save's locks held.
-    if (!(await manages(tx, context.access.workspaceId, context.actorId))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
+    // The procedures admit a member: whoever has the page open still holds the power's permission, read with the save's locks held.
+    const needs = path[1] === "delete" ? "oversee" : "settings";
+    if (!(await can(tx, context.access.workspaceId, context.actorId, needs))) throw new ORPCError("FORBIDDEN", message("pages.managersOnly"));
     saved = id;
   };
   // shortcut: told committed once the procedure returns, as a trigger's switch is; a failure of what it does after its commit
