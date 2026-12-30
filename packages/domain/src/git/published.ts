@@ -1,6 +1,6 @@
 import { and, eq, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
-import { type JobPublishedProof, publishedBranches, runs, stagedPushes } from "../db/schema.ts";
+import { agents, type JobPublishedProof, publishedBranches, runs, stagedPushes } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { addProof } from "../jobs/proof.ts";
 
@@ -96,4 +96,11 @@ export async function mayReplace(
     return { refused: "The push isn't a fast-forward of the branch, which another agent published: push your work to a new branch." };
   if (row.sha !== tip) return { refused: `Someone else pushed to ${branch.branch} since Dispand published it: fetch it, rebase onto it and push again.` };
   return { pullRequest: row.pullRequest };
+}
+
+/** Whether a person let the agent push to a repository's default branch (`agents.setPushDefaultBranch`), read now: at each push and as its publication starts. */
+export async function pushesToDefault(db: Db, agentId: string | null): Promise<boolean> {
+  if (!agentId) return false;
+  const [row] = await db.select({ on: agents.pushDefaultBranch }).from(agents).where(eq(agents.id, agentId));
+  return !!row?.on;
 }

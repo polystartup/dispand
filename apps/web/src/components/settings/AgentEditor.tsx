@@ -28,6 +28,7 @@ import { ToolAsk } from "./ToolAsk.tsx";
 import { CliRules } from "./CliRules.tsx";
 import { NativePlugins } from "./NativePlugins.tsx";
 import { CanWait } from "./CanWait.tsx";
+import { PushDefaultBranch } from "./PushDefaultBranch.tsx";
 import { type Access, AccessChoice, AgentAccess } from "./AgentAccess.tsx";
 import { AgentSpending } from "./AgentSpending.tsx";
 import { JobRights, type Rights } from "./JobRights.tsx";
@@ -443,6 +444,10 @@ export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps)
                 </li>
               ))}
             </ul>
+          )}
+          {/* Beside its GitHub tools' actions: whether its pushes may land on a default branch. */}
+          {agent && agentTools.some((tool) => tools.data?.find((row) => row.id === tool.toolId)?.catalogId === "github") && (
+            <PushDefaultBranch agentId={agent.id} on={agent.pushDefaultBranch} />
           )}
           {addable.length > 0 && (
             <Select value="" onValueChange={(id) => form.setFieldValue("toolIds", [...toolIds, id])}>

@@ -2,13 +2,13 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import type { FileStore } from "../data/file-store.ts";
 import type { Db } from "../db/client.ts";
-import { stagedPushes } from "../db/schema.ts";
+import { runs, stagedPushes } from "../db/schema.ts";
 import type { ToolResult } from "../tools/mcp.ts";
 import type { Work } from "../tools/sign-in-for.ts";
 import { repositoryKey } from "./open.ts";
 import { hostTips } from "./host.ts";
 import { openedPullRequest, pushLanded } from "./look.ts";
-import { confirmPublished, recordPublished, recordPullRequest } from "./published.ts";
+import { confirmPublished, pushesToDefault, recordPublished, recordPullRequest } from "./published.ts";
 import { inGitSlot, publishPack, PUSH_LIMITS } from "./stage.ts";
 
 // `publish_branch` (`git/actions.ts`): a call that ran, approved or allowed as any action, sends what the Job's push staged
@@ -101,6 +101,11 @@ export async function publishBranch(
     // Its credential changed since (another token, account or sign-in): what was staged with one account isn't published with another.
     if (staged.mark !== mark)
       return refusal("The tool's credential changed since this push was staged: push it again, then call publish_branch with what its answer names.");
+    // The default branch is pushed to alone: no pull request from it, no stack built on it.
+    if (staged.summary.defaultBranch && call.stack)
+      return refusal(`${branch} was staged for the default branch, which isn't published in a stack: publish it alone.`);
+    if (staged.summary.defaultBranch && call.layers[0]!.pull_request)
+      return refusal(`${branch} was staged for the default branch: publish it without \`pull_request\`.`);
     rows.push(staged);
   }
   if (!token) return refusal("The tool has no token: add one on its page.");
@@ -140,8 +145,15 @@ async function send(
   const tips = await hostTips(remote, authorization, signal);
   if (typeof tips === "string") return refusal("GitHub couldn't be read: try again later.");
   if (!tips.head) return refusal("The repository has no default branch any more (emptied, or none told): Dispand pushes only beside one.");
-  const onDefault = branches.find((b) => tips.head === `refs/heads/${b.branch}`);
-  if (onDefault) return refusal(`${onDefault.branch} is now the repository's default branch: Dispand doesn't push to it.`);
+  // The default branch only as staged for it (its card said so), by an agent a person still lets push there.
+  const onDefault = layers.find(({ staged }) => tips.head === `refs/heads/${staged.branch}`)?.staged;
+  if (onDefault && !onDefault.summary.defaultBranch)
+    return refusal(`${onDefault.branch} is now the repository's default branch: push again to stage it for that branch.`);
+  if (onDefault) {
+    const [run] = await deps.db.select({ agentId: runs.agentId }).from(runs).where(eq(runs.id, onDefault.runId));
+    if (!(await pushesToDefault(deps.db, run?.agentId ?? null)))
+      return refusal(`This agent may no longer push to ${onDefault.branch}, the repository's default branch: a person turned that off on its page.`);
+  }
   const sent = await publishPack({ remote, authorization, insecure: !!deps.places, branches, signal });
   // Its answer lost: GitHub's branches say whether it landed (each at its commit, which confirms it); what they don't prove stays uncertain.
   const recovered = "refused" in sent && sent.lost ? await pushLanded(remote, authorization, branches) : null;

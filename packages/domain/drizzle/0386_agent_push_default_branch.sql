@@ -1,0 +1,1 @@
+ALTER TABLE "agents" ADD COLUMN "push_default_branch" boolean DEFAULT false NOT NULL;

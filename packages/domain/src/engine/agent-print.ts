@@ -61,6 +61,8 @@ export function printOf(db: Db, agentId: string) {
       agents.preferAgents,
       // Whether its Jobs and chats are offered `jobs_wait`: a tool it has, as its bundles are.
       agents.canWait,
+      // Whether its pushes may land on a default branch: what its Jobs may do with Git.
+      agents.pushDefaultBranch,
     ],
     ...[sorted(agents.bundles), sorted(agents.selfLearning), sorted(agents.cliRules)],
     ...[sql`coalesce(${harnesses.systemPrompt}, '')`, harnesses.permissionMode, harnesses.model, harnesses.effort],

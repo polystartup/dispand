@@ -74,6 +74,7 @@ export const agent: SetupRecord<"agents"> = {
   builtIn: null,
   ...configured,
   canWait: false,
+  pushDefaultBranch: true,
   harnessId: "h1",
   model: "opus",
   effort: "high",

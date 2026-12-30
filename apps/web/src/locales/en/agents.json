@@ -1087,5 +1087,10 @@
     "text": "Turning this off doesn't end waits already open.",
     "managers": "Only a manager changes this. Turning it off doesn't end waits already open.",
     "failed": "Couldn’t save this setting."
+  },
+  "pushDefault": {
+    "label": "Can push to the default branch",
+    "text": "Off: its pushes go to other branches, then a pull request. On: it may also push to a repository's default branch, asking as publish_branch is set to. It never force pushes or deletes the branch, and GitHub's branch rules still apply.",
+    "failed": "Couldn’t save this setting."
   }
 }
