@@ -50,7 +50,7 @@ export function ClosedPages() {
         >
           <DialogContent>
             <DialogTitle>{t("closed.deleteTitle", { person: personOf(deleting) })}</DialogTitle>
-            <DialogDescription>{t("closed.deleteText")}</DialogDescription>
+            <DialogDescription>{t("closed.deleteText", { person: personOf(deleting) })}</DialogDescription>
             {remove.error && (
               <p role="alert" className="text-[13px] text-danger">
                 {remove.error.message}

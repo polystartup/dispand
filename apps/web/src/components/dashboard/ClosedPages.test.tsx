@@ -46,6 +46,7 @@ test("whoever oversees private items reads that another person's private page is
   expect(screen.getByText("Built by an agent · Made Dec 2, 2026")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Delete Ann's private page" }));
   const dialog = await screen.findByRole("dialog", { name: "Delete Ann's private page?" });
+  expect(within(dialog).getByText("It is deleted with its widgets or its versions, for Ann too. This can't be undone.")).toBeTruthy();
   expect(fake.pages.delete).not.toHaveBeenCalled();
   await user.click(within(dialog).getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(fake.pages.delete.mock.calls[0]?.[0]).toEqual({ id: "page_9" }));

@@ -260,7 +260,9 @@ test("pages access › whoever oversees private items sees that another person's
   const s = await setup();
   const { id } = await call(router.pages.create, { title: "Desk" }, { context: s.pat });
   const shared = await s.build("Stock");
-  expect(await call(router.pages.closed, undefined, { context: s.owner })).toEqual([{ id, built: false, owner: { name: expect.any(String) }, createdAt: expect.any(Date) }]);
+  expect(await call(router.pages.closed, undefined, { context: s.owner })).toEqual([
+    { id, built: false, owner: { name: expect.any(String) }, createdAt: expect.any(Date) },
+  ]);
   expect(await s.listed(s.owner)).toEqual(["Stock"]);
   await expect(call(router.pages.get, { id }, { context: s.owner })).rejects.toMatchObject(notFound);
 
