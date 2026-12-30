@@ -6,7 +6,8 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest"
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
 const { fake } = await import("../../test/fake-api.ts");
 const { questionRow } = await import("../../test/fixtures.ts");
-vi.mock("@tanstack/react-router", () => ({
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
   Link: ({ to, onClick, children, ...rest }: { to: string; onClick?: () => void; children: React.ReactNode }) => (
     <a
       href={to}
@@ -47,7 +48,7 @@ test("a count request still in flight can't overwrite the newer streamed count",
   fake.questions.stream.mockImplementation(async (_i, options) =>
     (async function* () {
       const signal = options!.signal!;
-      yield { count: 1 };
+      yield { count: 1, permissions: [] };
       await new Promise((resolve) => signal.addEventListener("abort", resolve));
     })(),
   );
@@ -70,7 +71,7 @@ function streamed() {
     (async function* () {
       const signal = options!.signal!;
       while (!signal.aborted) {
-        while (buffer.length > 0) yield { count: buffer.shift()! };
+        while (buffer.length > 0) yield { count: buffer.shift()!, permissions: [] };
         await new Promise<void>((resolve) => {
           wake = resolve;
           signal.addEventListener("abort", () => resolve());

@@ -8,7 +8,7 @@ import { Dialog, DialogClose, DialogContent, DialogTitle } from "@/components/ui
 import { orpc } from "../../lib/api.ts";
 import { conversationTarget, useAgentAndPerson } from "../../lib/conversation-link.ts";
 import { useWorkspaces, type Workspace } from "../../lib/workspace.tsx";
-import { managesWorkspace } from "../../lib/roles.ts";
+import { useCan } from "../../lib/can.ts";
 import type { ShellPerson } from "../../shell/contract.ts";
 import { useShellText } from "./ShellPlace.tsx";
 import { visibleWorkspaceDestinations } from "./workspace-destinations.ts";
@@ -92,7 +92,8 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
   const guide = useQuery(orpc.help.pages.queryOptions({ input: { query: term }, enabled, staleTime: Infinity }));
   const states = conversationStates.filter((state) => term && t(`shell:history.state.${state}`).toLocaleLowerCase().includes(term.toLocaleLowerCase()));
   const conversations = useQuery(orpc.runs.conversations.queryOptions({ input: { query: term, ...(states.length > 0 && { states }) }, enabled, gcTime: 0 }));
-  const manages = managesWorkspace(workspace.role);
+  // People are found by whoever may open them, as search.resources decides.
+  const findsPeople = useCan("people");
   const groups: Record<Group, Hit[]> = {
     pages: [],
     agents: [],
@@ -155,7 +156,7 @@ function useSearchResults({ workspace, person }: SearchContext, normalized: stri
     add("skills", found.skills, (skill) => void navigate({ to: "/settings/skills", search: { skill } }));
     add("harnesses", found.harnesses, (harness) => void navigate({ to: "/settings/harnesses", search: { harness } }));
     add("runners", found.runners, (runner) => void navigate({ to: "/settings/harnesses/runners", search: { runner } }));
-    if (manages) add("people", found.people, (person) => void navigate({ to: "/settings/people", search: { person } }));
+    if (findsPeople) add("people", found.people, (person) => void navigate({ to: "/settings/people", search: { person } }));
     for (const field of found.fields) {
       groups.tables.push({
         key: `field-${field.id}`,

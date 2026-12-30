@@ -181,7 +181,7 @@ test("a notice is the workspace's: each of those who manage it reads, counts and
   const abort = new AbortController();
   const bell = await call(router.questions.stream, undefined, { context: owner, signal: abort.signal });
   onTestFinished(() => abort.abort());
-  expect((await bell.next()).value).toEqual({ count: 1 });
+  expect((await bell.next()).value).toEqual({ count: 1, permissions: expect.any(Array) });
   expect(await call(router.questions.count, undefined, { context: mia })).toEqual({ count: 0 });
   const acknowledge = (context: Owner) => call(router.questions.acknowledge, { questionId: notice!.id }, { context });
   // Both at once: one answer, and one Audit row.
@@ -189,7 +189,7 @@ test("a notice is the workspace's: each of those who manage it reads, counts and
   expect(answers.filter((a) => a.status === "fulfilled")).toHaveLength(1);
   const first = answers[0].status === "fulfilled" ? pat : owner;
   const second = first === pat ? owner : pat;
-  expect((await bell.next()).value).toEqual({ count: 0 });
+  expect((await bell.next()).value).toEqual({ count: 0, permissions: expect.any(Array) });
   const [{ name }] = (await owner.db.select({ name: user.name }).from(user).where(eq(user.id, first.ownerId))) as [{ name: string }];
   await expect(acknowledge(second)).rejects.toMatchObject({
     code: "CONFLICT",

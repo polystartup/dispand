@@ -56,6 +56,7 @@ import { inStreamScope, memberProcedure, notJob, permittedTo, untilRefused } fro
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
 import { type Access, authorize } from "../workspace/authorize.ts";
 import { unlessHeld } from "../workspace/gate.ts";
+import { permissionsOf } from "../workspace/permissions.ts";
 import { pluginScanWords } from "../plugins/scan-notices.ts";
 import { lastSummary } from "../notifications/summary.ts";
 import { awaySummary } from "./away.ts";
@@ -533,7 +534,7 @@ const summary = memberProcedure
 
 const countPending = memberProcedure.handler(({ context }) => pendingCount(context));
 
-/** The pending count as it is, then again after every change while the client listens. */
+/** The pending count as it is, and the person's permissions, then again after every change while the client listens. */
 const stream = memberProcedure.handler(async function* ({ context, signal }) {
   const { organizationId, workspaceId } = context.access;
   // Its workspace's changes, and the person's own (`Engine.attentionChanged`), heard from before the
@@ -561,7 +562,12 @@ const stream = memberProcedure.handler(async function* ({ context, signal }) {
     }
     return { organizationId, workspaceId };
   };
-  const currentCount = () => inStreamScope({ ...context, ownerId: context.actorId }, admit, () => pendingCount({ ...context, access }));
+  // With the permissions the person holds now, so open pages follow a team's change without a reload.
+  const currentCount = () =>
+    inStreamScope({ ...context, ownerId: context.actorId }, admit, async () => ({
+      ...(await pendingCount({ ...context, access })),
+      permissions: await permissionsOf(context.db, workspaceId, context.actorId, access.role),
+    }));
   try {
     yield await currentCount();
     const readmit = () => inStreamScope({ ...context, ownerId: context.actorId }, admit, async () => {});

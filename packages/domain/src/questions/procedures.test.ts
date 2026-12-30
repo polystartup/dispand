@@ -84,7 +84,7 @@ test("losing workspace access hides and disables a pending Inbox approval on the
   const abort = new AbortController();
   const stream = await call(router.questions.stream, undefined, { context, signal: abort.signal });
   try {
-    expect((await stream.next()).value).toEqual({ count: 1 });
+    expect((await stream.next()).value).toEqual({ count: 1, permissions: expect.any(Array) });
     await context.db.update(organizationMembers).set({ role: "member" }).where(eq(organizationMembers.userId, context.ownerId));
     context.engine.questionChanged(context.workspaceId);
     const denied = { code: "FORBIDDEN" };
@@ -117,16 +117,16 @@ test("a stream wakes for its own workspace's questions, never for another worksp
   const own = await call(router.questions.stream, undefined, { context: opened(context.workspaceId), signal: abort.signal });
   const other = await call(router.questions.stream, undefined, { context: opened("sibling"), signal: abort.signal });
   try {
-    expect((await own.next()).value).toEqual({ count: 1 });
-    expect((await other.next()).value).toEqual({ count: 0 });
+    expect((await own.next()).value).toEqual({ count: 1, permissions: expect.any(Array) });
+    expect((await other.next()).value).toEqual({ count: 0, permissions: expect.any(Array) });
     const quiet = other.next();
     await emit({ type: "question", questionId: "rq_2", payload: choice });
     // The run's workspace counts its new question; only then is the other one's silence telling.
-    expect((await own.next()).value).toEqual({ count: 2 });
+    expect((await own.next()).value).toEqual({ count: 2, permissions: expect.any(Array) });
     expect(await Promise.race([quiet.then(() => "woke"), new Promise((resolve) => setTimeout(resolve, 200, "quiet"))])).toBe("quiet");
     // A change of its own wakes it.
     context.engine.questionChanged("sibling");
-    expect((await quiet).value).toEqual({ count: 0 });
+    expect((await quiet).value).toEqual({ count: 0, permissions: expect.any(Array) });
   } finally {
     abort.abort();
     await own.return?.(undefined);
@@ -266,11 +266,11 @@ test("stream pushes the pending count: now, then on every change", async () => {
   const ac = new AbortController();
   const stream = await call(router.questions.stream, undefined, { context, signal: ac.signal });
   const next = async () => (await stream.next()).value;
-  expect(await next()).toEqual({ count: 1 });
+  expect(await next()).toEqual({ count: 1, permissions: expect.any(Array) });
   await call(router.questions.answer, { questionId: question.id, answer: { kind: "confirm-outputs", confirmed: true } }, { context });
-  expect(await next()).toEqual({ count: 0 });
+  expect(await next()).toEqual({ count: 0, permissions: expect.any(Array) });
   await emit({ type: "question", questionId: "rq_2", payload: { kind: "confirm-outputs", values: {} } });
-  expect(await next()).toEqual({ count: 1 });
+  expect(await next()).toEqual({ count: 1, permissions: expect.any(Array) });
   ac.abort();
 });
 

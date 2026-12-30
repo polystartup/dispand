@@ -273,7 +273,7 @@ test("streams › a member removed mid-stream gets FORBIDDEN on the next event",
   const abort = new AbortController();
   const stream = await call(router.questions.stream, undefined, { context: pat, signal: abort.signal });
   try {
-    expect((await stream.next()).value).toEqual({ count: 0 });
+    expect((await stream.next()).value).toEqual({ count: 0, permissions: expect.any(Array) });
     await owner.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "pat"));
     owner.engine.questionChanged(owner.workspaceId);
     await expect(stream.next()).rejects.toMatchObject({ code: "FORBIDDEN" });

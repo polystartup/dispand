@@ -345,6 +345,8 @@ test.each([
       "Changed the workspace team Support (2 added, 1 removed)",
       "Renamed the workspace team Support to Care",
       "Deleted the workspace team Care",
+      "Gave the workspace team Members Install plugins",
+      "Took Read the Audit from the workspace team Finance",
     ],
   ],
   [
@@ -354,6 +356,8 @@ test.each([
       "Équipe de l’espace de travail Support modifiée (2 de plus, 1 de moins)",
       "Équipe de l’espace de travail Support renommée en Care",
       "Équipe de l’espace de travail Care supprimée",
+      "« Installer des plugins » accordé à l’équipe de l’espace de travail Members",
+      "« Lire l’audit » retiré à l’équipe de l’espace de travail Finance",
     ],
   ],
 ] as const)("a workspace team's rows name it, who changed it and what changed (%s)", async (language, texts) => {
@@ -365,6 +369,8 @@ test.each([
       row("aud_2", { ...team, action: "team.updated", details: { teamName: "Support", peopleAdded: 2, peopleRemoved: 1 } }),
       row("aud_3", { ...team, action: "team.updated", details: { teamName: "Care", previousName: "Support", peopleAdded: 0, peopleRemoved: 0 } }),
       row("aud_4", { ...team, action: "team.deleted", details: { teamName: "Care" } }),
+      row("aud_5", { ...team, action: "team.updated", details: { teamName: "Members", permissionsAdded: ["plugins"] } }),
+      row("aud_6", { ...team, action: "team.updated", details: { teamName: "Finance", permissionsRemoved: ["audit"] } }),
     ],
     next: null,
   });

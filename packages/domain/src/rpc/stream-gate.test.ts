@@ -32,7 +32,7 @@ const soon = <T>(next: Promise<T>) => Promise.race([next, new Promise((_, reject
 test("an idle questions.stream ends with the refusal once its organization is refused, and leaves no listener", async () => {
   const { owner, context, signal, refuse } = await gated();
   const stream = await call(router.questions.stream, undefined, { context, signal });
-  expect((await stream.next()).value).toEqual({ count: 0 });
+  expect((await stream.next()).value).toEqual({ count: 0, permissions: expect.any(Array) });
   refuse(owner.organizationId);
   await expect(soon(stream.next())).rejects.toMatchObject(forbidden(owner.organizationId));
   expect(owner.engine.questionChanges.size).toBe(0);
@@ -71,11 +71,11 @@ test("while the install refuses another organization, a stream keeps streaming p
   const { owner, context, signal, refuse } = await gated();
   refuse("org_other");
   const stream = await call(router.questions.stream, undefined, { context, signal });
-  expect((await stream.next()).value).toEqual({ count: 0 });
+  expect((await stream.next()).value).toEqual({ count: 0, permissions: expect.any(Array) });
   const next = stream.next();
   await new Promise((resolve) => setTimeout(resolve, RECHECK_MS * 5));
   owner.engine.questionChanged(owner.workspaceId);
-  expect((await next).value).toEqual({ count: 0 });
+  expect((await next).value).toEqual({ count: 0, permissions: expect.any(Array) });
 });
 
 test("someone outside a refused organization still gets NOT_FOUND for its run's stream", async () => {
@@ -94,7 +94,7 @@ test("someone removed while their stream is idle doesn't get the refusal", async
   const { owner, signal, refuse } = await gated();
   const member = await personContext(owner, "leaver", "member");
   const stream = await call(router.questions.stream, undefined, { context: { ...member, organizationRecheckMs: RECHECK_MS }, signal });
-  expect((await stream.next()).value).toEqual({ count: 0 });
+  expect((await stream.next()).value).toEqual({ count: 0, permissions: expect.any(Array) });
   await owner.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "leaver"));
   refuse(owner.organizationId);
   const ended = soon(stream.next());
@@ -108,10 +108,10 @@ test("with no refusal on the install, a stream starts no re-check", async () => 
   onTestFinished(() => timers.mockRestore());
   const abort = new AbortController();
   const stream = await call(router.questions.stream, undefined, { context: { ...owner, organizationRecheckMs: RECHECK_MS }, signal: abort.signal });
-  expect((await stream.next()).value).toEqual({ count: 0 });
+  expect((await stream.next()).value).toEqual({ count: 0, permissions: expect.any(Array) });
   const next = stream.next();
   owner.engine.questionChanged(owner.workspaceId);
-  expect((await next).value).toEqual({ count: 0 });
+  expect((await next).value).toEqual({ count: 0, permissions: expect.any(Array) });
   expect(timers.mock.calls.some(([, ms]) => ms === RECHECK_MS)).toBe(false);
   abort.abort();
   await stream.return?.(undefined);

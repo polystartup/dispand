@@ -20,15 +20,24 @@ const shownAt = (at: string) => new Date(`${at.slice(0, 23)}Z`);
 const CENTS = new Set<string>(AUDIT_CENTS);
 const PRICES = new Set<string>(AUDIT_PRICES);
 
-/** Which words a row's action takes: a pause says what paused it, a workspace team's change whether it was renamed, strict permissions what they were switched to. */
+/**
+ * Which words a row's action takes: a pause says what paused it, a workspace team's change whether it was renamed or given or
+ * refused a permission, strict permissions what they were switched to.
+ */
 function wordsFor({ action, details }: Row) {
   if (action === "job.paused") return details.reason === "planLimit" && details.scope === "runner" ? "runnerPlanLimit" : details.reason;
-  if (action === "team.updated") return details.previousName === undefined ? undefined : "renamed";
+  if (action === "team.updated")
+    return details.previousName !== undefined ? "renamed" : details.permissionsAdded ? "gave" : details.permissionsRemoved ? "took" : undefined;
   return action === "workspace.strictPermissionsSwitched" ? details.status : undefined;
 }
 
-/** What a row's words name: the counts a limit moved from and to, or how many rows a download held. */
+/** A team's permissions, by their names on the Teams and permissions page. */
+const permissionNames = (keys: string[], t: TFunction<"audit">) => keys.map((key) => t(`settings:teams.permissions.${key}` as never)).join(", ");
+
+/** What a row's words name: the counts a limit moved from and to, how many rows a download held, or a team's permissions. */
 function valuesFor({ action, details }: Row, t: TFunction<"audit">, number: (n: number) => string) {
+  if (action === "team.updated" && (details.permissionsAdded ?? details.permissionsRemoved))
+    return { permission: permissionNames(details.permissionsAdded ?? details.permissionsRemoved ?? [], t) };
   const mib = (n?: number) => (n === undefined ? t("noLimit") : t("mib", { size: number(n) }));
   if (action === "workspace.checkpointChanged") return { from: number(details.checkpointBefore ?? 0), to: number(details.checkpointAfter ?? 0) };
   if (action === "workspace.filesLimitChanged") return { from: mib(details.filesLimitMibBefore), to: mib(details.filesLimitMibAfter) };
@@ -97,15 +106,17 @@ export function AuditList({ filter = {}, live = false }: { filter?: Filter; live
   const shown = (key: string, value: unknown) =>
     key === "window"
       ? plan.window(String(value))
-      : typeof value !== "number"
-        ? typeof value === "boolean"
-          ? t(value ? "yes" : "no")
-          : String(value)
-        : CENTS.has(key)
-          ? number(value / 100, { style: "currency", currency: "USD" })
-          : PRICES.has(key)
-            ? number(value / 1e6, { style: "currency", currency: "USD", maximumFractionDigits: 6 })
-            : number(value);
+      : key === "permissionsAdded" || key === "permissionsRemoved"
+        ? permissionNames(value as string[], t)
+        : typeof value !== "number"
+          ? typeof value === "boolean"
+            ? t(value ? "yes" : "no")
+            : String(value)
+          : CENTS.has(key)
+            ? number(value / 100, { style: "currency", currency: "USD" })
+            : PRICES.has(key)
+              ? number(value / 1e6, { style: "currency", currency: "USD", maximumFractionDigits: 6 })
+              : number(value);
   const options = orpc.audit.list.infiniteOptions({
     input: (cursor: string | undefined) => ({ ...filter, ...(cursor ? { cursor } : {}) }),
     initialPageParam: undefined,

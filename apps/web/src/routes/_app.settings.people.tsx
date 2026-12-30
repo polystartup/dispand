@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { createFileRoute, useNavigate, useRouter } from "@tanstack/react-router";
+import { createFileRoute, useNavigate, useRouteContext, useRouter } from "@tanstack/react-router";
 import { z } from "zod";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,6 +18,7 @@ import { WorkspaceInvitations } from "../components/settings/WorkspaceInvitation
 import { focusOnMount, List } from "../components/settings/parts.tsx";
 import { orpc, type api } from "../lib/api.ts";
 import { noteHandover } from "../lib/handover-notice.ts";
+import { useCan } from "../lib/can.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
 
 export const Route = createFileRoute("/_app/settings/people")({ component: People, validateSearch: z.object({ person: z.string().optional() }) });
@@ -28,12 +29,16 @@ function People() {
   const { t } = useTranslation("settings");
   // Only the tab's workspace: another one the person manages is managed from its own tab.
   const { current, workspaces, applyRoles } = useWorkspaces();
-  // A member sees the teams alone: the page makes no call only a manager may.
-  const member = current?.role === "member";
-  const managed = useQuery({ ...orpc.workspace.managed.queryOptions({ gcTime: 0 }), enabled: !member });
-  const scope = managed.data?.find((m) => m.workspaceId === current?.workspaceId);
+  const teams = { manager: useCan("teams"), viewerId: useRouteContext({ from: "__root__", select: (context) => context.auth.user?.id }) };
+  // Who holds Invite and remove people, by role or through a team, sees the directory and the invitations.
+  const directory = useCan("people");
+  const owner = current?.role === "owner";
+  // The names a manager renames, listed by the role: anyone else makes no call only a manager may.
+  const managed = useQuery({ ...orpc.workspace.managed.queryOptions({ gcTime: 0 }), enabled: owner || current?.role === "manager" });
+  const listed = managed.data?.find((m) => m.workspaceId === current?.workspaceId);
+  const here = current && { organizationId: current.organizationId, workspaceId: current.workspaceId };
   // The organization's owner invites to several of its workspaces at once, when it has several.
-  const owned = current?.role === "owner" ? workspaces.filter((w) => w.organizationId === current.organizationId) : [];
+  const owned = owner ? workspaces.filter((w) => w.organizationId === current.organizationId) : [];
   const router = useRouter();
   const [newOwner, setNewOwner] = useState<string>();
   // The root's guard holds the person's roles: read again, as their ownership is gone.
@@ -54,27 +59,30 @@ function People() {
         </p>
       )}
       {/* A later read that fails takes nothing away: an open invitation dialog may hold a link that is shown once. */}
-      {member ? (
-        <TeamsSection scope={{ organizationId: current.organizationId, workspaceId: current.workspaceId }} manager={false} />
+      {!current || !here ? (
+        <p>{t("people.unavailable")}</p>
       ) : managed.isLoadingError ? (
         <p role="alert">{t("people.loadFailed")}</p>
-      ) : !managed.data ? (
+      ) : managed.isLoading ? (
         <p role="status">{t("loading")}</p>
-      ) : scope ? (
-        <>
-          <Names workspaceName={scope.workspaceName} organizationName={scope.organizationName} owner={current?.role === "owner"} />
-          <WorkspacePeople
-            key={scope.workspaceId}
-            scope={scope}
-            owner={current?.role === "owner"}
-            choices={owned.length > 1 ? owned.map(({ workspaceId, name }) => ({ workspaceId, name })) : undefined}
-          />
-        </>
       ) : (
-        <p>{t("people.unavailable")}</p>
+        <>
+          {listed && <Names workspaceName={listed.workspaceName} organizationName={listed.organizationName} owner={owner} />}
+          {/* The teams stay mounted as Invite and remove people comes or goes: an open team dialog keeps its changes. */}
+          {directory && <Directory key={`directory-${current.workspaceId}`} scope={here} owner={owner} />}
+          <TeamsSection scope={here} {...teams} />
+          {directory && (
+            <WorkspaceInvitations
+              key={`invitations-${current.workspaceId}`}
+              scope={here}
+              names={{ workspaceName: listed?.workspaceName ?? current.name, organizationName: listed?.organizationName }}
+              choices={owned.length > 1 ? owned.map(({ workspaceId, name }) => ({ workspaceId, name })) : undefined}
+            />
+          )}
+        </>
       )}
       {/* The people the organization deleted, and its data retention: its owner's only. */}
-      {current?.role === "owner" && <OwnerSections key={current.organizationId} workspace={current} onTransferred={transferred} />}
+      {owner && <OwnerSections key={current.organizationId} workspace={current} onTransferred={transferred} />}
     </>
   );
 }
@@ -96,25 +104,6 @@ function OwnerSections({
       <DataRetention />
       <MoveWorkspace key={workspace.workspaceId} workspace={workspace} onLoad={() => void navigate({ to: "/settings/people/load" })} />
       <DeleteWorkspace />
-    </>
-  );
-}
-
-function WorkspacePeople({
-  scope: workspace,
-  owner,
-  choices,
-}: {
-  scope: Awaited<ReturnType<typeof api.workspace.managed>>[number];
-  owner: boolean;
-  choices?: { workspaceId: string; name: string }[];
-}) {
-  const scope = { workspaceId: workspace.workspaceId, organizationId: workspace.organizationId };
-  return (
-    <>
-      <Directory scope={scope} owner={owner} />
-      <TeamsSection scope={scope} manager />
-      <WorkspaceInvitations scope={scope} names={workspace} choices={choices} />
     </>
   );
 }

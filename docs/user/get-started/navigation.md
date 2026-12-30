@@ -103,7 +103,7 @@ The text in **Your profile** matters beyond you. An agent that may escalate a qu
 
 ## What you may not see
 
-- If **Audit** or **System** is missing, you are a member and not a manager. Ask a manager.
+- If **Audit** or **System** is missing, none of your teams holds **Read the Audit** or **Change workspace settings**. Only Admins change what a team can do: ask one. See [Teams and permissions](../workspace/people.md#teams-and-permissions).
 - If you are signed in but have no workspace, the app says "No workspace yet" and tells you whom to ask to add you.
 
 :::hosted

@@ -1292,9 +1292,9 @@ describe("personal-approvals", () => {
     const abort = new AbortController();
     onTestFinished(() => abort.abort());
     const stream = await call(router.questions.stream, undefined, { context: mia, signal: abort.signal });
-    expect((await stream.next()).value).toEqual({ count: 0 });
+    expect((await stream.next()).value).toEqual({ count: 0, permissions: expect.any(Array) });
     const { runId, questionId } = await answeredByManager("rq_1");
-    await vi.waitFor(async () => expect((await stream.next()).value).toEqual({ count: 1 }));
+    await vi.waitFor(async () => expect((await stream.next()).value).toEqual({ count: 1, permissions: expect.any(Array) }));
     const count = (as: typeof mia) => call(router.questions.count, undefined, { context: as });
     expect(await count(mia)).toEqual({ count: 1 });
     // Nobody else counts it: the manager answered it, the owner never had it.
@@ -1308,7 +1308,7 @@ describe("personal-approvals", () => {
     onTestFinished(engine.events.subscribe(runId, (e) => told.push(e)));
     await engine.stopRun(runId);
     expect(told).toContainEqual({ type: "question", question: expect.objectContaining({ id: questionId, consent: "ended" }) });
-    await vi.waitFor(async () => expect((await stream.next()).value).toEqual({ count: 0 }));
+    await vi.waitFor(async () => expect((await stream.next()).value).toEqual({ count: 0, permissions: expect.any(Array) }));
     expect(await count(mia)).toEqual({ count: 0 });
     expect(consentOf(await call(router.questions.list, { status: "all" }, { context: max }))).toBe("ended");
     for (const as of [mia, context]) {

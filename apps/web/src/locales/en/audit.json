@@ -226,6 +226,8 @@
       "created": "Created the workspace team {{teamName}}",
       "updated": "Changed the workspace team {{teamName}} ({{peopleAdded}} added, {{peopleRemoved}} removed)",
       "updated_renamed": "Renamed the workspace team {{previousName}} to {{teamName}}",
+      "updated_gave": "Gave the workspace team {{teamName}} {{permission}}",
+      "updated_took": "Took {{permission}} from the workspace team {{teamName}}",
       "deleted": "Deleted the workspace team {{teamName}}"
     },
     "profile": {

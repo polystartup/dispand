@@ -263,3 +263,22 @@ test("an entry of the shell opens its address", async () => {
     vi.unstubAllGlobals();
   }
 });
+
+test("people are found by a member a team gives Invite and remove people, and by nobody without it", async () => {
+  const { user, box } = open();
+  fake.search.resources.mockResolvedValue({ ...empty, people: [{ id: "pat", name: "Pat Lee" }] });
+  await user.type(box, "Pat");
+  expect(await screen.findByText("No matches for “Pat”.")).toBeTruthy();
+  cleanup();
+  workspace.permissions = ["people"];
+  try {
+    const again = open();
+    fake.search.resources.mockResolvedValue({ ...empty, people: [{ id: "pat", name: "Pat Lee" }] });
+    await again.user.type(again.box, "Pat");
+    const people = await screen.findByRole("group", { name: "People" });
+    await again.user.click(within(people).getByRole("option", { name: /Pat Lee/ }));
+    expect(navigate).toHaveBeenCalledWith({ to: "/settings/people", search: { person: "pat" } });
+  } finally {
+    workspace.permissions = permissionsAt("member");
+  }
+});
