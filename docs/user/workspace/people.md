@@ -111,6 +111,17 @@ A manager or the owner can take someone out of the workspace.
 
 The person loses their role in this workspace. Pending invitations to or from them in this workspace are deleted, and the personal subscriptions they enrolled on this workspace's runners end. The accounts they connected for themselves on its tools are disconnected, and Dispand also tries to end each connection at its provider where the provider allows it, unless the same account is still connected somewhere else in Dispand. The provider's own account settings show whether a connection ended there. They stay in the organization and keep any role in other workspaces. Audit records "Workspace access removed".
 
+### What becomes of what they own
+
+When the person owns agents, triggers or schedules, the confirmation also asks who takes them. It counts what they own by kind, never by name: "What ... owns here: 3 agents, 5 triggers and 1 schedule."
+
+- **Hand them to**: choose someone who keeps a role other than Read-only, yourself included, in **Choose a person**. Nobody is chosen at first, and the button says "Choose who takes the items" until you pick someone. The new owner gets every item. Automations run on the workspace's model key until the new owner chooses their own subscription. Private items stay private, now to them.
+- **Delete the private items, take the rest**: their private agents and triggers are deleted and you take the other items. This can't be undone.
+
+Only someone who oversees private items sees the second choice, and only they hand over private items. Without that permission you still remove the person: you hand over the other items, and the confirmation says how many private items stay with them, closed and stopped. An item that uses a table only managers open stays with the person unless a manager removes them. Afterwards the page says what stayed, and why: "1 private agent and 2 private triggers stayed with ..., closed and stopped." for private items, "1 trigger stayed with .... It uses a table only managers open, so a manager must take it over." for the others. When you have only one choice, the dialog shows just **Hand them to** and its list.
+
+The confirmation also says when some of their triggers use their own accounts: those wait until the new owner connects theirs (you, when you delete the private items and take the rest). If they have private conversations, it says that these stop and stay closed. If what they own can't be loaded, you can still remove them and their items stay as they are.
+
 ## Turn off a member's two-factor sign-in
 
 When a member has lost their phone and their backup codes, the organization owner lets them back in. Managers can't.
@@ -131,7 +142,7 @@ Without one, whoever runs the server resets their password with the setup code: 
 
 The organization owner changes the role of a person who already has one in the workspace from their row on **People**, with the selector **Role for ...**: **Manager**, **Member** or **Read-only**. Choose **Change role** to save the role you picked. The owner's own row has no selector.
 
-Making someone **Read-only** asks first: "Make ... Read-only?" They lose access to agents, conversations and the Inbox, their AI-app connections stop, and the accounts they connected for themselves on its tools end, and Dispand tries to end them at the provider too, as when their workspace access is removed. Choose **Make Read-only**, or **Keep ...** to leave the role as it is. Once it is saved, the page says "... is now Read-only.", or "... is now ..." for another role.
+Making someone **Read-only** asks first: "Make ... Read-only?" They lose access to agents, conversations and the Inbox, their AI-app connections stop, and the accounts they connected for themselves on its tools end, and Dispand tries to end them at the provider too, as when their workspace access is removed. It asks who takes what they own, as when their access is removed ([What becomes of what they own](#what-becomes-of-what-they-own)). Choose **Make Read-only**, or **Keep ...** to leave the role as it is. Once it is saved, the page says "... is now Read-only.", or "... is now ..." for another role.
 
 What waits for a person made Read-only goes where it would if they left the workspace:
 
@@ -153,10 +164,12 @@ The page learns of a new role when the server refuses something it asks for, or 
 The **Organization members** section lists everyone in the organization with the workspaces they have a role in ("No role in any workspace yet." when none).
 
 - **Give a role:** pick a workspace and a role (**Workspace member**, **Workspace manager** or **Read-only**) in the row, then choose **Add to workspace**.
-- **Take a role away:** choose **Remove** on the role chip.
+- **Take a role away:** choose **Remove** on the role chip, then confirm "Remove ... from ...?".
 - **Remove from organization:** the person loses access to every workspace, and their own account connections end there, and Dispand tries to end them at the provider too, as when their workspace access is removed. Their account and what they made stay. To bring them back, invite them again.
 - **Make owner:** the person gets every right in every workspace and you become a member. Only they can give the ownership back. Dispand refuses for an account without a password: "This person's account has no password, so they can't own the organization." The dialog tells you which roles you keep, or that you keep none and lose access to all workspaces until the new owner gives you one. Personal subscriptions and their own account connections of the former owner end in workspaces where they keep no role, and Dispand tries to end those connections at the provider too.
 - **Delete:** see below.
+
+Taking a role away, removing someone from the organization and deleting them each ask who takes what they own, as when their workspace access is removed ([What becomes of what they own](#what-becomes-of-what-they-own)). From the organization, the counts cover every workspace they have a role in, and only someone with a role other than Read-only in each of them can take the items.
 
 :::hosted
 Billing doesn't move with ownership. When the paying customer's e-mail differs from the new owner's, a checkout or plan change on **Billing** answers "Contact support to transfer billing to your account." See [Plans and billing](billing.md).

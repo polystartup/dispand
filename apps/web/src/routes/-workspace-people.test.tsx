@@ -613,3 +613,95 @@ test("a member sees the teams alone, and the page calls nothing only a manager m
   expect(screen.queryByText("Pending invitations")).toBeNull();
   for (const manager of [workspace.managed, workspace.people, workspace.invitations, organization.retention]) expect(manager).not.toHaveBeenCalled();
 });
+
+/** What Sam owns here, as the counts give it: `oversees`, whether the reader may touch the private ones. */
+const samOwns = (oversees: boolean) => ({
+  agents: { workspace: 2, private: 1 },
+  triggers: { workspace: 3, private: 2 },
+  schedules: 1,
+  waiting: { workspace: 2, private: 1 },
+  conversations: 0,
+  oversees,
+});
+
+test("someone without Oversee hands over what they may: the private items are told apart, stay closed, and the removal says so", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, member, asReader]);
+  workspace.ownedBy.mockResolvedValue(samOwns(false));
+  fake.auth.me.mockResolvedValue({ ownerId: "owner" });
+  workspace.removePerson.mockResolvedValue({
+    removed: true,
+    left: { private: { agents: 1, triggers: 2 }, restricted: { agents: 0, triggers: 1, schedules: 0 } },
+  });
+  open();
+  await user.click(await screen.findByRole("button", { name: "Remove access for Sam" }));
+  const dialog = screen.getByRole("dialog", { name: "Remove Sam’s workspace access?" });
+  expect(await within(dialog).findByText("What Sam owns here")).toBeTruthy();
+  expect(dialog.textContent).toContain("2 agents, 3 triggers and 1 schedule.");
+  expect(dialog.textContent).toContain("Sam also owns 1 private agent and 2 private triggers. They stay closed and stopped");
+  expect(dialog.textContent).toContain("2 triggers use Sam’s own accounts.");
+  // No private conversations, no word of them; no deleting without Oversee.
+  expect(dialog.textContent).not.toContain("conversation");
+  // A single choice: no radio, just who takes them.
+  expect(within(dialog).queryByRole("radio")).toBeNull();
+  // Read-only Rae can't take them, nor Sam.
+  const to = within(dialog).getByRole("combobox", { name: "Hand them to" });
+  expect([...(to as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(["Choose a person", "You (Ada) · ada@example.com"]);
+  await user.selectOptions(to, "owner");
+  await user.click(within(dialog).getByRole("button", { name: "Remove access" }));
+  expect(workspace.removePerson.mock.calls[0]?.[0]).toEqual({ ...scope, userId: "member", items: { to: "owner" } });
+  expect(
+    await screen.findByText(
+      /Access removed for Sam\. 1 private agent and 2 private triggers stayed with Sam, closed and stopped\. .* 1 trigger stayed with Sam\. It uses a table only managers open, so a manager must take it over\./,
+    ),
+  ).toBeTruthy();
+});
+
+test("removing themselves, a manager who oversees only hands over: deleting would give the rest to them; each person is told apart by their email", async () => {
+  const user = userEvent.setup();
+  const mia = { ...member, userId: "mia", name: "Mia", email: "mia@example.com", role: "manager" as const };
+  const otherSam = { ...member, userId: "sam2", email: "sam.b@example.com" };
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, member, otherSam, mia]);
+  workspace.ownedBy.mockResolvedValue(samOwns(true));
+  fake.auth.me.mockResolvedValue({ ownerId: "mia" });
+  open();
+  await user.click(await screen.findByRole("button", { name: "Remove access for Mia" }));
+  const dialog = screen.getByRole("dialog");
+  expect(await within(dialog).findByText("What Mia owns here")).toBeTruthy();
+  expect(within(dialog).queryByRole("radio")).toBeNull();
+  const to = within(dialog).getByRole("combobox", { name: "Hand them to" });
+  expect([...(to as HTMLSelectElement).options].map((o) => o.textContent)).toEqual([
+    "Choose a person",
+    "Ada · ada@example.com",
+    "Sam · sam@example.com",
+    "Sam · sam.b@example.com",
+  ]);
+});
+
+test("made Read-only, what they own is asked about too: whoever oversees may delete the private items, which can't be undone", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, member]);
+  workspace.ownedBy.mockResolvedValue(samOwns(true));
+  fake.auth.me.mockResolvedValue({ ownerId: "owner" });
+  organization.assign.mockResolvedValue({
+    assigned: true,
+    left: { private: { agents: 0, triggers: 0 }, restricted: { agents: 0, triggers: 0, schedules: 0 } },
+  });
+  open();
+  const { select, save } = await samsRole();
+  await user.selectOptions(select, "reader");
+  await user.click(save);
+  const dialog = screen.getByRole("dialog");
+  expect(await within(dialog).findByText("What Sam owns here")).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: "Choose who takes the items" })).toBeTruthy();
+  await user.click(within(dialog).getByRole("radio", { name: /Delete the private items/ }));
+  expect(dialog.textContent).toContain("1 private agent and 2 private triggers are deleted. You take the other items. This can’t be undone.");
+  // The private trigger that waited goes with them: only the others are told, and the remover takes them.
+  expect(dialog.textContent).toContain("2 triggers use Sam’s own accounts. They wait until you connect yours.");
+  await user.click(within(dialog).getByRole("button", { name: "Make Read-only" }));
+  expect(organization.assign).toHaveBeenCalledWith({ userId: "member", workspaceId: "w", role: "reader", items: { deletePrivate: true } }, expect.anything());
+  expect(await screen.findByText("Sam is now Read-only.")).toBeTruthy();
+});
