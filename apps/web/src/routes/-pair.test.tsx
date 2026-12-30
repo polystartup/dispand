@@ -54,9 +54,12 @@ test("a manager checks the machine, approves it under the name typed, and is tol
   expect(screen.getByText("192.0.2.10")).toBeTruthy();
   fireEvent.change(screen.getByLabelText("Runner name"), { target: { value: "Studio" } });
   fireEvent.click(screen.getByRole("checkbox"));
+  // Who manages runners chooses whom it serves: the workspace, unless they keep it to their own work.
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: /Everyone in Alpha/ }).checked).toBe(true);
+  expect(screen.getByText(/Whoever holds a runner’s machine can read everything that runs on it/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Approve" }));
   expect(await screen.findByText("Approved. Confirm the pairing on the machine: the runner connects once it is saved…")).toBeTruthy();
-  expect(fake.runners.approvePairing.mock.calls[0]?.[0]).toEqual({ code: "ABCD-EFGH", name: "Studio", enroll: true });
+  expect(fake.runners.approvePairing.mock.calls[0]?.[0]).toEqual({ code: "ABCD-EFGH", name: "Studio", enroll: true, access: "workspace" });
   fake.runners.list.mockResolvedValue([runnerRow({ id: "runner_new", name: "Studio" })]);
   expect(await screen.findByText("Studio is online.", undefined, { timeout: 5000 })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Open the runner" }).getAttribute("href")).toBe("/settings/harnesses/runners?runner=runner_new");
@@ -117,9 +120,32 @@ test("without a code, the one typed is looked up", async () => {
   expect(fake.runners.pairing.mock.calls[0]?.[0]).toEqual({ code: "abcd-efgh" });
 });
 
-test("someone who doesn't manage the workspace sees no machine and no button", async () => {
+test("a manager may keep it to their own work: it is approved Private", async () => {
+  fake.runners.pairing.mockResolvedValue(request);
+  fake.runners.approvePairing.mockResolvedValue({ runnerId: "runner_new" });
+  fake.runners.list.mockResolvedValue([]);
+  await open("/pair?code=ABCD-EFGH");
+  fireEvent.click(await screen.findByRole("radio", { name: /Only my own work/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(fake.runners.approvePairing.mock.calls[0]?.[0]).toMatchObject({ access: "private" }));
+});
+
+test("a member approves their own Private runner, with no choice to give it to the workspace and no Refuse", async () => {
+  fake.runners.pairing.mockResolvedValue(request);
+  fake.runners.approvePairing.mockResolvedValue({ runnerId: "runner_new" });
+  fake.runners.list.mockResolvedValue([]);
   await open("/pair?code=ABCD-EFGH", workspaceB);
-  expect((await screen.findByRole("alert")).textContent).toBe("Only a manager of Beta can approve a runner.");
+  expect(await screen.findByText("studio-mac")).toBeTruthy();
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(screen.getByText(/It will be Private: it runs only your own work/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Refuse" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Approve" }));
+  await waitFor(() => expect(fake.runners.approvePairing.mock.calls[0]?.[0]).toMatchObject({ access: "private" }));
+});
+
+test("a Read-only person sees no machine and no button", async () => {
+  await open("/pair?code=ABCD-EFGH", { ...workspaceB, role: "reader", permissions: [] });
+  expect((await screen.findByRole("alert")).textContent).toBe("A Read-only person can't add a runner to Beta.");
   expect(fake.runners.pairing).not.toHaveBeenCalled();
   expect(screen.queryByRole("button")).toBeNull();
 });

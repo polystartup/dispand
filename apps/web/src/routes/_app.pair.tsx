@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SaveButton } from "@/components/ui/save";
 import { PageHeader } from "../components/Placeholder.tsx";
+import { type HeldAccess, HeldAccessChoice } from "../components/settings/HeldAccess.tsx";
 import { Check, FormField, Section } from "../components/settings/parts.tsx";
 import { orpc } from "../lib/api.ts";
 import { useWorkspaces } from "../lib/workspace.tsx";
@@ -21,7 +22,8 @@ export const Route = createFileRoute("/_app/pair")({
 /**
  * Approves a machine's pairing request, found by the code it shows (`?code=`, or typed here): the
  * machine as it describes itself and the address Dispand saw, then Approve (a runner of the current
- * workspace) or Refuse. Never approves on load. Only a manager sees the request.
+ * workspace) or Refuse. Never approves on load. Anyone who works in the workspace approves one, Private to them; who manages
+ * runners may give it to the workspace instead, and alone refuses a request.
  */
 function Pair() {
   const { t } = useTranslation("harnesses");
@@ -29,13 +31,13 @@ function Pair() {
   const navigate = Route.useNavigate();
   const { current } = useWorkspaces();
   const [typed, setTyped] = useState("");
-  const manager = useCan("runners");
+  const adds = !!current && current.role !== "reader";
 
   let body: ReactNode;
-  if (!manager)
+  if (!adds)
     body = (
       <p role="alert" className="text-[14px] text-muted">
-        {t("pairing.managersOnly", { workspace: current?.name })}
+        {t("pairing.readOnly", { workspace: current?.name })}
       </p>
     );
   else if (code) body = <Request key={code} code={code} />;
@@ -59,7 +61,7 @@ function Pair() {
 
   return (
     <div className="max-w-xl space-y-6">
-      <PageHeader title={t("pairing.title")} subtitle={manager ? t("pairing.subtitle", { workspace: current?.name }) : undefined} />
+      <PageHeader title={t("pairing.title")} subtitle={adds ? t("pairing.subtitle", { workspace: current?.name }) : undefined} />
       {body}
     </div>
   );
@@ -70,6 +72,9 @@ function Request({ code }: Readonly<{ code: string }>) {
   const request = useQuery({ ...orpc.runners.pairing.queryOptions({ input: { code } }), retry: false });
   const [name, setName] = useState<string | null>(null);
   const [enroll, setEnroll] = useState(false);
+  const shares = useCan("runners");
+  const { current } = useWorkspaces();
+  const [access, setAccess] = useState<HeldAccess>(shares ? "workspace" : "private");
   const [refused, setRefused] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const approve = useMutation(orpc.runners.approvePairing.mutationOptions());
@@ -95,7 +100,7 @@ function Request({ code }: Readonly<{ code: string }>) {
   async function submit(action: "approve" | "refuse") {
     setError(null);
     try {
-      if (action === "approve") await approve.mutateAsync({ code, name: runnerName, enroll });
+      if (action === "approve") await approve.mutateAsync({ code, name: runnerName, enroll, access: shares ? access : "private" });
       else {
         await refuse.mutateAsync({ code });
         setRefused(true);
@@ -139,8 +144,10 @@ function Request({ code }: Readonly<{ code: string }>) {
           <FormField label={t("addRunner.name")} htmlFor="runner-name" hint={t("addRunner.nameHint")}>
             <Input id="runner-name" value={runnerName} onChange={(e) => setName(e.target.value)} maxLength={100} required />
           </FormField>
+          <HeldAccessChoice kind="runner" value={access} onChange={setAccess} shares={shares} workspace={current?.name ?? ""} />
           <Check checked={enroll} onChange={() => setEnroll(!enroll)} label={t("pairing.enroll")} detail={t("pairing.enrollDetail")} />
-          <p className="text-[13px] text-muted">{t("pairing.onlyYours")}</p>
+          <p className="text-[13px] text-muted">{t(shares && access === "workspace" ? "pairing.onlyYoursShared" : "pairing.onlyYours")}</p>
+          <p className="text-[13px] text-muted">{t("heldAccess.holds")}</p>
           {error && (
             <p role="alert" className="text-[13px] text-danger">
               {error}
@@ -150,9 +157,11 @@ function Request({ code }: Readonly<{ code: string }>) {
             <SaveButton pending={approve.isPending} disabled={!runnerName.trim() || refuse.isPending}>
               {t("pairing.approve")}
             </SaveButton>
-            <Button type="button" variant="ghost" disabled={approve.isPending || refuse.isPending} onClick={() => void submit("refuse")}>
-              {t("pairing.refuse")}
-            </Button>
+            {shares && (
+              <Button type="button" variant="ghost" disabled={approve.isPending || refuse.isPending} onClick={() => void submit("refuse")}>
+                {t("pairing.refuse")}
+              </Button>
+            )}
           </div>
         </form>
       )}

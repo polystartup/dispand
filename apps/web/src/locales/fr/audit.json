@@ -196,6 +196,7 @@
       "created": "Espace de travail créé",
       "renamed": "Espace de travail renommé",
       "runnerRegistered": "Runner enregistré",
+      "runnerRenamed": "Runner renommé",
       "runnerWaitStopped": "Attente d’un runner à l’arrêt interrompue",
       "runnerRevoked": "Runner révoqué",
       "runnerAccessChanged": "Accès au runner modifié",

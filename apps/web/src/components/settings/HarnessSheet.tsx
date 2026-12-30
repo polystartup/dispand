@@ -205,7 +205,14 @@ function CliHarnessForm({ harness, runners, runnerId: connected, runId, step, se
         ? { ...shared, kind: value.kind, permissionMode: value.permissionMode as Extract<CliHarness, { kind: "codex" }>["permissionMode"] }
         : { ...shared, kind: value.kind, permissionMode: value.permissionMode };
     try {
-      const saved = harness ? await update.mutateAsync({ ...fields, id: harness.id }) : await create.mutateAsync({ ...fields, ...(runId ? { runId } : {}) });
+      const saved = harness
+        ? await update.mutateAsync({ ...fields, id: harness.id })
+        : await create.mutateAsync({
+            ...fields,
+            // A Private runner serves only its owner's own work: a harness on it is Private too.
+            ...(runner?.access === "private" ? { access: "private" as const } : {}),
+            ...(runId ? { runId } : {}),
+          });
       onSaved(saved, !harness);
     } catch (e) {
       setError(refusal(e, t("sheet.saveFailed")));

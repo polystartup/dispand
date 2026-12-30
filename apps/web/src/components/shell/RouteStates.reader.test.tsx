@@ -31,9 +31,9 @@ test.each([
   expect(screen.getByRole("link", { name: go }).getAttribute("href")).toBe("/settings/data");
 });
 
-test("a Read-only person may open Data, a table, Pages, a page, their profile and Connected apps, nothing else", () => {
-  for (const path of ["/settings/data", "/settings/data/tbl_1", "/settings/pages", "/p/page_1", "/profile", "/settings/connected-apps"])
+test("a Read-only person may open Data, a table, Pages, a page, their profile, Connected apps and pairing, nothing else", () => {
+  for (const path of ["/settings/data", "/settings/data/tbl_1", "/settings/pages", "/p/page_1", "/profile", "/settings/connected-apps", "/pair"])
     expect(readerMay(path)).toBe(true);
-  for (const path of ["/assistant", "/inbox", "/settings/agents", "/settings/people", "/settings/database", "/work", "/usage", "/pair", "/profiles"])
+  for (const path of ["/assistant", "/inbox", "/settings/agents", "/settings/people", "/settings/database", "/work", "/usage", "/profiles"])
     expect(readerMay(path)).toBe(false);
 });

@@ -7,7 +7,7 @@ import { permissionsAt } from "../test/permissions.ts";
 
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
-const { agentRow, cloudHarness, toolRow } = await import("../test/fixtures.ts");
+const { agentRow, cloudHarness, runnerRow, toolRow } = await import("../test/fixtures.ts");
 const workspace = { role: "owner" };
 vi.mock("../lib/workspace.tsx", () => ({
   useWorkspaces: () => ({
@@ -27,6 +27,7 @@ const { Route: Agents } = await import("./_app.settings.agents.index.tsx");
 const { Route: Harnesses } = await import("./_app.settings.harnesses.index.tsx");
 const { Route: Tools } = await import("./_app.settings.tools.tsx");
 const { Route: Workflows } = await import("./_app.settings.workflows.index.tsx");
+const { Route: Runners } = await import("./_app.settings.harnesses.runners.tsx");
 
 afterEach(() => {
   cleanup();
@@ -142,4 +143,23 @@ test("the Workflows list marks a Private workflow, as the Agents list does", asy
   const mine = (await screen.findByText("Month-end close")).closest("a")!;
   expect(within(mine).getByText("Private")).toBeTruthy();
   expect(within(screen.getByText("Onboarding").closest("a")!).queryByText("Private")).toBeNull();
+});
+
+test("the Runners list tells each runner's access, a paused one, and who registered one to a manager; and says what holding a machine means", async () => {
+  fake.runners.list.mockResolvedValue([
+    runnerRow({ id: "r1", name: "Shared box" }),
+    { ...runnerRow({ id: "r2", name: "Pat's laptop" }), access: "private" as const, paused: true, owner: { name: "Pat" } },
+  ]);
+  fake.runners.subscriptions.mockResolvedValue([]);
+  show(Runners, "en");
+  expect(await screen.findByText("Shared box")).toBeTruthy();
+  expect(screen.getByText("Workspace")).toBeTruthy();
+  expect(screen.getByText("Private")).toBeTruthy();
+  expect(screen.getByText("Paused")).toBeTruthy();
+  expect(screen.getByText(/Registered by Pat/)).toBeTruthy();
+  expect(screen.getByText(/Whoever holds a runner’s machine can read everything that runs on it/)).toBeTruthy();
+  cleanup();
+  show(Runners, "fr");
+  expect(await screen.findByText("Privé")).toBeTruthy();
+  expect(screen.getByText("En pause")).toBeTruthy();
 });

@@ -735,6 +735,22 @@
     "left": "{{items}} stayed with {{name}}, closed and stopped. Only someone who oversees private items can hand them over or delete them.",
     "leftPages": "{{items}} stayed with {{name}}, closed to everyone else. Only someone who oversees private items can hand them over or delete them.",
     "leftRestricted_one": "{{items}} stayed with {{name}}. It uses a table only managers open, so a manager must take it over.",
-    "leftRestricted_other": "{{items}} stayed with {{name}}. They use a table only managers open, so a manager must take them over."
+    "leftRestricted_other": "{{items}} stayed with {{name}}. They use a table only managers open, so a manager must take them over.",
+    "runners_one": "{{count}} Private runner",
+    "runners_other": "{{count}} Private runners",
+    "harnesses_one": "{{count}} Private harness",
+    "harnesses_other": "{{count}} Private harnesses",
+    "heldDeleted_one": "{{name}}’s {{items}} only serves {{name}}’s own work, so it is removed for good: {{how}}. It doesn’t come back if {{name}} does.",
+    "heldDeleted_other": "{{name}}’s {{items}} only serve {{name}}’s own work, so they are removed for good: {{how}}. They don’t come back if {{name}} does.",
+    "heldPaused_one": "{{name}}’s {{items}} serves only their own work: it is kept and paused until {{name}} works here again.",
+    "heldPaused_other": "{{name}}’s {{items}} serve only their own work: they are kept and paused until {{name}} works here again.",
+    "loadFailedRemoved": "Couldn’t load what {{name}} owns. You can still remove them: their items stay as they are, but their Private runners and harnesses end for good, unpaired or their keys deleted.",
+    "unpaired_one": "the runner is unpaired",
+    "unpaired_other": "the runners are unpaired",
+    "keys_one": "the key is deleted",
+    "keys_other": "the keys are deleted",
+    "keysAlso_one": "the key deleted",
+    "keysAlso_other": "the keys deleted",
+    "both": "{{runners}} and {{keys}}"
   }
 }

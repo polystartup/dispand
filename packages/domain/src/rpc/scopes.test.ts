@@ -437,6 +437,8 @@ test("every use of a reader variant and every direct read of workspace_members i
     // An export, for the organization's owner alone: everyone in the workspace with their role, readers included, so a copy keeps them.
     "exports/scope.ts#present workspaceMembers",
     "exports/setup.ts#peopleKinds workspaceMembers",
+    // Whose paused harness it is: its owner's name while they may open the workspace, Read-only too, shown to who oversees alone.
+    "harnesses/procedures.ts#ownerName canRead",
     // Not a read: an import, for the organization's owner alone, writes the members its file names.
     "imports/people.ts#writeMembers workspaceMembers",
     // Not a read: what a new workspace holds, which a load deletes unasked (its owner's own membership kept).
@@ -458,6 +460,8 @@ test("every use of a reader variant and every direct read of workspace_members i
     "rpc/context.ts#reader authorizeReading",
     // An Audit row in each workspace the person opens, readers' included: it admits no one.
     "rpc/router.ts#resetPassword mine",
+    // Whose paused runner it is: its owner's name while they may open the workspace, Read-only too, shown to who oversees alone.
+    "runners/procedures.ts#list canRead",
     "runners/test-support.ts#personContext workspaceMembers",
     // People are found for a manager alone.
     "search/resources.ts#searchResources workspacePeopleRows",

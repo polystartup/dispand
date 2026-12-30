@@ -648,7 +648,7 @@ test("a member sees the teams alone, and the page calls nothing only a manager m
 });
 
 /** What Sam owns here, as the counts give it: `oversees`, whether the reader may touch the private ones. */
-const samOwns = (oversees: boolean) => ({
+const samOwns = (oversees: boolean, held = { runners: 0, harnesses: 0 }) => ({
   agents: { workspace: 2, private: 1 },
   triggers: { workspace: 3, private: 2 },
   workflows: { workspace: 0, private: 0 },
@@ -656,8 +656,7 @@ const samOwns = (oversees: boolean) => ({
   pages: { workspace: 0, private: 0 },
   waiting: { workspace: 2, private: 1 },
   conversations: 0,
-  runners: 0,
-  harnesses: 0,
+  ...held,
   oversees,
 });
 
@@ -665,7 +664,7 @@ test("someone without Oversee hands over what they may: the private items are to
   const user = userEvent.setup();
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, member, asReader]);
-  workspace.ownedBy.mockResolvedValue(samOwns(false));
+  workspace.ownedBy.mockResolvedValue(samOwns(false, { runners: 1, harnesses: 2 }));
   fake.auth.me.mockResolvedValue({ ownerId: "owner" });
   workspace.removePerson.mockResolvedValue({
     removed: true,
@@ -678,6 +677,10 @@ test("someone without Oversee hands over what they may: the private items are to
   expect(dialog.textContent).toContain("2 agents, 3 triggers and 1 schedule.");
   expect(dialog.textContent).toContain("Sam also owns 1 private agent and 2 private triggers. They stay closed and stopped");
   expect(dialog.textContent).toContain("2 triggers use Sam’s own accounts.");
+  // Their Private runner and harnesses are never handed over: they stop with their access.
+  expect(dialog.textContent).toContain(
+    "Sam’s 1 Private runner and 2 Private harnesses only serve Sam’s own work, so they are removed for good: the runner is unpaired and the keys deleted. They don’t come back if Sam does.",
+  );
   // No private conversations, no word of them; no deleting without Oversee.
   expect(dialog.textContent).not.toContain("conversation");
   // A single choice: no radio, just who takes them.
@@ -743,7 +746,7 @@ test("made Read-only, what they own is asked about too: whoever oversees may del
   const user = userEvent.setup();
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, member]);
-  workspace.ownedBy.mockResolvedValue(samOwns(true));
+  workspace.ownedBy.mockResolvedValue(samOwns(true, { runners: 1, harnesses: 0 }));
   fake.auth.me.mockResolvedValue({ ownerId: "owner" });
   workspace.setRole.mockResolvedValue({
     changed: true,
@@ -760,6 +763,8 @@ test("made Read-only, what they own is asked about too: whoever oversees may del
   expect(dialog.textContent).toContain("1 private agent and 2 private triggers are deleted. You take the other items. This can’t be undone.");
   // The private trigger that waited goes with them: only the others are told, and the remover takes them.
   expect(dialog.textContent).toContain("2 triggers use Sam’s own accounts. They wait until you connect yours.");
+  // Made Read-only, their Private runner is kept, paused: a role change is often undone.
+  expect(dialog.textContent).toContain("Sam’s 1 Private runner serves only their own work: it is kept and paused until Sam works here again.");
   await user.click(within(dialog).getByRole("button", { name: "Make Read-only" }));
   expect(workspace.setRole).toHaveBeenCalledWith({ userId: "member", role: "reader", items: { deletePrivate: true } }, expect.anything());
   expect(await screen.findByText("Sam is now Read-only.")).toBeTruthy();

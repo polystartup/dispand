@@ -735,6 +735,22 @@
     "left": "{{items}} sont restés à {{name}}, fermés et arrêtés. Seule une personne qui supervise les éléments privés peut les confier ou les supprimer.",
     "leftPages": "{{items}} sont restées à {{name}}, fermées à tous les autres. Seule une personne qui supervise les éléments privés peut les confier ou les supprimer.",
     "leftRestricted_one": "{{items}} reste à {{name}}. Une table que seuls les managers ouvrent y sert : un manager doit le reprendre.",
-    "leftRestricted_other": "{{items}} restent à {{name}}. Des tables que seuls les managers ouvrent y servent : un manager doit les reprendre."
+    "leftRestricted_other": "{{items}} restent à {{name}}. Des tables que seuls les managers ouvrent y servent : un manager doit les reprendre.",
+    "runners_one": "{{count}} runner privé",
+    "runners_other": "{{count}} runners privés",
+    "harnesses_one": "{{count}} harnais privé",
+    "harnesses_other": "{{count}} harnais privés",
+    "heldDeleted_one": "{{items}} de {{name}} ne sert que le propre travail de {{name}}, il est donc supprimé pour de bon : {{how}}. Il ne revient pas si {{name}} revient.",
+    "heldDeleted_other": "{{items}} de {{name}} ne servent que le propre travail de {{name}}, ils sont donc supprimés pour de bon : {{how}}. Ils ne reviennent pas si {{name}} revient.",
+    "heldPaused_one": "Dispand garde {{items}} de {{name}}, qui ne sert que son propre travail, en pause jusqu’à ce que {{name}} travaille à nouveau ici.",
+    "heldPaused_other": "Dispand garde {{items}} de {{name}}, qui ne servent que son propre travail, en pause jusqu’à ce que {{name}} travaille à nouveau ici.",
+    "loadFailedRemoved": "Impossible de charger ce qui appartient à {{name}}. Vous pouvez quand même retirer cette personne : ses éléments restent tels quels, mais ses runners et harnais privés s’arrêtent pour de bon, désappairés ou leurs clés supprimées.",
+    "unpaired_one": "le runner est désappairé",
+    "unpaired_other": "les runners sont désappairés",
+    "keys_one": "la clé est supprimée",
+    "keys_other": "les clés sont supprimées",
+    "keysAlso_one": "la clé supprimée",
+    "keysAlso_other": "les clés supprimées",
+    "both": "{{runners}} et {{keys}}"
   }
 }

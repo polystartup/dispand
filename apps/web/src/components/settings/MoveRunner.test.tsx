@@ -77,7 +77,8 @@ test("MoveRunner › the card lists what still runs on the runner, and the delet
   workspace.role = "member";
   fake.runners.work.mockResolvedValue({ work: [{ runId: "run_1", agentName: "Writer", status: "running", live: true }], tools: [] });
   const user = userEvent.setup();
-  sheet();
+  // Their own Private runner, which they may delete but not move.
+  sheet({ ...old, access: "private", mine: true });
   expect((await screen.findByText("Writer")).textContent).toBe("Writer");
   expect(screen.getByText("running")).toBeTruthy();
   expect(screen.queryByText("Move to another runner")).toBeNull();

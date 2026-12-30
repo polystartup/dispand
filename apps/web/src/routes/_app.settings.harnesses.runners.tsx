@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { harnessTabs, type Runner } from "../components/settings/HarnessSheet.tsx";
 import { Empty, List, OutdatedRunners, StatusDot } from "../components/settings/parts.tsx";
 import { DiskLow } from "../components/settings/RunnerDisk.tsx";
+import { HeldBadge } from "../components/settings/HeldAccess.tsx";
 import { cliSummary, RunnerSheet } from "../components/settings/RunnerSheet.tsx";
 import { useSubscriptions } from "../components/settings/Subscriptions.tsx";
 import { Tabs } from "../components/settings/Tabs.tsx";
@@ -44,6 +45,7 @@ function Runners() {
         <PageHeader title={t("runners.title")} subtitle={t("runners.subtitle")} />
         {runners.data && runners.data.length > 0 && add}
       </div>
+      <p className="mb-4 max-w-2xl text-[13px] text-muted">{t("heldAccess.holds")}</p>
 
       {runners.error && !runners.data && (
         <p role="alert" className="text-[14px] text-danger">
@@ -70,11 +72,13 @@ function Runners() {
                   <span className="min-w-0">
                     <span className="block truncate text-[15px] font-medium">
                       {r.name}
+                      <HeldBadge item={r} />
                       {r.runnerUpdate === "available" && <span className="ml-2 text-[12px] text-muted">{t("runners.updateAvailable")}</span>}
                       {r.runnerUpdate === "updating" && <span className="ml-2 text-[12px] text-muted">{t("runners.updating")}</span>}
                       {r.draining && <span className="ml-2 text-[12px] text-muted">{t("runners.stopping")}</span>}
                     </span>
                     <span className="block truncate text-[13px] text-muted">
+                      {r.owner && <span>{t("runnerSheet.registeredBy", { name: r.owner.name })} · </span>}
                       {cliSummary(t, r)}
                       {held.length > 0 && <span> · {t("subscription.enrolledShort")}</span>}
                       {held.some((e) => e.signInNeeded) && <span className="ml-2 font-medium text-danger">{t("subscription.signInNeededShort")}</span>}

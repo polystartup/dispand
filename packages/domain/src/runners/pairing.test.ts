@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { afterEach, expect, test, vi } from "vitest";
 import { audit, harnesses, organizations, runnerPairRequests, runners, subscriptionChallenges, user, workspaceMembers, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
@@ -313,6 +313,7 @@ test("list shows the workspace's runners only, and revoke hides them", async () 
       name: "Workstation",
       access: "workspace",
       mine: true,
+      paused: false,
       status: "offline",
       kind: "unknown",
       sandboxImages: false,
@@ -339,6 +340,12 @@ test("update renames the workspace's live runner only", async () => {
   const { runnerId } = await addRunner(context, "Workstation");
   await call(router.runners.update, { runnerId, name: " Laptop " }, { context });
   expect(await call(router.runners.list, undefined, { context })).toMatchObject([{ id: runnerId, name: "Laptop" }]);
+  // The Audit says it was renamed, with its id alone: never a name.
+  const renamed = await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "workspace.runnerRenamed"));
+  expect(renamed).toEqual([{ details: { runnerId } }]);
+  // Saved with the same name: no rename to record.
+  await call(router.runners.update, { runnerId, name: "Laptop " }, { context });
+  expect(await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "workspace.runnerRenamed"))).toHaveLength(1);
   await expect(call(router.runners.update, { runnerId, name: " " }, { context })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 
   await context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });
@@ -353,6 +360,24 @@ test("update renames the workspace's live runner only", async () => {
 
   await call(router.runners.revoke, { runnerId }, { context });
   await expect(call(router.runners.update, { runnerId, name: "Again" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("a Private runner whose owner is made Read-only shows as paused, and again in use once the role comes back", async () => {
+  const context = await ownerContext();
+  const pat = await personContext(context, "pat", "member");
+  const { runnerId } = await addRunner(context, "Pat's laptop");
+  await context.db.update(runners).set({ access: "private", ownerId: "pat" }).where(eq(runners.id, runnerId));
+  const role = (to: "reader" | "member") =>
+    context.db
+      .update(workspaceMembers)
+      .set({ role: to })
+      .where(and(eq(workspaceMembers.workspaceId, context.workspaceId), eq(workspaceMembers.userId, "pat")));
+  expect(await call(router.runners.list, undefined, { context: pat })).toMatchObject([{ id: runnerId, mine: true, paused: false }]);
+  await role("reader");
+  // Whoever oversees still reads whose it is.
+  expect(await call(router.runners.list, undefined, { context })).toMatchObject([{ id: runnerId, paused: true, owner: { name: "pat" } }]);
+  await role("member");
+  expect(await call(router.runners.list, undefined, { context })).toMatchObject([{ id: runnerId, paused: false }]);
 });
 
 test("revoke is refused while a harness uses the runner", async () => {

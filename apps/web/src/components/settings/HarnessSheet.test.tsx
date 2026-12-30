@@ -168,12 +168,25 @@ test.each(["fast", "opus"])("HarnessSheet › Codex saves the listed or typed CL
   });
 });
 
+const codexRunner = { ...runnerRow(), clis: { sandboxed: true, codex: { version: "0.5.0", signedIn: true } } };
+
 test("HarnessSheet › a new CLI harness is saved at once: no plugin waits for it", async () => {
-  const runner = { ...runnerRow(), clis: { sandboxed: true, codex: { version: "0.5.0", signedIn: true } } };
+  const { onSaved, saved } = await createCodex(codexRunner);
+  expect(fake.harnesses.create.mock.calls[0]![0]).not.toHaveProperty("access");
+  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved, true));
+});
+
+test("HarnessSheet › a CLI harness on a Private runner is Private: that runner serves only its owner's own work", async () => {
+  await createCodex({ ...codexRunner, access: "private" as const, mine: true });
+  expect(fake.harnesses.create.mock.calls[0]![0]).toMatchObject({ access: "private", runnerId: "runner_1" });
+});
+
+async function createCodex(runner: typeof codexRunner) {
   const saved = {
     id: "harness_new",
     access: "workspace" as const,
     mine: true,
+    paused: false,
     type: "cli" as const,
     name: "Codex",
     kind: "codex" as const,
@@ -196,5 +209,6 @@ test("HarnessSheet › a new CLI harness is saved at once: no plugin waits for i
   await user.click(screen.getByRole("combobox", { name: "Runner" }));
   await user.click(await screen.findByRole("option", { name: /Workstation/ }));
   await user.click(screen.getByRole("button", { name: "Create harness" }));
-  await waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved, true));
-});
+  await waitFor(() => expect(fake.harnesses.create).toHaveBeenCalled());
+  return { onSaved, saved };
+}

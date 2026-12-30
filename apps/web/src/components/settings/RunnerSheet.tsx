@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { ItemAccess } from "../access/ItemAccess.tsx";
 import { orpc } from "../../lib/api.ts";
 import { AddRunner } from "./AddRunner.tsx";
 import type { Runner } from "./HarnessSheet.tsx";
@@ -64,6 +65,8 @@ function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) 
   const refresh = useMutation(orpc.runners.refreshClis.mutationOptions());
   const busy = refresh.isPending || update.isPending || revoke.isPending || install.isPending;
   const manages = useCan("runners");
+  // Who may rename or delete it: who manages runners, or its owner while it is Private (`runners.update`).
+  const changes = manages || (runner.mine && runner.access === "private");
   // Revoking fails what still runs there: the confirmation says so, whoever's it is.
   const work = useQuery(orpc.runners.work.queryOptions({ input: { runnerId: runner.id } }));
   // Unknown (still loading, or failed) counts as remaining: deleting fails what runs there.
@@ -133,6 +136,12 @@ function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) 
         )}
       </div>
       {/* Mounted afresh for each stop, so a past Stop waiting is forgotten. */}
+      <div className="space-y-2 text-[14px]">
+        <ItemAccess item={{ kind: "runner", id: runner.id }} />
+        {runner.owner && <p className="text-muted">{t("runnerSheet.registeredBy", { name: runner.owner.name })}</p>}
+        {runner.paused && <p className="text-danger">{t("heldAccess.pausedDetail")}</p>}
+        <p className="text-[13px] text-muted">{t("heldAccess.holds")}</p>
+      </div>
       <RunnerDrain key={runner.draining ? "draining" : "running"} runner={runner} />
       <RunnerDisk runner={runner} />
       <Subscriptions runner={runner} />
@@ -140,7 +149,7 @@ function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) 
       {manages && <MoveRunner runner={runner} />}
       <FormField label={t("runnerSheet.name")} htmlFor="runner-name">
         {/* eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the sheet just opened */}
-        <Input id="runner-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required autoFocus />
+        <Input id="runner-name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} required autoFocus readOnly={!changes} />
       </FormField>
       {error && (
         <p role="alert" className="text-[13px] text-danger">
@@ -166,7 +175,7 @@ function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) 
             </Button>
           </div>
         </div>
-      ) : (
+      ) : !changes ? null : (
         <div className="flex items-center gap-2 pt-1">
           <SaveButton pending={busy} disabled={busy || !name.trim()}>
             {t("runnerSheet.save")}

@@ -69,7 +69,7 @@ export function AccessLine({ state, onChange }: { state: AccessState; onChange: 
       <span className="rounded-full bg-soft px-3 py-1 font-medium">
         {only && mine ? t("line.customOnly") : only && state.owner ? t("line.customOwner", { name: state.owner.name }) : t(`line.${state.access}`)}
       </span>
-      <span className="text-muted">{state.owner ? t("ownerLine", { name: state.owner.name }) : t("noOwner")}</span>
+      {!state.ownerHidden && <span className="text-muted">{state.owner ? t("ownerLine", { name: state.owner.name }) : t("noOwner")}</span>}
       {changeable(state) && (
         // Not a submit: the line may sit in an item's form (an agent's, a trigger's).
         <Button type="button" variant="secondary" size="sm" onClick={onChange}>
@@ -208,7 +208,7 @@ function Heading({ kind, state }: { kind: AccessKind; state: AccessState }) {
     <div>
       <DialogTitle className="font-heading text-xl tracking-[-0.035em]">{t("title", { name: state.name })}</DialogTitle>
       <DialogDescription className="mt-0.5">
-        {t("subtitle", { kind: t(`kind.${kind}`), owner: state.owner?.name, context: state.owner ? "" : "none" })}
+        {state.ownerHidden ? t(`kind.${kind}`) : t("subtitle", { kind: t(`kind.${kind}`), owner: state.owner?.name, context: state.owner ? "" : "none" })}
       </DialogDescription>
     </div>
   );
@@ -476,7 +476,7 @@ function Options({ ref, kind, state, value, disabled, onChange }: OptionsProps) 
   const help = (access: Access) =>
     access === "private"
       ? isYours(state)
-        ? t(kind === "skill" ? "help.privateSkill" : "help.private")
+        ? t(kind === "skill" ? "help.privateSkill" : kind === "runner" || kind === "harness" ? "help.privateHeld" : "help.private")
         : state.owner
           ? t("help.privateOther", { name: state.owner.name })
           : t(kind === "skill" ? "help.privateNoOwnerSkill" : "help.privateNoOwner")

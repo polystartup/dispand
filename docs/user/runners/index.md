@@ -15,7 +15,18 @@ The runner needs a Linux machine. On a Mac or Windows computer, run it in a Linu
 
 A runner belongs to one workspace. Several harnesses can use the same runner, for example a Claude Code harness and a Codex harness, or two Claude Code harnesses with different permission modes.
 
-To see the runners, open the account menu, then **Harnesses**, then the **Runners** tab. Every member can see them. Adding, renaming, updating, moving and deleting runners is for managers and the organization owner. Whoever holds this machine can read everything that runs on it, private conversations included.
+To see the runners, open the account menu, then **Harnesses**, then the **Runners** tab. Every member sees the workspace's runners and their own Private ones. Anyone who works in the workspace can add a Private runner; adding a runner for the whole workspace, and moving, updating or deleting the workspace's runners, is for people with **Manage runners**.
+
+## Private and Workspace runners
+
+Each runner is either **Private** or **Workspace**, shown next to its name in the list:
+
+- A **Workspace** runner runs the work of anyone in the workspace whose agent picks it.
+- A **Private** runner runs only its owner's own work: their chats and the Jobs of their private triggers. Nobody else's work goes to it, even when their agent picks it.
+
+Whoever holds the machine can read everything that runs on it, private conversations included. That is why a Private runner serves only its owner's own work, and why only people with **Manage runners** can give a runner to the whole workspace.
+
+Who registered a Workspace runner is shown only to managers and the organization owner. If the owner of a Private runner is made Read-only, the runner shows **Paused**: it serves nothing until they work in the workspace again. If they are removed, it is unpaired and deleted. See [Remove someone](../workspace/people.md).
 
 :::hosted
 On app.dispand.com you still run the runner yourself, on a machine you control.
