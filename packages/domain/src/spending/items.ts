@@ -643,8 +643,8 @@ export async function openAccessHeld(tx: Tx, workspaceId: string, addressee: str
  * Takes away the items of triggers or workflow schedules that wait for nothing any more: a trigger turned off, which refuses what
  * waited, or a schedule removed, reset or resumed, which gives up what it missed. Never shown again, even once it is back.
  */
-export async function retireAccessHeld(tx: Tx, kind: "trigger" | "workflow", ids: string[]): Promise<void> {
-  if (ids.length === 0) return;
+export async function retireAccessHeld(tx: Tx, kind: "trigger" | "workflow", ids: string[]): Promise<number> {
+  if (ids.length === 0) return 0;
   const gone = await tx
     .delete(questions)
     .where(
@@ -657,8 +657,9 @@ export async function retireAccessHeld(tx: Tx, kind: "trigger" | "workflow", ids
       ),
     )
     .returning({ spendingId: questions.spendingId, addresseeId: questions.addresseeId, payload: questions.payload });
-  // The hold ends with them, as `trigger.held` began it (`triggers/access-wait.ts`).
-  for (const q of gone) {
+  // The hold ends with them, as `trigger.held` began it (`triggers/access-wait.ts`): a trigger's by its caller, with its own
+  // details (`recordTrigger`, which keeps a private one's row its readers'), a schedule's here.
+  for (const q of kind === "workflow" ? gone : []) {
     const [row] = await tx.select({ workspaceId: spending.workspaceId }).from(spending).where(eq(spending.id, q.spendingId!));
     const source = (q.payload as AccessHeldPayload).source;
     const resource = source.kind === "trigger" ? { type: "trigger" as const, id: source.triggerId } : { type: "workflow" as const, id: source.workflowId };
@@ -672,6 +673,7 @@ export async function retireAccessHeld(tx: Tx, kind: "trigger" | "workflow", ids
         details: { reason: "accessLost" },
       });
   }
+  return gone.length;
 }
 
 /** Closes that item, as a tick finds access back or the source gone: false when none was open. */

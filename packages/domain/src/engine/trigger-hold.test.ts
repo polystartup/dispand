@@ -828,6 +828,22 @@ test("access wait › a delivery to a trigger whose owner lost its agent waits, 
   ]);
 });
 
+test("access wait › a trigger turned off while it waits for access ends its hold in Audit as a trigger's own row, by whoever turned it off", async () => {
+  const { s, trigger, send, close, items } = await lostAgent("webhook");
+  await close();
+  expect(await send!("a")).toBe("stored");
+  await s.scheduler.tick();
+  expect(await items()).toHaveLength(1);
+  expect(await call(router.triggers.update, { id: trigger.id, enabled: false, expected: 1 }, { context: s.context })).toMatchObject({ enabled: false });
+  expect(await items()).toEqual([]);
+  const [released] = (await s.db.select().from(audit).where(eq(audit.resourceId, trigger.id))).filter((a) => a.action === "trigger.released");
+  // The same details as the hold's row, which keep a private trigger's rows its readers' once it is gone.
+  expect(released).toMatchObject({
+    actor: { type: "user", userId: s.context.ownerId },
+    details: { agentId: s.agent.id, triggerName: trigger.name, triggerKind: "webhook", reason: "accessLost" },
+  });
+});
+
 test("access wait › a schedule whose owner lost its agent fires nothing meanwhile, then once for its latest missed time", async () => {
   const { s, trigger, close, open, items } = await lostAgent("schedule");
   await close();

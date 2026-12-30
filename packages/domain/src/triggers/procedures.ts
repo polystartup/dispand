@@ -651,6 +651,7 @@ export async function recordTrigger(
     owned = {},
     access,
     filterFields,
+    reason,
   }: {
     instructions?: boolean;
     fields?: number;
@@ -658,6 +659,7 @@ export async function recordTrigger(
     owned?: ReturnType<typeof ownershipChanges>;
     access?: Row["access"];
     filterFields?: number;
+    reason?: "accessLost";
   } = {},
 ) {
   await recordAudit(tx, {
@@ -673,6 +675,7 @@ export async function recordTrigger(
       ...(items === undefined ? {} : { items }),
       ...(access ? { status: access } : {}),
       ...(filterFields === undefined ? {} : { filterFields }),
+      ...(reason ? { reason } : {}),
       ...owned,
     },
   });
@@ -1192,7 +1195,7 @@ export async function wouldDrop(
 async function dropLost(tx: Tx, context: InitialContext & Admitted, previous: Row, config: TriggerConfig, enabled: boolean) {
   const off = previous.enabled && !enabled;
   // Off, it waits for nothing: so is what told its owner it waited for access.
-  if (off) await retireAccessHeld(tx, "trigger", [previous.id]);
+  if (off && (await retireAccessHeld(tx, "trigger", [previous.id]))) await recordTrigger(tx, context, "trigger.released", previous, { reason: "accessLost" });
   if (takes(previous)) {
     // As `wouldDrop` counts: leaving Take next or its table, its waiting rows go (`clearList` forgets them as it leaves).
     const dropped = !takes({ config }) || tableOf(config) !== tableOf(previous.config) ? await dropTakeWaiting(tx, previous, context.access.workspaceId) : 0;
