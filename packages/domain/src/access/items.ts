@@ -99,7 +99,8 @@ const subjectKey = (s: Subject) => ("userId" in s ? `u:${s.userId}` : "teamId" i
 
 /** What a save is checked against: the item's setting, owner and list as they stand, as a hash, so a save over a changed one is refused. */
 export function versionOf(setting: Setting, ownerId: string | null, grants: Grant[]): string {
-  const list = grants.map((g) => `${subjectKey(g.subject)}=${g.level}`).sort();
+  // By code unit, whatever the locale: the same list hashes the same everywhere.
+  const list = grants.map((g) => `${subjectKey(g.subject)}=${g.level}`).sort((a, b) => Number(a > b) - Number(a < b));
   return createHash("sha256")
     .update(JSON.stringify([setting, ownerId, list]))
     .digest("base64url")

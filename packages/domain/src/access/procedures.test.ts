@@ -4,7 +4,7 @@ import { expect, onTestFinished, test } from "vitest";
 import { accessGrants, agentConsults, agents, teamMembers, teams, triggers, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
-import { SETTABLE, SETTINGS_OF } from "./procedures.ts";
+import { SETTINGS_OF } from "./procedures.ts";
 
 // "Who has access" on an item: read by whoever may open it, previewed without being kept, changed only by whoever manages
 // its access, and refused, with nothing written, when someone it lets in can't open what it uses. No kind can be changed
@@ -31,10 +31,8 @@ async function setup() {
 async function settable(db: Awaited<ReturnType<typeof ownerContext>>["db"]) {
   await db.execute(sql`alter table agents drop constraint if exists agents_access_check`);
   const before = SETTINGS_OF.agent;
-  SETTABLE.add("agent");
   SETTINGS_OF.agent = ["private", "workspace", "custom"];
   onTestFinished(() => {
-    SETTABLE.delete("agent");
     SETTINGS_OF.agent = before;
   });
 }

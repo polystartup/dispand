@@ -28,13 +28,13 @@ const ItemInput = z.object({ kind: z.enum(ACCESS_KINDS), id: z.string().min(1).m
 const Change = ItemInput.extend({ access: z.enum(SETTINGS), grants: z.array(GrantInput).max(200) });
 const Save = Change.extend({ version: z.string().max(64) });
 
-/** The kinds a setting may take: what each kind's column holds. `custom` comes with each kind's own PR. */
-export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = { agent: ["private", "workspace"], trigger: ["private", "workspace"] };
-/** The kinds `set` changes: none yet. A kind's own PR adds it, with its refused saves, its Audit row and its tests. */
-export const SETTABLE = new Set<CheckedKind>();
+/**
+ * The settings `set` accepts for each kind, which `get` tells the dialog: none, while a kind can't be changed. A kind's own
+ * PR fills its list, with its refused saves, its Audit row and its tests. The one list both read.
+ */
+export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = { agent: [], trigger: [] };
 
-/** The settings `set` accepts for a kind now, which `get` tells the dialog: none while the kind can't be changed. */
-const settingsOf = (kind: CheckedKind): readonly Setting[] => (SETTABLE.has(kind) ? SETTINGS_OF[kind] : []);
+const settingsOf = (kind: CheckedKind): readonly Setting[] => SETTINGS_OF[kind];
 
 type Context = InitialContext & Admitted;
 const callerOf = (context: Context, db: Db | Tx = context.db): Caller => ({ db, ownerId: context.actorId });
