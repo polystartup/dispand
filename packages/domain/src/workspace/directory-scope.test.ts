@@ -105,13 +105,12 @@ test("the people list checks the permission in the workspace's scope: what the t
   expect(await call(router.workspace.invitations, scope, { context: pat })).toEqual([]);
 });
 
-test("a permission read outside its workspace's scope throws, so it can't give the role's starting rights in place of the teams'", async () => {
+test("a permission read in a person's scope without its workspace throws, so it can't give the role's starting rights in place of the teams'", async () => {
   const owner = await ownerContext();
   const { db, organizationId, workspaceId } = owner;
   await personContext(owner, "mia", "manager");
   const read = () => permissionsOf(db, workspaceId, "mia");
   await expect(inScope({ userId: "mia" }, read)).rejects.toThrow(/outside its scope/);
-  await expect(inScope(SYSTEM, read)).rejects.toThrow(/outside its scope/);
   await expect(inScope({ userId: "mia", organizationId, workspaceId: "ws_other" }, read)).rejects.toThrow(/outside its scope/);
   expect(await inScope({ userId: "mia", organizationId, workspaceId }, read)).toContain("people");
 });

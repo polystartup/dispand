@@ -34,14 +34,15 @@ export async function ensureBuiltinTeams(tx: Db | Tx, workspaceId: string): Prom
 }
 
 /**
- * Refuses a read of the workspace's teams in another scope than the workspace's own: a database that shows each scope only its rows would hide
+ * Refuses a read of the workspace's teams in a person's scope that isn't the workspace's: a database that shows each scope only its rows would hide
  * the workspace's teams from it, and the read would give the role's starting rights in place of what its teams say.
- * No scope at all is let through: such a database shows it no row, so the read finds no role and refuses.
+ * No scope at all, or the system's, is let through: such a database shows the first no row, so the read finds no role and refuses, and
+ * background work runs under the second wherever one database holds a single organization.
  */
 function inWorkspace(workspaceId: string): void {
   const scope = currentScope();
-  if (scope === undefined) return;
-  if (scope === SYSTEM || scope.workspaceId !== workspaceId) throw new Error(`A permission of workspace ${workspaceId} is read outside its scope`);
+  if (scope === undefined || scope === SYSTEM) return;
+  if (scope.workspaceId !== workspaceId) throw new Error(`A permission of workspace ${workspaceId} is read outside its scope`);
 }
 
 /** The teams `userId` is in by name, of any workspace. */
