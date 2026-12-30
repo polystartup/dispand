@@ -26,7 +26,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowDown, Check, ChevronDown, Copy, MessageSquare, Quote, Users, X } from "lucide-react";
 import { Collapsible } from "radix-ui";
 import { useTranslation } from "react-i18next";
-import { createContext, type ComponentProps, type ReactNode, type Ref, useCallback, useContext, useMemo, useRef, useState } from "react";
+import { createContext, type ComponentProps, type ReactNode, type Ref, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import {
@@ -616,22 +616,90 @@ function ReadyMadeStarters() {
 
 /** Only settle a reply whose turn we saw running. An old end time in a loaded chat stays still. */
 /**
- * Inside the viewport: while a message asks (`HoldFollow`), the thread doesn't follow the bottom (`onHeld`), and after, it
- * takes it up again if it followed it before and the person didn't scroll meanwhile: turning it off stops the library's.
+ * Inside the viewport: while a message asks (`HoldFollow`) or a press lasts, the thread doesn't follow the bottom (`onHeld`),
+ * and after, it takes it up again if it followed it before and the person didn't scroll meanwhile: turning it off stops the
+ * library's. A press also keeps what it pressed under the pointer: whatever moves it meanwhile (steps folding, a line landing
+ * above or below, a card growing), the thread scrolls it back, so the release lands on it and the click is its own. A release
+ * that still lands elsewhere goes to an element around both, never to another control.
  */
 function FollowHolder({ onHeld, children }: { onHeld: (held: boolean) => void; children: ReactNode }) {
   const viewport = useThreadViewportStore();
   const from = useRef<number | null>(null);
+  const holds = useRef(0);
   const hold = useCallback(
     (held: boolean) => {
       const state = viewport.getState();
       const element = state.element.viewport;
-      if (held) from.current = state.isAtBottom && element ? element.scrollTop : null;
-      else if (from.current !== null && element?.scrollTop === from.current) state.scrollToBottom({ behavior: "instant" });
-      onHeld(held);
+      if (held) {
+        if (holds.current++ === 0) from.current = state.isAtBottom && element ? element.scrollTop : null;
+      } else if (--holds.current === 0 && from.current !== null && element?.scrollTop === from.current) state.scrollToBottom({ behavior: "instant" });
+      onHeld(holds.current > 0);
     },
     [viewport, onHeld],
   );
+  useEffect(() => {
+    const element = viewport.getState().element.viewport;
+    if (!element) return;
+    let press: { target: Element; top: number; x: number; y: number } | null = null;
+    let cap = 0;
+    // Measured where it is now, so what the browser's own scroll anchoring already made up for isn't made up twice.
+    const keep = () => {
+      if (!press) return;
+      if (!press.target.isConnected) return release();
+      const moved = press.target.getBoundingClientRect().top - press.top;
+      if (Math.abs(moved) < 0.5) return;
+      element.scrollTop += moved;
+      if (from.current !== null) from.current = element.scrollTop;
+    };
+    // Read in a microtask after the change, before the release's hit test; sizes that animate, before each frame paints.
+    const changes = new MutationObserver(keep);
+    const sizes = new ResizeObserver(keep);
+    function release() {
+      if (!press) return;
+      press = null;
+      window.clearTimeout(cap);
+      changes.disconnect();
+      sizes.disconnect();
+      hold(false);
+    }
+    const down = (event: PointerEvent) => {
+      if (press || !event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return;
+      press = { target: event.target, top: event.target.getBoundingClientRect().top, x: event.clientX, y: event.clientY };
+      hold(true);
+      changes.observe(element, { subtree: true, childList: true, characterData: true, attributes: true });
+      for (const child of element.children) sizes.observe(child);
+      // A press held long, or a pointer that never says it left, can't keep the conversation still for good.
+      cap = window.setTimeout(release, 1000);
+    };
+    // After the click the release makes: the bottom followed again then moves nothing under it.
+    const up = () => window.setTimeout(release, 0);
+    // A drag or a text selection: the person moves on, and so does the thread.
+    const move = (event: PointerEvent) => {
+      if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 4) release();
+    };
+    const hidden = () => document.visibilityState === "hidden" && release();
+    element.addEventListener("pointerdown", down, true);
+    element.addEventListener("scroll", keep);
+    // The person scrolls on purpose: the thread is theirs to move.
+    element.addEventListener("wheel", release, { passive: true });
+    window.addEventListener("pointerup", up, true);
+    // A touch that starts a scroll cancels its pointer: the scroll is the person's.
+    window.addEventListener("pointercancel", release, true);
+    window.addEventListener("pointermove", move, true);
+    window.addEventListener("blur", release);
+    document.addEventListener("visibilitychange", hidden);
+    return () => {
+      element.removeEventListener("pointerdown", down, true);
+      element.removeEventListener("scroll", keep);
+      element.removeEventListener("wheel", release);
+      window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("pointercancel", release, true);
+      window.removeEventListener("pointermove", move, true);
+      window.removeEventListener("blur", release);
+      document.removeEventListener("visibilitychange", hidden);
+      release();
+    };
+  }, [viewport, hold]);
   return <HoldFollow.Provider value={hold}>{children}</HoldFollow.Provider>;
 }
 
@@ -711,7 +779,7 @@ function ChatThreadView({
   const questions = new Map((run?.questions ?? []).map((q) => [q.id, { ...q, trial }]));
   const stacks = proposalStacks(messages, (id) => !!questions.get(id)?.proposalId);
   const root = useRef<HTMLDivElement>(null);
-  // While a turn's steps wait for the pointer to leave its message (`WorkPart`), the thread doesn't follow the bottom.
+  // While a turn's steps wait for the pointer to leave its message (`WorkPart`) or a press lasts, the thread doesn't follow the bottom.
   const [followHeld, setFollowHeld] = useState(false);
   // Stem's first send: once the message shows, its greeting fades where it was as the message fades in (the
   // composer already waits at the bottom), and leaves when the message's fade, the longer, ends. Only after a send here, so a conversation that loads shows at once. The app's reduced motion ends the fade at once (tokens.css).
@@ -804,10 +872,13 @@ function ChatThreadView({
                   </div>
                 </ThreadPrimitive.Viewport>
                 {!empty && (
+                  // Over the thread's bottom, so showing or hiding it doesn't shrink the thread under a pointer, and not shown
+                  // while the thread holds still, so it doesn't land under one either. Shown only away from the bottom, it
+                  // hides nothing once the person scrolls there.
                   <ThreadPrimitive.ScrollToBottom
                     aria-label={t("jump")}
                     title={t("jump")}
-                    className="mx-auto grid size-11 shrink-0 place-items-center rounded-full bg-surface text-fg shadow-card disabled:hidden"
+                    className={`relative z-10 mx-auto -mt-11 grid size-11 shrink-0 place-items-center rounded-full bg-surface text-fg shadow-card disabled:hidden ${followHeld ? "invisible" : ""}`}
                   >
                     <ArrowDown size={18} aria-hidden />
                   </ThreadPrimitive.ScrollToBottom>

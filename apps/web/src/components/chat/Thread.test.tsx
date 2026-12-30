@@ -863,18 +863,21 @@ test("work under the pointer as its turn ends folds once the pointer leaves its 
   } finally {
     hover.mockRestore();
   }
-  // A finger down on the answer, which a touch screen may not call `:hover`: held until the tap is over.
+  // A finger down on the answer, which a touch screen may not call `:hover` but `:active`: held until the tap is over.
   cleanup();
   const touch = mount(live("running", message("m2", "assistant", "Done.", 40)));
   const tapped = screen.getByText("Done.").closest("[data-message-id]")!;
-  act(() => void tapped.dispatchEvent(new Event("pointerdown")));
-  touch.update(live("idle", message("m2", "assistant", "Done.", 40)));
-  expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("true");
-  act(() => {
-    window.dispatchEvent(new Event("pointerup"));
-    tapped.dispatchEvent(new Event("pointerleave"));
+  const active = vi.spyOn(Element.prototype, "matches").mockImplementation(function (this: Element, selector: string) {
+    return selector === ":active" ? this === tapped : matches.call(this, selector);
   });
-  expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("false");
+  try {
+    touch.update(live("idle", message("m2", "assistant", "Done.", 40)));
+    expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("true");
+    act(() => void tapped.dispatchEvent(new Event("pointerleave")));
+    expect(screen.getByRole("button", worked).getAttribute("aria-expanded")).toBe("false");
+  } finally {
+    active.mockRestore();
+  }
 });
 
 test("a failed consult remains visible between separate turns of work", async () => {
@@ -980,4 +983,64 @@ test("read-only transcripts use the same work disclosure", async () => {
   await user.click(screen.getByRole("button", worked));
   expect(screen.getByText("Read")).toBeTruthy();
   expect(screen.getByText("Search")).toBeTruthy();
+});
+
+test("a press keeps what it pressed under the pointer while the thread changes, until it ends", async () => {
+  mount(run([message("m0", "user", "Go", 0), message("m1", "assistant", "Done.", 5)]));
+  const pressed = screen.getByText("Done.");
+  const thread = pressed.closest<HTMLElement>("[aria-live=polite]")!;
+  const jump = screen.getByRole("button", { name: "Jump to latest message", hidden: true });
+  let top = 100;
+  vi.spyOn(pressed, "getBoundingClientRect").mockImplementation(() => ({ top }) as DOMRect);
+  const pointer = (type: string, init: { clientX?: number; clientY?: number } = {}) => {
+    const event = new MouseEvent(type, { bubbles: true, button: 0, ...init });
+    Object.defineProperty(event, "isPrimary", { value: true });
+    return event;
+  };
+  const press = () => act(() => void pressed.dispatchEvent(pointer("pointerdown", { clientX: 10, clientY: 10 })));
+  // What the thread shows changes: moved 30 px down, it scrolls 30 px to bring it back.
+  const changes = async (by: number) => {
+    top += by;
+    thread.append(document.createElement("p"));
+    await act(async () => {});
+  };
+
+  press();
+  expect(jump.className).toContain("invisible");
+  await changes(30);
+  expect(thread.scrollTop).toBe(30);
+  top -= 30;
+  // A move of the pointer past a few pixels is a drag: the thread lets go.
+  act(() => void window.dispatchEvent(pointer("pointermove", { clientX: 30, clientY: 10 })));
+  expect(jump.className).not.toContain("invisible");
+  await changes(20);
+  expect(thread.scrollTop).toBe(30);
+  top -= 20;
+
+  // A wheel, the window's focus leaving, the page hidden, a cancelled pointer: each ends the press.
+  for (const end of [
+    () => thread.dispatchEvent(new Event("wheel")),
+    () => window.dispatchEvent(new Event("blur")),
+    () => {
+      vi.spyOn(document, "visibilityState", "get").mockReturnValueOnce("hidden");
+      document.dispatchEvent(new Event("visibilitychange"));
+    },
+    () => window.dispatchEvent(pointer("pointercancel")),
+  ]) {
+    press();
+    act(end);
+    expect(jump.className).not.toContain("invisible");
+  }
+
+  // Released, it lets go once the click is through.
+  press();
+  act(() => void window.dispatchEvent(pointer("pointerup")));
+  expect(jump.className).toContain("invisible");
+  await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  expect(jump.className).not.toContain("invisible");
+
+  // Held on, it lets go after a second.
+  press();
+  await act(() => new Promise((resolve) => setTimeout(resolve, 1100)));
+  expect(jump.className).not.toContain("invisible");
 });
