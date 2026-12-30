@@ -102,3 +102,9 @@ export function landsBelow(el: Element, height: number) {
   line.style.height = `${height}px`;
   el.closest("[role=list]")!.after(line);
 }
+
+/** Takes the message holding `el` out of its conversation and puts it back where it was, as a re-ordered list does. */
+export function putBack(el: Element) {
+  const message = el.closest("[data-message-id]")!;
+  message.parentElement!.insertBefore(message, message.nextSibling);
+}

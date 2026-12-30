@@ -1044,3 +1044,30 @@ test("a press keeps what it pressed under the pointer while the thread changes, 
   await act(() => new Promise((resolve) => setTimeout(resolve, 1100)));
   expect(jump.className).not.toContain("invisible");
 });
+
+test("a mouse's release on the control it pressed is that control's click, even when the browser drops it", async () => {
+  mount(run([message("m0", "user", "Go", 0), message("m1", "assistant", "Done.", 5)]));
+  const control = screen.getAllByRole("button", { name: "Copy message" }).at(-1)!;
+  const clicks = vi.spyOn(control, "click").mockImplementation(() => {});
+  const pointer = (type: string, pointerType = "mouse") => {
+    const event = new MouseEvent(type, { bubbles: true, button: 0 });
+    Object.defineProperties(event, { isPrimary: { value: true }, pointerType: { value: pointerType } });
+    return event;
+  };
+  const release = async (pointerType?: string, click = false) => {
+    act(() => void control.dispatchEvent(pointer("pointerdown")));
+    act(() => void control.dispatchEvent(pointer("pointerup", pointerType)));
+    if (click) act(() => void control.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+  };
+
+  // Its click dropped (what holds it was taken out and put back meanwhile): the control is clicked once.
+  await release();
+  expect(clicks).toHaveBeenCalledTimes(1);
+  // Its click came: never a second one.
+  await release("mouse", true);
+  expect(clicks).toHaveBeenCalledTimes(1);
+  // A touch's click comes from its tap, later: it isn't made here.
+  await release("touch");
+  expect(clicks).toHaveBeenCalledTimes(1);
+});
