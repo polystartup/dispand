@@ -40,6 +40,20 @@ async function setup() {
   return { dir, channel };
 }
 
+/** Resolves once the process whose id `file` holds has ended. */
+async function ended(file: string) {
+  let pid = 0;
+  for (;;) {
+    pid ||= Number(await readFile(file, "utf8").catch(() => "0"));
+    try {
+      if (pid) process.kill(pid, 0);
+    } catch {
+      return;
+    }
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 /** Posts a command as dispand-commands does; resolves with what came back. */
 function post(url: string, body: object, signal?: AbortSignal): Promise<{ status: number; out: string; err: string; code?: number; cwd?: string }> {
   return new Promise((resolve, reject) => {
@@ -104,30 +118,34 @@ test("a command runs in the command worker's folder: its output, exit code and C
 test("a dropped connection ends the command's whole process group", async () => {
   const { dir, channel } = await setup();
   const marker = join(dir, "still-running");
+  const pid = join(dir, "pid");
   const abort = new AbortController();
-  const done = post(channel.url, { command: `(sleep 3; touch ${marker}) & wait`, cwd: dir, env: {} }, abort.signal).catch(() => undefined);
-  await new Promise((r) => setTimeout(r, 500));
+  // It would outlive the test: it ends only when the channel ends it.
+  const command = `sh -c 'echo $$ > ${pid}; sleep 60; touch ${marker}' & wait`;
+  const done = post(channel.url, { command, cwd: dir, env: {} }, abort.signal).catch(() => undefined);
+  await expect.poll(() => readFile(pid, "utf8").catch(() => "")).not.toBe("");
   abort.abort();
   await done;
-  await new Promise((r) => setTimeout(r, 4_000));
+  await ended(pid);
   await expect(readFile(marker)).rejects.toThrow();
-}, 10_000);
+}, 20_000);
 
 test.skipIf(!existsSync("/proc/self/environ"))(
   "a dropped connection ends a process that left the command's group too",
   async () => {
     const { dir, channel } = await setup();
     const marker = join(dir, "detached-running");
+    const pid = join(dir, "pid");
     const abort = new AbortController();
-    const detach = `perl -e 'setpgrp(0, 0); exec @ARGV' -- sh -c 'sleep 5; touch ${marker}' & sleep 10`;
+    const detach = `perl -e 'setpgrp(0, 0); exec @ARGV' -- sh -c 'echo $$ > ${pid}; sleep 60; touch ${marker}' & sleep 60`;
     const done = post(channel.url, { command: detach, cwd: dir, env: {} }, abort.signal).catch(() => undefined);
-    await new Promise((r) => setTimeout(r, 500));
+    await expect.poll(() => readFile(pid, "utf8").catch(() => "")).not.toBe("");
     abort.abort();
     await done;
-    await new Promise((r) => setTimeout(r, 6_000));
+    await ended(pid);
     await expect(readFile(marker)).rejects.toThrow();
   },
-  15_000,
+  20_000,
 );
 
 test("a channel counts what its commands did, never what they were", async () => {

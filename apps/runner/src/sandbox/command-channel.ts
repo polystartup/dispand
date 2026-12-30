@@ -18,9 +18,12 @@ import { join } from "node:path";
 /** Where, in the command worker, each running command's process group is written. */
 export const RUNS = "/tmp/.dispand-runs";
 
-/** A shell loop that kills every process of the command worker still holding `DISPAND_RUN=<id>`. */
+/**
+ * Kills every process of the command worker still holding `DISPAND_RUN=<id>`, found in one search: the exact line, never a
+ * pattern (`-F`); a file that can't be read or ends meanwhile is skipped (`-s`); the search holds an empty one, and its shell is spared.
+ */
 export const killHolders = (id: string): string =>
-  `for e in /proc/[0-9]*/environ; do tr '\\0' '\\n' < "$e" 2>/dev/null | grep -qx "DISPAND_RUN=${id}" && q=\${e#/proc/} && kill -KILL \${q%/environ} 2>/dev/null; done`;
+  `for e in $(DISPAND_RUN= grep -lsxzF "DISPAND_RUN=${id}" /proc/[0-9]*/environ); do q=\${e#/proc/}; q=\${q%/environ}; [ "$q" = "$$" ] || kill -KILL "$q" 2>/dev/null; done`;
 /** Claude Code's working-folder file, the only file brought back. */
 export const CWD_FILE = /^\/tmp\/claude-[A-Za-z0-9]+-cwd$/;
 const MAX_BODY = 1024 * 1024;

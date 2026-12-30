@@ -217,23 +217,28 @@ describe.skipIf(!RUNTIME)(`contract on ${RUNTIME}`, () => {
   });
 
   // Its Claude Code is the supervisor's install, bound read-only (`claude-code.setup.ts` installs it here).
-  test.skipIf(!process.env.DISPAND_SANDBOX_COLD_IMAGE)("a first launch pulls the worker image by digest on a daemon that hasn't got it", async () => {
-    const image = process.env.DISPAND_SANDBOX_COLD_IMAGE!;
-    await run("docker", ["image", "rm", "-f", image]).catch(() => undefined);
-    const cold = new Sandbox({
-      owner: `test-${process.pid}`,
-      image,
-      runtime: RUNTIME!,
-      stateDir: state.stateDir,
-      stateSource: state.stateSource,
-      network: "none",
-    });
-    await cold.sweep();
-    const { workspace, cliHome } = await folders("cold");
-    const worker = await cold.worker(workspace, cliHome);
-    const { code, out } = await output(worker.probe(["claude", "--version"]));
-    await worker.remove();
-    expect(code, out).toBe(0);
-    expect(out).toContain("Claude Code");
-  });
+  // 120 s: most of its time is the image's pull, which the CI runner's disk and network decide.
+  test.skipIf(!process.env.DISPAND_SANDBOX_COLD_IMAGE)(
+    "a first launch pulls the worker image by digest on a daemon that hasn't got it",
+    async () => {
+      const image = process.env.DISPAND_SANDBOX_COLD_IMAGE!;
+      await run("docker", ["image", "rm", "-f", image]).catch(() => undefined);
+      const cold = new Sandbox({
+        owner: `test-${process.pid}`,
+        image,
+        runtime: RUNTIME!,
+        stateDir: state.stateDir,
+        stateSource: state.stateSource,
+        network: "none",
+      });
+      await cold.sweep();
+      const { workspace, cliHome } = await folders("cold");
+      const worker = await cold.worker(workspace, cliHome);
+      const { code, out } = await output(worker.probe(["claude", "--version"]));
+      await worker.remove();
+      expect(code, out).toBe(0);
+      expect(out).toContain("Claude Code");
+    },
+    120_000,
+  );
 });
