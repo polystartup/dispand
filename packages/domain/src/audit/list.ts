@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import { limitsOpen } from "../access/limits.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, audit, runs, triggers, user } from "../db/schema.ts";
 import { orKept } from "../jobs/agent-name.ts";
@@ -149,6 +150,27 @@ function openAgents(reader: TriggerReader, workspaceId: string): SQL {
   )!;
 }
 
+/** What a row shows, to someone who can't open it, where a restricted item a run used would be named. */
+export const RESTRICTED_ITEM = "A restricted item";
+
+/**
+ * Whether a row names a run, as `readableRows` finds them, that used a restricted item the person reading can't open
+ * (`limitsOpen`, decided once for the statement): they still see the row, but `heldBack` its details. A Job never reads such
+ * a row (`readableRows`).
+ */
+function holds(reader: Reader, workspaceId: string): SQL<boolean> {
+  if (reader.job) return sql<boolean>`false`;
+  const named = alias(runs, "named_run");
+  const ids = sql`${audit.jobId}, ${audit.actor}->>'runId', case when ${audit.resourceType} = 'job' then ${audit.resourceId} end,
+    ${audit.details}->>'consultedJobId', ${audit.details}->>'rerunOfJobId', ${audit.details}->>'writerJobId'`;
+  const open = limitsOpen({ db: reader.db, ownerId: reader.ownerId }, named, sql`select ${workspaceId}`);
+  return sql<boolean>`exists (select 1 from ${runs} ${named} where ${named.id} in (${ids}) and not ${open})`;
+}
+
+/** A held row's details: each name says `RESTRICTED_ITEM`. Details are never content (`AuditDetails`), so the rest stays. */
+export const heldBack = <T extends object>(details: T): T =>
+  Object.fromEntries(Object.entries(details).map(([key, value]) => [key, key.endsWith("Name") ? RESTRICTED_ITEM : value])) as T;
+
 /** A cursor that isn't one of ours. */
 export class AuditCursorError extends Error {}
 
@@ -197,6 +219,7 @@ const newest = (reader: Reader, db: Db | Tx, workspaceId: string, where: (SQL | 
         sql`case when ${agents.id} is not null and ${agents.id} not in ${openAgentIds(reader, workspaceId)} then ${PRIVATE_AGENT} else ${agents.name} end`,
       ),
       actorName: user.name,
+      held: holds(reader, workspaceId),
     })
     .from(audit)
     .leftJoin(agents, and(eq(agents.id, audit.actorAgentId), eq(agents.workspaceId, workspaceId)))
@@ -281,6 +304,7 @@ export async function listAudit(
   return {
     rows: page.map((r) => ({
       ...r.row,
+      details: r.held ? heldBack(r.row.details) : r.row.details,
       at: r.at,
       agentName: r.agentName,
       actorName: r.actorName,
