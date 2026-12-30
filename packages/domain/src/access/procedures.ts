@@ -36,6 +36,7 @@ import { teamPeople } from "../workspace/teams.ts";
 import type { Caller } from "./check.ts";
 import { grantsOf, hasLevel, holders, type Item, itemRow, ownerNow, type Setting, versionOf, type Grant } from "./items.ts";
 import { type CheckedKind, everyone, KINDS, restricted } from "./kinds.ts";
+import { limitPastRuns } from "./limit-writes.ts";
 import { missingAccess, usedBy } from "./missing.ts";
 import { agentIdsOf } from "../workflows/model.ts";
 import { type Notes, notesOf } from "./notes.ts";
@@ -488,6 +489,8 @@ const set = memberProcedure
         if (saves.some((save) => save.kind === "agent")) await lockConsults(tx, workspaceId);
         for (const save of saves) {
           const { table } = KINDS[save.kind as CheckedKind];
+          // A workflow's schedule before it, in the order its own changes lock them (`lockSchedule`): its schedule moves below.
+          if (save.kind === "workflow") await tx.select({ id: schedules.workflowId }).from(schedules).where(eq(schedules.workflowId, save.id)).for("update");
           await tx.select({ id: table.id }).from(table).where(eq(table.id, save.id)).for("update");
           const { item, row } = await opened(context, tx, save);
           // Locked, as it is now: a trigger made a conversation's meanwhile takes none.
@@ -520,6 +523,7 @@ const set = memberProcedure
             continue;
           }
           await apply(tx, workspaceId, item, save.access, save.grants);
+          if (item.kind === "workflow" && save.access !== "workspace") await limitPastRuns(tx, item.id);
           if (item.kind !== "agent") continue;
           out.push(...(await agentAccessChanged(tx, context, item.id, from, save.access)));
           if (from !== save.access) agentsTo.push(save.access);

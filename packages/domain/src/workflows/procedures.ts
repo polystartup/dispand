@@ -555,12 +555,24 @@ const stopClosed = permittedTo("oversee")
     for (const run of going) await context.engine.stopRun(run.id).catch(engineError);
   });
 
+/** Whether the caller reads a run of the workflow that started on `version`. */
+async function ranOn(context: Pick<InitialContext, "db" | "job"> & { actorId: string }, workflowId: string, version: number) {
+  const [run] = await context.db
+    .select({ id: runsTable.id })
+    .from(runsTable)
+    .where(and(eq(runsTable.workflowId, workflowId), eq(runsTable.version, version), readableRun(asReader(context))))
+    .limit(1);
+  return !!run;
+}
+
 /** The workflow with its current definition, or the definition of `version` (what a run started on). */
 const get = memberProcedure.input(z.object({ id: z.string(), version: z.number().int().min(1).optional() })).handler(async ({ input, context }) => {
   // A version asked for is a run's: its history reads on once the workflow is deleted.
   const row = await find(context, input.id, "view", input.version !== undefined);
   const version = input.version ?? row.currentVersion;
   if (version > row.currentVersion) throw new ORPCError("NOT_FOUND", message("workflows.versionNotFound"));
+  // An earlier version, to whoever reads a run that started on it: it may have been saved while the workflow was Private.
+  if (version !== row.currentVersion && !(await ranOn(context, row.id, version))) throw new ORPCError("NOT_FOUND", message("workflows.versionNotFound"));
   const def = await defOf(context.db, row.id, version);
   const shown = shownDef(def, await hiddenTables(context.db, tableCaller(context), tableIdsOf(def)));
   return { ...(await withSchedule(asReader(context), toWorkflow(row, shown))), version };

@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, count, desc, eq, inArray, isNotNull, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { beforeRemoval } from "../agents/audit.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
@@ -157,6 +157,7 @@ async function giveAway(tx: Tx, here: Here, { from, to, withPrivate }: { from: s
       await handTrigger(tx, here, t.id, to, new Date());
       handed++;
     }
+  await lockTheirSchedules(tx, workspaceId, from);
   const ownFlows = await tx
     .select({ id: workflows.id, def: workflowVersions.def })
     .from(workflows)
@@ -336,28 +337,42 @@ async function deletePrivate(tx: Tx, here: Here, from: string, out: Out[]): Prom
   return { agents: agentIds.length, triggers: gone.length, pages: pageIds.length, workflows: await deletePrivateWorkflows(tx, here, from) };
 }
 
+/** `from`'s workflows' schedules, locked before the workflows, in the order a workflow's own changes lock them (`lockSchedule`). */
+async function lockTheirSchedules(tx: Tx, workspaceId: string, from: string) {
+  await tx
+    .select({ id: schedules.workflowId })
+    .from(schedules)
+    .innerJoin(workflows, eq(workflows.id, schedules.workflowId))
+    .where(and(eq(workflows.workspaceId, workspaceId), eq(workflows.ownerId, from)))
+    .for("update", { of: schedules });
+}
+
 /** Deletes (archives) `from`'s private workflows the remover may delete, as `workflows.delete` does: its schedule and widgets go, its runs stay. */
 async function deletePrivateWorkflows(tx: Tx, here: Here, from: string): Promise<number> {
-  const going = tx
-    .select({ id: runs.workflowId })
-    .from(runs)
-    .where(and(isNotNull(runs.workflowId), inArray(runs.status, ["running", "waiting"])));
+  await lockTheirSchedules(tx, here.access.workspaceId, from);
   const theirs = await tx
     .select({ id: workflows.id, def: workflowVersions.def })
     .from(workflows)
     .innerJoin(workflowVersions, currentOf)
+    .where(and(eq(workflows.workspaceId, here.access.workspaceId), eq(workflows.ownerId, from), eq(workflows.access, "private"), isNull(workflows.archivedAt)))
+    .for("update", { of: workflows });
+  if (!theirs.length) return 0;
+  // Read once they are locked, as `workflows.delete` does: a run that started meanwhile is seen, and keeps its workflow.
+  const going = await tx
+    .selectDistinct({ id: runs.workflowId })
+    .from(runs)
     .where(
       and(
-        eq(workflows.workspaceId, here.access.workspaceId),
-        eq(workflows.ownerId, from),
-        eq(workflows.access, "private"),
-        isNull(workflows.archivedAt),
-        notInArray(workflows.id, going),
+        inArray(
+          runs.workflowId,
+          theirs.map((w) => w.id),
+        ),
+        inArray(runs.status, ["running", "waiting"]),
       ),
-    )
-    .for("update", { of: workflows });
+    );
+  const busy = new Set(going.map((r) => r.id));
   const ids: string[] = [];
-  for (const { id, def } of theirs) if (await allows(refuseWorkflow(tx, here, def, null))) ids.push(id);
+  for (const { id, def } of theirs) if (!busy.has(id) && (await allows(refuseWorkflow(tx, here, def, null)))) ids.push(id);
   if (!ids.length) return 0;
   await tx.update(workflows).set({ archivedAt: new Date() }).where(inArray(workflows.id, ids));
   await tx.delete(schedules).where(inArray(schedules.workflowId, ids));

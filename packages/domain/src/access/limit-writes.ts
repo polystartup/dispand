@@ -201,3 +201,10 @@ export async function limitJobsOf(tx: Tx, gone: { agent?: string[]; trigger?: st
   if (!parts.length) return;
   await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id) ${sql.join(parts, sql` union all `)} on conflict do nothing`);
 }
+
+/** A workflow not everyone may open now: its runs so far keep it as a limit too, read since by who may open it alone, as a new one is. */
+export async function limitPastRuns(tx: Tx, workflowId: string): Promise<void> {
+  await tx.execute(
+    sql`insert into ${runLimits} (run_id, item_type, item_id) select ${runs.id}, 'workflow', ${workflowId}::text from ${runs} where ${eq(runs.workflowId, workflowId)} on conflict do nothing`,
+  );
+}

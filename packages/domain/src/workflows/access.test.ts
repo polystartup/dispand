@@ -252,3 +252,35 @@ function onSchedule(def: WorkflowDef, cron: string): WorkflowDef {
   const { id } = def.trigger.field;
   return { ...def, trigger: { type: "schedule", field: { id, key: "start", type: "schedule", label: "Start", cron, timezone: "Europe/Paris" } } };
 }
+
+test("a Workspace workflow made Private: its runs so far are read by its owner alone from then on, and again by all once it is Workspace", async () => {
+  const { owner, bo } = await setup();
+  const created = await call(router.workflows.create, { name: "Ship" }, { context: owner });
+  const { runId } = await call(router.runs.start, { workflowId: created.id }, { context: owner });
+  expect((await call(router.runs.get, { runId }, { context: bo })).run.id).toBe(runId);
+
+  await setAccess(owner, "workflow", created.id, "private");
+  await expect(call(router.runs.get, { runId }, { context: bo })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect((await call(router.runs.list, {}, { context: bo })).map((r) => r.id)).not.toContain(runId);
+  expect((await call(router.runs.get, { runId }, { context: owner })).run.id).toBe(runId);
+
+  await setAccess(owner, "workflow", created.id, "workspace");
+  expect((await call(router.runs.get, { runId }, { context: bo })).run.id).toBe(runId);
+});
+
+test("an earlier version goes to whoever reads a run that started on it: one saved while the workflow was Private, to nobody else", async () => {
+  const { owner, bo, agent } = await setup();
+  const created = await call(router.workflows.create, { name: "Ship" }, { context: owner });
+  await call(router.runs.start, { workflowId: created.id }, { context: owner });
+  await call(router.workflows.update, { id: created.id, name: "Ship", def: withStep(created.def, agent.id) }, { context: owner });
+  await setAccess(owner, "workflow", created.id, "private");
+  await call(router.workflows.update, { id: created.id, name: "Ship", def: withStep(created.def, agent.id) }, { context: owner });
+  await call(router.workflows.update, { id: created.id, name: "Ship", def: created.def }, { context: owner });
+  await setAccess(owner, "workflow", created.id, "workspace");
+  const { version } = await call(router.workflows.get, { id: created.id }, { context: bo });
+
+  expect((await call(router.workflows.get, { id: created.id, version: 1 }, { context: bo })).version).toBe(1);
+  await expect(call(router.workflows.get, { id: created.id, version: version - 1 }, { context: bo })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // No run started on it: it was only ever a step on the way, served to nobody.
+  await expect(call(router.workflows.get, { id: created.id, version: version - 1 }, { context: owner })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});

@@ -20,6 +20,14 @@ A page's header says which one it has, and its owner: "Who has access: Workspace
 
 On **Workspace**, everyone in the workspace can open and edit the page: rename it, add or remove widgets, restore a version, delete it. Someone who can only view a page sees none of that: no **Add widget** or **Edit**, and the page menu holds only **Pin to sidebar** (or **Unpin**).
 
+## Workflows
+
+A workflow you make starts as **Workspace**, and you are its owner. On **Workspace**, every member lists, runs and changes it, and reads its runs.
+
+On **Private**, only its owner lists, opens, runs and changes it, and only they read its runs: the earlier ones too, from the moment it becomes Private. Its steps may then use its owner's private agents, and its schedule is its owner's. Made **Workspace** again, its runs are everyone's to read again. A version saved while it was Private is never shown to anyone else: a run's page shows the version it started on only to people who can read that run.
+
+People who oversee private items see that another person's Private workflow exists and whose it is, never its name, and may stop its runs or delete it. A workspace archive keeps who opens each workflow, a deleted one too: restored, a Private workflow stays Private.
+
 ## Who can change it
 
 Only a page's owner changes who has access to it. They see **Change** in the page's header, next to the owner. Everyone else sees the setting without **Change**.

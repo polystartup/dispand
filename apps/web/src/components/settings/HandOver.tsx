@@ -15,7 +15,7 @@ export type Owned = Awaited<ReturnType<typeof api.workspace.ownedBy>> & { worksp
 export type Items = { to: string } | { deletePrivate: true };
 type Choice = { kind: "to"; to: string } | { kind: "delete" };
 export type Candidate = { userId: string; name: string; email: string };
-type Kind = "agents" | "triggers" | "schedules" | "pages" | "privateAgents" | "privateTriggers" | "privatePages";
+type Kind = "agents" | "triggers" | "workflows" | "schedules" | "pages" | "privateAgents" | "privateTriggers" | "privateWorkflows" | "privatePages";
 
 const sum = (n: { workspace: number; private: number }, all: boolean) => n.workspace + (all ? n.private : 0);
 
@@ -30,8 +30,10 @@ export function useHandOver(
   const [choice, setChoice] = useState<Choice>({ kind: "to", to: "" });
   // Only a fresh, successful read asks: a failed refresh, or one still running as the dialog opens again, keeps no old choice.
   const data = owned.isSuccess && !owned.isFetching ? owned.data : undefined;
-  const handed = data ? sum(data.agents, data.oversees) + sum(data.triggers, data.oversees) + data.schedules + sum(data.pages, data.oversees) : 0;
-  const deletes = data?.oversees && !self ? data.agents.private + data.triggers.private + data.pages.private : 0;
+  const handed = data
+    ? sum(data.agents, data.oversees) + sum(data.triggers, data.oversees) + sum(data.workflows, data.oversees) + data.schedules + sum(data.pages, data.oversees)
+    : 0;
+  const deletes = data?.oversees && !self ? data.agents.private + data.triggers.private + data.workflows.private + data.pages.private : 0;
   // Something to hand over or delete: else there is no choice to make.
   const asks = handed + deletes > 0;
   const to = choice.kind === "to" ? choice.to : "";
@@ -58,6 +60,24 @@ function useCounts() {
   // No comma before "and", as the rest of the English copy.
   const list = new Intl.ListFormat(i18n.language.startsWith("en") ? "en-GB" : i18n.language, { type: "conjunction" });
   return (parts: [key: Kind, count: number][]) => list.format(parts.filter(([, n]) => n > 0).map(([key, count]) => t(`handOver.${key}`, { count })));
+}
+
+/** What the person owns, by kind: what is handed over (the private ones too, for whoever oversees them), and the private ones. */
+function kindsOf(o: Owned) {
+  const shown: [Kind, number][] = [
+    ["agents", sum(o.agents, o.oversees)],
+    ["triggers", sum(o.triggers, o.oversees)],
+    ["workflows", sum(o.workflows, o.oversees)],
+    ["schedules", o.schedules],
+    ["pages", sum(o.pages, o.oversees)],
+  ];
+  const privates: [Kind, number][] = [
+    ["privateAgents", o.agents.private],
+    ["privateTriggers", o.triggers.private],
+    ["privateWorkflows", o.workflows.private],
+    ["privatePages", o.pages.private],
+  ];
+  return { shown, privates };
 }
 
 /** The question, under a removal's effect line. Nothing when the person owns nothing. */
@@ -95,24 +115,18 @@ export function HandOver({
       </p>
     );
   const [o, all] = [data, data.oversees];
-  const shown: [Kind, number][] = [
-    ["agents", sum(o.agents, all)],
-    ["triggers", sum(o.triggers, all)],
-    ["schedules", o.schedules],
-    ["pages", sum(o.pages, all)],
-  ];
-  const privates: [Kind, number][] = [
-    ["privateAgents", o.agents.private],
-    ["privateTriggers", o.triggers.private],
-    ["privatePages", o.pages.private],
-  ];
-  const hasPrivate = o.agents.private + o.triggers.private + o.pages.private > 0;
+  const { shown, privates } = kindsOf(o);
+  const hasPrivate = privates.some(([, n]) => n > 0);
   const handed = shown.some(([, n]) => n > 0);
   // What waits for the new owner's accounts: of what is handed over, after a deletion.
   const waiting = o.waiting.workspace + (all && choice.kind === "to" ? o.waiting.private : 0);
   const notes = [
-    !all && o.agents.private + o.triggers.private > 0 && { key: "left", text: t("handOver.privateLeft", { name, items: counts(privates.slice(0, 2)) }) },
-    !all && o.pages.private > 0 && { key: "leftPages", text: t("handOver.privateLeftPages", { name, items: counts(privates.slice(2)) }) },
+    !all &&
+      o.agents.private + o.triggers.private + o.workflows.private > 0 && {
+        key: "left",
+        text: t("handOver.privateLeft", { name, items: counts(privates.slice(0, 3)) }),
+      },
+    !all && o.pages.private > 0 && { key: "leftPages", text: t("handOver.privateLeftPages", { name, items: counts(privates.slice(3)) }) },
     handed && waiting > 0 && { key: "waiting", text: t(choice.kind === "delete" ? "handOver.waitingYou" : "handOver.waiting", { name, count: waiting }) },
     o.conversations > 0 && { key: "conversations", text: t("handOver.conversations", { name, count: o.conversations }) },
   ].filter((n): n is { key: string; text: string } => Boolean(n));
@@ -196,7 +210,7 @@ export function HandOver({
                   <span className="flex-1">
                     <span className="block font-semibold">{t("handOver.delete")}</span>
                     <span id="hand-over-delete-help" className="block text-[13px] text-muted">
-                      {t("handOver.deleteHelp", { items: counts(privates) })}
+                      {t("handOver.deleteHelp", { items: counts(privates), count: privates.reduce((n, [, c]) => n + c, 0) })}
                     </span>
                   </span>
                 </label>
@@ -218,8 +232,8 @@ export function HandOver({
 
 /** What a removal left with the person, by reason (`leftOf` on the server). */
 export type Left = {
-  private: { agents: number; triggers: number; pages: number };
-  restricted: { agents: number; triggers: number; schedules: number; pages: number };
+  private: { agents: number; triggers: number; workflows: number; pages: number };
+  restricted: { agents: number; triggers: number; workflows: number; schedules: number; pages: number };
 };
 
 /** What a removal's outcome adds: what stayed with the person, by reason and kind, never which. */
@@ -232,18 +246,20 @@ export function useLeftSaid() {
     const closed = counts([
       ["privateAgents", p.agents],
       ["privateTriggers", p.triggers],
+      ["privateWorkflows", p.workflows],
     ]);
     const closedPages = counts([["privatePages", p.pages]]);
     const held = counts([
       ["agents", r.agents],
       ["triggers", r.triggers],
+      ["workflows", r.workflows],
       ["schedules", r.schedules],
       ["pages", r.pages],
     ]);
     return [
       closed && t("handOver.left", { name, items: closed }),
       closedPages && t("handOver.leftPages", { name, items: closedPages }),
-      held && t("handOver.leftRestricted", { name, items: held, count: r.agents + r.triggers + r.schedules + r.pages }),
+      held && t("handOver.leftRestricted", { name, items: held, count: r.agents + r.triggers + r.workflows + r.schedules + r.pages }),
     ]
       .filter(Boolean)
       .join(" ");

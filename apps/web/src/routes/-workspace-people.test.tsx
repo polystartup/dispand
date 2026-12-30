@@ -693,6 +693,28 @@ test("someone without Oversee hands over what they may: the private items are to
   ).toBeTruthy();
 });
 
+test("someone who owns only workflows is asked about them: handed over, or the private one deleted by whoever oversees", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, member]);
+  workspace.ownedBy.mockResolvedValue({
+    ...samOwns(true),
+    agents: { workspace: 0, private: 0 },
+    triggers: { workspace: 0, private: 0 },
+    workflows: { workspace: 1, private: 1 },
+    schedules: 0,
+    waiting: { workspace: 0, private: 0 },
+  });
+  fake.auth.me.mockResolvedValue({ ownerId: "owner" });
+  open();
+  await user.click(await screen.findByRole("button", { name: "Remove access for Sam" }));
+  const dialog = screen.getByRole("dialog", { name: "Remove Sam’s workspace access?" });
+  expect(await within(dialog).findByText("What Sam owns here")).toBeTruthy();
+  expect(dialog.textContent).toContain("2 workflows.");
+  await user.click(within(dialog).getByRole("radio", { name: /Delete the private items/ }));
+  expect(dialog.textContent).toContain("1 private workflow is deleted.");
+});
+
 test("removing themselves, a manager who oversees only hands over: deleting would give the rest to them; each person is told apart by their email", async () => {
   const user = userEvent.setup();
   const mia = { ...member, userId: "mia", name: "Mia", email: "mia@example.com", role: "manager" as const };
