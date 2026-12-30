@@ -20,3 +20,15 @@ test("a tool call's row says how it ended (ok, an error the tool reported, a cal
     ["refused", "not-approved", null],
   ]);
 });
+
+test("a merge GitHub took into another base than the call named says so on its row", async () => {
+  const { db, ownerId, workspaceId } = await ownerContext();
+  const tool = { id: "tool_1", name: "GitHub", workspaceId };
+  await recordToolCall(db, { ownerId, runId: "run_1", agentId: "agent_1" }, tool, "queue_merge", {
+    ok: true,
+    result: { isError: true, retargeted: true },
+    asked: false,
+  });
+  const [row] = await db.select().from(audit).where(eq(audit.ownerId, ownerId));
+  expect(row!.details).toMatchObject({ action: "queue_merge", reason: "tool-error", outcome: "retargeted", personAsked: "no" });
+});

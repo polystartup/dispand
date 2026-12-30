@@ -26,7 +26,6 @@ import {
   user,
 } from "../db/schema.ts";
 import { message } from "../messages/index.ts";
-import { alwaysAsks } from "../git/actions.ts";
 import { MEMORY_TARGETS } from "../memory/model.ts";
 import { BUNDLES, MAX_AGENT_TABLES, type TableScope } from "../platform/bundles.ts";
 import { type AgentRow, agentsWithTables } from "../platform/rights.ts";
@@ -882,12 +881,9 @@ const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
     toolId: tool.id,
     name: tool.name,
     actions: enabledActions(tool).map((a) => {
-      const always = alwaysAsks(tool.catalogId, a.name);
-      const permission: Permission = denied.includes(a.name) ? "off" : unasked.includes(a.name) && !always ? "run" : "ask";
+      const permission: Permission = denied.includes(a.name) ? "off" : unasked.includes(a.name) ? "run" : "ask";
       return {
         name: a.name,
-        // It asks before every call whatever is set (`ALWAYS_ASKS`): shown without a choice.
-        ...(always ? { alwaysAsks: true as const } : {}),
         description: a.description,
         readOnly: a.readOnly === true,
         permission,
@@ -907,16 +903,6 @@ const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
   return told(context, [agent], actions);
 });
 
-/** Refuses to let an action that asks before every call (`ALWAYS_ASKS`) run unasked, by a permission or a limit. */
-async function refuseAlwaysAsks(db: Db, workspaceId: string, { toolId, action }: { toolId: string; action: string }) {
-  // In the agent's workspace only: another's tool is refused by the write, as before, without saying what it is.
-  const [tool] = await db
-    .select({ catalogId: toolsTable.catalogId })
-    .from(toolsTable)
-    .where(and(eq(toolsTable.id, toolId), eq(toolsTable.workspaceId, workspaceId)));
-  if (tool && alwaysAsks(tool.catalogId, action)) throw new ORPCError("BAD_REQUEST", message("agent.alwaysAsks", { action }));
-}
-
 /**
  * Sets one action to Run, Ask or Off. A Job reaches this write only through an approved proposal;
  * the owner changes it directly on the agent page.
@@ -926,7 +912,6 @@ const setToolPermission = memberProcedure
   .handler(async ({ input, context }) => {
     // The caller's agent, as the other agent procedures find it; the write then checks its workspace.
     const agent = await find(context, input.agentId);
-    if (input.permission === "run") await refuseAlwaysAsks(context.db, agent.workspaceId, input);
     await context.db.transaction(async (tx) => {
       await refuseChange(tx, context, { agentIds: [agent.id] });
       const written = await setPermission(tx, agent.workspaceId, { ...input, seenAs: context.permissionSeen });
@@ -948,7 +933,6 @@ const setToolLimits = memberProcedure
   .input(z.object({ agentId: z.string(), toolId: z.string(), action: z.string(), schema: z.string(), runWhen: LimitRules, neverWhen: LimitRules }))
   .handler(async ({ input, context }) => {
     const agent = await find(context, input.agentId);
-    if (input.runWhen.length) await refuseAlwaysAsks(context.db, agent.workspaceId, input);
     await context.db.transaction(async (tx) => {
       await refuseChange(tx, context, { agentIds: [agent.id] });
       if (!(await setLimits(tx, agent.workspaceId, input))) throw new ORPCError("NOT_FOUND", message("agent.notFound"));

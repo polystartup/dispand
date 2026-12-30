@@ -1575,6 +1575,9 @@
     "label": "What this merge does",
     "asks": "Merges #{{number}} of {{repository}} into {{base}}, at {{head}} only: if its branch moves, nothing merges.",
     "commit": "Commit {{head}}",
+    "opened": "Opened by {{author}}",
+    "openedFork": "Opened by {{author}}, from a fork: its branch is in another repository",
+    "ghost": "a deleted account",
     "unread": {
       "private": "It's called with a person's own GitHub account, so its pull request isn't read here: look at it on GitHub.",
       "unreadable": "GitHub couldn't be read: look at the pull request on GitHub before allowing it."
@@ -1591,8 +1594,6 @@
       "open_not": "Not open, or still a draft",
       "head_ok": "Its branch is at {{head}}, into this base",
       "head_not": "Its branch or base changed since the call: what was asked isn't what would merge",
-      "ours_ok": "From a branch this agent published at {{head}}",
-      "ours_not": "Not from a branch this agent published at {{head}}: only those merge from here",
       "mergeable_ok": "GitHub lets it merge",
       "mergeable_not": "GitHub doesn't let it merge now",
       "threads_ok": "No unresolved review thread",

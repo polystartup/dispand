@@ -7,8 +7,6 @@ export const CHECKOUT_REPOSITORY = "checkout_repository";
 export const PUBLISH_BRANCH = "publish_branch";
 export const QUEUE_MERGE = "queue_merge";
 export const WAIT_FOR_PULL_REQUEST = "wait_for_pull_request";
-/** What Dispand serves that asks a person every time, whatever the tool's permissions, its limits or a remembered answer say. */
-export const ALWAYS_ASKS = [QUEUE_MERGE];
 
 const checkout: ToolAction = {
   name: CHECKOUT_REPOSITORY,
@@ -78,7 +76,7 @@ const publish: ToolAction = {
 const merge: ToolAction = {
   name: QUEUE_MERGE,
   description:
-    "Merges a pull request from a branch you published with publish_branch, at the commit its branch is at: through the base branch's merge queue when it has one, else with the method the repository allows. A person approves every call, for that commit only. GitHub's rules decide the rest: it must be open and ready, mergeable, with no unresolved review thread and no failed or running check on that commit.",
+    "Merges an open pull request in a repository this tool's account may merge in, whoever opened it, at the commit its branch is at (the one you looked at): through the base branch's merge queue when it has one, else with the method the repository allows. Unless it is set to run without asking, a person approves each call, for that commit only. Either way, GitHub's rules decide the rest: it must be open and ready, mergeable, with no unresolved review thread and no failed or running check on that commit.",
   inputSchema: {
     type: "object",
     properties: {
@@ -128,6 +126,3 @@ export const isServed = (catalogId: string | null, action: string) => servedActi
 export function withServed<T extends { name: string }>(catalogId: string | null, listed: T[]): (T | ToolAction)[] {
   return [...listed, ...servedActions(catalogId).filter((a) => !listed.some((l) => l.name === a.name))];
 }
-
-/** Whether `action` of a tool of `catalogId` asks a person before every call (`ALWAYS_ASKS`): nothing offers it Run, "run when" or a poll. */
-export const alwaysAsks = (catalogId: string | null, action: string) => ALWAYS_ASKS.includes(action) && isServed(catalogId, action);

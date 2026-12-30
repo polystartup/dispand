@@ -41,8 +41,22 @@ const pageAccess: Upgrade = (kind, record) => {
   return record;
 };
 
+/**
+ * Format 5: queue_merge follows an agent's settings, where before it asked before every call whatever was stored. A Run or a
+ * "run when" rule an older file holds for it was never a choice to merge unasked, so it comes as asking. By the action's name
+ * alone, as a record doesn't say its tool's entry: another tool's action of that name asks too, which a person may undo.
+ */
+const mergeAsks: Upgrade = (kind, record) => {
+  const r = record as Record_;
+  if (kind === "manifest") return { ...r, format: 5 };
+  if (kind !== "decisions" || r.action !== "queue_merge") return record;
+  const limits = r.limits as Record_ | null | undefined;
+  const never = Array.isArray(limits?.neverWhen) && limits.neverWhen.length > 0;
+  return { ...r, decision: r.decision === "run" ? "ask" : r.decision, strict: false, ...(limits ? { limits: never ? { ...limits, runWhen: [] } : null } : {}) };
+};
+
 /** The step at `n` reads format `n + 1` as format `n + 2`. */
-export const UPGRADES: Upgrade[] = [githubDefaults, nativeManifests, pageAccess];
+export const UPGRADES: Upgrade[] = [githubDefaults, nativeManifests, pageAccess, mergeAsks];
 
 /** A record of format `from` as the current format has it. */
 export const upgraded = (kind: Kind | "manifest", record: unknown, from: number, steps = UPGRADES): unknown =>

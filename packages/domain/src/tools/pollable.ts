@@ -3,7 +3,7 @@ import { and, eq, exists, isNull, ne, or, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import { unaskedByAgent } from "../agents/tool-ask.ts";
-import { alwaysAsks } from "../git/actions.ts";
+import { isServed } from "../git/actions.ts";
 import { agents, runners, tools } from "../db/schema.ts";
 import { type Message, say, stored } from "../messages/index.ts";
 
@@ -44,9 +44,9 @@ export async function pollableActions(db: Db | Tx, workspaceId: string, toolId: 
     else if ((await skillsAndTools(db, agent.id)).tools.some((t) => t.toolId === toolId)) holders.push({ name: agent.name, unasked: [] });
   }
   const allowed = new Set(pollableNames(tool));
-  // One that asks before every call (`ALWAYS_ASKS`) waits for a person, so a poll is never offered it.
+  // Dispand's own actions (`git/actions.ts`) each work for an agent's Job only, so a poll is never offered one.
   return tool.actions
-    .filter((a) => !alwaysAsks(tool.catalogId, a.name))
+    .filter((a) => !isServed(tool.catalogId, a.name))
     .map((a) => {
       const askedBy = holders.filter((h) => !h.unasked.includes(a.name)).map((h) => h.name);
       return {

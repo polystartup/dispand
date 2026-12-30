@@ -37,7 +37,7 @@ import { connectionTarget, sameTool, serverName, targetMark, toolMark } from "./
 import { recordAccount } from "../workspace/private-reads.ts";
 import { type Effect, settleEffect, startEffect } from "./effects.ts";
 import { askForAgent, refusalText } from "./effect-settling.ts";
-import { alwaysAsks, CHECKOUT_REPOSITORY, isServed, PUBLISH_BRANCH, QUEUE_MERGE, WAIT_FOR_PULL_REQUEST } from "../git/actions.ts";
+import { CHECKOUT_REPOSITORY, isServed, PUBLISH_BRANCH, QUEUE_MERGE, WAIT_FOR_PULL_REQUEST } from "../git/actions.ts";
 import { waitForPullRequest } from "../git/pull-wait.ts";
 import type { Condition } from "../engine/conditions.ts";
 import type { Waited } from "../engine/engine.ts";
@@ -257,8 +257,6 @@ export class InstalledTools {
       if (!current.actions.some((a) => a.name === action)) return { ok: false, error: stored("tools.call.noAction", { name: tool.name, action }) };
       const floor = githubFloor(current.catalogId, action, args);
       if (floor) return { ok: false, error: stored(floor, { name: tool.name }) };
-      // A person approved this very call, or it doesn't go: a Tool step, a poll or a remembered answer never makes it.
-      if (!approved && alwaysAsks(current.catalogId, action)) return { ok: false, error: stored("tools.call.asksEveryTime", { name: tool.name, action }) };
       if (tool.kind !== "http") return { ok: false, error: stored("tools.call.onRunner", { name: tool.name }) };
       // What was meant for one server, or one account, is never sent to another, nor to the one the tool just left.
       if (!sameTool(this.secrets, current, tool)) return { ok: false, error: stored("tools.changed") };
@@ -360,7 +358,7 @@ export class InstalledTools {
           args,
           signal,
         );
-      const merge = () => queueMerge({ db: this.db, api: (this.options.places ?? GITHUB).api }, { toolId: current.id, token }, work, args, signal);
+      const merge = () => queueMerge((this.options.places ?? GITHUB).api, token, work, args, signal);
       const result = await (served ? (action === QUEUE_MERGE ? merge() : publish()) : this.connector.callAction(target, action, args, signal, approved)).catch(
         async (error: unknown) => {
           if (served || !(await lacks())) throw error;

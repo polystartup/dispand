@@ -94,16 +94,12 @@ test("publish_branch set to run says plainly that pushes then land without anyon
   expect(screen.getByText(warning)).toBeTruthy();
 });
 
-test("queue_merge has no Ask switch: it always asks, whatever is set", () => {
-  const merge = {
-    name: "queue_merge",
-    description: "Merges a pull request.",
-    readOnly: false,
-    permission: "ask" as const,
-    alwaysAsks: true as const,
-    last30Days: unused,
-  };
-  render(<ToolAsk tool="GitHub" actions={[merge]} onChange={() => {}} />);
-  expect(screen.queryByRole("switch", { name: "Ask before GitHub queue_merge" })).toBeNull();
-  expect(screen.getByText("Always asks")).toBeTruthy();
+test("queue_merge asks by default; set to run, it says the agent must check the review itself", () => {
+  const merge = { name: "queue_merge", description: "Merges a pull request.", readOnly: false, last30Days: unused };
+  const warning = "Merges any pull request this account can merge, without asking you. Make sure this agent checks the review first.";
+  const { rerender } = render(<ToolAsk tool="GitHub" actions={[{ ...merge, permission: "ask" }]} onChange={() => {}} />);
+  expect(screen.getByRole("switch", { name: "Ask before GitHub queue_merge" })).toBeTruthy();
+  expect(screen.queryByText(warning)).toBeNull();
+  rerender(<ToolAsk tool="GitHub" actions={[{ ...merge, permission: "run" }]} onChange={() => {}} />);
+  expect(screen.getByText(warning)).toBeTruthy();
 });

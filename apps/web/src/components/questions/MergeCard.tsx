@@ -2,7 +2,7 @@ import { visibleDeep } from "@dispand/domain/visible-text";
 import { Check, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
-type Condition = "open" | "head" | "ours" | "mergeable" | "threads" | "checks" | "below";
+type Condition = "open" | "head" | "mergeable" | "threads" | "checks" | "below";
 
 /** A `queue_merge` Approval's pull request, as GitHub showed it when the card was read (`git/card.ts`). */
 export type MergeView = { repository: string; pullRequest: number; head: string; base: string } & (
@@ -11,6 +11,8 @@ export type MergeView = { repository: string; pullRequest: number; head: string;
       title: string;
       url: string;
       branch: string;
+      author: string | null;
+      fork: boolean;
       way: "queue" | "squash" | "merge" | "rebase" | null;
       checks: { passed: number; failed: number; pending: number } | null;
       unresolved: number | null;
@@ -46,6 +48,10 @@ export function MergeCard({ card: read }: { card: MergeView }) {
           {card.title}
         </a>{" "}
         <span className="text-muted">· {card.branch}</span>
+      </p>
+      {/* Anyone may open a pull request, forks included: its title and text are theirs, not a person of this workspace's. */}
+      <p className={card.fork ? "font-medium text-danger" : "text-muted"}>
+        {t(card.fork ? "merge.openedFork" : "merge.opened", { author: card.author ?? t("merge.ghost") })}
       </p>
       {card.outdated && (
         <p className="font-medium text-danger">{t("merge.outdated", { checked: card.outdated.checked.slice(0, 7), now: card.outdated.now.slice(0, 7) })}</p>

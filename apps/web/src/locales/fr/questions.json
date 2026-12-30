@@ -1575,6 +1575,9 @@
     "label": "Ce que fait cette fusion",
     "asks": "Fusionne la #{{number}} de {{repository}} dans {{base}}, à {{head}} seulement : si sa branche bouge, rien n’est fusionné.",
     "commit": "Commit {{head}}",
+    "opened": "Ouverte par {{author}}",
+    "openedFork": "Ouverte par {{author}}, depuis un fork : sa branche est dans un autre dépôt",
+    "ghost": "un compte supprimé",
     "unread": {
       "private": "L’appel utilise le compte GitHub personnel de quelqu’un : sa pull request n’est pas lue ici. Regardez-la sur GitHub.",
       "unreadable": "GitHub n’a pas pu être lu : regardez la pull request sur GitHub avant d’autoriser."
@@ -1591,8 +1594,6 @@
       "open_not": "Pas ouverte, ou encore en brouillon",
       "head_ok": "Sa branche est à {{head}}, vers cette base",
       "head_not": "Sa branche ou sa base a changé depuis l’appel : ce qui est demandé n’est pas ce qui serait fusionné",
-      "ours_ok": "D’une branche publiée par cet agent à {{head}}",
-      "ours_not": "Pas d’une branche publiée par cet agent à {{head}} : seules celles-ci se fusionnent d’ici",
       "mergeable_ok": "GitHub permet la fusion",
       "mergeable_not": "GitHub ne permet pas la fusion pour l’instant",
       "threads_ok": "Aucune discussion de revue non résolue",

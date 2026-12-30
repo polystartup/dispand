@@ -21,7 +21,7 @@ import {
 import type { AuditDetails } from "../audit/model.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { recordSignedIn } from "../audit/tool-call.ts";
-import { withServed } from "../git/actions.ts";
+import { isServed, withServed } from "../git/actions.ts";
 import type { Tx } from "../db/client.ts";
 import { lockAgents, lockTriggers } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
@@ -56,7 +56,6 @@ import {
 } from "./oauth-store.ts";
 import { refreshTurn } from "./oauth-provider.ts";
 import { pollableActions, pollableNames } from "./pollable.ts";
-import { alwaysAsks } from "../git/actions.ts";
 import { endAskedApart } from "./ask-later.ts";
 import { renewChats } from "./sign-in-for.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
@@ -1213,8 +1212,8 @@ const setPollable = memberProcedure
   .handler(async ({ input, context }) => {
     const row = await context.db.transaction(async (tx) => {
       const row = await find(tx, context.access.workspaceId, input.id, true);
-      // One that asks before every call (`ALWAYS_ASKS`) is never offered to polls: as if the tool hadn't it.
-      if (!row.actions.some((a) => a.name === input.action) || alwaysAsks(row.catalogId, input.action))
+      // Dispand's own actions work for an agent's Job only: as if the tool hadn't them.
+      if (!row.actions.some((a) => a.name === input.action) || isServed(row.catalogId, input.action))
         bad("tools.noAction", { action: input.action.slice(0, 100) });
       const was = pollableNames(row);
       const others = was.filter((name) => name !== input.action);

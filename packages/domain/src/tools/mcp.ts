@@ -102,6 +102,8 @@ export type ToolResult = {
   confirmed?: true;
   /** Its server says it couldn't tell whether the action was carried out (`_meta` `dispand/unanswered`: Graph's "didn't confirm"). */
   unanswered?: true;
+  /** Dispand's queue_merge: GitHub merged or queued it into another base than the call named (`git/merge.ts`). */
+  retargeted?: true;
 };
 
 /**

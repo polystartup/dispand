@@ -370,6 +370,20 @@ test("an older format's manifest and records go through one step per format, old
   expect(upgraded("tables", { id: "t1", label: "x" }, 2, steps)).toEqual({ id: "t1", label: "x, from 2" });
 });
 
+test("format 4's Run or run-when rule on queue_merge comes as asking; its never-when rules and other actions stay", () => {
+  const rule = { argument: "repository", operator: "oneOf", value: ["acme/api"] };
+  const d = { id: "d1", agentId: "ag1", toolId: "to1", action: "queue_merge", decision: "run", strict: true, limits: null };
+  expect(upgraded("decisions", d, 4)).toEqual({ ...d, decision: "ask", strict: false });
+  const ruled = { ...d, decision: "ask", strict: false, limits: { runWhen: [rule], neverWhen: [rule], ended: null } };
+  expect(upgraded("decisions", ruled, 4)).toEqual({ ...ruled, limits: { runWhen: [], neverWhen: [rule], ended: null } });
+  expect(upgraded("decisions", { ...ruled, limits: { runWhen: [rule], neverWhen: [], ended: null } }, 4)).toEqual({ ...ruled, limits: null });
+  const other = { ...d, action: "create_issue" };
+  expect(upgraded("decisions", other, 4)).toEqual(other);
+  expect(upgraded("manifest", { format: 4 }, 4)).toEqual({ format: 5 });
+  // An older file goes through every step, this one included.
+  expect(upgraded("decisions", d, 3)).toEqual({ ...d, decision: "ask", strict: false });
+});
+
 test("a key or a record kind the format doesn't have is refused", async () => {
   const archive = await written();
   forgeRecord(archive, "tables", "t1", (t) => (t.userId = "u1"));
