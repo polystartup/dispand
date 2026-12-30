@@ -1,5 +1,6 @@
 import { everyone } from "../access/kinds.ts";
-import { and, eq, exists, isNull, ne, or, type SQL } from "drizzle-orm";
+import { and, eq, exists, isNull, ne, notExists, or, type SQL } from "drizzle-orm";
+import { accessible } from "../access/check.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import { unaskedByAgent } from "../agents/tool-ask.ts";
@@ -67,7 +68,8 @@ export async function isPollable(db: Db | Tx, workspaceId: string, toolId: strin
 
 /**
  * Why a poll of `agentId` may not call `action` of the tool now, or null when it may: the tool is
- * of the agent's workspace, the agent holds it, and the action is pollable. Checked when a poll trigger is
+ * of the agent's workspace, the agent holds it, and the action is pollable. A tool on a runner, only one that may serve the
+ * poll: a Workspace runner, whose registrant may open the agent (`runners/serves.ts`), as they hold the machine that reads it. Checked when a poll trigger is
  * made or changed, before each call, before each Job, and before each start of a poll Job's session.
  */
 export async function pollProblem(db: Db | Tx, agentId: string, toolId: string, action: string, jobWorkspaceId?: string): Promise<Message | null> {
@@ -86,6 +88,16 @@ export async function pollProblem(db: Db | Tx, agentId: string, toolId: string, 
         ),
       ),
   );
+  const mayOpen = db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.id, agentId), accessible("agent", { db, ownerId: runners.ownerId }, "view")));
+  const [unserved] = await db
+    .select({ id: runners.id })
+    .from(tools)
+    .innerJoin(runners, eq(runners.id, tools.runnerId))
+    .where(and(eq(tools.id, toolId), eq(tools.kind, "runner"), or(ne(runners.access, "workspace"), notExists(mayOpen))));
+  if (unserved) return say("tools.poll.notServed");
   return toolPollProblem(db, agent.workspaceId, toolId, action, async () => (await skillsAndTools(db, agentId)).tools.some((t) => t.toolId === toolId), {
     placed,
     agentId,

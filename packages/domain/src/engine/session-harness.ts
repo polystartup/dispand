@@ -15,7 +15,7 @@ import type { RunRow, StepRow } from "./views.ts";
 import { resolveRule, type Matched, type Waiting } from "../models/resolve.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import { withAdditional } from "../agents/template.ts";
-import { servedFor, serves } from "../runners/serves.ts";
+import { holdsRun, servedFor, serves } from "../runners/serves.ts";
 import { openAgent, runReader } from "../triggers/access.ts";
 import { everyone } from "../access/kinds.ts";
 
@@ -151,6 +151,7 @@ export async function sessionHarness(
     : [];
   if (!runner || runner.revokedAt || !h.permissionMode) return { problem: RUNNER_REVOKED };
   if (!serves(runner, runner.access === "workspace" ? null : (person ?? (await servedFor(db, run.id))))) return { problem: stored("engine.fail.notServed") };
+  if (!(await holdsRun(db, run.id, runner.id))) return { problem: stored("engine.fail.notHeld") };
   // A pin made before its step first started (Take next's claim, a start held at a checkpoint) was matched on the harness as
   // it was then: one switched since to skip approvals, which its rule doesn't name, is no harness the rule would choose.
   if (rule && pin && !matched && !step.startedAt && h.permissionMode === "bypassPermissions" && !rule.harness.includes(h.id))

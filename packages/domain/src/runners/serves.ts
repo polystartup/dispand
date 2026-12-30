@@ -1,6 +1,10 @@
-import { and, eq, isNull, or, type SQL } from "drizzle-orm";
+import { and, eq, isNull, or, type SQL, sql } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { accessible, type Caller } from "../access/check.ts";
+import { limitsOpen } from "../access/limits.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, runners, runs, triggers } from "../db/schema.ts";
+import { stored } from "../messages/index.ts";
 import { ownWork, type RunFacts } from "./grants.ts";
 
 // A Private runner or harness (a model key, or a CLI on a runner) serves only its owner's own work, private to them, as their
@@ -46,20 +50,48 @@ export const serves = (item: { access: string; ownerId: string | null }, person:
   item.access === "workspace" || (person !== null && item.ownerId === person);
 
 /**
- * Whether the harness a session runs on, and its runner, serve the run `runId` now: read at each use of the session (a
- * start, a resume, a message, an answer), as a conversation shared since is no longer its person's own work. One since
- * deleted is no harness's to refuse here.
+ * Whether whoever registered the runner `runnerId` may open each restricted item the run `runId` used, and its conversation
+ * (`limitsOpen`): they hold the machine, which reads all the work it runs. A Workspace runner too. One whose person is gone
+ * holds only work with no restricted item. A runner since deleted is no runner's to refuse here.
  */
-export async function servesNow(db: Db | Tx, runId: string, harness: { id: string; runnerId?: string } | null): Promise<boolean> {
-  if (!harness) return true;
+export async function holdsRun(db: Db | Tx, runId: string, runnerId: string): Promise<boolean> {
+  const [runner] = await db.select({ ownerId: runners.ownerId }).from(runners).where(eq(runners.id, runnerId));
+  if (!runner) return true;
+  // No user has the empty id: a gone person is nobody's yes.
+  const caller = { db, ownerId: runner.ownerId ?? "" };
+  const conversation = alias(runs, "holder_conversation");
+  const [held] = await db
+    .select({ id: runs.id })
+    .from(runs)
+    .leftJoin(conversation, eq(conversation.id, runs.conversationId))
+    .where(
+      and(
+        eq(runs.id, runId),
+        limitsOpen(caller, runs, sql`${runs.workspaceId}`),
+        or(isNull(conversation.id), limitsOpen(caller, conversation, sql`${runs.workspaceId}`)),
+      ),
+    );
+  return !!held;
+}
+
+/**
+ * Why the harness a session runs on, or its runner, may not serve the run `runId` now, as the stored message the step fails
+ * with; null if they may. Read at each use of the session (a start, a resume, a message, an answer, a model call), as a
+ * conversation shared since is no longer its person's own work. A Private one serves only its owner's own work (`serves`),
+ * and a runner only work its registrant may open (`holdsRun`). One since deleted is no harness's to refuse here.
+ */
+export async function serveProblem(db: Db | Tx, runId: string, harness: { id: string; runnerId?: string } | null): Promise<string | null> {
+  if (!harness) return null;
   const of = { access: harnesses.access, ownerId: harnesses.ownerId };
   const items = [
     ...(await db.select(of).from(harnesses).where(eq(harnesses.id, harness.id))),
     ...(harness.runnerId ? await db.select({ access: runners.access, ownerId: runners.ownerId }).from(runners).where(eq(runners.id, harness.runnerId)) : []),
   ].filter((item) => item.access !== "workspace");
-  if (!items.length) return true;
-  const person = await servedFor(db, runId);
-  return items.every((item) => serves(item, person));
+  if (items.length) {
+    const person = await servedFor(db, runId);
+    if (!items.every((item) => serves(item, person))) return stored("engine.fail.notServed");
+  }
+  return harness.runnerId && !(await holdsRun(db, runId, harness.runnerId)) ? stored("engine.fail.notHeld") : null;
 }
 
 /** `serves`, as a condition on a harness's row and its runner's (left joined, none for a model key), for a statement that lists them. */
@@ -68,3 +100,36 @@ export const servesRow = (person: string | null): SQL =>
     or(eq(harnesses.access, "workspace"), person === null ? undefined : eq(harnesses.ownerId, person)),
     or(isNull(runners.id), eq(runners.access, "workspace"), person === null ? undefined : eq(runners.ownerId, person)),
   )!;
+
+/** Of a runner, the agents on it whose work it can't run (`holdsRun`): those `viewer` may open, and how many others. */
+export type Unheld = { agents: { id: string; name: string }[]; hidden: number };
+
+/**
+ * Per runner of `workspaceId`, the agents on it its registrant may not open, whose Jobs it can't run (`holdsRun`), for the
+ * Runners page to say which agents to move: named only to a `viewer` who may open them, the rest counted.
+ * shortcut: reads an agent's own harness alone, not a model rule's; once rules move often, list those too.
+ */
+export async function unheldAgents(db: Db | Tx, workspaceId: string, viewer: Caller): Promise<Map<string, Unheld>> {
+  const rows = await db
+    .select({ runnerId: runners.id, id: agents.id, name: agents.name, seen: sql<boolean>`(${accessible("agent", viewer, "view")}) is true` })
+    .from(agents)
+    .innerJoin(harnesses, eq(harnesses.id, agents.harnessId))
+    .innerJoin(runners, eq(runners.id, harnesses.runnerId))
+    .where(
+      and(
+        eq(agents.workspaceId, workspaceId),
+        eq(runners.workspaceId, workspaceId),
+        isNull(runners.revokedAt),
+        sql`(${accessible("agent", { db, ownerId: runners.ownerId }, "view")}) is not true`,
+      ),
+    )
+    .orderBy(agents.name, agents.id);
+  const unheld = new Map<string, Unheld>();
+  for (const { runnerId, id, name, seen } of rows) {
+    const of = unheld.get(runnerId) ?? { agents: [], hidden: 0 };
+    if (seen) of.agents.push({ id, name });
+    else of.hidden += 1;
+    unheld.set(runnerId, of);
+  }
+  return unheld;
+}

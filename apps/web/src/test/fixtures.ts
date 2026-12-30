@@ -53,6 +53,7 @@ export const runnerRow = (
   planLimits: {},
   planCaps: {},
   disk: null,
+  unheld: { agents: [], hidden: 0 },
   ...given,
 });
 

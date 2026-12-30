@@ -1,13 +1,13 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { harnesses, runners, runs, stepRuns, triggers } from "../db/schema.ts";
+import { agents, harnesses, runLimits, runners, runs, stepRuns, triggers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
-import type { RunFacts } from "./grants.ts";
-import { servedFor, serves, servesNow } from "./serves.ts";
+import { ownWork, type RunFacts } from "./grants.ts";
+import { holdsRun, servedFor, serveProblem, serves } from "./serves.ts";
 import { asCli, harnessIn, ownerContext, personContext, runnerWithClis } from "./test-support.ts";
 
 // A Private runner or harness serves only its owner's own work (`ownWork`); a Workspace one anyone's.
@@ -31,7 +31,7 @@ async function setup() {
   const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   /** A Job the owner started by hand, nobody's own work, and its step once it went as far as it could. */
-  const job = async () => {
+  const job = async (before?: (runId: string) => Promise<unknown>) => {
     const runId = await context.db.transaction((tx) =>
       engine.createJob(tx, {
         ownerId: context.ownerId,
@@ -41,6 +41,7 @@ async function setup() {
         firing: { type: "manual" },
       }),
     );
+    await before?.(runId);
     await engine.continueRun(runId);
     const [step] = await context.db
       .select()
@@ -169,6 +170,43 @@ test("whose own work a run is, for a Private runner or harness: one answer, case
   ]);
 });
 
+test("a Job of a Workspace trigger its person opened for their account on a tool is no own work a Private one serves", async () => {
+  const { context, triggerId, job } = await setup();
+  await context.db.update(triggers).set({ privateOpenedBy: context.ownerId }).where(eq(triggers.id, triggerId));
+  const { runId } = await job();
+  expect((await ownWork(context.db, runId)).person).toBe(context.ownerId);
+  expect(await servedFor(context.db, runId)).toBeNull();
+});
+
+test("a runner serves only work whose every restricted item its registrant may open, a Workspace one too", async () => {
+  const { context, runnerId, harnessId, agentId, job } = await setup();
+  const { db } = context;
+  const { runId } = await job();
+  const on = { id: harnessId, runnerId };
+  await db.update(agents).set({ access: "private" }).where(eq(agents.id, agentId));
+  await db.insert(runLimits).values({ runId, itemType: "agent", itemId: agentId });
+  expect(await holdsRun(db, runId, runnerId)).toBe(true);
+  await db.update(runners).set({ ownerId: "mia" }).where(eq(runners.id, runnerId));
+  expect(await holdsRun(db, runId, runnerId)).toBe(false);
+  expect(await serveProblem(db, runId, on)).toContain("engine.fail.notHeld");
+  // A registrant since gone holds nothing restricted; a model key has no runner to hold.
+  await db.update(runners).set({ ownerId: null }).where(eq(runners.id, runnerId));
+  expect(await holdsRun(db, runId, runnerId)).toBe(false);
+  expect(await serveProblem(db, runId, { id: harnessId })).toBeNull();
+  await db.update(agents).set({ access: "workspace" }).where(eq(agents.id, agentId));
+  expect(await holdsRun(db, runId, runnerId)).toBe(true);
+  // A start fails the same, saying what to do.
+  await db.update(runners).set({ ownerId: "mia" }).where(eq(runners.id, runnerId));
+  const closed = await call(router.agents.create, { name: "Closed", harnessId, systemPrompt: "Hi." }, { context });
+  await db.update(agents).set({ access: "private" }).where(eq(agents.id, closed.id));
+  const held = await job((id) => db.insert(runLimits).values({ runId: id, itemType: "agent", itemId: closed.id }));
+  expect(held.step.error).toContain("engine.fail.notHeld");
+  // The Runners page names the agents on it whose work it can't run, to those who may open them, and counts the rest.
+  const unheld = async (as: typeof context) => (await call(router.runners.list, undefined, { context: as })).find((r) => r.id === runnerId)!.unheld;
+  expect(await unheld(context)).toEqual({ agents: [{ id: closed.id, name: "Closed" }], hidden: 0 });
+  expect(await unheld(await personContext(context, "bo", "member"))).toEqual({ agents: [], hidden: 1 });
+});
+
 test("a session's harness is read again at each use: a conversation shared since is nobody's own work", async () => {
   const { context, runnerId, harnessId, agentId } = await setup();
   const { db } = context;
@@ -176,14 +214,14 @@ test("a session's harness is read again at each use: a conversation shared since
   const { triggerId } = await call(router.agents.chat, { agentId }, { context });
   const { runId } = await call(router.jobs.start, { triggerId }, { context });
   const on = { id: harnessId, runnerId };
-  expect(await servesNow(db, runId, on)).toBe(true);
+  expect(await serveProblem(db, runId, on)).toBeNull();
   await db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, runId));
-  expect(await servesNow(db, runId, on)).toBe(false);
+  expect(await serveProblem(db, runId, on)).toContain("engine.fail.notServed");
   // A Private runner the same; a harness since deleted is no harness's to refuse.
   await db.update(harnesses).set({ access: "workspace" }).where(eq(harnesses.id, harnessId));
   await db.update(runners).set({ access: "private" }).where(eq(runners.id, runnerId));
-  expect(await servesNow(db, runId, on)).toBe(false);
-  expect(await servesNow(db, runId, null)).toBe(true);
+  expect(await serveProblem(db, runId, on)).toContain("engine.fail.notServed");
+  expect(await serveProblem(db, runId, null)).toBeNull();
 });
 
 test("a session refused once its harness no longer serves it fails, and is told to end", async () => {

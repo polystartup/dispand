@@ -10,7 +10,7 @@ import { budgetHolds } from "../spending/holds.ts";
 import { chargesNothing } from "../spending/prices.ts";
 import { loginHold, nobodyWaits, planHold } from "../spending/plan-holds.ts";
 import { emitLog, meter, spanEvent } from "../telemetry/index.ts";
-import { servedFor, serves, servesRow } from "../runners/serves.ts";
+import { holdsRun, servedFor, serves, servesRow } from "../runners/serves.ts";
 import { classOf } from "./catalog.ts";
 import { matches, type Candidate, type HarnessFacts, type ModelRule } from "./match.ts";
 
@@ -144,6 +144,7 @@ export async function availableNow(db: Db | Tx, run: RunRow, stepId: string, c: 
   // A Private harness or runner serves only its owner's own work, read again as the slot is handed (`runners/serves.ts`).
   const person = h.access === "workspace" && (!runner || runner.access === "workspace") ? null : await servedFor(db, run);
   if (!serves(h, person) || (runner && !serves(runner, person))) return null;
+  if (runner && !(await holdsRun(db, run.id, runner.id))) return null;
   const held = async () => (await budgetHolds(db, stepId)) !== null && !(await chargesNothing(db, h.id, c.model));
   if (!runner) return h.type === "cloud" && c.billing === "workspace" && !(await held()) ? WORKSPACE : null;
   if (runner.revokedAt || runner.workspaceId !== run.workspaceId || !h.permissionMode) return null;

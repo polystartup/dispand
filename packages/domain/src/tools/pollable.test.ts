@@ -2,7 +2,7 @@ import { givePermissions } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
 import { asc, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, agentTools, audit, tools, user } from "../db/schema.ts";
+import { agents, agentTools, audit, runners, tools, user } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, failingAudit, ownerContext, secondWorkspace } from "../runners/test-support.ts";
 import { isPollable, pollProblem } from "./pollable.ts";
@@ -162,6 +162,23 @@ test("a poll reads a tool of the agent's workspace whoever added it, never anoth
     actions: [{ name: "search", description: "Searches.", inputSchema: schema, readOnly: true }],
   });
   expect(await pollProblem(context.db, agent!.id, "tool_elsewhere", "search")).toMatchObject({ key: "tools.poll.gone" });
+});
+
+test("a poll reads a tool on a runner only on a Workspace one whose registrant may open the agent", async () => {
+  const context = await setup(["search"]);
+  const { db } = context;
+  const [agent] = await db.select({ id: agents.id }).from(agents);
+  const [runner] = await db.select({ id: runners.id }).from(runners);
+  await db.update(tools).set({ kind: "runner", runnerId: runner!.id, url: null, transport: null }).where(eq(tools.id, "tool_mail"));
+  expect(await pollProblem(db, agent!.id, "tool_mail", "search")).toBeNull();
+  await db.update(runners).set({ access: "private" }).where(eq(runners.id, runner!.id));
+  expect(await pollProblem(db, agent!.id, "tool_mail", "search")).toMatchObject({ key: "tools.poll.notServed" });
+  await db.update(runners).set({ access: "workspace" }).where(eq(runners.id, runner!.id));
+  await db.insert(user).values({ id: "user_bo", name: "Bo", email: "bo@example.com" });
+  await db.update(agents).set({ access: "private" }).where(eq(agents.id, agent!.id));
+  expect(await pollProblem(db, agent!.id, "tool_mail", "search")).toBeNull();
+  await db.update(runners).set({ ownerId: "user_bo" }).where(eq(runners.id, runner!.id));
+  expect(await pollProblem(db, agent!.id, "tool_mail", "search")).toMatchObject({ key: "tools.poll.notServed" });
 });
 
 test("every name kept off or pollable stays, past as many as a tool may list, should its action come back", async () => {
