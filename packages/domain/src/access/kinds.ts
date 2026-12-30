@@ -22,6 +22,10 @@ export const KINDS = {
 /** The kinds this check covers so far: the others still keep their own (`access/readers.test.ts`). */
 export type CheckedKind = keyof typeof KINDS;
 
+/** The kinds a run keeps as its limits (`limits.ts`): the agents and triggers a Job uses. */
+export const LIMITED = ["agent", "trigger"] as const satisfies readonly CheckedKind[];
+export type LimitedKind = (typeof LIMITED)[number];
+
 /**
  * Whether everyone who can open the workspace may view an item of `kind`: Workspace, or Custom with everyone on its list.
  * What its name, its counts and what others may use of it go by. No db: it embeds in any statement.
