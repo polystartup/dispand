@@ -38,8 +38,8 @@ export const KINDS = {
 /** The kinds this check covers so far: the others still keep their own (`access/readers.test.ts`). */
 export type CheckedKind = keyof typeof KINDS;
 
-/** The kinds a run keeps as its limits (`limits.ts`): the agents and triggers a Job uses. */
-export const LIMITED = ["agent", "trigger"] as const satisfies readonly CheckedKind[];
+/** The kinds a run keeps as its limits (`limits.ts`): the agents, triggers and pages a Job uses. Each other kind says why not (`limits.test.ts`). */
+export const LIMITED = ["agent", "trigger", "page"] as const satisfies readonly CheckedKind[];
 export type LimitedKind = (typeof LIMITED)[number];
 
 /**

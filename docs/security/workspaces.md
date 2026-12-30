@@ -174,7 +174,7 @@
   agent may still read that input (what a Table change trigger watches and its conditions aren't read again), on the workspace's credential when someone else pressed, never
   that person's subscription (`byOther`, `ownActor`); the failure is acknowledged in the same transaction, and one `job.rerun`
   Audit row names both Jobs and who pressed.
-  Reading a run also takes access to each restricted agent and trigger it or its conversation used (`run_limits`, `limitsOpen`,
+  Reading a run also takes access to each restricted agent, trigger and page it or its conversation used (`run_limits`, `limitsOpen`,
   `access/limits.ts`), a trigger's agent included, as opening one is checked everywhere else: the conversation's own person reads it
   whatever they can open now, an item since deleted leaves the run to its own person alone, and a kind that can't be restricted yet holds
   nobody back (`workspace/readable-run.test.ts`).
@@ -221,9 +221,9 @@
   conversation's id in the read's own transaction, so a read that can't be recorded fails (`conversation_reads`, `workspace/private-reads.ts`). That it read its person's private triggers, or their private agents, is recorded so too, never which. A conversation read so brings, in that transaction, its own limits (`run_limits`) and those two marks, so what quotes it is held back from sharing as it is (`recordReads`, `platform/private-reads.test.ts`), under the reader's row locked for share: a share waits and is refused, and one that came first fails a read that brings or writes either mark (a limit holds every reader of a shared conversation already, `readableRun`). A conversation in which a private agent has a Job can't be shared.
   Nor can one whose runs hold a limit that not everyone in the workspace can open, a deleted item's included (`closedLimit`, `workflows/sharing.ts`),
   or that read its person's private agents or triggers (`conversation_reads`, which keeps no item and so names none). After each call that works,
-  before the agent reads its answer, a Job keeps as limits of its run and of its conversation each restricted agent and trigger it used
+  before the agent reads its answer, a Job keeps as limits of its run and of its conversation each restricted agent, trigger and page it used
   (`run_limits`, `limitUsed`, `platform/tool-items.ts`): each one its input or its answer names, whoever may open it (an approved item's,
-  its approver's) and whatever the Job may open by then. Reading a run then takes access to the limits of the run and
+  its approver's) and whatever the Job may open by then. A Job that reads a page keeps who may open it. Each kind is kept, or says why not (`LIMITED`, `access/limits.test.ts`): a runner, a key and a harness hold nothing a Job could pass on. Reading a run then takes access to the limits of the run and
   of its conversation, so a later Job of the conversation, whose agent reads what an earlier one did, is read only as the earlier one is
   (`limits.ts`). Not kept, the call's answer isn't given, though what it changed stays done. Its own agent and trigger are kept at its start
   (`limitStart`), and every Job's at a deletion (`limitJobsOf`). What a run used goes with what it gives, in the transaction that gives it

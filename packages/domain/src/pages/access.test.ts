@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { usedBy, usesOf } from "../access/missing.ts";
-import { audit, pageVersions, pages, triggers, user, widgets } from "../db/schema.ts";
+import { audit, pageVersions, pages, runLimits, triggers, user, widgets } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
@@ -231,4 +231,27 @@ test("pages access › a change of who opens a page is in the Audit, as who made
   } as never);
   expect(await s.setAccess(s.owner, desk.id, "workspace")).toMatchObject({ refused: {} });
   expect(await rows()).toHaveLength(1);
+});
+
+test("pages access › a Job that reads a page keeps who may open it: its run is read and shared as the page allows, and a deleted page holds it as a deleted agent does", async () => {
+  const s = await setup();
+  const id = await s.build("Ledger", s.pat);
+  expect(await s.setAccess(s.pat, id, "private")).toEqual({ version: expect.any(String) });
+  const job = await s.start(s.pat);
+  expect(await callPlatformTool(s.owner, job, "pages_get", { id })).toMatchObject({ ok: true });
+  expect((await s.owner.db.select().from(runLimits).where(eq(runLimits.runId, job.runId))).map((l) => `${l.itemType}:${l.itemId}`)).toContain(`page:${id}`);
+  const read = (context: typeof s.owner) => call(router.runs.get, { runId: job.runId }, { context });
+  const share = () => call(router.runs.share, { runId: job.runId, version: 0 }, { context: s.pat });
+  // Its person can't share it with everyone, and is told which page holds it back.
+  await expect(share()).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("Ledger") });
+  // Opened to the workspace, it is shared, and everyone reads it.
+  await s.setAccess(s.pat, id, "workspace");
+  await share();
+  await expect(read(s.sam)).resolves.toBeTruthy();
+  // Private again, only who may open the page reads it; deleted, its own person alone.
+  await s.setAccess(s.pat, id, "private");
+  await expect(read(s.sam)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await call(router.pages.delete, { id }, { context: s.pat });
+  await expect(read(s.sam)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(read(s.pat)).resolves.toBeTruthy();
 });
