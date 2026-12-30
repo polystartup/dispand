@@ -306,6 +306,8 @@
   the newest item's sentence as its push says it (a name in it as `mailLabel` writes it: letters, digits and spaces, so a member's
   agent name makes no link nor line of its own), how many items wait for the person, a link to the Inbox and one to Your profile to turn it off. Never a question's text, an answer, a proposal, an
   amount, why a Job failed or a note's words. The mail sender sees the person's address and that text.
+  A failed Job or a note is mailed only to a person who may read its run when the e-mail is sent (`readableRun`), so reading
+  it by e-mail takes access to each restricted item its Job used (`notifications/email-limits.test.ts`).
   A morning summary's e-mail (`notifications/summary.ts`), under the same conditions, is its push's sentence, a link to `/summary` with the workspace's id
   and the one to Your profile: at most one a day in each workspace (`morning_summaries.summarized_on`, claimed the same way), outside the hourly limit.
 - A cloud harness's key is sent only to its base URL, which must be `https://` when a key is
