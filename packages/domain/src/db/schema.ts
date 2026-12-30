@@ -862,7 +862,7 @@ export type RunTrigger =
   /** `own`: a workflow run its person started themselves or from a page; `job`: one the Job `job` started, which it follows (`ownActor`). */
   (
     | ({ type: "manual"; timezone?: string; own?: true; job?: string } & OthersRerun)
-    /** `trial`: a person tried the trigger (`Engine.startFromInput`); it runs steered, on the workspace's credential. */
+    /** `trial`: a person tried the trigger (`Engine.startFromInput`); it runs steered, on that person's subscription or the workspace's credential (`ownActor`). */
     | ({ type: "schedule"; scheduledFor: string; trial?: true } & OthersRerun)
     /** A primitive trigger's event, with what the trigger node gives the Job: the change. */
     | ({ type: "event"; eventId: string; outputs: Record<string, string> } & CaseMark & OthersRerun)

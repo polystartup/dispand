@@ -2,9 +2,9 @@ import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
-import { audit, eventFires, events, pollItems, polls, runners, runs, triggerFires } from "../db/schema.ts";
+import { audit, eventFires, events, pollItems, polls, runners, runs, subscriptionEnrollments, triggerFires } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
+import { runnerWithClis, asCli, ownerContext, personContext } from "../runners/test-support.ts";
 import { startFakeMcp } from "../tools/test-server.ts";
 import { isSteered } from "./steering.ts";
 
@@ -183,4 +183,23 @@ test("a Table change is tried on a recorded change it watches and whose row meet
     .where(eq(events.id, changes[0]!.eventId));
   const again = await call(router.jobs.try, { triggerId: trigger.id, eventId: changes[0]!.eventId }, { context });
   expect(await runOf(again.runId)).toMatchObject({ managersOnly: true });
+});
+
+test("on a runner that serves only its subscribers' own work, a person with a subscription enrolled there may try, and anyone else is told why not", async () => {
+  const { context, clerk, runnerId } = await setup();
+  const pat = await personContext(context, "pat", "member");
+  await context.db
+    .insert(subscriptionEnrollments)
+    .values({ id: "enr_1", workspaceId: context.workspaceId, runnerId, userId: "pat", harness: "claude-code", identity: `sha256:${"a".repeat(64)}` });
+  const config = { kind: "schedule" as const, cron: "0 8 * * *", timezone: "UTC" };
+  const trigger = await call(
+    router.triggers.create,
+    { agentId: clerk.id, name: "Morning", instructions: "File the mail.", config, enabled: false },
+    { context },
+  );
+  expect((await call(router.triggers.get, { id: trigger.id }, { context: pat })).tryRefused).toBeNull();
+  const { runId } = await call(router.jobs.try, { triggerId: trigger.id }, { context: pat });
+  expect(await isSteered(context.db, runId)).toBe(true);
+  expect(JSON.parse(trigger.tryRefused!)).toEqual({ key: "triggers.try.personalOnly" });
+  await expect(call(router.jobs.try, { triggerId: trigger.id }, { context })).rejects.toMatchObject({ data: { key: "triggers.try.personalOnly" } });
 });

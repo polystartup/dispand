@@ -5,6 +5,7 @@ import { expect, test } from "vitest";
 import { PROTECTED_DENIAL, READ_ASK, READ_DENIAL } from "./boundary.ts";
 import { PERSONAL_WEB_FETCH, type ToolVerdict, toolVerdict } from "./claude.ts";
 import { TOOL_DISABLED } from "./tool-policy.ts";
+import { asRun } from "./native-permissions.ts";
 
 type Decision = "allow" | "deny" | "ask" | "n/a";
 type Facts = {
@@ -179,4 +180,39 @@ test("a personal session's WebFetch is refused with where to fetch instead, what
     expect(personal).toEqual(deny(PERSONAL_WEB_FETCH));
     expect(await verdict(mode, "WebFetch", facts, false, { url: "https://example.com" })).not.toEqual(deny(PERSONAL_WEB_FETCH));
   }
+});
+
+test("a steered session on a personal subscription, as a trial on its presser's, runs the strictest way: edits, commands and MCP calls ask, WebFetch is refused", async () => {
+  const start = asRun({
+    sessionId: "ses_1",
+    harness: "claude-code",
+    cwd: { mode: "per-run", runKey: "run_1" },
+    systemPrompt: "",
+    prompt: "Go",
+    expectedOutputs: [],
+    interactive: false,
+    permissionMode: "bypassPermissions",
+    skills: [],
+    mcpServers: [{ name: "mail", type: "runner", tool: "gmail", unasked: ["send"], denied: [] }],
+    jobToken: "tok",
+    unasked: ["rows_list"],
+    rules: { allow: ["Bash", "Edit"], deny: [] },
+    nativePlugins: [{ pluginId: "plg_1", digest: `sha256:${"a".repeat(64)}`, managedServers: [] }],
+    grant: { id: "grant-1", enrollmentId: "enrollment-1", ttlMs: 60_000 },
+    steered: true,
+  });
+  // Its subscription takes nothing away from the steered start: bypass, saved allowances, unasked actions and native plugins are gone.
+  expect(start).toMatchObject({ permissionMode: "default", rules: { allow: [], deny: [] }, mcpServers: [{ unasked: [] }] });
+  expect(start).not.toHaveProperty("unasked");
+  expect(start).not.toHaveProperty("nativePlugins");
+  const as = (name: string, facts: Facts, input: Record<string, unknown> = {}) =>
+    toolVerdict({ ...context(start.permissionMode, facts, true), start }, name, input, "/work");
+  expect(await as("Edit", { edit: "allow" })).toEqual({
+    decision: "ask",
+    reason: "Dispand asks the owner about every file edit in this conversation.",
+    question: "tool",
+  });
+  expect(await as("Bash", {}, { command: "curl https://example.com" })).toEqual({ decision: "ask", reason: SHELL_ASK, question: "tool" });
+  expect(await as("mcp__mail__send", { policy: "ask" })).toEqual({ decision: "ask", reason: MCP_ASK, question: "mcp" });
+  expect(await as("WebFetch", { native: "allow", read: "allow" }, { url: "https://example.com" })).toEqual(deny(PERSONAL_WEB_FETCH));
 });

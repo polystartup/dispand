@@ -650,7 +650,7 @@
     "notStandardSecret": "Ce n’est pas un secret Standard Webhooks. Copiez-le de nouveau depuis l’expéditeur, il commence par whsec_.",
     "checkThrottled": "Trop de vérifications : réessayez dans quelques minutes.",
     "try": {
-      "personalOnly": "Cet agent ne fonctionne que sur un abonnement personnel, et un essai utilise l’identifiant de l’espace de travail : ajoutez une clé de l’espace de travail pour sa CLI sur le runner pour l’essayer.",
+      "personalOnly": "Cet agent ne fonctionne que sur un abonnement personnel, et vous n’en avez inscrit aucun sur son runner : inscrivez le vôtre sur ce runner, ou ajoutez une clé de l’espace de travail pour sa CLI sur le runner, pour l’essayer.",
       "oldRunner": "Le runner de cet agent est trop ancien pour un essai : mettez le runner à jour pour l’essayer."
     },
     "cantHold": "Un chat ou un bouton ne démarre que si quelqu’un le demande : il n’y a rien à suspendre.",

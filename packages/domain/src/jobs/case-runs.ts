@@ -16,7 +16,8 @@ import { readableIds } from "../workspace/access.ts";
 import { inputRefused } from "./rerun.ts";
 
 // An agent's saved cases run again on the agent as it is now, to read beside what it did then. Each is a trial
-// (`Engine.startCases`): steered, on the workspace's model key, over at its first proposed change or question, with nobody asked.
+// (`Engine.startCases`): steered, over at its first proposed change or question, with nobody asked. Only a session on a model's
+// API runs one, the only kind that stops there before it acts (`cases.runner`), so on the workspace's model key.
 
 /** The agent, of the person's workspace and open to them: whoever is a member there may edit it (`agents.update`), and so runs its cases. */
 async function agentOf(context: Pick<InitialContext, "db" | "job"> & Admitted, agentId: string) {
