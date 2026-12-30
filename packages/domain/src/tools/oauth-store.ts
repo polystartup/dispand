@@ -51,11 +51,41 @@ export function signInMark(secrets: SecretBox, toolId: string, sealed: string | 
   }
 }
 
+/** A sign-in with no tokens to share, or one that ended. */
+export const NO_GRANT = "none";
+
+/** Which key the digests are made with: one made under another key may be any grant. */
+export const keyMark = (secrets: SecretBox) => secrets.mac("oauth grant key", "").slice(0, 8);
+
+/** How a sign-in's account was told: an ID token's issuer and subject, an address, or another id its provider gave; ids of two kinds can't be compared. */
+const accountKind = (account: string) => (account.startsWith("[") ? "o" : account.includes("@") ? "e" : "x");
+
+/**
+ * Which grant a sign-in's tokens may be: its issuer and the outside account, keyed by the install's secret key (`keyMark`). Not its client:
+ * Google's revocation ends what the account granted to every client of the same project. `column` is `mark:issuer:kind:account`, or
+ * `mark:issuer:?` when its server didn't say whose account it is; `issuer` and `kind` are its prefixes. Undefined when it holds no tokens.
+ */
+export function grantOf(secrets: SecretBox, state: OAuthState): { column: string; issuer: string; kind?: string } | undefined {
+  const at = state.current;
+  if (!at || !state.issuers[at]?.tokens) return undefined;
+  const issuer = `${keyMark(secrets)}:${secrets.mac("oauth grant issuer", at)}:`;
+  if (!state.account) return { column: `${issuer}?`, issuer };
+  const kind = accountKind(state.account);
+  const account = kind === "e" ? state.account.toLowerCase() : state.account;
+  return { column: `${issuer}${kind}:${secrets.mac("oauth grant", JSON.stringify([at, kind, account]))}`, issuer, kind: `${issuer}${kind}:` };
+}
+
+/** The `oauth_grant` column of a sealed state, or `NO_GRANT`. */
+export function grantColumn(secrets: SecretBox, state: OAuthState): string {
+  return grantOf(secrets, state)?.column ?? NO_GRANT;
+}
+
 /** The sealed state and the plain columns that follow from it. */
 export function sealState(secrets: SecretBox, toolId: string, state: OAuthState) {
   return {
     oauthSealed: secrets.seal(JSON.stringify(state), oauthAad(toolId)),
     oauthStateHash: state.pending ? stateHash(state.pending.state) : null,
+    oauthGrant: grantColumn(secrets, state),
     oauthClientId: state.entered?.client_id ?? null,
   };
 }
@@ -65,6 +95,7 @@ export function sealOwn(secrets: SecretBox, toolId: string, userId: string, { en
   return {
     oauthSealed: secrets.seal(JSON.stringify(state), oauthAad(toolId, userId)),
     oauthStateHash: state.pending ? stateHash(state.pending.state) : null,
+    oauthGrant: grantColumn(secrets, state),
     updatedAt: new Date(),
   };
 }
@@ -213,7 +244,7 @@ export async function endOwn(tx: Tx, of: SQL | undefined): Promise<(typeof toolS
   for (const was of held)
     await tx
       .update(toolSignIns)
-      .set({ oauthSealed: null, oauthStateHash: null, oauthStatus: "authorize", updatedAt: new Date() })
+      .set({ oauthSealed: null, oauthStateHash: null, oauthGrant: NO_GRANT, oauthStatus: "authorize", updatedAt: new Date() })
       .where(eq(toolSignIns.id, await renamed(tx, was)));
   return held;
 }

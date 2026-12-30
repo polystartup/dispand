@@ -273,6 +273,8 @@ export const METRICS = {
   "dispand.tool.settled": ["dispand.tool.effect", "dispand.answer.by"],
   // A step of an OAuth tool's sign-in (`authorize`, `callback`, `refresh`), or its person ending it, sharing it or removing an agent they allowed (`disconnect`, `share`, `remove-agent`), and how it ended.
   "dispand.tool.oauth": ["dispand.oauth.step", "dispand.result"],
+  // Sign-ins ended with their person's access: revoked at their provider, or why not (`tools/grants.ts`).
+  "dispand.tool.revocations": ["dispand.result"],
   "dispand.attachments.stored": ["dispand.attachment.source"],
   // Files of a tool result kept none of (all or none), by the limit it passed: `result`, `job` or `install`.
   "dispand.attachments.refused": ["dispand.attachment.limit"],

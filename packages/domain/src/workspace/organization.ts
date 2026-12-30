@@ -33,6 +33,9 @@ import { getReady, moveCancelled, READY_MS, READYING_MS, stopReadying } from "./
 import { heldSince, holding, lockHold, markHeld, pastHold, shareHoldsOf } from "./hold.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { endPersonSignIns, removeAssignments } from "./people.ts";
+import { type EndedSignIn, revokeEnded } from "../tools/grants.ts";
+import type { ToolConnector } from "../tools/mcp.ts";
+import type { SecretBox } from "../secrets.ts";
 import { leaveTeams } from "./teams.ts";
 import { inviteToWorkspaces } from "./invitations.ts";
 import { EngineError } from "../engine/errors.ts";
@@ -62,6 +65,14 @@ function asOwner<T>(context: Caller & { db: Db }, work: (tx: Tx) => Promise<T>):
     if (!(await authorizeOrganization(tx, context.ownerId, context.access.organizationId))) throw missing();
     return work(tx);
   });
+}
+
+/** Runs `work`, then revokes at their providers the sign-ins it ended (`revokeEnded`), once its transaction committed. */
+async function revoking<T>(context: { db: Db; secrets: SecretBox; tools: ToolConnector }, work: (ended: EndedSignIn[]) => Promise<T>): Promise<T> {
+  const ended: EndedSignIn[] = [];
+  const done = await work(ended);
+  await revokeEnded(context, ended);
+  return done;
 }
 
 function audited(tx: Tx, context: Caller, workspaceId: string, action: AuditAction, details: AuditDetails) {
@@ -147,48 +158,52 @@ const directory = orgOwnerProcedure.handler(async ({ context }) => {
  * checked live in the transaction: the workspace is the organization's, the person is in it.
  */
 const assign = orgOwnerProcedure.input(Assignment.extend({ role: z.enum(WORKSPACE_ROLES) })).handler(({ context, input }) =>
-  asOwner(context, async (tx) => {
-    const { organizationId } = context.access;
-    const [placed] = await tx
-      .select({ workspaceId: workspaces.id })
-      .from(workspaces)
-      .innerJoin(organizationMembers, and(eq(organizationMembers.organizationId, workspaces.organizationId), eq(organizationMembers.userId, input.userId)))
-      .where(and(eq(workspaces.id, input.workspaceId), eq(workspaces.organizationId, organizationId)));
-    if (!placed) throw missing();
-    await tx
-      .insert(workspaceMembers)
-      .values({ workspaceId: input.workspaceId, userId: input.userId, role: input.role })
-      .onConflictDoUpdate({ target: [workspaceMembers.workspaceId, workspaceMembers.userId], set: { role: input.role } });
-    // Someone left to read only starts nothing: their personal subscriptions and tool sign-ins there end, as with a removal. The owner stays one.
-    if (!(await authorize(tx, input.userId, organizationId, input.workspaceId))) {
-      await endPersonSubscriptions(tx, [input.workspaceId], input.userId, context.ownerId);
-      await endPersonSignIns(tx, [input.workspaceId], input.userId);
-    }
-    // A Read-only person is no Admin: made a member again, they aren't one either.
-    if (input.role === "reader") {
-      const admins = tx
-        .select({ id: teams.id })
-        .from(teams)
-        .where(and(eq(teams.workspaceId, input.workspaceId), eq(teams.builtin, "admins")));
-      await tx.delete(teamMembers).where(and(eq(teamMembers.userId, input.userId), inArray(teamMembers.teamId, admins)));
-    }
-    await audited(tx, context, input.workspaceId, "workspace.memberAssigned", { userId: input.userId, role: input.role });
-    return { assigned: true };
-  }),
+  revoking(context, (ended) =>
+    asOwner(context, async (tx) => {
+      const { organizationId } = context.access;
+      const [placed] = await tx
+        .select({ workspaceId: workspaces.id })
+        .from(workspaces)
+        .innerJoin(organizationMembers, and(eq(organizationMembers.organizationId, workspaces.organizationId), eq(organizationMembers.userId, input.userId)))
+        .where(and(eq(workspaces.id, input.workspaceId), eq(workspaces.organizationId, organizationId)));
+      if (!placed) throw missing();
+      await tx
+        .insert(workspaceMembers)
+        .values({ workspaceId: input.workspaceId, userId: input.userId, role: input.role })
+        .onConflictDoUpdate({ target: [workspaceMembers.workspaceId, workspaceMembers.userId], set: { role: input.role } });
+      // Someone left to read only starts nothing: their personal subscriptions and tool sign-ins there end, as with a removal. The owner stays one.
+      if (!(await authorize(tx, input.userId, organizationId, input.workspaceId))) {
+        await endPersonSubscriptions(tx, [input.workspaceId], input.userId, context.ownerId);
+        ended.push(...(await endPersonSignIns(tx, [input.workspaceId], input.userId)));
+      }
+      // A Read-only person is no Admin: made a member again, they aren't one either.
+      if (input.role === "reader") {
+        const admins = tx
+          .select({ id: teams.id })
+          .from(teams)
+          .where(and(eq(teams.workspaceId, input.workspaceId), eq(teams.builtin, "admins")));
+        await tx.delete(teamMembers).where(and(eq(teamMembers.userId, input.userId), inArray(teamMembers.teamId, admins)));
+      }
+      await audited(tx, context, input.workspaceId, "workspace.memberAssigned", { userId: input.userId, role: input.role });
+      return { assigned: true };
+    }),
+  ),
 );
 
 /** Takes a person off one of the organization's workspaces, as `workspace.removePerson` does. */
 const unassign = orgOwnerProcedure.input(Assignment).handler(({ context, input }) =>
-  asOwner(context, async (tx) => {
-    const { organizationId } = context.access;
-    const [placed] = await tx
-      .select({ id: workspaces.id })
-      .from(workspaces)
-      .where(and(eq(workspaces.id, input.workspaceId), eq(workspaces.organizationId, organizationId)));
-    if (!placed || !(await removeAssignments(tx, organizationId, [placed.id], input.userId, context.ownerId)).length) throw missing();
-    await audited(tx, context, placed.id, "workspace.memberRemoved", { userId: input.userId });
-    return { removed: true };
-  }),
+  revoking(context, (ended) =>
+    asOwner(context, async (tx) => {
+      const { organizationId } = context.access;
+      const [placed] = await tx
+        .select({ id: workspaces.id })
+        .from(workspaces)
+        .where(and(eq(workspaces.id, input.workspaceId), eq(workspaces.organizationId, organizationId)));
+      if (!placed || !(await removeAssignments(tx, organizationId, [placed.id], input.userId, { by: context.ownerId, ended })).length) throw missing();
+      await audited(tx, context, placed.id, "workspace.memberRemoved", { userId: input.userId });
+      return { removed: true };
+    }),
+  ),
 );
 
 /**
@@ -197,27 +212,26 @@ const unassign = orgOwnerProcedure.input(Assignment).handler(({ context, input }
  * by a transfer.
  */
 const removeMember = orgOwnerProcedure.input(UserId).handler(({ context, input }) =>
-  asOwner(context, async (tx) => {
-    await removeFromOrganization(tx, context.access.organizationId, input.userId, context.ownerId);
-    await auditedEverywhere(tx, context, "workspace.organizationMemberRemoved", { userId: input.userId });
-    return { removed: true };
-  }),
+  revoking(context, (ended) =>
+    asOwner(context, async (tx) => {
+      await removeFromOrganization(tx, context.access.organizationId, input.userId, context.ownerId, ended);
+      await auditedEverywhere(tx, context, "workspace.organizationMemberRemoved", { userId: input.userId });
+      return { removed: true };
+    }),
+  ),
 );
 
 /**
  * `removeMember`'s deletes: invitations, assignments, then the membership, or NOT_FOUND (rolling them back) for the owner or a
  * non-member. They change who is in every workspace of the organization, held ones too, where they may write no row: so none may be held.
  */
-async function removeFromOrganization(tx: Tx, organizationId: string, userId: string, by: string) {
+async function removeFromOrganization(tx: Tx, organizationId: string, userId: string, by: string, ended: EndedSignIn[]) {
   await shareHoldsOf(tx, organizationId);
   await refuseHeld(tx, eq(workspaces.organizationId, organizationId), "workspace.heldCancelMove");
-  await removeAssignments(
-    tx,
-    organizationId,
-    tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.organizationId, organizationId)),
-    userId,
+  await removeAssignments(tx, organizationId, tx.select({ id: workspaces.id }).from(workspaces).where(eq(workspaces.organizationId, organizationId)), userId, {
     by,
-  );
+    ended,
+  });
   const [removed] = await tx
     .delete(organizationMembers)
     .where(and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, userId), eq(organizationMembers.role, "member")))
@@ -247,22 +261,24 @@ async function requireOnlyHere(db: Db, organizationId: string, userId: string, r
 const archiveMember = orgOwnerProcedure.input(UserId).handler(async ({ context, input }) => {
   const { organizationId } = context.access;
   await requireOnlyHere(context.db, organizationId, input.userId, new ORPCError("CONFLICT", message("workspace.otherOrganization")));
-  return withIdentity(
-    context,
-    async (authTx) => {
-      await authTx
-        .update(user)
-        .set({ archivedAt: new Date(), archivedBy: organizationId })
-        .where(and(eq(user.id, input.userId), isNull(user.archivedAt)));
-      await authTx.delete(session).where(eq(session.userId, input.userId));
-    },
-    async (tx) => {
-      if (!(await authorizeOrganization(tx, context.ownerId, organizationId))) throw missing();
-      await removeFromOrganization(tx, organizationId, input.userId, context.ownerId);
-      await auditedEverywhere(tx, context, "workspace.personArchived", { userId: input.userId });
-      return { archived: true };
-    },
-    "domainFirst",
+  return revoking(context, (ended) =>
+    withIdentity(
+      context,
+      async (authTx) => {
+        await authTx
+          .update(user)
+          .set({ archivedAt: new Date(), archivedBy: organizationId })
+          .where(and(eq(user.id, input.userId), isNull(user.archivedAt)));
+        await authTx.delete(session).where(eq(session.userId, input.userId));
+      },
+      async (tx) => {
+        if (!(await authorizeOrganization(tx, context.ownerId, organizationId))) throw missing();
+        await removeFromOrganization(tx, organizationId, input.userId, context.ownerId, ended);
+        await auditedEverywhere(tx, context, "workspace.personArchived", { userId: input.userId });
+        return { archived: true };
+      },
+      "domainFirst",
+    ),
   );
 });
 
@@ -314,51 +330,53 @@ const transferOwnership = orgOwnerProcedure.input(UserId).handler(async ({ conte
     .select({ id: account.id })
     .from(account)
     .where(and(eq(account.userId, input.userId), eq(account.providerId, "credential")));
-  return asOwner(context, async (tx) => {
-    const { organizationId } = context.access;
-    // It changes who may do what in each workspace, where it may write no row: no hold comes until it is over.
-    await shareHoldsOf(tx, organizationId);
-    await refuseHeld(tx, eq(workspaces.organizationId, organizationId));
-    const member = (userId: string, role: "owner" | "member") =>
-      and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, userId), eq(organizationMembers.role, role));
-    const demoted = await tx
-      .update(organizationMembers)
-      .set({ role: "member" })
-      .where(member(context.ownerId, "owner"))
-      .returning({ userId: organizationMembers.userId });
-    const promoted = await tx
-      .update(organizationMembers)
-      .set({ role: "owner" })
-      .where(member(input.userId, "member"))
-      .returning({ userId: organizationMembers.userId });
-    if (demoted.length !== 1 || promoted.length !== 1) throw missing();
-    if (!password) throw new ORPCError("BAD_REQUEST", message("organization.ownerNeedsPassword"));
-    // The former owner keeps only the workspaces they are assigned to, not only to read: their subscriptions and tool sign-ins elsewhere end, and their places in teams where they have no role.
-    const unassigned = await tx
-      .select({ id: workspaces.id, role: workspaceMembers.role })
-      .from(workspaces)
-      .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, workspaces.id), eq(workspaceMembers.userId, context.ownerId)))
-      .where(and(eq(workspaces.organizationId, organizationId), or(isNull(workspaceMembers.userId), eq(workspaceMembers.role, "reader"))));
-    // Read-only there, they stay in its teams.
-    await leaveTeams(
-      tx,
-      unassigned.filter((w) => w.role === null).map((w) => w.id),
-      context.ownerId,
-      context.ownerId,
-    );
-    const left = unassigned.map((w) => w.id);
-    await endPersonSignIns(tx, left, context.ownerId);
-    await endPersonSubscriptions(tx, left, context.ownerId, context.ownerId);
-    // Their access tokens end only where they are out: one of a reader is refused at use (`findAccessToken`).
-    await endPersonTokens(
-      tx,
-      unassigned.filter((w) => !w.role).map((w) => w.id),
-      context.ownerId,
-      context.ownerId,
-    );
-    await auditedEverywhere(tx, context, "workspace.ownershipTransferred", { userId: input.userId });
-    return { transferred: true };
-  });
+  return revoking(context, (ended) =>
+    asOwner(context, async (tx) => {
+      const { organizationId } = context.access;
+      // It changes who may do what in each workspace, where it may write no row: no hold comes until it is over.
+      await shareHoldsOf(tx, organizationId);
+      await refuseHeld(tx, eq(workspaces.organizationId, organizationId));
+      const member = (userId: string, role: "owner" | "member") =>
+        and(eq(organizationMembers.organizationId, organizationId), eq(organizationMembers.userId, userId), eq(organizationMembers.role, role));
+      const demoted = await tx
+        .update(organizationMembers)
+        .set({ role: "member" })
+        .where(member(context.ownerId, "owner"))
+        .returning({ userId: organizationMembers.userId });
+      const promoted = await tx
+        .update(organizationMembers)
+        .set({ role: "owner" })
+        .where(member(input.userId, "member"))
+        .returning({ userId: organizationMembers.userId });
+      if (demoted.length !== 1 || promoted.length !== 1) throw missing();
+      if (!password) throw new ORPCError("BAD_REQUEST", message("organization.ownerNeedsPassword"));
+      // The former owner keeps only the workspaces they are assigned to, not only to read: their subscriptions and tool sign-ins elsewhere end, and their places in teams where they have no role.
+      const unassigned = await tx
+        .select({ id: workspaces.id, role: workspaceMembers.role })
+        .from(workspaces)
+        .leftJoin(workspaceMembers, and(eq(workspaceMembers.workspaceId, workspaces.id), eq(workspaceMembers.userId, context.ownerId)))
+        .where(and(eq(workspaces.organizationId, organizationId), or(isNull(workspaceMembers.userId), eq(workspaceMembers.role, "reader"))));
+      // Read-only there, they stay in its teams.
+      await leaveTeams(
+        tx,
+        unassigned.filter((w) => w.role === null).map((w) => w.id),
+        context.ownerId,
+        context.ownerId,
+      );
+      const left = unassigned.map((w) => w.id);
+      ended.push(...(await endPersonSignIns(tx, left, context.ownerId)));
+      await endPersonSubscriptions(tx, left, context.ownerId, context.ownerId);
+      // Their access tokens end only where they are out: one of a reader is refused at use (`findAccessToken`).
+      await endPersonTokens(
+        tx,
+        unassigned.filter((w) => !w.role).map((w) => w.id),
+        context.ownerId,
+        context.ownerId,
+      );
+      await auditedEverywhere(tx, context, "workspace.ownershipTransferred", { userId: input.userId });
+      return { transferred: true };
+    }),
+  );
 });
 
 const DAY = 24 * 3600_000;

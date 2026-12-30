@@ -58,6 +58,8 @@ const ALSO = new Set([
   "waits.delivered", // the ids of the changes and items that met a wait's chain
   "cases.content_until", // a time
   "schedules.enabled", // a flag
+  "tools.oauth_grant", // a keyed digest of a grant, read only for whether another row has it (`tools/grants.ts`)
+  "tool_sign_ins.oauth_grant", // the same
   "triggers.enabled", // a flag
   "triggers.takes", // a flag, whether `config` keeps a Take next list
   "triggers.access", // who it is open to: a kind

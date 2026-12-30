@@ -3294,6 +3294,8 @@ export const tools = pgTable(
     oauthStatus: text("oauth_status", { enum: OAUTH_STATUSES }),
     // SHA-256 of the `state` of the flow under way, which the callback finds the tool by.
     oauthStateHash: text("oauth_state_hash"),
+    // Which grant at its provider the tokens are (`tools/grants.ts`): a keyed digest, never the account; `none` without tokens; null not read yet.
+    oauthGrant: text("oauth_grant").default("none"),
     // The client id the owner entered (not a secret; its secret is sealed in `oauthSealed`).
     oauthClientId: text("oauth_client_id"),
     // When someone last signed it in through OAuth: what its agents send goes to that account since.
@@ -3310,6 +3312,7 @@ export const tools = pgTable(
   (t) => [
     uniqueIndex("tools_workspace_name_idx").on(t.workspaceId, sql`coalesce(${t.pluginId}, '')`, sql`lower(${t.name})`),
     index("tools_oauth_state_idx").on(t.oauthStateHash),
+    index("tools_oauth_grant_idx").on(t.oauthGrant),
     // One private row per catalog entry, or per address and transport of a tool not from the catalog; hashed, as an address may be too long to index.
     uniqueIndex("tools_private_idx")
       .on(t.workspaceId, sql`coalesce(${t.catalogId}, md5(${t.url}))`, t.transport)
@@ -3343,11 +3346,14 @@ export const toolSignIns = pgTable(
     oauthSealed: text("oauth_sealed"),
     oauthStatus: text("oauth_status", { enum: OAUTH_STATUSES }).notNull(),
     oauthStateHash: text("oauth_state_hash"),
+    // Which grant at its provider the tokens are (`tools/grants.ts`): a keyed digest, never the account; `none` without tokens; null not read yet.
+    oauthGrant: text("oauth_grant").default("none"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     uniqueIndex("tool_sign_ins_tool_user_idx").on(t.toolId, t.userId),
+    index("tool_sign_ins_oauth_grant_idx").on(t.oauthGrant),
     uniqueIndex("tool_sign_ins_oauth_state_idx")
       .on(t.oauthStateHash)
       .where(sql`${t.oauthStateHash} is not null`),
