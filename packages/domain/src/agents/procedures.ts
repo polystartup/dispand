@@ -701,12 +701,10 @@ const update = memberProcedure
     const { id, read, skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
     const current = await find(context, id);
     const ofWorkspace = eq(agentsTable.workspaceId, context.access.workspaceId);
-    // Stem works for everyone: only on a harness that serves everyone's work.
-    const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, checkCaller(context), {
-      effort: fields.effort,
-      shared: current.builtIn === "assistant",
-    });
-    await requireRuleHarnesses(context.db, context.access.workspaceId, fields.modelRule, checkCaller(context), current.builtIn === "assistant");
+    // Stem, the one `/assistant` opens for everyone, goes only on a harness that serves everyone's work.
+    const shared = current.builtIn === "assistant";
+    const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, checkCaller(context), { effort: fields.effort, shared });
+    await requireRuleHarnesses(context.db, context.access.workspaceId, fields.modelRule, checkCaller(context), shared);
     await guard(context.db, context.access.workspaceId, id, { name: fields.name });
     const { row, ended, closed } = await context.db.transaction(async (tx) => {
       // First: a consult opened meanwhile is either seen by `endConsults` or sees this change.

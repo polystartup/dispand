@@ -29,7 +29,12 @@ const LISTED: [string, string, number, string][] = [
   ["packages/domain/src/archive/checks.ts", "ONE.agents.builtIn", 1, "an archive holds one, as a workspace does"],
   ["packages/domain/src/archive/checks.ts", "ONE.skills.builtIn", 1, "a skill's"],
   ["packages/domain/src/archive/setup.ts", "filesAsMade", 1, "a skill's"],
-  ["packages/domain/src/agents/procedures.ts", "update", 1, "it names no table only managers open: every member's agent, and every connected app's"],
+  [
+    "packages/domain/src/agents/procedures.ts",
+    "update",
+    2,
+    "it names no table only managers open: every member's agent, and every connected app's; and as the one `/assistant` opens for everyone, it goes only on a harness that serves everyone's work",
+  ],
   ["packages/domain/src/assistant/skill.ts", "syncPlatformSkill", 1, "a skill's"],
   ["packages/domain/src/data/table-access.ts", "opened", 1, "nor opens one it named before"],
   ["packages/domain/src/db/schema.ts", "agents", 2, "one per workspace"],
