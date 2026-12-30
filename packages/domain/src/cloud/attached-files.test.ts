@@ -4,6 +4,7 @@ import { bomb, cellText, docx, ole, wordP, wordTable, xlsx, zipOf } from "./test
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { createModelClient } from "./clients.ts";
 import { readLimits } from "../data/office.ts";
+import { lowered, reader, starve } from "../data/test-reader.ts";
 import {
   budgetContext,
   budgetFiles,
@@ -11,6 +12,7 @@ import {
   MAX_FILE_INPUT_BYTES,
   MAX_IMAGE_INPUT_BYTES,
   MAX_TEXT_INPUT_CHARS,
+  pdfLimits,
   pdfPages,
   pdfText,
   type ChatItem,
@@ -166,15 +168,52 @@ const pdfOf = (pages: number, update?: number) => {
 test("pdf.js counts a PDF's pages in its current revision; one it can't read counts as none", async () => {
   expect(await pdfPages(pdfOf(12))).toBe(12);
   expect(await pdfPages(pdfOf(101, 1))).toBe(1);
-  expect(await pdfPages(Buffer.from("%PDF-1.7\n" + "/Type /Pages ".repeat(10_000)))).toBeNull();
+  expect(await pdfPages(Buffer.from("%PDF-1.7\n" + "/Type /Pages ".repeat(10_000)))).toBe("unreadable");
 });
 
 test("a PDF's text is read on its first 300 pages; one it can't read, or whose reading is stopped, gives none", async () => {
   expect(await pdfText(pdfOf(300), 100)).toEqual({ text: "\n".repeat(100), cut: true });
   expect(await pdfText(pdfOf(300), 1_000)).toEqual({ text: "\n".repeat(299), cut: false });
   expect(await pdfText(pdfOf(301), 1_000)).toEqual({ text: "\n".repeat(299), cut: true });
-  expect(await pdfText(Buffer.from("%PDF-1.7 junk"), 100)).toBeNull();
-  expect(await pdfText(pdfOf(1), 100, AbortSignal.abort())).toBeNull();
+  expect(await pdfText(Buffer.from("%PDF-1.7 junk"), 100)).toBe("unreadable");
+  expect(await pdfText(pdfOf(1), 100, AbortSignal.abort())).toBe("unreadable");
+});
+
+// `reader()` finds the child in Linux's `/proc`, which macOS hasn't. A PDF of a few pages takes about 0.3 s of processor time.
+test.skipIf(process.platform !== "linux")("a PDF reader starved of the processor is still read: only its own processor time counts", async () => {
+  lowered(pdfLimits.pages, { cpuSeconds: 2 });
+  lowered(pdfLimits.text, { cpuSeconds: 2 });
+  const pages = pdfPages(pdfOf(12));
+  await starve(96, 3500);
+  expect(await pages).toBe(12);
+  const text = pdfText(pdfOf(2), 100);
+  await starve(128, 3500);
+  expect(await text).toEqual({ text: "\n", cut: false });
+});
+
+test("a PDF reader past its processor time is killed, and the PDF is too complex", async () => {
+  lowered(pdfLimits.pages, { cpuSeconds: 1 });
+  lowered(pdfLimits.text, { cpuSeconds: 1 });
+  // One page after 60 MB of objects that pdf.js scans, rebuilding the cross-reference table: about 4 s of processor time.
+  const scanned = Buffer.from(
+    pdfOf(1)
+      .toString("latin1")
+      .replace("trailer", "1000 0 obj << >> endobj\n".repeat(2_500_000) + "trailer"),
+    "latin1",
+  );
+  expect(await pdfPages(scanned)).toBe("too-complex");
+  expect(await pdfText(scanned, 100)).toBe("too-complex");
+});
+
+test.skipIf(process.platform !== "linux")("a PDF reader still running past the clock's limit is the busy server's, not the PDF's", async () => {
+  lowered(pdfLimits.pages, { wallMs: 1000 });
+  lowered(pdfLimits.text, { wallMs: 1000 });
+  const pages = pdfPages(pdfOf(1));
+  process.kill(await reader(96), "SIGSTOP");
+  expect(await pages).toBe("busy");
+  const text = pdfText(pdfOf(1), 100);
+  process.kill(await reader(128), "SIGSTOP");
+  expect(await text).toBe("busy");
 });
 
 test("pdf.js reads a PDF outside the server's process: a slow one never blocks it", async () => {
@@ -183,7 +222,7 @@ test("pdf.js reads a PDF outside the server's process: a slow one never blocks i
   let turned = false;
   setTimeout(() => (turned = true), 20);
   const before = process.threadCpuUsage();
-  expect(await pdfPages(slow)).toBeNull();
+  expect(await pdfPages(slow)).toBe("unreadable");
   const { user, system } = process.threadCpuUsage(before);
   // The event loop wasn't blocked: it ran a timer during the read, and the scan's CPU time wasn't spent on this
   // thread. Not a rate of timer ticks, which a loaded machine misses.
@@ -390,6 +429,16 @@ test("an Office file the busy server couldn't read in time says to try again, an
   });
   readLimits.wallMs = 60_000;
   expect((await sentAs("busy_1", "a.docx", OFFER)).kind).toBe("text");
+});
+
+test("a PDF the busy server couldn't count in time says to try again, and is counted at the next call", async () => {
+  lowered(pdfLimits.pages, { wallMs: 1 });
+  expect(await sentAs("busy_pdf", "a.pdf", pdfOf(2))).toEqual({
+    kind: "note",
+    text: "The attached file “a.pdf” can't be read: Dispand is too busy to read it just now, so try again in a moment.",
+  });
+  pdfLimits.pages.wallMs = 60_000;
+  expect((await sentAs("busy_pdf", "a.pdf", pdfOf(2))).kind).toBe("pdf");
 });
 
 test("the texts kept of Office files are bounded: past 20 million characters, the one used longest ago is read again", async () => {

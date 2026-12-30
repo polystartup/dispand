@@ -52,7 +52,7 @@ export const METRICS = {
   "dispand.checks.github": ["dispand.result"],
   // A Word or Excel file opened by the reader (`data/office.ts`): ok, not-office, protected, old-format, too-complex, unreadable, not-started or busy, and for one sheet no-sheet, too-many-rows or too-many-columns; its kind, when known.
   "dispand.office.read": ["dispand.result", "dispand.office.kind"],
-  // A table's file read for search (`data/file-text.ts`): ok, cut, none, unreadable or too-large; text, pdf, word, excel, image or other, `office` when its reader couldn't tell which.
+  // A table's file read for search (`data/file-text.ts`): ok, cut, none, unreadable or too-large (a PDF or Office file past its reader's limits included); text, pdf, word, excel, image or other, `office` when its reader couldn't tell which. A busy reader's is no read: it throws.
   "dispand.files.extracted": ["dispand.result", "dispand.office.kind"],
   // A Job's search of its tables' documents (`platform/files-search.ts`): ok, none, unsearchable (no word to look for) or failed.
   "dispand.files.searched": ["dispand.result"],

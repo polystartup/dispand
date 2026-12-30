@@ -17,7 +17,7 @@ In the message box, click the paperclip (its tooltip reads **Attach a file**), o
 
 What the agent receives depends on its harness (see [Harnesses](../agents/harnesses.md)):
 
-- **Cloud harness.** The agent reads images (up to 3.75 MB each), PDFs (up to 100 pages), text files, and Word (`.docx`) and Excel (`.xlsx`) files as text (each cut at 100,000 characters). Any other file, or an image or PDF past its limit, is passed as a line saying it could not be read. See [Word and Excel files](#word-and-excel-files). For one model call, files are limited to 16 MiB in all and text to 300,000 characters: the newest messages' files are read first. A PDF is not sent to an OpenAI-compatible server, which may not take one.
+- **Cloud harness.** The agent reads images (up to 3.75 MB each), PDFs (up to 100 pages), text files, and Word (`.docx`) and Excel (`.xlsx`) files as text (each cut at 100,000 characters). Any other file, or an image or PDF past its limit, is passed as a line saying it could not be read. When the server is so busy that it can't count a PDF's pages within a minute, the agent is told to try again in a moment, and the PDF is read again the next time. See [Word and Excel files](#word-and-excel-files). For one model call, files are limited to 16 MiB in all and text to 300,000 characters: the newest messages' files are read first. A PDF is not sent to an OpenAI-compatible server, which may not take one.
 - **Claude Code or Codex on a runner.** The runner downloads each file into the run folder of the conversation, under `.dispand/attachments/`, read-only, and the message tells the agent the paths and original names. For a Word or Excel file, an agent that has the `files_read` tool gets its text with it. The files stay with that run folder for later turns.
 
 ## Upload files into a table
@@ -61,7 +61,7 @@ An agent can put a phrase in quotes to find its words in that order, and `-` bef
 - **What is read.** Text files (UTF-8 or Windows-1252), PDFs that hold text, and Word (`.docx`) and Excel (`.xlsx`, `.xlsm`) files, as [Word and Excel files](#word-and-excel-files) says. Dispand tells what a file is by its content, never by its name.
 - **What is not.** Images, scans without a text layer, files protected by a password, old Office formats and every other format. A file attached to a chat, or that a tool returned to a Job, is not read until a table keeps it.
 - **How soon.** A new file is read within a minute or two. While files of its tables still wait to be read, a search tells the agent so. Dispand reads at most four files every 15 seconds for the whole install, the oldest first, so files already stored when you upgrade, or many files added at once, can take hours.
-- **How much.** The first 200,000 characters of a file, and the first 300 pages of a PDF.
+- **How much.** The first 200,000 characters of a file, and the first 300 pages of a PDF. Reading one PDF may take 20 seconds of processor time; one past that isn't searched. When the server is so busy that a file isn't read within a minute, a later pass reads it again, three times at most until the server restarts.
 - **Languages.** English and French words match their plural and other forms. Words of other languages match only as they are written. Accents and capitals don't matter.
 
 The text is removed with its file. See [Data retention](../workspace/retention.md#what-content-removal-takes-and-keeps).

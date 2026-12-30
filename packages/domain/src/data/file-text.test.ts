@@ -12,9 +12,11 @@ import { jobIdentity, ownerContext, secondWorkspace } from "../runners/test-supp
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import type { FileStore } from "./file-store.ts";
-import { foldText, MAX_KEPT_CHARS, MAX_TEXTS_PER_PASS, readNewTexts, textScopes } from "./file-text.ts";
+import { pdfLimits } from "../cloud/model-client.ts";
+import { foldText, MAX_KEPT_CHARS, MAX_TEXT_TRIES, MAX_TEXTS_PER_PASS, readNewTexts, textScopes } from "./file-text.ts";
 import { sweepAttachments, storeJobFiles } from "./files.ts";
 import { readLimits } from "./office.ts";
+import { lowered } from "./test-reader.ts";
 import { bomb, cellText, docx, ole, wordP, xlsx, zipOf } from "../cloud/test-office.ts";
 import { writeRow } from "./rows.ts";
 
@@ -219,7 +221,7 @@ test("a broken, protected or gone file is unreadable, and one past the reader's 
   expect(await kept(s.context, words)).toMatchObject({ state: "too-large", text: "" });
 });
 
-test("a hostile PDF that inflates past the child's memory ends unreadable, this process untouched", async () => {
+test("a hostile PDF that inflates past the child's memory is too large, this process untouched", async () => {
   const s = await setup();
   // 1 GiB of spaces: one MiB deflated once, flushed so that it repeats as it is.
   const mib = deflateRawSync(Buffer.alloc(1024 * 1024, " "), { finishFlush: constants.Z_FULL_FLUSH });
@@ -228,13 +230,14 @@ test("a hostile PDF that inflates past the child's memory ends unreadable, this 
   const before = process.memoryUsage().rss;
   const started = performance.now();
   await s.pass();
-  expect(await kept(s.context, id)).toMatchObject({ state: "unreadable", text: "" });
+  expect(await kept(s.context, id)).toMatchObject({ state: "too-large", text: "" });
   expect(performance.now() - started).toBeLessThan(21_000);
   expect(process.memoryUsage().rss - before).toBeLessThan(100 * 1024 * 1024);
 });
 
-test("a hostile PDF that never ends is stopped at 20 seconds, the server free meanwhile", async () => {
+test("a hostile PDF that never ends is stopped past its processor time, too large, the server free meanwhile", async () => {
   const s = await setup();
+  lowered(pdfLimits.text, { cpuSeconds: 2 });
   // One stream of a million operations that show nothing, read again for each of 300 pages.
   const ops = Buffer.from("q Q\n".repeat(1_000_000));
   const id = await s.upload(
@@ -248,10 +251,9 @@ test("a hostile PDF that never ends is stopped at 20 seconds, the server free me
   onTestFinished(() => clearInterval(timer));
   const started = performance.now();
   await s.pass();
-  expect(await kept(s.context, id)).toMatchObject({ state: "unreadable" });
-  const took = performance.now() - started;
-  expect(took).toBeGreaterThan(19_000);
-  expect(took).toBeLessThan(23_000);
+  expect(await kept(s.context, id)).toMatchObject({ state: "too-large" });
+  // Processor time counts over all the child's threads, so the clock may show less.
+  expect(performance.now() - started).toBeLessThan(15_000);
   expect(turns).toBeGreaterThan(5);
 });
 
@@ -389,6 +391,36 @@ test("a Word file the busy server couldn't read in time keeps no state, and a la
   await readNewTexts(s.context.db, s.context.files, { failed });
   await readNewTexts(s.context.db, s.context.files, { failed });
   expect(await kept(s.context, id)).toMatchObject({ state: "ok", text: "later\n" });
+});
+
+test("a PDF the busy server couldn't read in time keeps no state, and a later pass reads it", async () => {
+  const s = await setup();
+  const id = await s.upload(pdf(["later"]));
+  lowered(pdfLimits.text, { wallMs: 1 });
+  const failed = new Set<string>();
+  await readNewTexts(s.context.db, s.context.files, { failed });
+  expect(await kept(s.context, id)).toBeUndefined();
+  pdfLimits.text.wallMs = 60_000;
+  await readNewTexts(s.context.db, s.context.files, { failed });
+  await readNewTexts(s.context.db, s.context.files, { failed });
+  expect(await kept(s.context, id)).toMatchObject({ state: "ok", text: "later" });
+});
+
+test("a file whose read keeps throwing is read three times in all, then left out until the process restarts", async () => {
+  const s = await setup();
+  const id = await s.upload(pdf(["at last"]));
+  lowered(pdfLimits.text, { wallMs: 1 });
+  const [failed, tries] = [new Set<string>(), new Map<string, number>()];
+  // Read, then left out once no other waits, and so on.
+  for (let i = 0; i < 2 * MAX_TEXT_TRIES + 2; i++) await readNewTexts(s.context.db, s.context.files, { failed, tries });
+  expect(tries.get(id)).toBe(MAX_TEXT_TRIES);
+  pdfLimits.text.wallMs = 60_000;
+  await readNewTexts(s.context.db, s.context.files, { failed, tries });
+  await readNewTexts(s.context.db, s.context.files, { failed, tries });
+  expect(await kept(s.context, id)).toBeUndefined();
+  // A restart forgets them, and nothing was kept: it is read.
+  await s.pass();
+  expect(await kept(s.context, id)).toMatchObject({ state: "ok", text: "at last" });
 });
 
 test("two passes reading the same file, or a file deleted while it is read, end well", async () => {

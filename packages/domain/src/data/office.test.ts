@@ -1,10 +1,10 @@
-import { readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { officeRead, readLimits } from "./office.ts";
+import { lowered, reader, starve } from "./test-reader.ts";
 import { bomb, cellText, docx, ole, wordP, wordTable, xlsx, zipOf } from "../cloud/test-office.ts";
 
 // The one reader of Word and Excel files, on crafted ones: what it reads, and every way a file is refused.
@@ -18,32 +18,6 @@ const text = (bytes: Uint8Array) => officeRead(bytes, { text: true });
 const run = (words: string) =>
   `<w:r><w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri"/><w:sz w:val="22"/><w:lang w:val="en-GB"/></w:rPr><w:t xml:space="preserve">${words}</w:t></w:r>`;
 const REPORT = Array.from({ length: 400 * 12 }, (_, i) => `<w:p>${run(`Paragraph ${i}, `)}${run("of a plain report ").repeat(5)}</w:p>`).join("");
-
-/** The reader's limits lowered for one test. */
-const lowered = (limits: Partial<typeof readLimits>) => {
-  const was = { ...readLimits };
-  Object.assign(readLimits, limits);
-  onTestFinished(() => void Object.assign(readLimits, was));
-};
-
-/** A file of `/proc`, empty for a thread or process that ended since it was listed. */
-const proc = (path: string) => {
-  try {
-    return readFileSync(`/proc/${path}`, "utf8");
-  } catch {
-    return "";
-  }
-};
-
-/** The first reader child of this process, once it runs (Linux's `/proc`), by its heap's flag: its shell, then node in its place, under one pid. */
-async function reader(): Promise<number> {
-  for (;;) {
-    for (const task of readdirSync("/proc/self/task"))
-      for (const pid of proc(`self/task/${task}/children`).split(" ").filter(Boolean))
-        if (proc(`${pid}/cmdline`).includes("--max-old-space-size=256")) return Number(pid);
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-}
 
 test("a Word document reads as its paragraphs, one per line, and its tables as tab-separated rows", async () => {
   const body = `${wordP("Offer &amp; terms")}${wordTable([
@@ -138,24 +112,21 @@ test("a Word document of 400 pages is read whole", async () => {
 // `reader()` finds the child in Linux's `/proc`, which macOS hasn't.
 test.skipIf(process.platform !== "linux")("a reader starved of the processor is still read: only its own processor time counts, not the clock", async () => {
   // A small document takes about 0.2 s of processor time.
-  lowered({ cpuSeconds: 2 });
+  lowered(readLimits, { cpuSeconds: 2 });
   const read = text(docx(wordP("starved")));
-  const pid = await reader();
-  process.kill(pid, "SIGSTOP");
-  await new Promise((resolve) => setTimeout(resolve, 3500));
-  process.kill(pid, "SIGCONT");
+  await starve(256, 3500);
   expect(await read).toEqual({ kind: "word", text: "starved\n" });
 });
 
 test("a reader past its processor time is killed, and the file is too complex", async () => {
-  lowered({ cpuSeconds: 1 });
+  lowered(readLimits, { cpuSeconds: 1 });
   expect(await text(docx(REPORT))).toEqual({ kind: "word", reason: "too-complex" });
 });
 
 test.skipIf(process.platform !== "linux")("a reader still running past the clock's limit is the busy server's, not the file's", async () => {
-  lowered({ wallMs: 1000 });
+  lowered(readLimits, { wallMs: 1000 });
   const read = text(docx(wordP("x")));
-  process.kill(await reader(), "SIGSTOP");
+  process.kill(await reader(256), "SIGSTOP");
   expect(await read).toMatchObject({ reason: "busy" });
 });
 
