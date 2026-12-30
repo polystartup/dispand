@@ -135,5 +135,9 @@
   "onlyNobody": "Personne pour l’instant. Ajoutez une personne ou une équipe, ou choisissez Privé.",
   "mineNoOwner": "{{item}} sera à vous.",
   "notFound": "Vous ne pouvez pas ouvrir cet élément, ou il n’existe plus.",
-  "subtitle_none": "{{kind}} · Aucun propriétaire"
+  "subtitle_none": "{{kind}} · Aucun propriétaire",
+  "askFor": {
+    "named": "Demandez l’accès à {{account}} à {{people}}.",
+    "restricted": "Demandez à {{people}} l’accès à un élément à accès restreint qu’il utilise."
+  }
 }

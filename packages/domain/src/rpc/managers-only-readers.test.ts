@@ -165,6 +165,7 @@ const OTHERS: Record<string, string[]> = {
     "pages.closed",
   ],
   "which tool accounts the reader can't use: ids, owners and dates": ["tools.closed"],
+  "whom to ask for an account an agent or a trigger uses: people's names, and the account's only to who can use it": ["tools.askFor"],
   "the Jobs still going their overseer can't open, a managers' record only to who manages: ids, status and cost": ["runs.closed"],
   "a table of its own that it makes, which every member opens": ["tables.create", "rows.importNew"],
   "an agent, with its tables by id alone": paths("agents", "list get toolAsk nativePlugins cliRules people assistant ensureAssistant chat draft opening"),

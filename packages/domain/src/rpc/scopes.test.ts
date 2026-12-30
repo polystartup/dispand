@@ -436,8 +436,6 @@ test("every use of a reader variant and every direct read of workspace_members i
     "pages/people-acts.ts#peopleNow workspacePeopleRows",
     // Managers only.
     "platform/proposals.ts#itemsView canRead",
-    "platform/proposals.ts#managersOf workspaceMembers",
-    "platform/proposals.ts#managersOf workspacePeopleRows",
     // Whom an item may be passed to: each asked by `mayReceive`, which leaves a reader out.
     "questions/move.ts#receiversOf workspacePeopleRows",
     // The `reader` gate, and the type it shares with `member`.
@@ -472,6 +470,9 @@ test("every use of a reader variant and every direct read of workspace_members i
     "workspace/authorize.ts#mine workspaceMembers",
     "workspace/authorize.ts#openable workspaceMembers",
     "workspace/authorize.ts#resolveWorkspace mine",
+    // Whom to ask for what only some may do (a proposal's approver, an account's use): a reader, who holds nothing, left out.
+    "workspace/holders.ts#holdersIn workspaceMembers",
+    "workspace/holders.ts#holdersIn workspacePeopleRows",
     // The role an invitation gives, and the one its recipient already holds.
     "workspace/invitations.ts#grant workspaceMembers",
     "workspace/invitations.ts#summary workspaceMembers",

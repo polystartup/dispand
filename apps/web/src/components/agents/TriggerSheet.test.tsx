@@ -1664,3 +1664,27 @@ test("a refused trigger takes the focus to why", async () => {
   expect(alert.textContent).toBe(words);
   expect(document.activeElement).toBe(alert);
 });
+
+test("a poll skipped for an account its owner can't use says whom to ask, to who manages the trigger, the account unnamed unless they use it", async () => {
+  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", tools: [toolEntry()] }));
+  fake.tools.pollable.mockResolvedValue([pollAction({ name: "list_mail", readOnly: true, allowed: true, pollable: true })]);
+  fake.tools.askFor.mockResolvedValue({
+    account: null,
+    people: [
+      { userId: "u_pat", name: "Pat" },
+      { userId: "u_ana", name: "Ana" },
+    ],
+  });
+  const config = { kind: "poll", toolId: "tool_mail", action: "list_mail", arguments: {}, itemsPath: "value", idPath: "id", interval: 300 };
+  const skipped = {
+    at: new Date("2026-11-12T09:05:00Z"),
+    status: "skipped",
+    found: 0,
+    fresh: 0,
+    message: JSON.stringify({ key: "tools.call.closedAccount" }),
+    items: [],
+  };
+  mount({ ...(triggerRow() as object), id: "trigger_1", kind: "poll", config, lastPolls: [skipped] });
+  expect(await screen.findByText("Ask Pat and Ana for access to a restricted item it uses.")).toBeTruthy();
+  expect(fake.tools.askFor.mock.calls[0]![0]).toEqual({ toolId: "tool_mail", item: { kind: "trigger", id: "trigger_1" } });
+});

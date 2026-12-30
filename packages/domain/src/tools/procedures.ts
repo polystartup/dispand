@@ -1,6 +1,7 @@
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, exists, inArray, isNull, ne, not, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
+import { whoToAsk } from "./who-to-ask.ts";
 import { beforeRemoval } from "../agents/audit.ts";
 import { askAgain } from "../agents/tool-ask.ts";
 import { toolHolder } from "../agents/usage.ts";
@@ -1242,6 +1243,34 @@ const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({
   return view(context, row);
 });
 
+/**
+ * Whom to ask for an account an agent or a trigger can't use for its person (`whoToAsk`), to who manages that agent or
+ * trigger: the account named only when they can use it themselves. The item must be one that uses it.
+ */
+const askFor = memberProcedure
+  .input(z.object({ toolId: z.string(), item: z.object({ kind: z.enum(["agent", "trigger"]), id: z.string() }) }))
+  .handler(async ({ input, context }) => {
+    const { workspaceId, organizationId } = context.access;
+    const reader = seen(context, context.db);
+    const [used] =
+      input.item.kind === "trigger"
+        ? await context.db
+            .select({ id: triggers.id })
+            .from(triggers)
+            .where(and(eq(triggers.id, input.item.id), sql`${triggers.config}->>'toolId' = ${input.toolId}`))
+        : await context.db
+            .select({ id: agentTools.agentId })
+            .from(agentTools)
+            .where(and(eq(agentTools.agentId, input.item.id), eq(agentTools.toolId, input.toolId)));
+    if (!used || !(await hasLevel(reader, workspaceId, input.item, "manage"))) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
+    const [tool] = await context.db
+      .select({ name: toolsTable.name, open: sql<boolean>`${openAccount(reader)}` })
+      .from(toolsTable)
+      .where(and(eq(toolsTable.id, input.toolId), eq(toolsTable.workspaceId, workspaceId)));
+    if (!tool) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
+    return { account: tool.open ? tool.name : null, people: await whoToAsk(context.db, { organizationId, workspaceId }, input.toolId) };
+  });
+
 /** Each action of a tool with whether a poll may read it, and why not. */
 const pollable = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db));
@@ -1310,6 +1339,7 @@ export const tools = {
   delete: remove,
   list,
   closed,
+  askFor,
   get,
   refresh,
   authorize,
