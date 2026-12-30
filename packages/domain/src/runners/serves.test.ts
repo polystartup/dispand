@@ -6,6 +6,7 @@ import { Engine } from "../engine/engine.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
+import { ownWork } from "./grants.ts";
 import { servedFor, servedForFacts, serves, servesNow } from "./serves.ts";
 import { asCli, harnessIn, ownerContext, personContext, runnerWithClis } from "./test-support.ts";
 
@@ -97,12 +98,23 @@ test("whose own work a run is: their own conversation's, not a Job started by ha
   await context.db.update(triggers).set({ access: "private", privateOpenedBy: context.ownerId }).where(eq(triggers.id, button));
   expect(await servedForFacts(context.db, next)).toBe(context.ownerId);
   expect(await servedForFacts(context.db, { ...next, ownerId: "mia" })).toBeNull();
+  // A Job of their private trigger is theirs, opened for a private account on a tool or not; of a Workspace one, opened so, it isn't.
+  await context.db.update(triggers).set({ privateOpenedBy: null }).where(eq(triggers.id, button));
+  expect(await servedFor(context.db, (await job()).runId)).toBe(context.ownerId);
+  await context.db.update(triggers).set({ access: "workspace", privateOpenedBy: context.ownerId }).where(eq(triggers.id, button));
+  const opened = (await job()).runId;
+  expect(await ownWork(context.db, opened)).toMatchObject({ person: context.ownerId, trigger: "workspace" });
+  expect(await servedFor(context.db, opened)).toBeNull();
   await context.db.update(triggers).set({ access: "workspace", privateOpenedBy: null }).where(eq(triggers.id, button));
   const { triggerId } = await call(router.agents.chat, { agentId }, { context });
   const { runId: chatId } = await call(router.jobs.start, { triggerId }, { context });
   expect(await servedFor(context.db, chatId)).toBe(context.ownerId);
   expect(await servedFor(context.db, (await job()).runId)).toBeNull();
   expect(await servedFor(context.db, undefined)).toBeNull();
+  // Stem's own chat is nobody's: it works for everyone.
+  const { agentId: stem } = await call(router.agents.ensureAssistant, {}, { context });
+  const { triggerId: stemChat } = await call(router.agents.chat, { agentId: stem }, { context });
+  expect(await servedFor(context.db, (await call(router.jobs.start, { triggerId: stemChat }, { context })).runId)).toBeNull();
   const mine = { access: "private", ownerId: context.ownerId };
   expect([serves(mine, context.ownerId), serves(mine, "mia"), serves(mine, null), serves({ access: "workspace", ownerId: "mia" }, null)]).toEqual([
     true,
