@@ -367,6 +367,11 @@ export type JobInput = {
   startedBy?: string;
   /** Given the row as it is now (a Take next pick), not as it was at its change: its picker carries what that holds. */
   rowNow?: true;
+  /**
+   * What the Job carries from its start that its caller knows (a table's mark, what its source used), written once its row is
+   * and before anything of it is asked, a checkpoint's Approval included.
+   */
+  carry?: (tx: Tx, runId: string) => Promise<void>;
 };
 
 /**
@@ -779,11 +784,16 @@ export class Engine {
       if (await currentCaseRun(tx, agentId)) throw new EngineError("INVALID", message("cases.going"));
       const made: string[] = [];
       for (const { caseId, triggerId, input, marked, sourceRunId } of await choose(tx)) {
-        const id = await this.createFromInput(tx, triggerId, ownerId, input, { trial: true, caseId });
-        // A managers' record's case replays as one: what marked it (a managers-only Job's value in the row a list took) isn't all read again from its change.
-        if (marked && input.kind === "event") await markManagersOnly(tx, id, { eventId: input.eventId });
-        // What its source Job used, as its input may hold it.
-        if (sourceRunId) await inheritLimits(tx, id, sourceRunId);
+        const id = await this.createFromInput(tx, triggerId, ownerId, input, {
+          trial: true,
+          caseId,
+          carry: async (t, runId) => {
+            // A managers' record's case replays as one: what marked it (a managers-only Job's value in the row a list took) isn't all read again from its change.
+            if (marked && input.kind === "event") await markManagersOnly(t, runId, { eventId: input.eventId });
+            // What its source Job used, as its input may hold it.
+            if (sourceRunId) await inheritLimits(t, runId, sourceRunId);
+          },
+        });
         // Their order: a transaction's `now()` is one time for them all.
         await tx
           .update(runs)
@@ -804,13 +814,21 @@ export class Engine {
     triggerId: string,
     ownerId: string,
     input: KeptInput,
-    { trial, byOther = false, caseId }: { trial: boolean; byOther?: boolean; caseId?: string },
+    { trial, byOther = false, caseId, carry }: { trial: boolean; byOther?: boolean; caseId?: string; carry?: JobInput["carry"] },
   ): Promise<string> {
     const [trigger] = await tx.select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config }).from(triggers).where(eq(triggers.id, triggerId));
     const start = trigger && startOf(trigger, input, trial, byOther, caseId);
     if (!start) throw new EngineError("NOT_FOUND", message("triggers.notFound"));
-    const id = await this.createJob(tx, { ownerId, agentId: trigger.agentId, triggerId, ...start });
-    if (input.kind === "event") await this.checkEventInput(tx, id, input.eventId, trigger.agentId, ownerId);
+    const id = await this.createJob(tx, {
+      ownerId,
+      agentId: trigger.agentId,
+      triggerId,
+      ...start,
+      carry: async (t, runId) => {
+        if (input.kind === "event") await this.checkEventInput(t, runId, input.eventId, trigger.agentId, ownerId);
+        await carry?.(t, runId);
+      },
+    });
     if (trial) await markSteered(tx, id, "trial");
     return id;
   }
@@ -869,13 +887,20 @@ export class Engine {
       trial,
       byOther = false,
       before,
+      carry,
       inTx,
-    }: { trial: boolean; byOther?: boolean; before?: (tx: Tx) => Promise<void>; inTx?: (tx: Tx, runId: string) => Promise<void> },
+    }: {
+      trial: boolean;
+      byOther?: boolean;
+      before?: (tx: Tx) => Promise<void>;
+      carry?: JobInput["carry"];
+      inTx?: (tx: Tx, runId: string) => Promise<void>;
+    },
   ): Promise<string> {
     const runId = await this.db.transaction(async (tx) => {
       // What its caller checks first, in its transaction (`jobs/rerun.ts`).
       await before?.(tx);
-      const id = await this.createFromInput(tx, triggerId, ownerId, input, { trial, byOther });
+      const id = await this.createFromInput(tx, triggerId, ownerId, input, { trial, byOther, ...(carry ? { carry } : {}) });
       // What its caller writes with the Job, in its transaction (`jobs/rerun.ts`).
       await inTx?.(tx, id);
       return id;
@@ -1055,6 +1080,7 @@ export class Engine {
     );
     await limitStart(tx, runId, agentId, trigger ? trigger.id : null);
     await inheritAtStart(tx, runId, input);
+    await input.carry?.(tx, runId);
     // A connector conversation has no step: no session ever starts for it.
     if (firing.type !== "connector")
       await tx.insert(stepRuns).values(

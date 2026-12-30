@@ -878,12 +878,14 @@ async function takeOne(
         firing: { type: "event", eventId: event.id, outputs },
         ...(rootId ? { rootId } : {}),
         rowNow: true,
+        // Marked as it is made, and keeping what the Jobs whose values the row holds used, read with them.
+        carry: async (t, runId) => {
+          if (table.managersOnly) await markManagersOnly(t, runId, { tableId: of.tableId });
+          else if (entry.marked) await markManagersOnly(t, runId, { eventId: event.id });
+          await inheritLimits(t, runId, sql`(select jsonb_array_elements_text(${JSON.stringify(entry.writers)}::jsonb))`);
+        },
       });
       if (connection && agent.modelRule) await pinStep(sp, id, connection, agent.modelRule);
-      if (table.managersOnly) await markManagersOnly(sp, id, { tableId: of.tableId });
-      else if (entry.marked) await markManagersOnly(sp, id, { eventId: event.id });
-      // What the Jobs whose values the row held, read with them, used.
-      await inheritLimits(sp, id, sql`(select jsonb_array_elements_text(${JSON.stringify(entry.writers)}::jsonb))`);
       await sp
         .update(takeRows)
         .set({ runId: id })

@@ -1,7 +1,22 @@
 import { call } from "@orpc/server";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, audit, eventFires, events, harnesses, roots, rows as rowsTable, runLimits, runs, takeDecisions, takeRows, triggers } from "../db/schema.ts";
+import {
+  agents,
+  audit,
+  eventFires,
+  events,
+  harnesses,
+  questions,
+  roots,
+  rows as rowsTable,
+  runLimits,
+  runs,
+  takeDecisions,
+  takeRows,
+  triggers,
+  workspaceSettings,
+} from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
 import { wouldDrop } from "../triggers/procedures.ts";
@@ -1212,6 +1227,28 @@ test("a failed Job's row is retried once: Take again refuses a Job run again, an
   await s.scheduler.tick();
   expect(await call(router.triggers.takeAgain, { id: trigger.id, rowId: b.id }, { context: s.context })).toEqual({ ok: true });
   await expect(call(router.jobs.rerun, { runId: second! }, { context: s.context })).rejects.toThrow();
+});
+
+test("a Job that takes a row is marked when it is created: a checkpoint reached as it is made asks only whom that mark lets", async () => {
+  const s = await setup(1);
+  const trigger = await s.list();
+  // The list is a member's; the row then holds what a managers-only Job wrote.
+  await personContext(s.context, "user_mem", "member");
+  await s.context.db.update(triggers).set({ ownerId: "user_mem" }).where(eq(triggers.id, trigger.id));
+  const row = await s.create("Lead", 1);
+  const [first] = await s.scheduler.tick();
+  await s.end(first!);
+  const [writer] = await s.context.db.update(runs).set({ managersOnly: true }).where(eq(runs.id, first!)).returning({ rootId: runs.rootId });
+  await s.jobWrite(first!, row.id, { [s.priority.id]: 7 }, { rootId: writer!.rootId });
+  await s.update(row.id, { [s.name.id]: "Lead, renamed" });
+  await s.context.db.insert(workspaceSettings).values({ workspaceId: s.context.workspaceId, checkpoint: 1 });
+  await s.scheduler.tick();
+  const asked = await s.context.db
+    .select({ addresseeId: questions.addresseeId })
+    .from(questions)
+    .where(and(isNotNull(questions.rootId), eq(questions.status, "pending")));
+  expect(asked).toHaveLength(1);
+  expect(asked[0]!.addresseeId).not.toBe("user_mem");
 });
 
 test("the managers-only mark comes from the row as it is: a managers-only Job's value still in it marks the Job, whoever changed it last", async () => {

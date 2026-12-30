@@ -146,10 +146,18 @@ export async function rerunJob(
       trial: false,
       before: admit,
       byOther: actorId !== ownerId,
-      inTx: async (tx, id) => {
+      // Marked as it is made, before anything of it is asked: a managers' record stays one (what marked it, a managers-only Job's
+      // value in the row a list took, isn't all read again from its change), and it keeps what the failed Job used.
+      carry: async (tx, id) => {
         // Locked after the new Job's root, as runs come after roots (`lockRuns`): a retention sweep of its input is seen here, never after.
         await lockRuns(tx, [run.id]);
-        const [failed] = await tx.select({ removedAt: runs.contentRemovedAt, managersOnly: runs.managersOnly }).from(runs).where(eq(runs.id, run.id));
+        const [failed] = await tx.select({ managersOnly: runs.managersOnly }).from(runs).where(eq(runs.id, run.id));
+        if (failed?.managersOnly && kept.kind === "event") await markManagersOnly(tx, id, { eventId: kept.eventId });
+        await inheritLimits(tx, id, run.id);
+      },
+      inTx: async (tx, id) => {
+        // The failed Job's row is held since `carry`.
+        const [failed] = await tx.select({ removedAt: runs.contentRemovedAt }).from(runs).where(eq(runs.id, run.id));
         if (!failed || failed.removedAt) throw new RerunRefused("jobs.rerunRemoved");
         // Its chain held at a checkpoint, or declined there: a new root of its own would go on without that Approval.
         const [root] = await tx.select({ state: roots.state }).from(runs).innerJoin(roots, eq(roots.id, runs.rootId)).where(eq(runs.id, run.id));
@@ -160,10 +168,6 @@ export async function rerunJob(
           .update(takeRows)
           .set({ runId: id, state: "taken", takenAt: now })
           .where(and(eq(takeRows.triggerId, triggerId), eq(takeRows.runId, run.id)));
-        // A managers' record stays one: what marked it (a managers-only Job's value in the row a list took) isn't all read again from its change.
-        if (failed.managersOnly && kept.kind === "event") await markManagersOnly(tx, id, { eventId: kept.eventId });
-        // What the failed Job used, as the input it is given again may hold it.
-        await inheritLimits(tx, id, run.id);
         const seen = await tx
           .update(runs)
           .set({ failureAcknowledgedAt: now, failureAcknowledgedBy: actorId })
