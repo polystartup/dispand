@@ -915,8 +915,8 @@
         "deleteRows": "delete rows in {{tables}}"
       },
       "manager": "Uses manager rights",
-      "managerNote": "Only a manager can approve this page. For people who don't manage this workspace, these parts show nothing.",
-      "managerOnlyNote": "Only a manager can approve this page. What uses manager rights shows nothing for people who don't manage this workspace.",
+      "managerNote": "Only someone who holds every permission these parts use can approve this page. For anyone without one of them, its part shows nothing.",
+      "managerOnlyNote": "Only someone who holds every permission this page uses can approve it. What uses a permission shows nothing for anyone without it.",
       "readsUnasked": "Without a click, its code can also read {{reads}}.",
       "unclicked": {
         "triggers_status": "the triggers it may switch and whether each is on",
