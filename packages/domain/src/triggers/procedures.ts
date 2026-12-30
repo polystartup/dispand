@@ -15,6 +15,7 @@ import {
   pollItems,
   polls,
   runs,
+  subscriptionEnrollments,
   tables,
   tools,
   triggerFires,
@@ -93,6 +94,7 @@ import { fieldSchemas } from "../data/rows.ts";
 import { signingSecretAad } from "./signatures.ts";
 import { checkWaiting, waitsFor } from "../imports/held.ts";
 import { ownershipAfter, ownershipChanges, personOfCall, personalOnly } from "../runners/grants.ts";
+import { liveEnrollments } from "../runners/enrollments.ts";
 import { runnerTakesSteering } from "../engine/steering.ts";
 
 /** The workspace's triggers: a trigger is its agent's. */
@@ -572,7 +574,7 @@ async function view(context: Caller, row: Row) {
     })),
     // Why it can't be tried now (`trialProblem`): a schedule, a poll or a change of a table, the kinds a person may try.
     ...(kind === "schedule" || kind === "poll" || (config.kind === "primitive" && config.tableId !== JOB)
-      ? { tryRefused: await trialProblem(db, agentId).then((key) => key && stored(key)) }
+      ? { tryRefused: await trialProblem(db, agentId, context.actorId).then((key) => key && stored(key)) }
       : {}),
     // Why its conditions no longer fit its table (a field deleted or retyped since): it starts nothing until fixed.
     ...(config.kind === "primitive" && config.conditions
@@ -1469,20 +1471,38 @@ export async function readPoll(
 }
 
 /**
- * Why a trial of the agent's trigger can't run now, as a stored message, or null when it can. A trial runs steered on the
- * workspace's credential: never on a personal subscription (a runner whose CLI only its subscriber's own work may use,
- * `personalOnly`), nor on a runner too old for a steered start.
+ * Why a trial of the agent's trigger can't run now for `actorId`, who would press Try, as a stored message, or null when it
+ * can. A trial runs steered, on `actorId`'s own subscription where the agent would use it for their work (`ownActor`), else
+ * on the workspace's credential: never on a runner whose CLI only its subscribers' own work may use (`personalOnly`) when
+ * `actorId` has no subscription enrolled there, nor on a runner too old for a steered start.
  */
-export async function trialProblem(db: Db | Tx, agentId: string): Promise<"triggers.try.personalOnly" | "triggers.try.oldRunner" | null> {
+export async function trialProblem(db: Db | Tx, agentId: string, actorId: string): Promise<"triggers.try.personalOnly" | "triggers.try.oldRunner" | null> {
   // shortcut: reads the agent's own harness; an agent on "Match tags" may be placed elsewhere at its start, which then decides.
   const [row] = await db
-    .select({ kind: harnesses.kind, runner: { id: runners.id, clis: runners.clis } })
+    .select({
+      kind: harnesses.kind,
+      runner: { id: runners.id, clis: runners.clis },
+      place: { workspaceId: agents.workspaceId, organizationId: workspaces.organizationId },
+    })
     .from(agents)
+    .innerJoin(workspaces, eq(workspaces.id, agents.workspaceId))
     .innerJoin(harnesses, eq(harnesses.id, agents.harnessId))
     .leftJoin(runners, eq(runners.id, harnesses.runnerId))
     .where(eq(agents.id, agentId));
   if (!row?.runner) return null;
-  if (await personalOnly(db, { id: row.runner.id, clis: row.runner.clis ?? {} }, row.kind)) return "triggers.try.personalOnly";
+  if (await personalOnly(db, { id: row.runner.id, clis: row.runner.clis ?? {} }, row.kind)) {
+    // As `placementFor` reads it: one that needs a new sign-in pauses the trial at its start, as their other Jobs.
+    const [own] = await liveEnrollments(
+      db,
+      row.place,
+      and(
+        eq(subscriptionEnrollments.runnerId, row.runner.id),
+        eq(subscriptionEnrollments.harness, row.kind as typeof subscriptionEnrollments.$inferSelect.harness),
+        eq(subscriptionEnrollments.userId, actorId),
+      ),
+    );
+    if (!own) return "triggers.try.personalOnly";
+  }
   return (await runnerTakesSteering(db, row.runner.id)) ? null : "triggers.try.oldRunner";
 }
 

@@ -19,6 +19,7 @@ Any member can enroll their own subscription. You do not need to be a manager.
 Your subscription runs your own work on that runner, with that CLI's harness:
 
 - the Jobs and chats you start by hand, or from a page you have open,
+- the trials you start with **Try it now** (or **Try it on this item**, **Try it on this change**), even on a trigger that isn't yours or is kept on the workspace's model key. A trial is steered from its start, so every change it wants still waits for your approval. Someone else's trial never uses your subscription,
 - the workflow runs you start yourself, or from a page. Runs started on an older version of Dispand, which did not record who started them, stay on the model key,
 - the Jobs and workflow runs of your own triggers that start by themselves: a schedule, a table change, a poll or a webhook you created or took over, or the schedule of a workflow you created, unless it is kept on the workspace's model key,
 - the workflow runs those Jobs start,
@@ -30,7 +31,7 @@ Your triggers run on your subscription even after someone else edits them, their
 
 It is never used for:
 
-- other people's triggers, triggers kept on the workspace's model key, and trials (**Try it now**),
+- the Jobs of other people's triggers and of triggers kept on the workspace's model key (other than your own trials),
 - a failed Job someone else runs again, and workflow runs another person's Job starts,
 - other people's work.
 

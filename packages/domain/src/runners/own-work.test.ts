@@ -95,3 +95,27 @@ test("a subscription serves what its person started by hand, and no connected AI
   expect(await actor(host)).toBeNull();
   expect(await actor(await kept(consultOf(host)))).toBeNull();
 });
+
+test("a subscription serves a trial its person started, on anyone's trigger, and never a colleague's trial nor a saved case's run", async () => {
+  const { db, kept, consultOf } = await setup();
+  const actor = (run: Facts) => ownActor(db, run, "codex");
+  // Its cause is its trigger's, and no trigger of Pat's stands behind it: a trial is its presser's start whoever's trigger it is.
+  const trial = (ownerId: string, mark: { case?: string; byOther?: true } = {}) =>
+    kept({
+      ownerId,
+      conversationId: null,
+      cause: { kind: "schedule", scheduledFor: at, depth: 0 },
+      trigger: { type: "schedule", scheduledFor: at, trial: true, ...mark },
+    });
+  const mine = await trial("pat");
+  expect(await actor(mine)).toBe("pat");
+  expect(await actor(await kept(consultOf(mine)))).toBe("pat");
+  // Only a model's API runs a case (`cases.runner`): no rule may pick a runner for it.
+  expect(await actor(await trial("pat", { case: "case_1" }))).toBeNull();
+  // A colleague's trial is theirs: never Pat's, nor what Pat's Job consults from it.
+  const theirs = await trial("sam");
+  expect(await actor(theirs)).toBe("sam");
+  expect(await actor(await kept(consultOf(theirs, "pat")))).toBeNull();
+  // A trial someone else ran again is still nobody's own.
+  expect(await actor(await trial("pat", { byOther: true }))).toBeNull();
+});

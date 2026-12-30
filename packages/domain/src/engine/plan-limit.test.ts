@@ -2,6 +2,7 @@ import { call } from "@orpc/server";
 import { asc, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { audit, harnesses, messages, personalGrants, questions, runners, runs, stepRuns, subscriptionEnrollments, subscriptionLimits } from "../db/schema.ts";
+import { STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
 import { newId } from "../ids.ts";
 import { router } from "../rpc/router.ts";
 import { checkGrant, GRANT_TTL_MS } from "../runners/grants.ts";
@@ -556,4 +557,39 @@ test("holds are counted by CLI and what became of them", async () => {
   await s.limit(null);
   const counted = (await t.metrics()).filter((m) => m.name === "dispand.plan_limit.holds").map((m) => m.attributes);
   for (const result of ["held", "overridden", "released"]) expect(counted).toContainEqual({ "dispand.harness.kind": "codex", "dispand.result": result });
+});
+
+test("a trial she starts runs steered on her subscription and waits at her limit as her other Jobs; a colleague's trial of it runs on the workspace key", async () => {
+  const s = await setup();
+  await s.db.update(runners).set({ protocolVersion: STEERED_START_PROTOCOL }).where(eq(runners.id, s.one.runnerId));
+  // The owner's schedule, off and kept on the workspace's model key: a trial is its presser's own start all the same.
+  const daily = await call(
+    router.triggers.create,
+    {
+      agentId: s.one.agentId,
+      name: "Daily",
+      instructions: "Sort.",
+      config: { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" },
+      enabled: false,
+      workspaceKey: true,
+    },
+    { context: s.context },
+  );
+  expect(daily.workspaceKey).toBe(true);
+  const tried = async (person: object) => {
+    const { runId } = await call(router.jobs.try, { triggerId: daily.id }, { context: { ...person, engine: s.engine } as never });
+    await s.engine.idle();
+    return runId;
+  };
+  const until = await s.report(80);
+  const hers = await tried(s.mia);
+  expect(await s.step(hers)).toMatchObject({ placement: { kind: "personal", enrollmentId: "enr_1", actorId: "mia" }, ...s.waits(until) });
+  expect(s.startsOf(hers)).toEqual([]);
+  const theirs = await tried(s.max);
+  expect(await s.step(theirs)).toMatchObject({ placement: { kind: "workspace" } });
+  expect(s.startsOf(theirs).map((x) => [x.grant, x.start.steered])).toEqual([[undefined, true]]);
+  // Her reset comes: her trial starts steered, on a grant of her enrollment.
+  await s.report(80, Date.now() - 1);
+  await s.tick();
+  expect(s.startsOf(hers).map((x) => [x.grant?.enrollmentId, x.start.steered])).toEqual([["enr_1", true]]);
 });

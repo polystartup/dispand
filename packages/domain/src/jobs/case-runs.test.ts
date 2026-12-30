@@ -203,7 +203,7 @@ test("a poll's item, a webhook's delivery and a table change each start from the
   ]);
   expect(ran.every((r) => r.steeredAt)).toBe(true);
   for (const [i, text] of ["Invoice 42", "Order 7", "Acme"].entries()) expect(JSON.stringify(s.model.inputs[i]!.items)).toContain(text);
-  // Never on anyone's subscription.
+  // Never on anyone's subscription: only a model's API runs a case (`cases.runner`).
   for (const r of ran) expect(await ownActor(s.db, r, "claude-code")).toBeNull();
   const [row] = await s.db.select().from(audit).where(eq(audit.action, "cases.ran"));
   expect(row).toMatchObject({ ownerId: "ana", jobId: null, resourceType: "agent", resourceId: s.clerk.id, details: { agentId: s.clerk.id, cases: 3 } });

@@ -132,7 +132,11 @@
   the steered mark and every line. Its Audit row holds the package's id, name and file count, never its text.
 - **A trial is its presser's Job, steered.** `jobs.try` (a member's, never a Job's) starts one Job of a Schedule, Poll
   or Table change trigger now, for the person who pressed, marked a trial: steered from its start, so every change it
-  wants waits for that person's approval, and on the workspace's credential, never their subscription (`ownActor`). It
+  wants waits for that person's approval. It runs on that person's subscription where the agent would use it for their
+  work, else on the workspace's credential, never on anyone else's (`ownActor`): a runner session takes it steered
+  (`asRun`), so whatever credential it runs on, every edit, command and MCP call asks, nothing lasts the session, and no
+  user setting or plugin loads. A saved case's run is a trial too, but never on a subscription: only a session on a
+  model's API runs one (`cases.runner`). It
   reads what its agent reads. Starting it changes nothing of the trigger (its firing and cap stay as they are); a change
   to the trigger the Job wants waits for that approval like any other.
 - **A session gets its agent's skills and tools, and no more.** For a Job, what its snapshot

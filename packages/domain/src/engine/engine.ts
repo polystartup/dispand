@@ -879,8 +879,8 @@ export class Engine {
    * Starts one Job of a trigger from `input` (`kept-input.ts`), for `ownerId`: no fire, item or event is recorded or
    * changed, and neither the hour's cap nor "one at a time" holds it (a failed Job run again counts toward the cap
    * after, `rerunsSince`; its caller checks both). A `trial` may start while its trigger is off; it is
-   * marked steered as it is made, so every change it wants waits for its person, and it runs on the workspace's credential
-   * (`ownActor`). Its caller checked who may start it. `inTx` runs in the transaction that makes it, the trigger held.
+   * marked steered as it is made, so every change it wants waits for its person, and it runs on that person's own
+   * subscription where the agent would use it for their work, else on the workspace's credential (`ownActor`). Its caller checked who may start it. `inTx` runs in the transaction that makes it, the trigger held.
    */
   async startFromInput(
     triggerId: string,

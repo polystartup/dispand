@@ -217,16 +217,16 @@ const MAX_FOLLOW = 8;
  * The person whose own work this run's action on CLI `kind` (one of `OPEN`) is, read now; null for anyone else's and
  * for no one's. Their own: a Job they started by hand or from a page they had open, a workflow run they started
  * themselves or from a page, the Jobs and runs of a trigger or schedule they own (`FOLLOW_OWNER`) while it isn't kept on
- * the workspace's model key, a workflow run one of these Jobs started, and a consult whose every Job up its chain is
- * theirs, from one of these. Never a trial, a Job someone else ran again, Stem's own work, nor a connected AI app's
- * conversation or what it consults.
+ * the workspace's model key, a trial they started (`jobs.try`: steered from its start, so every change waits for them),
+ * a workflow run one of these Jobs started, and a consult whose every Job up its chain is theirs, from one of these.
+ * Never a saved case's run (only a model's API runs one, `cases.runner`: a rule never picks a runner for it), a Job
+ * someone else ran again, Stem's own work, nor a connected AI app's conversation or what it consults.
  */
 export async function ownActor(db: Db | Tx, run: RunFacts, kind: string, depth = 0): Promise<string | null> {
   const person = run.ownerId;
   if (!personalSwitch.on || !OPEN.has(kind) || !person || depth > MAX_FOLLOW) return null;
   const first = await firstOf(db, run);
-  // A trial runs steered from its start: it stays on the workspace's credential.
-  if (!first || [run, first].some((r) => byOther(r) || ("trial" in r.trigger && r.trigger.trial))) return null;
+  if (!first || [run, first].some(byOther) || "case" in first.trigger) return null;
   if (first.source === "workflow") {
     if (first.trigger.type === "schedule") return (await onSubscription(db, first, "schedule")) ? person : null;
     if (first.trigger.type !== "manual") return null;
@@ -236,7 +236,8 @@ export async function ownActor(db: Db | Tx, run: RunFacts, kind: string, depth =
     return job?.ownerId === person && (await ownActor(db, job, kind, depth + 1)) === person ? person : null;
   }
   if (first.source !== "agent") return null;
-  if (byHand(first) || (first.cause?.kind === "page" && first.trigger.type === "manual")) return person;
+  // A trial is its presser's start (its cause is its trigger's): only ever started by hand, never by its trigger.
+  if (byHand(first) || (first.cause?.kind === "page" && first.trigger.type === "manual") || ("trial" in first.trigger && first.trigger.trial)) return person;
   const of = FOLLOW_OWNER[first.trigger.type];
   return of && (await onSubscription(db, first, of)) ? person : null;
 }

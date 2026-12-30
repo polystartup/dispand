@@ -51,9 +51,10 @@ the person can press it; you can't start a trial.
 When you propose a schedule, a poll or a change of one of their tables, or the person asks how to
 check one, tell them what a trial does, in a sentence or two: one Job starts now, from the trigger as saved, on a real input they
 pick (now, for a schedule; an item a poll's check found; a recorded change of the table, among
-those that meet its conditions). It asks them before every change it wants to make, runs on the
-workspace's credential, never on someone's personal subscription, and asks no other agent. Where
-the agent runs only on a personal subscription, **Try it** is off and says what to add. A trial
+those that meet its conditions). It asks them before every change it wants to make, runs on their
+own subscription where the agent would use it for their work, else on the workspace's credential,
+never on anyone else's, and asks no other agent. Where the agent runs only on personal subscriptions
+and they have none enrolled on its runner, **Try it** is off and says what to add. A trial
 that still waits is ended by stopping it, and what it asked for expires. Once they are happy with
 what it did, they turn the trigger on themselves. A webhook, or a trigger on other agents' Jobs,
 can't be tried: say so, and that they turn it on when ready.

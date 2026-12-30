@@ -90,7 +90,8 @@ async function triggerOf(context: Pick<InitialContext, "db"> & Admitted, trigger
 
 /**
  * Tries a Schedule, Poll or Table change trigger once, on or off: one Job starts now for the person who pressed, marked a
- * trial (`Engine.startFromInput`): every change it wants waits for them, and it runs on the workspace's credential. A
+ * trial (`Engine.startFromInput`): every change it wants waits for them, and it runs on their own subscription where the
+ * agent would use it for their work (`ownActor`), else on the workspace's credential. A
  * schedule's starts as if it fired now; a poll's on one item a read of the poll finds now (`readPoll`, items since a day ago,
  * as a check): `itemId`'s, or the first; a Table change's on the recorded change `eventId`, one the trigger watches and whose
  * row meets its conditions now (`recorded-changes.ts`). Nothing of the trigger's polls, fires or cap changes. A person's
@@ -107,7 +108,7 @@ const tryTrigger = memberProcedure
       throw new ORPCError("BAD_REQUEST", message("jobs.tryKinds"));
     // A member tries nothing on a table only managers open: the trial is theirs, and would show them its rows.
     await refuseNaming(context.db, context, triggerTables(config, trigger.doneWhen), "data.table.managersOnlyUse");
-    const refused = await trialProblem(context.db, trigger.agentId);
+    const refused = await trialProblem(context.db, trigger.agentId, context.actorId);
     if (refused) throw new ORPCError("BAD_REQUEST", message(refused));
     const now = (context.now ?? (() => new Date()))();
     let kept: KeptInput;
