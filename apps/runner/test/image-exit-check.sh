@@ -17,20 +17,24 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# The test server: approves the pairing at once, hands out a token, logs the WebSocket upgrade.
+# The test server: approves the pairing at once, hands out a token once the runner accepts it, logs the WebSocket upgrade.
 node -e '
   const http = require("node:http");
   let secret;
   const server = http.createServer((req, res) => {
     let body = "";
     req.on("data", (c) => (body += c)).on("end", () => {
-      // Pairs as Dispand does, approved at once: the code for the request, then the token for its secret.
+      // Pairs as Dispand does, approved at once by a manager: the code for the request, then the approval
+      // for its secret (saved unasked: no terminal here), then the token once the runner accepts it.
+      const json = (status, value) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value));
+      const asked = req.url === "/runner/pair-collect" && secret ? JSON.parse(body) : {};
       if (req.url === "/runner/pair") {
         secret = JSON.parse(body).secret;
-        res.writeHead(201, { "content-type": "application/json" }).end(JSON.stringify({ code: "CHEC-K234", url: "http://127.0.0.1/pair?code=CHEC-K234" }));
-      } else if (req.url === "/runner/pair-collect" && secret && JSON.parse(body).secret === secret) {
-        res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ runnerId: "r_check", token: "t_check", image: "ghcr.io/polystartup/dispand-runner:latest" }));
-      } else res.writeHead(401).end();
+        json(201, { code: "CHEC-K234", url: "http://127.0.0.1/pair?code=CHEC-K234" });
+      } else if (asked.secret !== secret) res.writeHead(401).end();
+      else if (!asked.answer) json(200, { status: "approved", runnerId: "r_check", approver: { name: "Check", email: "check@example.com" }, workspace: "Check", unasked: true });
+      else if (asked.answer.runnerId === "r_check" && asked.answer.accept) json(200, { runnerId: "r_check", token: "t_check", image: "ghcr.io/polystartup/dispand-runner:latest" });
+      else res.writeHead(401).end();
     });
   });
   server.on("upgrade", (req, socket) => {

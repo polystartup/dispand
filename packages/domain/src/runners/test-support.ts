@@ -439,10 +439,16 @@ export async function addRunner(context: Approver, name = "Workstation", enroll 
   return { runnerId, code, secret };
 }
 
+/** Collects an approved request as a machine whose operator confirms it does: shown, then accepted for that approval. */
+export async function collectAccepted(db: Db, secret: string) {
+  const shown = await collectPairing(db, secret);
+  return shown.status === "approved" ? collectPairing(db, secret, { runnerId: shown.runnerId, accept: true }) : shown;
+}
+
 /** A runner paired as a machine pairs: requested, approved by `context`'s person, and collected with its secret. */
 export async function pairRunner(context: Approver, name = "Workstation") {
   const { runnerId, secret } = await addRunner(context, name);
-  const collected = await collectPairing(context.db, secret);
+  const collected = await collectAccepted(context.db, secret);
   if (collected.status !== "paired") throw new Error(`pairing ${collected.status}`);
   return { runnerId, token: collected.token };
 }
@@ -452,7 +458,7 @@ export async function pairIn(db: Db, actorId: string, scope: { organizationId: s
   const secret = randomBytes(32).toString("base64url");
   const { code } = await requestPairing(db, secret, { name: "box", os: "linux 6.8", arch: "x64", version: "0.0.0-test" }, null);
   const { runnerId } = await approvePairing(db, actorId, { code, name, enroll: false }, scope);
-  const collected = await collectPairing(db, secret);
+  const collected = await collectAccepted(db, secret);
   if (collected.status !== "paired") throw new Error(`pairing ${collected.status}`);
   return { runnerId, token: collected.token };
 }

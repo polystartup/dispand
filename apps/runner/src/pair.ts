@@ -1,7 +1,9 @@
 import { randomBytes } from "node:crypto";
 import { arch, hostname, platform, release } from "node:os";
 import { join, resolve } from "node:path";
+import { createInterface } from "node:readline";
 import { parseArgs } from "node:util";
+import { PAIR_CONFIRM_PROTOCOL } from "@dispand/runner-protocol";
 import pkg from "../package.json" with { type: "json" };
 import { configDir, loadConfig, preparePairing, type RunnerConfig, serverUrl } from "./config.ts";
 import { writeDurable } from "./durable.ts";
@@ -19,8 +21,12 @@ const raise = (message: string): never => {
 
 /**
  * `pair`: asks the server to pair this machine, holding a secret it never shows, and says the link
- * where a manager approves it; then waits, collecting with the secret, until it is approved (the
- * token is written), refused or expired. Stops with what to tell the operator: `o.stop`, else throws `PairStop`.
+ * where a manager approves it; then waits, collecting with the secret, until it is approved, refused or
+ * expired. An approval is saved (the token written) once confirmed: by the operator, asked on this
+ * terminal (or on stdin with `DISPAND_PAIR_CONFIRM=1`, for a caller that relays it: a variable, which an
+ * older runner ignores, so the caller needn't know its version); by `DISPAND_PAIR_APPROVER`, the
+ * approver's email set on the machine beforehand; else, with neither, only when the approver may manage
+ * the workspace's runners. Stops with what to tell the operator: `o.stop`, else throws `PairStop`.
  */
 export async function pairCommand(
   args: string[],
@@ -48,7 +54,56 @@ export async function pairCommand(
     arch: arch(),
     version: pkg.version,
   };
-  await requestAndCollect({ server, dir, pairing, machine, ...o });
+  const ask = process.stdin.isTTY || process.env.DISPAND_PAIR_CONFIRM === "1" ? askLine : undefined;
+  await requestAndCollect({ server, dir, pairing, machine, ask, expected: process.env.DISPAND_PAIR_APPROVER, ...o });
+}
+
+/** Asks the operator on stdin: their line, or null once stdin ends. The question ends its line, for a caller that relays lines. */
+async function askLine(question: string): Promise<string | null> {
+  const lines = createInterface({ input: process.stdin });
+  process.stdout.write(`${question}\n`);
+  try {
+    for await (const line of lines) return line;
+    return null;
+  } finally {
+    lines.close();
+  }
+}
+
+/** What the server names, as shown on the terminal: control and direction characters, which could rewrite or reorder what it shows, go. */
+// eslint-disable-next-line no-control-regex -- control characters are what this removes
+const shown = (text: string) => text.replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/g, "");
+
+type Approval = { runnerId: string; approver: { name: string; email: string }; workspace: string; unasked: boolean };
+
+/**
+ * Whether this machine saves `approval`: its expected approver, when set, decides alone; else its operator,
+ * asked; else, with nobody to ask, only an approver who may manage the workspace's runners.
+ */
+export async function decide(
+  approval: Approval,
+  o: { ask?: (question: string) => Promise<string | null>; expected?: string; log: (line: string) => void },
+): Promise<boolean> {
+  const { approver, workspace } = approval;
+  // One field a line, each labeled: no value can pass for another.
+  o.log(`Approved by: ${shown(approver.name)}\nEmail: ${shown(approver.email)}\nWorkspace: ${shown(workspace)}`);
+  const expected = o.expected?.trim().toLowerCase();
+  if (expected) {
+    if (approver.email.trim().toLowerCase() === expected) return true;
+    o.log(`DISPAND_PAIR_APPROVER expects ${shown(expected)}: this pairing is not saved.`);
+    return false;
+  }
+  if (o.ask) {
+    const answer = (await o.ask("Save this pairing? [y/N]"))?.trim().toLowerCase();
+    if (answer === "y" || answer === "yes") return true;
+    o.log("This pairing is not saved.");
+    return false;
+  }
+  if (approval.unasked) return true;
+  o.log(
+    "There is no terminal here to confirm this pairing on, so it is not saved. Pair again from a terminal (docker exec -it), or set DISPAND_PAIR_APPROVER to the approver's email on this machine first.",
+  );
+  return false;
 }
 
 /** What a re-pair keeps of the machine's config: what its owner set by hand, so all but what pairing writes. */
@@ -75,6 +130,8 @@ export async function requestAndCollect(o: {
   machine: { name: string; os: string; arch: string; version: string };
   ownImage: () => Promise<string | undefined>;
   log: (line: string) => void;
+  ask?: (question: string) => Promise<string | null>;
+  expected?: string;
   every?: number;
   stop?: (message: string) => never;
 }): Promise<void> {
@@ -110,12 +167,24 @@ export async function requestAndCollect(o: {
   );
   for (;;) {
     await new Promise((r) => setTimeout(r, o.every ?? 2000));
-    const res = await post("/runner/pair-collect", { secret });
+    const collect = { secret, protocol: PAIR_CONFIRM_PROTOCOL };
+    const res = await post("/runner/pair-collect", collect);
     if (res.status === 202) continue;
     if (res.status === 403) stop("the pairing was refused in Dispand");
     if (res.status === 401) stop("the pairing request expired: run the pair command again");
     if (!res.ok) stop(`pairing failed: HTTP ${res.status}`);
-    const paired = (await res.json()) as Paired;
+    const approval = (await res.json()) as Partial<Approval>;
+    // A Dispand from before the confirmation hands the token at once: unsaved, as it showed no approver.
+    if ("token" in approval) return stop("this Dispand can't show who approved the pairing: pair with the runner image its Runners page names");
+    const { runnerId, approver, workspace } = approval;
+    if (typeof runnerId !== "string" || typeof approver?.name !== "string" || typeof approver.email !== "string" || typeof workspace !== "string")
+      return stop("pairing failed: the server sent no approval to confirm");
+    const accept = await decide({ runnerId, approver, workspace, unasked: approval.unasked === true }, o);
+    const answered = await post("/runner/pair-collect", { ...collect, answer: { runnerId, accept } });
+    if (answered.status === 401) stop("the pairing request expired: run the pair command again");
+    if (!answered.ok) stop(`pairing failed: HTTP ${answered.status}`);
+    if (!accept) stop("the pairing was declined on this machine: run the pair command again to pair it");
+    const paired = (await answered.json()) as Paired;
     o.pairing.commit(paired.token, paired.runnerId);
     o.log(`Paired as runner ${paired.runnerId}. Config: ${join(o.dir, "config.json")}`); // NOSONAR: `commit` refused any id but [A-Za-z0-9_-]+
     await keepPaired(o.dir, paired, o.ownImage, o.log);

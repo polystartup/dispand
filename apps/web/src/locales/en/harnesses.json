@@ -430,7 +430,8 @@
     "approveFailed": "Could not approve the runner. Try again.",
     "refuseFailed": "Could not refuse the request. Try again.",
     "refused": "Refused. The machine was not added.",
-    "connecting": "Approved. The runner is connecting…",
+    "connecting": "Approved. Confirm the pairing on the machine: the runner connects once it is saved…",
+    "discarded": "The machine didn’t save this pairing, so the runner was not added. Run the pair command again to pair it.",
     "online": "{{name}} is online.",
     "open": "Open the runner"
   }

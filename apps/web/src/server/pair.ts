@@ -1,5 +1,5 @@
 import { collectPairing, PairingRefused, requestPairing, runnerImage, type Db } from "@dispand/domain";
-import { storable } from "@dispand/runner-protocol";
+import { PAIR_CONFIRM_PROTOCOL, storable } from "@dispand/runner-protocol";
 import { z } from "zod";
 
 /** A request is a few hundred bytes: anything past this is refused unread. */
@@ -10,7 +10,12 @@ const Text = z.string().trim().min(1).max(100).refine(storable);
 // The runner's own secret: 32 random bytes, base64url.
 const Secret = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const Request_ = z.object({ secret: Secret, machine: z.object({ name: Text, os: Text, arch: Text, version: Text }) });
-const Collect = z.object({ secret: Secret });
+// `protocol`: the runner's, from `PAIR_CONFIRM_PROTOCOL` on, shows the approval before it is saved; `answer`, its operator's.
+const Collect = z.object({
+  secret: Secret,
+  protocol: z.number().int().optional(),
+  answer: z.object({ runnerId: z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), accept: z.boolean() }).optional(),
+});
 
 /** Reads at most `max` bytes of the body (chunked or not), as text, or null once it has more. */
 async function readLimited(request: Request, max: number): Promise<string | null> {
@@ -89,17 +94,27 @@ export async function handlePair(request: Request, db: Db, server: string): Prom
 }
 
 /**
- * `POST /runner/pair-collect` with `{ secret }`: 202 while the request waits for a manager, 403 once
- * refused, 200 once approved, with the runner's id and token, the runner image built from this
- * server's commit, and any enrollment challenge. Unknown, expired and already collected get the same 401.
+ * `POST /runner/pair-collect` with `{ secret, protocol }`: 202 while the request waits for a manager, 403 once
+ * refused, 200 once approved, with who approved it, for which workspace and whether it may be saved unasked.
+ * With the operator's `answer` for that approval: accepted, 200 with the runner's id and token, the runner
+ * image built from this server's commit, and any enrollment challenge; declined, 200 `{ status: "declined" }`.
+ * A runner from before the confirmation is given its token at once only when its approver may manage the
+ * workspace's runners, else told to update. Unknown, expired and already collected get the same 401.
  */
 export async function handleCollect(request: Request, db: Db, commit: string | undefined): Promise<Response> {
   const input = await body(request, Collect);
   if (input instanceof Response) return input;
   try {
-    const result = await collectPairing(db, input.secret);
+    const confirms = (input.protocol ?? 0) >= PAIR_CONFIRM_PROTOCOL;
+    let result = await collectPairing(db, input.secret, confirms ? input.answer : undefined);
     if (result.status === "pending") return Response.json({ status: "pending" }, { status: 202, headers: noStore });
     if (result.status === "refused") return Response.json({ error: "The pairing was refused" }, { status: 403, headers: noStore });
+    if (result.status === "approved" && !confirms) {
+      if (!result.unasked)
+        return Response.json({ error: "This Dispand asks the runner to confirm its pairing: update the runner image, then pair again" }, { status: 426 });
+      result = await collectPairing(db, input.secret, { runnerId: result.runnerId, accept: true });
+    }
+    if (result.status !== "paired") return Response.json(result, { headers: noStore });
     const { status: _, ...paired } = result;
     return Response.json({ ...paired, image: runnerImage(commit) }, { headers: noStore });
   } catch (err) {

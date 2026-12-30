@@ -7,9 +7,21 @@
   The code is not a secret: it is printed, put in a link and shown in the browser, and it only finds the
   request. A manager of the workspace opens the link, sees the machine and approves it into that
   workspace (`runners.approvePairing`, their role read in the transaction that writes), or refuses it.
-  Only `POST /runner/pair-collect` with the secret then gets the runner's token, minted at that moment,
-  the server's runner image tag and, if the approver chose it, an enrollment challenge of the approver's;
-  once, within 10 minutes of the approval. Unknown, expired and collected secrets get the same 401; a
+  A runner shows who approved it and for which workspace before it saves the pairing: only `POST
+  /runner/pair-collect` with the secret then gets the approval, the approver's name and email, the
+  workspace's name and whether the approver may manage the workspace's runners now. The runner prints
+  them one labeled field a line, without control or direction characters, and saves the pairing only once it is confirmed: by its operator on
+  its terminal, or on stdin with `DISPAND_PAIR_CONFIRM=1` (which `npx dispand runner` and `install.sh` relay from the
+  person's terminal); by `DISPAND_PAIR_APPROVER`, the approver's email set on the machine beforehand,
+  which then decides alone; or, with neither, only when the approver may manage the workspace's runners.
+  Its answer names the approval's runner: an answer for any other is refused, so an approval is single
+  use and bound to that one request. Accepted, the same endpoint gives the runner's token, minted at that
+  moment, the server's runner image tag and, if the approver chose it, an enrollment challenge of the
+  approver's; once, within 10 minutes of the approval. Declined, the runner, never given a token, is
+  revoked and the request refused, so nothing collects it again. A runner older than protocol 73 is given
+  its token at once only when its approver may manage the workspace's runners, else told to update
+  (426); a runner shows nothing from, and saves no token of, a Dispand that hands it a token without an
+  approval to confirm. Unknown, expired and collected secrets get the same 401; a
   request expires 10 minutes after it was made; at most 5 requests wait at once from one address (`X-Real-IP`: the IPv4 address, or the IPv6 /64, which one connection is commonly given whole), counted and written under one lock per address so requests sent together can't pass it, and a refused one frees its place (429 past it). There is no limit across the install, so requests from other addresses never wait on these; without `X-Real-IP` (the app reached without the proxy in `deploy/`), requests have no limit. The request is written in no workspace and outside SYSTEM, which only reads it.
   Both endpoints read at most 2 KiB of body (413 past it) and make no span. **The risk we accept:**
   someone who gets a manager to approve their code has a runner in that workspace, which then runs the

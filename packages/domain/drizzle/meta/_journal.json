@@ -2262,6 +2262,13 @@
       "when": 1798673247520,
       "tag": "0388_agent_push_default_branch",
       "breakpoints": true
+    },
+    {
+      "idx": 323,
+      "version": "7",
+      "when": 1798683690584,
+      "tag": "0389_runner_pairing_declined",
+      "breakpoints": true
     }
   ]
 }

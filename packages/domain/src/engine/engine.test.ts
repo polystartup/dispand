@@ -36,8 +36,8 @@ import {
   workflows,
 } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { approvePairing, collectPairing, requestPairing } from "../runners/pairing.ts";
-import { addRunner, runnerWithClis, asCli, launchedStep, ownerContext, inDataBlock, recordingHub } from "../runners/test-support.ts";
+import { approvePairing, requestPairing } from "../runners/pairing.ts";
+import { addRunner, collectAccepted, runnerWithClis, asCli, launchedStep, ownerContext, inDataBlock, recordingHub } from "../runners/test-support.ts";
 import type { ArgValue } from "../tools/arguments.ts";
 import { reopenCalls, type ToolExecutor } from "../tools/executor.ts";
 import { toolMark } from "../tools/store.ts";
@@ -1838,7 +1838,7 @@ test("a job cannot dispatch to the same owner's runner in another workspace", as
     { code, name: "Second machine", enroll: false },
     { organizationId: context.organizationId, workspaceId: "sibling" },
   );
-  const paired = await collectPairing(context.db, secret);
+  const paired = await collectAccepted(context.db, secret);
   if (paired.status !== "paired") throw new Error("not paired");
   // The agent's harness and runner of its own workspace.
   await context.db.update(harnessesTable).set({ runnerId: paired.runnerId, workspaceId: "sibling" }).where(eq(harnessesTable.id, harness.id));

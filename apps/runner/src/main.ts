@@ -59,8 +59,11 @@ import { BrowserWatches } from "./browser-watch.ts";
 const USAGE = `Usage:
   [DISPAND_MODEL_KEY=<key>] dispand-runner model-key [--config <dir>] anthropic|openai
     (without DISPAND_MODEL_KEY, the key is read from stdin; an empty key removes it)
-  [DISPAND_MACHINE_NAME=<name>] dispand-runner pair [--config <dir>] --server <url> --root <dir> [--root <dir>...]
-    (shows a link where a manager approves this machine in Dispand, then waits for the approval)
+  [DISPAND_MACHINE_NAME=<name>] [DISPAND_PAIR_APPROVER=<email>] [DISPAND_PAIR_CONFIRM=1] dispand-runner pair [--config <dir>] --server <url> --root <dir> [--root <dir>...]
+    (shows a link where a manager approves this machine in Dispand, waits for the approval, then shows who
+    approved it and for which workspace, and saves the pairing once confirmed: on this terminal, or on stdin
+    with DISPAND_PAIR_CONFIRM=1; by DISPAND_PAIR_APPROVER, the approver's email; else, with neither, when the approver may
+    manage the workspace's runners)
   dispand-runner move [--config <dir>] --server <url>
     (takes this runner, as it is, to the address its workspace was moved to)
   dispand-runner run [--config <dir>]

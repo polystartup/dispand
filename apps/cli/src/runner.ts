@@ -318,12 +318,29 @@ async function setUp(io: Io, tool: Tool, options: Options, fallback = false): Pr
   const move = (image: string, from: string) => io.run(...exec(["bash", "-c", MOVE, "move", image, from], true), { input: cloudInit });
 
   // `pair` prints the approval link, shown as is; the one opened is built from `server` and the code alone,
-  // so a server can't send the browser elsewhere.
+  // so a server can't send the browser elsewhere. It reads ours (`DISPAND_PAIR_CONFIRM`, which an older
+  // runner ignores, pairing as it always did): the person confirms who approved it.
   let opened = false;
   await must(
     io,
     "Pairing",
-    ...exec(["docker", "exec", "dispand-runner", "dispand-runner", "pair", "--server", server, "--root", "/var/lib/dispand-runner/work"]),
+    ...exec(
+      [
+        "docker",
+        "exec",
+        "-i",
+        "-e",
+        "DISPAND_PAIR_CONFIRM=1",
+        "dispand-runner",
+        "dispand-runner",
+        "pair",
+        "--server",
+        server,
+        "--root",
+        "/var/lib/dispand-runner/work",
+      ],
+      true,
+    ),
     {
       onLine: (line) => {
         io.say(line);
