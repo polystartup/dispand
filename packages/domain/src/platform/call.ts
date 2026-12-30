@@ -191,7 +191,14 @@ export async function callPlatformTool(app: PlatformApp, job: JobIdentity, name:
       return { ok: false, error: "Unknown tool" };
     }
     // The runners it may have come from, before a step starts again elsewhere while it runs.
-    const before = await runnersOf(app.db, job.runId);
+    let before: string[];
+    try {
+      before = await runnersOf(app.db, job.runId);
+    } catch (err) {
+      seen.failed = true;
+      logError("platform tool runners not read", err, { ref: `${job.runId}:${tool.name}` });
+      return { ok: false, error: "The tool failed" };
+    }
     const result = await attempt(app, job, tool, input, at, seen);
     if (!result.ok) return result;
     // What it used of agents and triggers, kept on its run before the agent reads the answer: whoever reads the run then
