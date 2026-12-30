@@ -57,3 +57,40 @@ test("whoever oversees private items reads that another person's private page is
   show();
   expect(fake.pages.closed).not.toHaveBeenCalled();
 });
+
+test("the delete dialog closes with Escape or Cancel and deletes nothing", async () => {
+  workspace.role = "manager";
+  fake.pages.closed.mockResolvedValue([{ id: "page_9", built: false, owner: { name: "Ann" }, createdAt: new Date("2026-12-01T10:00:00Z") }]);
+  fake.pages.delete.mockClear();
+  const user = show();
+  await user.click(await screen.findByRole("button", { name: "Delete Ann's private page" }));
+  await screen.findByRole("dialog");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  await user.click(screen.getByRole("button", { name: "Delete Ann's private page" }));
+  await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(fake.pages.delete).not.toHaveBeenCalled();
+});
+
+test("a delete that fails says why and keeps the page; Cancel and Escape close the confirmation without deleting", async () => {
+  workspace.role = "manager";
+  fake.pages.closed.mockResolvedValue([{ id: "page_9", built: false, owner: { name: "Ann" }, createdAt: new Date("2026-12-01T10:00:00Z") }]);
+  fake.pages.delete.mockReset();
+  fake.pages.delete.mockRejectedValue(new Error("This page doesn't exist"));
+  const user = show();
+  await user.click(await screen.findByRole("button", { name: "Delete Ann's private page" }));
+  let dialog = await screen.findByRole("dialog", { name: "Delete Ann's private page?" });
+  await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("This page doesn't exist");
+  expect(screen.getByText("Private page, Ann's")).toBeTruthy();
+
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Delete Ann's private page" }));
+  dialog = await screen.findByRole("dialog", { name: "Delete Ann's private page?" });
+  expect(within(dialog).queryByRole("alert")).toBeNull();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(fake.pages.delete).toHaveBeenCalledTimes(1);
+});

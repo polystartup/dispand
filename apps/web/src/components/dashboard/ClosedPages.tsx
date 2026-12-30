@@ -19,6 +19,11 @@ export function ClosedPages() {
   const [deleting, setDeleting] = useState<(typeof rows)[number] | null>(null);
   const remove = useMutation(orpc.pages.delete.mutationOptions());
   const personOf = (r: (typeof rows)[number]) => r.owner?.name ?? t("closed.someone");
+  // Closed, the confirmation forgets a failed delete: the next one starts clean.
+  const close = () => {
+    remove.reset();
+    setDeleting(null);
+  };
   return (
     <div ref={below} tabIndex={-1} className="mt-4 outline-none empty:hidden">
       {rows.length > 0 && (
@@ -43,9 +48,7 @@ export function ClosedPages() {
         <Dialog
           open
           onOpenChange={(next) => {
-            if (next || remove.isPending) return;
-            remove.reset();
-            setDeleting(null);
+            if (!next && !remove.isPending) close();
           }}
         >
           <DialogContent>
@@ -57,7 +60,7 @@ export function ClosedPages() {
               </p>
             )}
             <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="ghost" disabled={remove.isPending} onClick={() => setDeleting(null)}>
+              <Button variant="ghost" disabled={remove.isPending} onClick={close}>
                 {t("closed.cancel")}
               </Button>
               <Button
