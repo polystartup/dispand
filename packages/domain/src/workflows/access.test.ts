@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, audit, runLimits, runs, schedules, workflowVersions, workflows as workflowsTable } from "../db/schema.ts";
+import { agents, audit, runLimits, runners, runs, schedules, workflowVersions, workflows as workflowsTable } from "../db/schema.ts";
 import { setAccess } from "../access/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
@@ -17,7 +17,7 @@ async function setup() {
   const { runnerId } = await runnerWithClis(owner);
   const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner }));
   const agent = await call(router.agents.create, { name: "Writer", harnessId: harness.id, systemPrompt: "" }, { context: owner });
-  return { owner, bo, rae, agent };
+  return { owner, bo, rae, agent, runnerId };
 }
 
 function withStep(def: WorkflowDef, agentId: string): WorkflowDef {
@@ -168,7 +168,9 @@ test("a Private workflow's run keeps its owner's agent as a limit: reopened with
 });
 
 test("who oversees private items sees that a Private workflow is there and whose, never its name, and may stop its runs and delete it", async () => {
-  const { owner, bo, agent } = await setup();
+  const { owner, bo, agent, runnerId } = await setup();
+  // Its run is served only by a runner whose owner can open the workflow.
+  await owner.db.update(runners).set({ ownerId: bo.ownerId }).where(eq(runners.id, runnerId));
   const created = await call(router.workflows.create, { name: "Bo's plan" }, { context: bo });
   // A step that keeps its run going.
   await call(router.workflows.update, { id: created.id, name: "Bo's plan", def: withStep(created.def, agent.id) }, { context: bo });

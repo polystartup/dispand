@@ -109,7 +109,7 @@ export const ChatText = StorableText(100_000).trim().min(1);
 type WorkflowRow = typeof workflowsTable.$inferSelect;
 
 function toWorkflow(w: WorkflowRow, def: WorkflowDef) {
-  return { id: w.id, name: w.name, version: w.currentVersion, def, updatedAt: w.updatedAt, archived: w.archivedAt !== null };
+  return { id: w.id, name: w.name, access: w.access, version: w.currentVersion, def, updatedAt: w.updatedAt, archived: w.archivedAt !== null };
 }
 
 /** JSON with sorted keys: jsonb doesn't keep key order, so compare defs through this. */
@@ -183,15 +183,23 @@ const opens = (context: WorkflowCaller, level: AccessLevel) =>
 
 /**
  * The workspace's workflow, while the caller has `level` on it; a deleted one (archived) only when `archived` asks for it,
- * to read its runs' history. One the caller may not open is the same "not found" as none.
+ * to read its runs' history. One the caller may not open is the same "not found" as none. Given `tx`, the row is locked and
+ * checked again there: `access.set` locks it too, so a change of who opens it can't slip in before the write.
  */
-async function find(context: WorkflowCaller, id: string, level: AccessLevel | "oversee", archived = false) {
+async function find(context: WorkflowCaller, id: string, level: AccessLevel | "oversee", archived = false, tx?: Tx) {
   // Whoever oversees private items may delete one they can't open, as an agent (`workflows.closed`).
   const ofWorkspace = eq(workflowsTable.workspaceId, context.access.workspaceId);
-  const [row] = await context.db
+  const query = (tx ?? context.db)
     .select()
     .from(workflowsTable)
-    .where(and(eq(workflowsTable.id, id), level === "oversee" ? ofWorkspace : opens(context, level), archived ? undefined : isNull(workflowsTable.archivedAt)));
+    .where(
+      and(
+        eq(workflowsTable.id, id),
+        level === "oversee" ? ofWorkspace : opens(tx ? { ...context, db: tx } : context, level),
+        archived ? undefined : isNull(workflowsTable.archivedAt),
+      ),
+    );
+  const [row] = await (tx ? query.for("update") : query);
   if (!row) throw new ORPCError("NOT_FOUND", message("workflows.notFound"));
   return row;
 }
@@ -453,10 +461,12 @@ async function syncSchedule(
 
 /** Pauses or resumes the workflow's schedule; resumed, it fires from now on (no catch-up for the pause). */
 const setScheduleEnabled = memberProcedure.input(z.object({ id: z.string(), enabled: z.boolean() })).handler(async ({ input, context }) => {
-  const workflow = await find(context, input.id, "edit");
+  await find(context, input.id, "edit");
   const now = (context.now ?? (() => new Date()))();
   await context.db.transaction(async (tx) => {
+    // The schedule first, then the workflow, in the order `remove` locks them.
     const [s] = await tx.select().from(schedules).where(eq(schedules.workflowId, input.id)).for("update");
+    const workflow = await find(context, input.id, "edit", false, tx);
     await refuseWorkflow(tx, context, await defOf(tx, workflow.id, workflow.currentVersion), null);
     if (!s) throw new ORPCError("NOT_FOUND", message("workflows.noSchedule"));
     if (s.enabled === input.enabled) return;
@@ -475,12 +485,13 @@ const setScheduleEnabled = memberProcedure.input(z.object({ id: z.string(), enab
  */
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const oversees = !context.job && (await allowed(context, "oversee"));
-  const workflow = await find(context, input.id, oversees ? "oversee" : "edit");
+  const level = oversees ? "oversee" : "edit";
+  await find(context, input.id, level);
   await context.db.transaction(async (tx) => {
     await lockSchedule(tx, input.id);
-    // Locked: a run starting now (which locks it to share) waits, then finds it archived.
-    const [row] = await tx.select({ archivedAt: workflowsTable.archivedAt }).from(workflowsTable).where(eq(workflowsTable.id, input.id)).for("update");
-    if (row!.archivedAt) return;
+    // Locked: a run starting now (which locks it to share) waits, then finds it archived; a change of who opens it, checked again.
+    const workflow = await find(context, input.id, level, true, tx);
+    if (workflow.archivedAt) return;
     await refuseWorkflow(tx, context, await defOf(tx, workflow.id, workflow.currentVersion), null);
     const [active] = await tx
       .select({ n: count() })

@@ -113,6 +113,12 @@ test("a page of a format-3 archive has who opens it as it was: a built one the w
   expect(upgraded("ownPages", { id: "op1", title: "Mine" }, 3)).toEqual({ id: "op1", title: "Mine", access: "private" });
 });
 
+test("a workflow of a format-5 archive, a deleted one too, comes the workspace's, as every one was", () => {
+  expect(upgraded("workflows", { id: "w1" }, 5)).toEqual({ id: "w1", access: "workspace" });
+  expect(upgraded("deletedWorkflows", { id: "dw1" }, 5)).toEqual({ id: "dw1", access: "workspace" });
+  expect(upgraded("workflows", { id: "w1", more: true }, 5)).toEqual({ id: "w1", more: true });
+});
+
 test("pages of widgets whose owners are gone count for nobody: more than one person may have", async () => {
   const ownPages = Array.from({ length: MAX_PAGES + 1 }, (_, i) => ({
     id: `op${i + 1}`,

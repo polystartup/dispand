@@ -74,7 +74,7 @@ export function WorkflowFormWidget({ widget, editing }: Props) {
           onNewConversation={() => setChosen(null)}
         />
       ) : (
-        <ButtonField workflowId={widget.workflowId} def={def} runId={runId} onRunStarted={setButtonRun} />
+        <ButtonField workflowId={widget.workflowId} def={def} access={workflow.data?.access} runId={runId} onRunStarted={setButtonRun} />
       )}
     </section>
   );
@@ -83,16 +83,20 @@ export function WorkflowFormWidget({ widget, editing }: Props) {
 function ButtonField({
   workflowId,
   def,
+  access,
   runId,
   onRunStarted,
 }: {
   workflowId: string;
   def: WorkflowDef;
+  access: "private" | "workspace" | undefined;
   runId: string | null;
   onRunStarted: (id: string) => void;
 }) {
   const start = useMutation(orpc.runs.start.mutationOptions());
-  return <StartButton label={def.trigger.field.label} runId={runId} start={() => start.mutateAsync({ workflowId })} onRunStarted={onRunStarted} />;
+  return (
+    <StartButton label={def.trigger.field.label} access={access} runId={runId} start={() => start.mutateAsync({ workflowId })} onRunStarted={onRunStarted} />
+  );
 }
 
 /** A button that starts a run (a workflow's, or an agent's Job) and says how the latest one went. */
@@ -102,8 +106,11 @@ export function StartButton({
   start,
   onRunStarted,
   disabled,
+  access,
 }: {
   label: string;
+  /** Who opens what the button starts: a Private one's runs are read by its owner alone. */
+  access?: "private" | "workspace";
   runId: string | null;
   start: () => Promise<{ runId: string }>;
   onRunStarted: (id: string) => void;
@@ -128,9 +135,9 @@ export function StartButton({
             <Play aria-hidden />
             {label}
           </Button>
-          {/* The page is its person's alone, the run isn't: a run a button starts is in no conversation, so the workspace reads it (`readableRun`). */}
+          {/* The page is its person's alone, the run isn't: a run a button starts is in no conversation, so whoever opens what it started reads it (`readableRun`). */}
           <p id={hint} className="text-[12px] text-faint">
-            {t("widget.runReaders")}
+            {access === "private" ? t("widget.runReadersPrivate") : t("widget.runReaders")}
           </p>
         </div>
       )}

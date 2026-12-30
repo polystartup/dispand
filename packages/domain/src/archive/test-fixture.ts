@@ -1032,7 +1032,7 @@ const effect = (id: string, state: HistoryRecord<"toolEffects">["state"], settle
   ...{ startedAt: T(2), settledAt },
 });
 const HISTORY: Omit<History, InstallKind> = {
-  deletedWorkflows: [{ id: "dw1", ownerId: "p1", name: "Old weekly", version: 2, createdAt: T(1), deletedAt: T(5) }],
+  deletedWorkflows: [{ id: "dw1", ownerId: "p1", access: "private", name: "Old weekly", version: 2, createdAt: T(1), deletedAt: T(5) }],
   versions: [
     { id: "v1", workflowId: "w1", version: 2, savedById: "p2", def: setup().workflows[0]!.def, createdAt: T(1) },
     { id: "v2", workflowId: "dw1", version: 2, savedById: null, def: setup().workflows[1]!.def, createdAt: T(1) },

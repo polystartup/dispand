@@ -83,6 +83,7 @@ test("a saved edit offers to add the workflow's form to a page, which a schedule
       def: { trigger, steps: [], edges: [] },
       updatedAt: new Date(),
       archived: false,
+      access: "workspace" as const,
       schedule: null,
       fires: [],
     };
@@ -99,7 +100,17 @@ test("a saved edit offers to add the workflow's form to a page, which a schedule
 test("Back after deleting a workflow doesn't reopen it from the cache", async () => {
   const user = userEvent.setup();
   const def = { trigger: { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label: "Run" } }, steps: [], edges: [] };
-  fake.workflows.get.mockResolvedValue({ id: "wf_1", name: "Invoices", version: 1, def, updatedAt: new Date(), archived: false, schedule: null, fires: [] });
+  fake.workflows.get.mockResolvedValue({
+    id: "wf_1",
+    name: "Invoices",
+    version: 1,
+    def,
+    updatedAt: new Date(),
+    archived: false,
+    access: "workspace" as const,
+    schedule: null,
+    fires: [],
+  });
   fake.workflows.delete.mockResolvedValue(undefined);
 
   const router = show();
@@ -130,6 +141,7 @@ test("a schedule that couldn't be paused says so: it goes on starting runs", asy
     def: { trigger: { type: "schedule", field }, steps: [], edges: [] },
     updatedAt: new Date(),
     archived: false,
+    access: "workspace" as const,
     fires: [],
     schedule: { enabled: true, nextFireAt: null, workspaceKey: false, owner: { name: "Ada", you: true } },
   } as never);
@@ -145,7 +157,16 @@ test("taking a workflow's schedule over goes through the autosave queue, and an 
     type: "schedule" as const,
     field: { id: "start", key: "start", type: "schedule" as const, label: "Every day", cron: "0 9 * * *", timezone: "UTC" },
   };
-  const workflow = { id: "wf_1", name: "Invoices", version: 1, def: { trigger, steps: [], edges: [] }, updatedAt: new Date(), archived: false, fires: [] };
+  const workflow = {
+    id: "wf_1",
+    name: "Invoices",
+    version: 1,
+    def: { trigger, steps: [], edges: [] },
+    updatedAt: new Date(),
+    archived: false,
+    access: "workspace" as const,
+    fires: [],
+  };
   const schedule = { enabled: true, nextFireAt: null, workspaceKey: false, owner: { name: "Ada", you: false } };
   fake.workflows.get.mockResolvedValue({ ...workflow, schedule } as never);
   let release = () => {};
@@ -178,6 +199,7 @@ const saved = (id: string, version: number, label: string) => ({
   def: manual(label),
   updatedAt: new Date(),
   archived: false,
+  access: "workspace" as const,
   schedule: null,
   fires: [],
 });
@@ -352,7 +374,17 @@ test.each([
 
 test("a later read that fails keeps the editor", async () => {
   const def = { trigger: { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label: "Run" } }, steps: [], edges: [] };
-  fake.workflows.get.mockResolvedValue({ id: "wf_1", name: "Invoices", version: 1, def, updatedAt: new Date(), archived: false, schedule: null, fires: [] });
+  fake.workflows.get.mockResolvedValue({
+    id: "wf_1",
+    name: "Invoices",
+    version: 1,
+    def,
+    updatedAt: new Date(),
+    archived: false,
+    access: "workspace" as const,
+    schedule: null,
+    fires: [],
+  });
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   show("wf_1", client);
   await screen.findByRole("textbox", { name: "Workflow name" });
@@ -364,7 +396,17 @@ test("a later read that fails keeps the editor", async () => {
 
 test("a later read that is refused takes the editor off the page, and it stays off when the reader comes back", async () => {
   const def = { trigger: { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label: "Run" } }, steps: [], edges: [] };
-  fake.workflows.get.mockResolvedValue({ id: "wf_1", name: "Invoices", version: 1, def, updatedAt: new Date(), archived: false, schedule: null, fires: [] });
+  fake.workflows.get.mockResolvedValue({
+    id: "wf_1",
+    name: "Invoices",
+    version: 1,
+    def,
+    updatedAt: new Date(),
+    archived: false,
+    access: "workspace" as const,
+    schedule: null,
+    fires: [],
+  });
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = show("wf_1", client);
   await screen.findByRole("textbox", { name: "Workflow name" });
@@ -385,7 +427,17 @@ test("a later read that is refused keeps the editor while it holds an edit that 
   const user = userEvent.setup();
   const def = { trigger: { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label: "Run" } }, steps: [], edges: [] };
   // Its own id: the autosave queue, which keeps the refused edit, outlives the editor.
-  fake.workflows.get.mockResolvedValue({ id: "wf_2", name: "Invoices", version: 1, def, updatedAt: new Date(), archived: false, schedule: null, fires: [] });
+  fake.workflows.get.mockResolvedValue({
+    id: "wf_2",
+    name: "Invoices",
+    version: 1,
+    def,
+    updatedAt: new Date(),
+    archived: false,
+    access: "workspace" as const,
+    schedule: null,
+    fires: [],
+  });
   fake.workflows.update.mockReset().mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   show("wf_2", client);
@@ -401,7 +453,17 @@ test("on a phone, opening a step brings its settings into view, the step already
   const scrollIntoView = vi.fn();
   Element.prototype.scrollIntoView = scrollIntoView;
   const def = { trigger: { type: "manual" as const, field: { id: "start", key: "start", type: "button" as const, label: "Run" } }, steps: [], edges: [] };
-  fake.workflows.get.mockResolvedValue({ id: "wf_1", name: "Invoices", version: 1, def, updatedAt: new Date(), archived: false, schedule: null, fires: [] });
+  fake.workflows.get.mockResolvedValue({
+    id: "wf_1",
+    name: "Invoices",
+    version: 1,
+    def,
+    updatedAt: new Date(),
+    archived: false,
+    access: "workspace" as const,
+    schedule: null,
+    fires: [],
+  });
   for (const phone of [false, true]) {
     window.matchMedia = ((query: string) => ({ matches: phone && query.includes("767"), addEventListener() {}, removeEventListener() {} })) as never;
     show();

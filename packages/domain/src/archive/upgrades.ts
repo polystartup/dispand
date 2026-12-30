@@ -58,12 +58,12 @@ const mergeAsks: Upgrade = (kind, record) => {
 /** Format 6: a page may be open to its owner and a list (`custom`). One of format 5 never is: each reads as it was. */
 const customPages: Upgrade = (kind, record) => (kind === "manifest" ? { ...(record as Record_), format: 6 } : record);
 
-/** Format 7: a workflow says who opens it. Every one of format 6 was the workspace's. */
+/** Format 7: a workflow, a deleted one too, says who opens it. Every one of format 6 was the workspace's. */
 const workflowAccess: Upgrade = (kind, record) => {
   const r = record as Record_;
   if (kind === "manifest") return { ...r, format: 7 };
   if (r?.more === true) return record;
-  return kind === "workflows" ? { ...r, access: "workspace" } : record;
+  return kind === "workflows" || kind === "deletedWorkflows" ? { ...r, access: "workspace" } : record;
 };
 
 /** The step at `n` reads format `n + 1` as format `n + 2`. */

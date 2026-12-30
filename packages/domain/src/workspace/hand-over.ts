@@ -161,7 +161,9 @@ async function giveAway(tx: Tx, here: Here, { from, to, withPrivate }: { from: s
     .select({ id: workflows.id, def: workflowVersions.def })
     .from(workflows)
     .innerJoin(workflowVersions, currentOf)
-    .where(and(eq(workflows.workspaceId, workspaceId), eq(workflows.ownerId, from), withPrivate ? undefined : eq(workflows.access, "workspace")));
+    .where(and(eq(workflows.workspaceId, workspaceId), eq(workflows.ownerId, from), withPrivate ? undefined : eq(workflows.access, "workspace")))
+    // Locked as `access.set` locks it: one made Private meanwhile is read as it is now, and stays with its owner.
+    .for("update", { of: workflows });
   const workflowIds: string[] = [];
   for (const { id, def } of ownFlows) if (await allows(refuseWorkflow(tx, here, def, null))) workflowIds.push(id);
   if (workflowIds.length) await tx.update(workflows).set({ ownerId: to }).where(inArray(workflows.id, workflowIds));
@@ -376,7 +378,12 @@ export function leftOf(handed: Iterable<HandedOver | undefined>): { left: Left }
   const all = [...handed].filter((h): h is HandedOver => h !== undefined);
   if (!all.length) return {};
   const sum = (key: `left${string}` & keyof HandedOver) => all.reduce((n, h) => n + h[key], 0);
-  const closed = { agents: sum("leftPrivateAgents"), triggers: sum("leftPrivateTriggers"), pages: sum("leftPrivatePages"), workflows: sum("leftPrivateWorkflows") };
+  const closed = {
+    agents: sum("leftPrivateAgents"),
+    triggers: sum("leftPrivateTriggers"),
+    pages: sum("leftPrivatePages"),
+    workflows: sum("leftPrivateWorkflows"),
+  };
   return {
     left: {
       private: closed,

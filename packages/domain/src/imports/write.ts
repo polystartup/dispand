@@ -281,7 +281,7 @@ export class Writer {
   #owner = (kind: Kind, r: { id: string; ownerId: string | null }) => this.#by(kind, r.id, "ownerId", r.ownerId);
   /** A private one's owner: until someone the file names accepts, nobody's, so that nobody else opens it (`openAgent`); any other's, the loader's meanwhile. */
   #privateOwner = (
-    kind: "agents" | "triggers" | "pages" | "ownPages" | "workflows",
+    kind: "agents" | "triggers" | "pages" | "ownPages" | "workflows" | "deletedWorkflows",
     r: { id: string; ownerId: string | null; access: "private" | "workspace" | "custom" },
   ) => this.#by(kind, r.id, "ownerId", r.ownerId, r.access === "private" ? null : this.#at.into.ownerId);
 
@@ -561,9 +561,18 @@ export class Writer {
       await this.#add(schema.schedules, { workflowId: id, ...its, cron, timezone, workspaceKey, nextFireAt, lastCheckedAt });
     });
     await this.#all("deletedWorkflows", async (w) => {
-      const { id, name, version, createdAt, deletedAt } = w;
+      const { id, name, access, version, createdAt, deletedAt } = w;
       await this.#add(schema.workflows, {
-        ...{ id, workspaceId, ownerId: await this.#owner("deletedWorkflows", w), name, currentVersion: version, createdAt, archivedAt: deletedAt },
+        ...{
+          id,
+          workspaceId,
+          ownerId: await this.#privateOwner("deletedWorkflows", w),
+          access,
+          name,
+          currentVersion: version,
+          createdAt,
+          archivedAt: deletedAt,
+        },
       });
     });
     await this.#all("versions", async (v) => {

@@ -203,6 +203,7 @@
     "triggerFailed": "Impossible de charger ce déclencheur.",
     "triggerJobsFailed": "Impossible de charger les Jobs de ce déclencheur.",
     "runReaders": "Tout le monde dans cet espace de travail peut lire l’exécution qu’il lance.",
+    "runReadersPrivate": "Personne d’autre que vous ne peut lire l’exécution qu’il lance.",
     "triggerDisabled": "Ce déclencheur est désactivé."
   },
   "chart": {

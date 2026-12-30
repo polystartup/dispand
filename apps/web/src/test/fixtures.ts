@@ -250,6 +250,7 @@ export const buttonDef = (nodeId = "n_go", label = "Go"): Def => ({
 export const workflowView = (given: Partial<Outputs["workflows"]["get"]> = {}): Outputs["workflows"]["get"] => ({
   id: "wf_1",
   name: "Chat",
+  access: "workspace",
   version: 1,
   def: chatDef(),
   updatedAt: new Date("2026-11-12T10:00:00Z"),
