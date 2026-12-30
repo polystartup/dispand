@@ -72,6 +72,13 @@ export async function markSteered(
           .set({ steeredByConsult: false })
           .where(and(eq(runs.id, runId), eq(runs.steeredByConsult, true)))
           .returning({ ownerId: runs.ownerId, agentId: runs.agentId });
+  // A runner session started while its tools kept their own settings holds their grants: it now counts as started unsteered, so
+  // it receives nothing more, and its conversation resumes in a steered start that asks (`owesSteeredStart`, `Engine.steerSession`).
+  if (widened)
+    await tx
+      .update(stepRuns)
+      .set({ start: sql`${stepRuns.start} || '{"steered":false}'::jsonb` })
+      .where(and(eq(stepRuns.runId, runId), isNotNull(stepRuns.start), sql`${stepRuns.runnerId} <> ${CLOUD_SOURCE}`));
   const done = marked ?? widened;
   if (!done) return;
   await recordAudit(tx, {

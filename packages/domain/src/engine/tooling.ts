@@ -103,8 +103,11 @@ export async function toolingOf(
   },
   agentId: string,
 ): Promise<Tooling> {
-  const tooling = await permittedTooling(db, run, agentId);
-  if (await toolsAskAlways(db, run, agentId)) return asksAlways(tooling);
+  if (await toolsAskAlways(db, run, agentId)) return asksAlways(await permittedTooling(db, run, agentId));
+  // Steered by consults alone, its agent keeping its own settings: those saved on the agent, never an Allow the Job remembered
+  // (a Deny it remembered still holds).
+  const kept = run.steeredAt && run.remembered ? { ...run, remembered: { ...run.remembered, allow: [] } } : run;
+  const tooling = await permittedTooling(db, kept, agentId);
   // Community content reaches only a steered Job, whatever way it came to the session: checked here, at each read.
   const community = await communityIn(db, tooling);
   if (!community.size) return tooling;

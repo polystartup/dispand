@@ -375,7 +375,9 @@
   (`agents.keeps_own_settings`) a person chose on its page: while only consults' answers steered the Job
   (`runs.steered_by_consult`, cleared by any other outside text, and passed on by an answer only when the answering Job was
   itself steered by consults alone), its tools keep their saved permissions and limits (`toolsAskAlways`, reading the
-  agent's setting and `configure` at each use). Everything else above still holds for it: changes through Dispand need an
+  agent's setting and `configure` at each use), never an Allow the Job remembered. Other outside text then clears the flag
+  and marks the Job's runner steps as started unsteered in the same transaction, so a runner session holding those grants
+  receives nothing more and resumes in a steered start that asks (`owesSteeredStart`). Everything else above still holds for it: changes through Dispand need an
   approved item, it consults nobody, nothing is remembered, and its runner sessions start steered. Only a person sets it
   (`agents.setConsultSteering`: a member, a manager for an agent that names a Managers only table, never a Job, a
   proposal or a page; never a tool); `agents.create` and `agents.update` don't take it, so no draft, template or import
