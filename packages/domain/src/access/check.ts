@@ -1,7 +1,7 @@
 import { and, type Column, eq, exists, inArray, not, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { ACCESS_LEVELS, accessGrants, type AccessKind, type AccessLevel, organizationMembers, runs, teamMembers, teams, workspaces } from "../db/schema.ts";
-import { privatePerson } from "../workspace/access.ts";
+import { privatePerson } from "../workspace/private-person.ts";
 import { canRead, hasRole } from "../workspace/authorize.ts";
 import { type CheckedKind, KINDS } from "./kinds.ts";
 

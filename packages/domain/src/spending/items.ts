@@ -1,4 +1,5 @@
 import { restricted } from "../access/kinds.ts";
+import { limitsOpen } from "../access/limits.ts";
 import { ORPCError } from "@orpc/server";
 import { and, type Column, desc, eq, exists, gt, inArray, isNotNull, isNull, ne, not, or, type SQL, sql } from "drizzle-orm";
 import type { AuditDetails } from "../audit/model.ts";
@@ -27,7 +28,7 @@ import type { StoredQuestion } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { emitLog, meter, untraced } from "../telemetry/index.ts";
-import { readableRun } from "../workspace/access.ts";
+import { accessibleWorkspaces, readableRun } from "../workspace/access.ts";
 import { hasRole, isManager } from "../workspace/authorize.ts";
 import { workspaceMonth } from "./holds.ts";
 import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf } from "./limits.ts";
@@ -251,9 +252,11 @@ export async function hiddenSource(db: Db | Tx, p: NoticePayload, readerId: stri
   const named =
     p.notice === "jobLimit" && p.source.kind !== "trigger" ? p.source.runId : p.notice === "reached" && p.reopened ? (p.reopened.runId ?? "") : null;
   if (named === null) return null;
+  // Only while they may open its workspace: one they can no longer opens nothing of it.
+  const reachable = accessibleWorkspaces({ db, ownerId: readerId });
   const [run] = await db
     .select({
-      open: sql<boolean>`(${or(and(isNull(runs.conversationId), not(runs.managersOnly)), readableRun({ db, ownerId: readerId }))}) is true`,
+      open: sql<boolean>`(${or(and(isNull(runs.conversationId), not(runs.managersOnly), inArray(runs.workspaceId, reachable), limitsOpen({ db, ownerId: readerId }, runs, reachable)), readableRun({ db, ownerId: readerId }))}) is true`,
       ofPrivateAgent,
     })
     .from(runs)

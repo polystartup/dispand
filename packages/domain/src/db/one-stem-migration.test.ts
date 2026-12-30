@@ -648,7 +648,8 @@ test("on upgrade one Stem stays, the organization owner's, and every person read
   );
 });
 
-test("after the upgrade no reader, whoever or whatever Job asks, shows one person's past to another", { timeout: 240_000 }, async () => {
+// Every reader as every person and Job: each read of a run also checks its limits (`access/limits.ts`).
+test("after the upgrade no reader, whoever or whatever Job asks, shows one person's past to another", { timeout: 480_000 }, async () => {
   const { db } = await seeded();
   await migrateDb(db);
   const { context, people } = await server(db);

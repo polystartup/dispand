@@ -9,6 +9,7 @@ import { newId } from "../ids.ts";
 import { memberProcedure, notJob } from "../rpc/context.ts";
 import { message } from "../messages/index.ts";
 import { openAgent, triggerReader } from "../triggers/access.ts";
+import { readableRun } from "../workspace/access.ts";
 
 export type CommandEntry = { name: string; description: string; source: "harness" | "dispand"; skillId?: string };
 
@@ -41,7 +42,14 @@ export const assistantCommands = memberProcedure
       const [run] = await context.db
         .select()
         .from(runs)
-        .where(and(eq(runs.id, input.runId), eq(runs.ownerId, context.actorId), eq(runs.agentId, agent.id)));
+        .where(
+          and(
+            eq(runs.id, input.runId),
+            eq(runs.ownerId, context.actorId),
+            eq(runs.agentId, agent.id),
+            readableRun({ db: context.db, ownerId: context.actorId }),
+          ),
+        );
       if (!run) throw new ORPCError("NOT_FOUND", message("workflows.runNotFound"));
       const steps = await context.db.select().from(stepRuns).where(eq(stepRuns.runId, run.id));
       const step = steps.find((s) => s.start?.interactive);

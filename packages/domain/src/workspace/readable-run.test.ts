@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { messages, questions, runs } from "../db/schema.ts";
+import { agents, messages, questions, runLimits, runs } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
@@ -183,4 +183,61 @@ test("every person and Job reads the runs the rule gives them and no other: the 
     // Whatever the rule becomes: of the conversations that aren't shared, never another person's.
     expect(ids.map((id) => byId.get(id)!).filter((r) => conversationOf(r) && !conversationOf(r)!.sharedAt && r.ownerId !== job.ownerId)).toEqual([]);
   }
+});
+
+test("a run that used a restricted item is read only by who may open it, but for its conversation's person; once the item is gone, by its own person", async () => {
+  const s = await edited();
+  const { db, workspaceId } = s.owner;
+  await db.delete(runs);
+  // Expert is Ana's own: a Job that used it keeps it as a limit.
+  await db.update(agents).set({ access: "private", ownerId: "ana" }).where(eq(agents.id, s.expert.id));
+  const source = "agent" as const;
+  const agentId = s.clerk.id;
+  const row = (id: string, ownerId: string, conversation?: "shared" | "private") => ({
+    ...{ id, ownerId, agentId, source, workspaceId, version: 1, status: "running" as const },
+    ...(conversation ? { conversationId: id, sharedAt: conversation === "shared" ? new Date() : null } : {}),
+  });
+  await db
+    .insert(runs)
+    .values([row("job_ana", "ana"), row("chat_ana", "ana", "shared"), row("chat_bo", "bo", "shared"), row("mine", "ana", "private"), row("open", "bo")]);
+  await db.insert(runLimits).values([
+    ...["job_ana", "chat_ana", "chat_bo"].map((runId) => ({ runId, itemType: "agent" as const, itemId: s.expert.id })),
+    // A kind nothing restricts yet, as an archive may hold: it stops nobody.
+    { runId: "open", itemType: "table" as const, itemId: "tbl_gone" },
+  ]);
+  const read = async (ownerId: string, job?: string) =>
+    (
+      await db
+        .select({ id: runs.id })
+        .from(runs)
+        .where(readableRun({ db, ownerId, ...(job ? { job: { runId: job, ownerId, workspaceId, agentId } } : {}) }))
+    )
+      .map((r) => r.id)
+      .sort();
+
+  expect(await read("ana")).toEqual(["chat_ana", "chat_bo", "job_ana", "mine", "open"]);
+  // Bo's own conversation stays his to read; Ana's runs that used her agent don't.
+  expect(await read("bo")).toEqual(["chat_bo", "open"]);
+  // Her own unshared conversation opens her agent for her; a Job of his opens nothing of hers.
+  expect(await read("ana", "mine")).toEqual(["chat_ana", "chat_bo", "job_ana", "mine", "open"]);
+  expect(await read("bo", "open")).toEqual(["open"]);
+
+  // A trigger open to the workspace on an agent of Ana's own opens with its agent alone.
+  await db.insert(runs).values(row("by_trigger", "ana"));
+  await db.insert(runLimits).values({ runId: "by_trigger", itemType: "trigger", itemId: s.expert.button });
+  expect(await read("bo")).toEqual(["chat_bo", "open"]);
+  expect(await read("ana")).toContain("by_trigger");
+
+  // Deleting the agent deletes its trigger: both runs are left to Ana.
+  await db.delete(agents).where(eq(agents.id, s.expert.id));
+  expect(await read("ana")).toEqual(["by_trigger", "chat_ana", "job_ana", "mine", "open"]);
+  expect(await read("bo")).toEqual(["chat_bo", "open"]);
+  // Left to Ana herself: a Job of hers that isn't her own conversation doesn't count as her.
+  await db.insert(runs).values(row("other_job", "ana"));
+  expect(await read("ana", "other_job")).not.toContain("job_ana");
+  expect(await read("ana", "mine")).toContain("job_ana");
+  await db.delete(runs).where(eq(runs.id, "other_job"));
+  // Its person gone too, the run is nobody's to read.
+  await db.update(runs).set({ ownerId: null }).where(eq(runs.id, "job_ana"));
+  expect(await read("bo")).toEqual(["chat_bo", "open"]);
 });
