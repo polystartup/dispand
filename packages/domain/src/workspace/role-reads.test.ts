@@ -33,6 +33,7 @@ const EXCUSED: Record<string, [number, string]> = {
   "questions/stuck.ts": [4, ROUTING],
   "questions/waiting.ts": [1, TABLES],
   "rpc/context.ts": [3, TABLES],
+  "runners/serves.ts": [1, TABLES],
   "spending/items.ts": [2, ROUTING],
   "workflows/procedures.ts": [1, TABLES],
   "workspace/access.ts": [1, TABLES],
