@@ -186,7 +186,7 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
   const dirty = draft.access !== initial.access || draft.takeOver || (draft.access === "custom" && !sameList(draft.grants, initial.grants));
   const change = changeOf(item, state, draft);
   const preview = useQuery({
-    queryKey: ["access", "preview", item.kind, item.id, change.access, change.grants],
+    queryKey: ["access", "preview", item.kind, item.id, state.version, change.access, change.grants],
     queryFn: () => api.preview({ kind: item.kind, id: item.id, access: change.access, grants: change.grants }),
     enabled: dirty,
     retry: false,
@@ -243,7 +243,8 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
           live={live}
           disabled={!changeable(state) || saving}
           onGrants={set}
-          onTakeOver={() => setDraft((d) => ({ ...d, takeOver: true }))}
+          // A save made with another one changes access only: its owner stays.
+          onTakeOver={companion ? undefined : () => setDraft((d) => ({ ...d, takeOver: true }))}
         />
       )}
       <Consequences state={state} draft={draft} preview={dirty ? preview.data : undefined} />
@@ -385,7 +386,7 @@ type ListProps = {
   live: ReadonlySet<string> | null | undefined;
   disabled: boolean;
   onGrants: (grants: Grant[]) => void;
-  onTakeOver: () => void;
+  onTakeOver: (() => void) | undefined;
 };
 
 /** A Custom list: the owner first, with no level, then each line with its level and Remove, and the field that adds one. */
@@ -427,7 +428,7 @@ function List({ kind, state, draft, directory, names, readOnly, live, disabled, 
             {isYours(state) && <span className="rounded-full bg-soft px-2.5 text-[12px]">{t("you")}</span>}
           </span>
           <span className="px-3 text-[14px] text-muted">{t("owner")}</span>
-          {changeable(state) && !isYours(state) && !draft.takeOver && (
+          {onTakeOver && changeable(state) && !isYours(state) && !draft.takeOver && (
             <Button variant="secondary" size="sm" disabled={disabled} onClick={onTakeOver}>
               {t("makeItMine")}
             </Button>

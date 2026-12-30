@@ -248,6 +248,20 @@ const giveAccess = async () => {
   await screen.findByRole("combobox", { name: "Access for Cleo Ng" });
 };
 
+test("the other item of a save of both offers no Make it mine: that save changes its access, never its owner", async () => {
+  const api = fakeApi();
+  api.get.mockImplementation(async (item) =>
+    item.kind === "table"
+      ? { ...base, version: "t-v1", name: "Payroll", owner: { userId: "zoe", name: "Zoe Park" }, grants: [{ subject: { teamId: "fin" }, level: "edit" }] }
+      : base,
+  );
+  api.set.mockResolvedValueOnce({ refused: refusal });
+  open(api);
+  await giveAccess();
+  expect(screen.getByText("Zoe Park")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Make it mine" })).toBeNull();
+});
+
 test("a save of both refused again offers no second Give: one save carries two items at most", async () => {
   const api = fakeApi();
   toPayroll(api);
