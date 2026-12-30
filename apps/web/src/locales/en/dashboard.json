@@ -17,9 +17,13 @@
   "pages": {
     "title": "Pages",
     "subtitle": "Tools your agents built for this workspace, and your own widget pages.",
-    "builtBy": "Built by {{agent}} · Everyone in this workspace",
-    "builtByGone": "Built by an agent · Everyone in this workspace",
-    "onlyYou": "Widgets · Only you",
+    "builtBy": "Built by {{agent}} · {{access}}",
+    "builtByGone": "Built by an agent · {{access}}",
+    "widgets": "Widgets · {{access}}",
+    "access": {
+      "private": "Private",
+      "workspace": "Workspace"
+    },
     "ask": "Ask an agent for a page",
     "askDraft": "Build a page that ",
     "new": "New page",

@@ -17,9 +17,13 @@
   "pages": {
     "title": "Pages",
     "subtitle": "Les outils créés par vos agents pour cet espace de travail, et vos propres pages de widgets.",
-    "builtBy": "Créée par {{agent}} · Tout l’espace de travail",
-    "builtByGone": "Créée par un agent · Tout l’espace de travail",
-    "onlyYou": "Widgets · Vous seulement",
+    "builtBy": "Créée par {{agent}} · {{access}}",
+    "builtByGone": "Créée par un agent · {{access}}",
+    "widgets": "Widgets · {{access}}",
+    "access": {
+      "private": "Privé",
+      "workspace": "Espace de travail"
+    },
     "ask": "Demander une page à un agent",
     "askDraft": "Crée une page qui ",
     "new": "Nouvelle page",

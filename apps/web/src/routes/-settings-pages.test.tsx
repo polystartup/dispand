@@ -41,8 +41,8 @@ let pages: Page[];
 const newAssistantConversation = vi.fn<ChatSessions["newAssistantConversation"]>();
 beforeEach(() => {
   pages = [
-    { id: "page_1", title: "Support", built: false, builtBy: null, builtById: null, pinnedAt: new Date() },
-    { id: "page_2", title: "Orders", built: false, builtBy: null, builtById: null, pinnedAt: null },
+    { id: "page_1", title: "Support", access: "private", built: false, builtBy: null, builtById: null, pinnedAt: new Date() },
+    { id: "page_2", title: "Orders", access: "private", built: false, builtBy: null, builtById: null, pinnedAt: null },
   ];
   fake.pages.list.mockImplementation(async () => pages);
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_stem", triggerId: "trigger_chat" });
@@ -199,21 +199,23 @@ test("a page shows its title, renamed in place from its menu; one that is gone s
   expect((await screen.findByRole("alert")).textContent).toBe("This page doesn't exist");
 });
 
-test("a page an agent built says who built it and who can open it, and is deleted for everyone", async () => {
+test("each page says who has access to it, and who built it; one is deleted for everyone", async () => {
   pages = [
-    { id: "page_1", title: "Refunds", built: true, builtBy: "Support agent", builtById: "agent_1", pinnedAt: null },
-    { id: "page_2", title: "Stock", built: true, builtBy: null, builtById: null, pinnedAt: null },
+    { id: "page_1", title: "Refunds", access: "workspace", built: true, builtBy: "Support agent", builtById: "agent_1", pinnedAt: null },
+    { id: "page_2", title: "Stock", access: "workspace", built: true, builtBy: null, builtById: null, pinnedAt: null },
+    { id: "page_3", title: "Desk", access: "private", built: false, builtBy: null, builtById: null, pinnedAt: null },
   ];
   const user = show();
-  expect(await screen.findByText("Built by Support agent · Everyone in this workspace")).toBeTruthy();
-  expect(screen.getByText("Built by an agent · Everyone in this workspace")).toBeTruthy();
+  expect(await screen.findByText("Built by Support agent · Workspace")).toBeTruthy();
+  expect(screen.getByText("Built by an agent · Workspace")).toBeTruthy();
+  expect(screen.getByText("Widgets · Private")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Options for Refunds" }));
   await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
   expect((await screen.findByRole("dialog", { name: "Delete “Refunds” for everyone?" })).textContent).toContain("The rows in your tables stay.");
 });
 
 test("a page is asked of Stem, and a change of one, of the agent that built it while it can make pages", async () => {
-  pages = [{ id: "page_1", title: "Refunds", built: true, builtBy: "Builder", builtById: "agent_1", pinnedAt: null }];
+  pages = [{ id: "page_1", title: "Refunds", access: "workspace", built: true, builtBy: "Builder", builtById: "agent_1", pinnedAt: null }];
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_stem", bundles: ["configure"] }), agentRow({ id: "agent_1", bundles: ["configure"] })]);
   const list = await fake.agents.list();
   let read!: (agents: typeof list) => void;
@@ -288,7 +290,7 @@ const twoVersions = () => {
 };
 
 test("going back to a version says who approved it and what it may do, from the list of pages", async () => {
-  pages = [{ id: "page_1", title: "Refunds", built: true, builtBy: "Builder", builtById: "agent_1", pinnedAt: null }];
+  pages = [{ id: "page_1", title: "Refunds", access: "workspace", built: true, builtBy: "Builder", builtById: "agent_1", pinnedAt: null }];
   fake.pages.versions.mockResolvedValue(twoVersions());
   const user = show();
   await user.click(await screen.findByRole("button", { name: "Options for Refunds" }));
@@ -335,7 +337,7 @@ test("a page whose table was deleted says so, and goes back to the version befor
     built: { version, code: `<p>Version ${version}</p>`, tableGone },
     widgets: [],
   });
-  pages = [{ id: "page_1", title: "Refunds", built: true, builtBy: "Builder", builtById: "agent_1", pinnedAt: null }];
+  pages = [{ id: "page_1", title: "Refunds", access: "workspace", built: true, builtBy: "Builder", builtById: "agent_1", pinnedAt: null }];
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", bundles: ["configure"] })]);
   fake.pages.get.mockResolvedValue(at(2, true));
   fake.pages.versions.mockResolvedValue(twoVersions());

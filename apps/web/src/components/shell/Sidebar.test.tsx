@@ -62,9 +62,9 @@ test.each([
   "the $language sidebar puts the pinned pages after Inbox, in the order they were pinned, and opens search",
   async ({ language, inbox, fresh, search }) => {
     fake.pages.list.mockResolvedValue([
-      { id: "page_1", title: "Support", built: false, builtBy: null, builtById: null, pinnedAt: new Date("2026-12-02") },
-      { id: "page_2", title: "Drafts", built: false, builtBy: null, builtById: null, pinnedAt: null },
-      { id: "page_3", title: "Orders", built: false, builtBy: null, builtById: null, pinnedAt: new Date("2026-12-01") },
+      { id: "page_1", title: "Support", access: "private", built: false, builtBy: null, builtById: null, pinnedAt: new Date("2026-12-02") },
+      { id: "page_2", title: "Drafts", access: "private", built: false, builtBy: null, builtById: null, pinnedAt: null },
+      { id: "page_3", title: "Orders", access: "private", built: false, builtBy: null, builtById: null, pinnedAt: new Date("2026-12-01") },
     ]);
     fake.questions.count.mockResolvedValue({ count: 2 });
     const sessions = new ChatSessions();
@@ -106,7 +106,7 @@ test.each([
 );
 
 test("a page pinned while the sidebar is shown opens its space; those pinned before it loaded just show", async () => {
-  const page = { built: false, builtBy: null, builtById: null } as const;
+  const page = { access: "private", built: false, builtBy: null, builtById: null } as const;
   fake.pages.list.mockResolvedValue([{ ...page, id: "page_1", title: "Weekly report", pinnedAt: new Date("2026-12-01") }]);
   fake.questions.count.mockResolvedValue({ count: 0 });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

@@ -1,0 +1,60 @@
+---
+title: Who has access
+description: Private or Workspace, who can change it, what the dialog warns about, why a save can be refused, and what people who oversee see.
+---
+
+Each page says who has access to it. This page explains the settings, who can change them, and what happens when you do.
+
+## The settings
+
+- **Private**: only its owner opens it. Nobody else sees it in their lists.
+- **Workspace**: everyone in the workspace can open and edit it. Read-only people open the pages agents built, never change them, and don't see widget pages.
+
+A page's header says which one it has, and its owner: "Who has access: Workspace" and "Owner: Ada". The list of pages shows it after each name too ("Widgets · Private").
+
+## Pages
+
+- A page an agent built starts as **Workspace**. Its owner is the person whose Job built it.
+- A widget page you make starts as **Private**, and you are its owner.
+
+On **Workspace**, everyone in the workspace can open and edit the page: rename it, add or remove widgets, restore a version, delete it.
+
+## Who can change it
+
+Only a page's owner changes who has access to it. They see **Change** in the page's header, next to the owner. Everyone else sees the setting without **Change**.
+
+When a Workspace page's owner can no longer open the workspace, the organization's owner changes it instead.
+
+## Change who has access
+
+1. Open the page and select **Change** in its header.
+2. Choose **Private** or **Workspace**.
+3. Select **Save access**.
+
+Before you save, the dialog says what the change does:
+
+- who will lose access, by name, up to five names and then a count ("Ana Diaz and 3 others will lose access.");
+- "You won’t be able to change this again." when the change takes that right from you.
+
+Save stays unavailable until the dialog has checked the change. If it can't check, it says "Couldn’t check what this change does." and you can try again.
+
+If someone else changed the page's access while the dialog was open, the save stops with "Access was changed by someone else. Check it and save again." The dialog shows the access as it is now.
+
+## Why a save is refused
+
+A page works only for people who can open everything it uses: the triggers its forms start, and the agents and triggers its buttons press or switch. Making a page **Workspace** is refused when some people in the workspace can't open one of them, for example a Private trigger. Nothing is saved.
+
+The dialog then names who is short and what they can't open: "Some people who can view this page can’t open Refund trigger", and says "Nothing was saved." Open that item to them first, or keep the page **Private**.
+
+For the same reason, a form that starts a trigger some people in the workspace can't open can't be added to a Workspace page.
+
+## People who oversee private items
+
+**Oversee private items** (see [People and roles](people.md#teams-and-permissions)) covers private agents and triggers. It doesn't open another person's Private page: it isn't listed for them.
+
+When a person is purged, their Private pages go with them. Their Workspace pages stay, with "No owner", and so do the widgets they added (see [Delete and restore people](people.md#delete-and-restore-people)).
+
+## Related pages
+
+- [Pages](../data/pages.md)
+- [People and roles](people.md)
