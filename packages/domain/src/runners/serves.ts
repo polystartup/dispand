@@ -69,17 +69,15 @@ export async function holdsRun(db: Db | Tx, run: string | RunFacts, runnerId: st
       .select({ id: triggers.id })
       .from(triggers)
       .innerJoin(agents, eq(agents.id, triggers.agentId))
-      .where(and(eq(triggers.id, run.triggerId), or(and(NOT_CHAT, shut("trigger")), shut("agent"))));
+      .where(and(eq(triggers.id, run.triggerId), or(shut("trigger"), shut("agent"))));
     return !closed;
   }
   const conversation = alias(runs, "holder_conversation");
-  // The chat triggers the work is in: the run's own and its conversation's, none other it used.
-  const own = sql`${runs.triggerId}, ${conversation.triggerId}`;
   const [held] = await db
     .select({ id: runs.id })
     .from(runs)
     .leftJoin(conversation, eq(conversation.id, runs.conversationId))
-    .where(and(eq(runs.id, runId), opens(caller, runs, own), or(isNull(conversation.id), opens(caller, conversation, own))));
+    .where(and(eq(runs.id, runId), opens(caller, runs), or(isNull(conversation.id), opens(caller, conversation))));
   return !!held;
 }
 
@@ -97,30 +95,26 @@ export async function heldWhereItRuns(db: Db | Tx, runId: string): Promise<boole
   return true;
 }
 
-// A chat's own trigger (`isChat`) is its person's alone by its kind, not a restricted item: what their chat may run on is a matter of its agent.
-const NOT_CHAT = sql`not (${triggers.config}->>'kind' = 'manual' and ${triggers.config}->>'placement' = 'chat')`;
-
 /**
- * Of `run`'s row, whether `caller` may open its agent and trigger (a deleted one holds nothing) and its limits (`limitsOpen`),
- * but for the chat triggers of `own`, the work's own.
+ * Of `run`'s row, whether `caller` may open its agent and trigger, a chat's own trigger too (a deleted one holds nothing),
+ * and its limits (`limitsOpen`).
  */
 function opens(
   caller: Caller & { ownerId: string },
   run: { id: Column; ownerId: Column; conversationId: Column; agentId: Column; triggerId: Column; workspaceId: Column },
-  own: SQL,
 ): SQL {
   const { db } = caller;
-  const closed = (table: typeof agents | typeof triggers, kind: "agent" | "trigger", id: Column, also?: SQL) =>
+  const closed = (table: typeof agents | typeof triggers, kind: "agent" | "trigger", id: Column) =>
     notExists(
       db
         .select({ id: table.id })
         .from(table)
-        .where(and(eq(table.id, id), also, sql`(${accessible(kind, caller, "view")}) is not true`)),
+        .where(and(eq(table.id, id), sql`(${accessible(kind, caller, "view")}) is not true`)),
     );
   return and(
     closed(agents, "agent", run.agentId),
-    closed(triggers, "trigger", run.triggerId, NOT_CHAT),
-    limitsOpen(caller, run, sql`${run.workspaceId}`, { exceptChats: own }),
+    closed(triggers, "trigger", run.triggerId),
+    limitsOpen(caller, run, sql`${run.workspaceId}`),
   )!;
 }
 

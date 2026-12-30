@@ -194,16 +194,17 @@ test("a runner serves only work whose agent, trigger and restricted items its re
   await db.update(runners).set({ ownerId: null }).where(eq(runners.id, runnerId));
   expect(await holdsRun(db, runId, runnerId)).toBe(false);
   expect(await serveProblem(db, runId, { id: harnessId })).toBeNull();
-  // Their chat's own trigger is theirs alone by its kind, no restricted item: a chat with a Workspace agent runs on anyone's.
+  // A chat opened while its agent was private keeps its private trigger, checked as any: the agent opened since, a colleague's
+  // runner still can't run it, and the refusal names nobody; its person's own runner can.
   await db.update(agents).set({ access: "workspace" }).where(eq(agents.id, agentId));
-  expect(await holdsRun(db, runId, runnerId)).toBe(true);
-  // Another chat's trigger it read is no trigger of its own: that one still holds it back.
-  const other = await call(router.agents.create, { name: "Other", harnessId, systemPrompt: "Hi.", access: "private" }, { context });
-  const { triggerId: elsewhere } = await call(router.agents.chat, { agentId: other.id }, { context });
-  await db.insert(runLimits).values({ runId, itemType: "trigger", itemId: elsewhere });
+  await db.update(runners).set({ ownerId: "mia" }).where(eq(runners.id, runnerId));
   expect(await holdsRun(db, runId, runnerId)).toBe(false);
-  await db.delete(runLimits).where(and(eq(runLimits.runId, runId), eq(runLimits.itemId, elsewhere)));
+  const refusal = (await serveProblem(db, runId, on))!;
+  expect(refusal).toContain("engine.fail.notHeld");
+  for (const name of ["mia", context.ownerId]) expect(refusal).not.toContain(name);
+  await db.update(runners).set({ ownerId: context.ownerId }).where(eq(runners.id, runnerId));
   expect(await holdsRun(db, runId, runnerId)).toBe(true);
+  const other = await call(router.agents.create, { name: "Other", harnessId, systemPrompt: "Hi.", access: "private" }, { context });
   // A Job of its person's private trigger, started as made, fails at its start, saying what to do.
   await db.update(runners).set({ ownerId: "mia" }).where(eq(runners.id, runnerId));
   await db.update(triggers).set({ access: "private" }).where(eq(triggers.id, triggerId));

@@ -77,7 +77,7 @@ Dispand shows `this runner image starts no session, CLI or tool until its sandbo
 
 ## A Job is refused because of the runner's owner
 
-`This agent's model runs on a runner whose owner can't open everything this work uses, so it can't run there. Choose another model for the agent, or another runner.` A runner reads all the work it runs, so it runs only work the person who paired it can open: a private agent or a private trigger of someone else's doesn't run there, even on a runner open to the workspace. A chat runs there when its agent does. Put the agent on a harness of a runner its owner paired, or on a model key. An agent that picks its model by a rule passes over such a runner for the next one it matches.
+`This agent's model runs on a runner whose owner can't open this work: its agent, its chat or trigger, or something it uses. It can't run there. Choose another model for the agent, or another runner.` A runner reads all the work it runs, so it runs only work the person who paired it can open: a private agent, a private chat or a private trigger of someone else's doesn't run there, even on a runner open to the workspace. A chat opened while its agent was private stays private, even once the agent is shared. Put the agent on a harness of a runner its owner paired, or on a model key. An agent that picks its model by a rule passes over such a runner for the next one it matches.
 
 A poll that calls a tool on a runner says `This tool runs on a runner that can't serve this poll` when the runner is private, or when the person who paired it can't open the poll's agent or trigger. Move the tool to another runner, or poll another tool.
 
