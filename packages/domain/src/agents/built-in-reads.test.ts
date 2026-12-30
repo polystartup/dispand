@@ -22,6 +22,8 @@ const LISTED: [string, string, number, string][] = [
   ["apps/web/src/routes/_app.settings.agents.index.tsx", "Agents", 1, "shown: its row wears Stem's mark"],
   ["apps/web/src/routes/_app.settings.plugins.index.tsx", "Marketplaces", 2, "a marketplace's"],
   ["apps/web/src/routes/_app.settings.skills.tsx", "Skills", 2, "a skill's"],
+  ["packages/domain/src/access/procedures.ts", "settingsOf", 1, "Stem stays the workspace's: it is offered no Private"],
+  ["packages/domain/src/agents/access.ts", "mayBePrivate", 1, "Stem stays the workspace's: it is never made Private"],
   ["packages/domain/src/agents/builtin.ts", "assistantGuard", 2, "neither deleted nor renamed"],
   ["packages/domain/src/agents/builtin.ts", "findAssistant", 1, "the one `/assistant` opens"],
   ["packages/domain/src/agents/copy.ts", "copyAgent", 1, "never copied"],
