@@ -704,7 +704,15 @@ export type ToolFields = {
 export const authOf = (oauth: boolean, headers: Record<string, unknown>): ToolAuth => (oauth ? "oauth" : Object.keys(headers).length > 0 ? "headers" : "none");
 
 /** A tool's OAuth columns cleared: a new server, or another way to sign in, starts over. */
-export const NO_OAUTH = { oauthSealed: null, oauthStatus: null, oauthStateHash: null, oauthGrant: NO_GRANT, oauthClientId: null, connectedBy: null } as const;
+// `NO_GRANT` by its value: read as this module loads, it may come before `oauth-store.ts` in an import cycle.
+export const NO_OAUTH = {
+  oauthSealed: null,
+  oauthStatus: null,
+  oauthStateHash: null,
+  oauthGrant: "none" satisfies typeof NO_GRANT,
+  oauthClientId: null,
+  connectedBy: null,
+} as const;
 
 /**
  * Saves a new HTTP tool with its headers (and secret URL) sealed. The one way a tool row is
