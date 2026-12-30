@@ -654,6 +654,7 @@ const WRITERS: Record<string, string[] | string> = {
   "tools/oauth-store.ts | renamed | update toolSignIns": RENEWED,
   "tools/oauth-store.ts | endOwn | update toolSignIns": pathsOf("name and address", "left and are back", "disconnects", "leaves"),
   "tools/oauth-store.ts | personStore | update toolSignIns (2)": TOKENS,
+  "tools/grants.ts | markOAuthGrants | update toolSignIns (2)": "Which grant a sign-in's tokens are (`oauth_grant`), under the id it has: it allows nothing.",
   // The paths here sign in as it does (`signInOwn`); the flow itself is in `own-sign-ins.test.ts`.
   "tools/oauth.ts | finishFlow | update toolSignIns":
     "The callback: under the same id for the same account alone, else another; the first there keeps its own, which no page showed before it was connected.",
@@ -679,7 +680,11 @@ const WRITERS: Record<string, string[] | string> = {
   "workspace/people.ts | endPersonSignIns | update triggers": pathsOf("leaves"),
 };
 /** The migrations that write what a trigger was opened for, its owner, a sign-in, or an agent's yes. */
-const MIGRATIONS = ["0186_one_stem_per_workspace"];
+const MIGRATIONS = [
+  "0186_one_stem_per_workspace",
+  // `oauth_grant` alone: a sign-in that may hold tokens is read again at start-up (`markOAuthGrants`).
+  "0378_oauth_grant",
+];
 
 test("every writer of what allows a person's private account is listed, with the paths that go through it", () => {
   const found = writers(new Map(files(SRC).map((path) => [relative(SRC, path).split(sep).join("/"), readFileSync(path, "utf8")])));

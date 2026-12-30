@@ -27,6 +27,7 @@ import { permissionsOf } from "./permissions.ts";
 import { leaveTeams, teamPeople } from "./teams.ts";
 import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 import { endPersonTokens } from "../tokens/tokens.ts";
+import { endedSignIns, type EndedSignIn, revokeEnded } from "../tools/grants.ts";
 import { endOwn } from "../tools/oauth-store.ts";
 
 export const Scope = z.object({ organizationId: z.string().min(1), workspaceId: z.string().min(1) });
@@ -156,15 +157,16 @@ export const people = signedInProcedure
  * they opened on their triggers, whether they ever connected or not: being added back later restores none. Before what else ends with
  * their access: it waits for their triggers first, as whatever holds those may wait for the rest.
  */
-export async function endPersonSignIns(tx: Tx, workspaceIds: string[], userId: string): Promise<void> {
+export async function endPersonSignIns(tx: Tx, workspaceIds: string[], userId: string): Promise<EndedSignIn[]> {
   const there = tx.select({ id: agents.id }).from(agents).where(inArray(agents.workspaceId, workspaceIds));
   await tx
     .update(triggers)
     .set({ privateOpenedBy: null, privateOpenedFor: [] })
     .where(inArray(triggers.id, lockTriggers(tx, and(eq(triggers.privateOpenedBy, userId), inArray(triggers.agentId, there)), "no key update")));
   const theirs = and(inArray(toolSignIns.workspaceId, workspaceIds), eq(toolSignIns.userId, userId));
-  await endOwn(tx, theirs);
+  const ended = await endedSignIns(tx, await endOwn(tx, theirs));
   await tx.delete(toolSignInAgents).where(inArray(toolSignInAgents.signInId, tx.select({ id: toolSignIns.id }).from(toolSignIns).where(theirs)));
+  return ended;
 }
 
 /**
@@ -173,9 +175,16 @@ export async function endPersonSignIns(tx: Tx, workspaceIds: string[], userId: s
  * a removed assignment or resurrect a removed manager's grants. Their places in its teams go too. The invitations go first: once the
  * assignment is gone, the person's address may no longer be readable in the workspace. The
  * organization's owner keeps theirs. Returns the workspaces whose assignment went; the caller
- * throws when that leaves it nothing to do, so the deleted invitations come back.
+ * throws when that leaves it nothing to do, so the deleted invitations come back. `ended` gets the sign-ins it ended, for the caller
+ * to revoke once committed (`revokeEnded`).
  */
-export async function removeAssignments(tx: Tx, organizationId: string, workspaceIds: SQLWrapper | string[], userId: string, by: string): Promise<string[]> {
+export async function removeAssignments(
+  tx: Tx,
+  organizationId: string,
+  workspaceIds: SQLWrapper | string[],
+  userId: string,
+  { by, ended = [] }: { by: string; ended?: EndedSignIn[] },
+): Promise<string[]> {
   const address = tx.select({ email: user.email }).from(user).where(eq(user.id, userId));
   await tx
     .delete(workspaceInvitations)
@@ -196,7 +205,7 @@ export async function removeAssignments(tx: Tx, organizationId: string, workspac
   const left = removed.map((r) => r.workspaceId);
   await leaveTeams(tx, workspaceIds, userId, by);
   // Their own accounts, personal subscriptions and access tokens there end with their access: being added back later restores none.
-  await endPersonSignIns(tx, left, userId);
+  ended.push(...(await endPersonSignIns(tx, left, userId)));
   await endPersonSubscriptions(tx, left, userId, by);
   await endPersonTokens(tx, left, userId, by);
   return left;
@@ -214,12 +223,13 @@ async function mayRemove(tx: Tx, workspaceId: string, actorId: string, userId: s
 export const removePerson = signedInProcedure
   .use(notJob)
   .input(Scope.extend({ userId: z.string().min(1) }))
-  .handler(({ context, input }) =>
-    asManager(context.db, context.ownerId, input, "people", () =>
+  .handler(async ({ context, input }) => {
+    const ended: EndedSignIn[] = [];
+    const removed = await asManager(context.db, context.ownerId, input, "people", () =>
       context.db.transaction(async (tx) => {
         const workspace = await requireManager(tx, context.ownerId, input, "people");
         if (!(await mayRemove(tx, workspace.id, context.ownerId, input.userId))) throw missing();
-        if (!(await removeAssignments(tx, input.organizationId, [workspace.id], input.userId, context.ownerId)).length) throw missing();
+        if (!(await removeAssignments(tx, input.organizationId, [workspace.id], input.userId, { by: context.ownerId, ended })).length) throw missing();
         await recordAudit(tx, {
           workspaceId: workspace.id,
           ownerId: context.ownerId,
@@ -231,5 +241,7 @@ export const removePerson = signedInProcedure
         await context.pageAct?.(tx, input.userId);
         return { removed: true };
       }),
-    ),
-  );
+    );
+    await revokeEnded(context, ended);
+    return removed;
+  });

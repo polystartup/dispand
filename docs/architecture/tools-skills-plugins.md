@@ -140,6 +140,18 @@
   where nothing tells, it is replaced (`replaceOwn`). `mine.renewed` (`kept` or `ended`) has the page say which. The account is what the server's ID token names (`accountOf`) or, for the catalog's Gmail and
   Microsoft entries, whose sign-ins ask for no ID token, what their provider answers to the scopes they already have (`accountAt`): the mailbox's address, the Graph user's id, and for the
   calendar, which can't read the user, its owner's address. It is asked once, as the callback has the tokens (`dispand.tool.oauth`, step `account`), and sealed with them; a refresh neither asks nor changes it, and a shared account's is never asked.
+  A sign-in that ends with its person's access (removed from a workspace or the organization, deleted, left Read-only, or an owner who hands the
+  organization over and keeps no role there) is also revoked at its provider (`tools/grants.ts`), after the commit that ended it: its sealed state,
+  read in that transaction, is opened in memory only, and its refresh token sent to the revocation endpoint its issuer's metadata names (RFC 7009),
+  as its client, through the connector's network policy, within 5 seconds (`ToolConnector.revoke`). Revoking may end the whole grant of that
+  account, for every client of the same project (Google's does), so it is sent only when no other live sign-in, in any workspace of any
+  organization, may be the same grant: each sign-in's `oauth_grant` holds digests of its issuer and account keyed by the install's secret key,
+  with the kind of id the account was told in (an ID token's subject, an address, another id), or of its issuer alone when its account isn't
+  known (`none` without tokens; `grantOf`), and the check reads only whether such a value exists, under SYSTEM. Each ended credential is
+  sent once. One whose account isn't known, or was told in another kind of id, one not read since the column came (null, until `markOAuthGrants` at start-up), or one under another
+  key keeps it from being sent. The digest never leaves the database: no answer, Audit entry, export or archive holds it. Microsoft's sign-in names no
+  endpoint. `dispand.tool.revocations` (result: `revoked`, `shared`, `unknown`, `no-endpoint`, `failed`) counts each; nothing of the token or the
+  provider's answer is logged.
   The action list stays the tool's, from its catalog entry or a manager's `tools.refresh`: what a server lists may depend on the
   account, and every member and agent reads the list. A listing (`refreshOwn`) takes the sign-in of whoever asks (`tools.refresh`, or the
   sign-in just made) and checks that it works: why it failed, a sign-in to make first included, is refused to them (`tools.refresh`),

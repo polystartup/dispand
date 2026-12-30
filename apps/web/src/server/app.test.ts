@@ -59,6 +59,7 @@ vi.mock("@dispand/domain", () => ({
   resealToolHeaders: async () => step("resealToolHeaders", { resealed: 0 })(),
   sealToolUrls: async () => step("sealToolUrls", { sealed: 0 })(),
   resealSecrets: async () => step("resealSecrets", { resealed: 0, unopened: 0, failed: 0 })(),
+  markOAuthGrants: async () => step("markOAuthGrants", { marked: 0 })(),
   createMcpConnector: () => ({}),
   graphMailServer: () => ({}),
   imapServer: () => ({}),
@@ -169,6 +170,7 @@ test("getApp opens and migrates, then starts the background work in order; close
     "resealToolHeaders",
     "sealToolUrls",
     "resealSecrets",
+    "markOAuthGrants",
     "settleIdleChats",
     "recover",
     "clearExports",
@@ -286,7 +288,7 @@ test("startApp runs its startup work under SYSTEM", async () => {
   const { getApp } = await import("./app.ts");
   createDb.mockImplementationOnce(async () => ({}));
   await getApp();
-  for (const name of ["syncPlatformSkills", "resealToolHeaders", "sealToolUrls", "resealSecrets", "settleIdleChats", "recover"])
+  for (const name of ["syncPlatformSkills", "resealToolHeaders", "sealToolUrls", "resealSecrets", "markOAuthGrants", "settleIdleChats", "recover"])
     expect(scopes.get(name), name).toBe(SYSTEM);
 });
 

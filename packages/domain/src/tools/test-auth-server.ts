@@ -33,6 +33,8 @@ type Options = {
   beforeToken?: () => Promise<void>;
   /** Fields of its metadata it says otherwise (an endpoint somewhere else). */
   advertises?: Record<string, string>;
+  /** It names a revocation endpoint (RFC 7009), which ends the whole grant of the token it is given, as Google's does; answering this status. */
+  revocation?: { status?: number };
 };
 
 /** One request to the token endpoint, as the form it posted (and the Authorization header). */
@@ -43,6 +45,8 @@ export type FakeAuthServer = {
   /** Every request's path, in order. */
   paths: string[];
   tokenRequests: TokenRequest[];
+  /** Each request to the revocation endpoint, as the form it posted (and the Authorization header). */
+  revocations: TokenRequest[];
   /** Each dynamic registration's body. */
   registrations: Record<string, unknown>[];
   /** What the authorization endpoint was asked. */
@@ -62,6 +66,36 @@ const read = async (req: IncomingMessage) => {
 
 const json = (res: ServerResponse, status: number, body: unknown) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
 
+/** The revocation endpoint: the whole grant of a token it knows, every token of its client. */
+async function revoke(
+  req: IncomingMessage,
+  res: ServerResponse,
+  status: number,
+  held: {
+    revocations: TokenRequest[];
+    clientOf: (form: Record<string, string>, authorization?: string) => string | null;
+    refresh: Map<string, string>;
+    access: Set<string>;
+    grants: Map<string, string>;
+  },
+) {
+  const form = Object.fromEntries(new URLSearchParams(await read(req)));
+  held.revocations.push({ form, ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}) });
+  if (status !== 200) return json(res, status, { error: "temporarily_unavailable" });
+  const client = held.clientOf(form, req.headers.authorization);
+  if (!client) return json(res, 401, { error: "invalid_client" });
+  // The whole grant ends, as Google's does: every token of that client and account, and no other.
+  const grant = held.grants.get(form.token ?? "");
+  if (grant && (held.refresh.get(form.token ?? "") === client || held.access.has(form.token ?? ""))) {
+    for (const [token, of] of held.grants) {
+      if (of !== grant) continue;
+      held.refresh.delete(token);
+      held.access.delete(token);
+    }
+  }
+  return res.writeHead(200).end();
+}
+
 /**
  * A local OAuth 2.1 authorization server for tests (never a real one), on an ephemeral loopback
  * port: metadata (RFC 8414), the authorization endpoint (which answers at once, as a signed-in
@@ -70,21 +104,25 @@ const json = (res: ServerResponse, status: number, body: unknown) => res.writeHe
 export async function startFakeAuthServer(options: Options = {}): Promise<FakeAuthServer> {
   const paths: string[] = [];
   const tokenRequests: TokenRequest[] = [];
+  const revocations: TokenRequest[] = [];
   const registrations: Record<string, unknown>[] = [];
   const authorizations: URLSearchParams[] = [];
   const codes = new Map<string, { clientId: string; challenge: string; redirectUri: string; resource: string | null }>();
   const access = new Set<string>();
   const refresh = new Map<string, string>();
+  /** Which grant each token is: its client and account. */
+  const grants = new Map<string, string>();
   const registered = new Set<string>();
   const used = new Set<string>();
   let issued = 0;
 
-  const tokens = (clientId: string) => {
+  const tokens = (clientId: string, grant: string) => {
     issued++;
     const at = `at-${issued}-${randomBytes(8).toString("hex")}`;
     const rt = `rt-${issued}-${randomBytes(8).toString("hex")}`;
     access.add(at);
     refresh.set(rt, clientId);
+    grants.set(at, grant).set(rt, grant);
     return { access_token: at, ...(options.withoutRefreshToken ? {} : { refresh_token: rt }), token_type: "Bearer", expires_in: 3600 };
   };
 
@@ -112,6 +150,7 @@ export async function startFakeAuthServer(options: Options = {}): Promise<FakeAu
           authorization_endpoint: `${base}/authorize`,
           token_endpoint: `${base}/token`,
           ...(options.registration ? { registration_endpoint: `${base}/register` } : {}),
+          ...(options.revocation ? { revocation_endpoint: `${base}/revoke` } : {}),
           response_types_supported: ["code"],
           grant_types_supported: ["authorization_code", "refresh_token"],
           code_challenge_methods_supported: ["S256"],
@@ -142,6 +181,8 @@ export async function startFakeAuthServer(options: Options = {}): Promise<FakeAu
         registered.add(id);
         return json(res, 201, { ...body, client_id: id });
       }
+      if (url.pathname === "/revoke" && req.method === "POST" && options.revocation)
+        return await revoke(req, res, options.revocation.status ?? 200, { revocations, clientOf, refresh, access, grants });
       if (url.pathname === "/token" && req.method === "POST") {
         const form = Object.fromEntries(new URLSearchParams(await read(req)));
         tokenRequests.push({ form, ...(req.headers.authorization ? { authorization: req.headers.authorization } : {}) });
@@ -164,7 +205,7 @@ export async function startFakeAuthServer(options: Options = {}): Promise<FakeAu
             return json(res, 400, { error: "invalid_grant" });
           const sub = options.account?.();
           const idToken = ["{}", JSON.stringify({ iss: base, sub }), "signature"].map((part) => Buffer.from(part).toString("base64url")).join(".");
-          return json(res, 200, { ...tokens(client), ...(sub === undefined ? {} : { id_token: idToken }) });
+          return json(res, 200, { ...tokens(client, JSON.stringify([client, sub ?? null])), ...(sub === undefined ? {} : { id_token: idToken }) });
         }
         if (form.grant_type === "refresh_token") {
           if (options.refreshDelayMs) await new Promise((resolve) => setTimeout(resolve, options.refreshDelayMs));
@@ -183,7 +224,7 @@ export async function startFakeAuthServer(options: Options = {}): Promise<FakeAu
             });
           }
           refresh.delete(form.refresh_token!);
-          return json(res, 200, tokens(client));
+          return json(res, 200, tokens(client, grants.get(form.refresh_token!)!));
         }
         return json(res, 400, { error: "unsupported_grant_type" });
       }
@@ -199,6 +240,7 @@ export async function startFakeAuthServer(options: Options = {}): Promise<FakeAu
     url: base,
     paths,
     tokenRequests,
+    revocations,
     registrations,
     authorizations,
     accepts: (token) => access.has(token),

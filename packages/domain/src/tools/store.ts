@@ -30,7 +30,7 @@ import { workspacePeopleRows } from "../workspace/people.ts";
 import { catalogEntry, oauthStatusOf, type ProvidesClient, signInOf } from "./catalog.ts";
 import { signInAsked, ToolError, type ToolAction, type ToolAuth, type ToolConnector, type ToolTarget, type ToolTransport } from "./mcp.ts";
 import { type OAuthStore, ReauthorizeError, secureAddress } from "./oauth-provider.ts";
-import { endSignIns, oauthStore, openState, personStore, signInMark, UNOPENED } from "./oauth-store.ts";
+import { endSignIns, NO_GRANT, oauthStore, openState, personStore, signInMark, UNOPENED } from "./oauth-store.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import type { NoSignIn, SignIn } from "./sign-in-for.ts";
 import { uniqueConstraint } from "../db/unique.ts";
@@ -704,7 +704,15 @@ export type ToolFields = {
 export const authOf = (oauth: boolean, headers: Record<string, unknown>): ToolAuth => (oauth ? "oauth" : Object.keys(headers).length > 0 ? "headers" : "none");
 
 /** A tool's OAuth columns cleared: a new server, or another way to sign in, starts over. */
-export const NO_OAUTH = { oauthSealed: null, oauthStatus: null, oauthStateHash: null, oauthClientId: null, connectedBy: null } as const;
+// `NO_GRANT` by its value: read as this module loads, it may come before `oauth-store.ts` in an import cycle.
+export const NO_OAUTH = {
+  oauthSealed: null,
+  oauthStatus: null,
+  oauthStateHash: null,
+  oauthGrant: "none" satisfies typeof NO_GRANT,
+  oauthClientId: null,
+  connectedBy: null,
+} as const;
 
 /**
  * Saves a new HTTP tool with its headers (and secret URL) sealed. The one way a tool row is

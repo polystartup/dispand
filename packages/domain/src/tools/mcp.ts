@@ -39,6 +39,7 @@ import {
   type OAuthRequest,
   type OAuthState,
   type OAuthStore,
+  type BoundClient,
   type ProvidedClient,
 } from "./oauth-provider.ts";
 
@@ -129,6 +130,11 @@ export type ToolConnector = {
   finishAuthorization(target: ToolTarget & { oauth: OAuthStore }, pending: NonNullable<OAuthState["pending"]>, params: URLSearchParams): Promise<void>;
   /** Whether a tool's sign-in would be offered the install's provided client: a person only learns that one is. */
   providesClient?(tool: { catalogId?: string | null; url: string | null }): boolean;
+  /**
+   * Revokes a sign-in's tokens at its authorization server (RFC 7009), as its client: `no-endpoint` when the server names no revocation
+   * endpoint (Microsoft's sign-in has none) or the state holds no token. Never throws; never says the token or the server's answer.
+   */
+  revoke?(tool: { catalogId?: string | null; url: string | null }, state: OAuthState): Promise<"revoked" | "no-endpoint" | "failed">;
 };
 
 /**
@@ -639,6 +645,15 @@ function withoutAdvertisedScopes(inner: typeof fetch): typeof fetch {
   };
 }
 
+/** A provider's answer to a revocation, at most. */
+const REVOKE_TIMEOUT_MS = 5_000;
+
+/** The revocation endpoint an authorization server's metadata names (RFC 8414), if any: OpenID Connect's type leaves it out. */
+function revocationEndpoint(metadata: object): string | undefined {
+  const endpoint = (metadata as { revocation_endpoint?: unknown }).revocation_endpoint;
+  return typeof endpoint === "string" ? endpoint : undefined;
+}
+
 export function httpsOnly(inner: typeof fetch): typeof fetch {
   return (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -669,6 +684,42 @@ async function askAccount({ url, path }: NonNullable<ReturnType<typeof accountAt
   const told = typeof account === "string" && account !== "" ? account : undefined;
   countOAuth("account", told === undefined ? "unknown" : "ok");
   return told;
+}
+
+/**
+ * Revokes a sign-in's tokens at the revocation endpoint its own issuer named (RFC 7009), as the client that got them (`provided`: the
+ * install's, when the tool would be offered it), over `fetcher` and its network policy. See `ToolConnector.revoke`.
+ */
+async function revokeAt(fetcher: typeof fetch, provided: BoundClient | undefined, state: OAuthState) {
+  const issuer = state.current;
+  const held = issuer === undefined ? undefined : state.issuers[issuer];
+  const token = held?.tokens?.refresh_token ?? held?.tokens?.access_token;
+  const metadata = state.discovery?.authorizationServerMetadata;
+  // Only the endpoint the tokens' own issuer named.
+  const endpoint = issuer && metadata && metadata.issuer.replace(/\/$/, "") === issuer.replace(/\/$/, "") ? revocationEndpoint(metadata) : undefined;
+  if (!token || !endpoint) return "no-endpoint" as const;
+  const client = state.provided !== undefined && provided?.client_id === state.provided ? provided : (held?.client ?? state.entered);
+  const body = new URLSearchParams({ token, token_type_hint: held?.tokens?.refresh_token ? "refresh_token" : "access_token" });
+  const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded", accept: "application/json" };
+  // As at the token endpoint (RFC 7009, 2.1): a secret by HTTP Basic, which every server that issues secrets supports (RFC 6749, 2.3.1);
+  // a public client by its id.
+  if (client?.client_secret)
+    headers.authorization = `Basic ${Buffer.from(`${encodeURIComponent(client.client_id)}:${encodeURIComponent(client.client_secret)}`).toString("base64")}`;
+  else if (client) body.set("client_id", client.client_id);
+  try {
+    const response = await httpsOnly(screenedFetch(fetcher, () => undefined).fetch)(endpoint, {
+      method: "POST",
+      headers,
+      body,
+      redirect: "manual",
+      signal: AbortSignal.timeout(REVOKE_TIMEOUT_MS),
+    });
+    await response.body?.cancel();
+    // 200 also for a token the server no longer knows (RFC 7009, 2.2).
+    return response.status === 200 ? ("revoked" as const) : ("failed" as const);
+  } catch {
+    return "failed" as const;
+  }
 }
 
 /** The install's provided clients (`ProvidedClient`), by vendor (`PROVIDED_CLIENTS`). */
@@ -707,6 +758,7 @@ export function createMcpConnector(opts: ConnectorOptions = {}): ToolConnector {
     authorize,
     finishAuthorization,
     providesClient: (tool) => boundClient(opts, tool) !== undefined,
+    revoke: (tool, state) => revokeAt(fetcher, boundClient(opts, tool), state),
   };
 
   /** The address is the one this connection goes to: the provided client is bound to it here, and to its vendor's issuer in the provider. */

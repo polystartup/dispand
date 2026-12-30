@@ -33,6 +33,7 @@ import {
   PushSender,
   pushVia,
   resealSecrets,
+  markOAuthGrants,
   resealToolHeaders,
   sealToolUrls,
   RunnerHub,
@@ -286,6 +287,8 @@ async function startBackground(app: App): Promise<void> {
   await sealToolUrls(db, secrets);
   // While a previous key is set, what it sealed is sealed again under the current key, before anything opens it.
   await resealSecrets(db, secrets);
+  // Which grant at its provider each sign-in is, for those that don't say yet: until then, none that may share it is revoked.
+  await markOAuthGrants(db, secrets);
   // Settle overdue chats before recovery or a runner reconnect can restart their sessions.
   await engine.settleIdleChats();
   // Before any runner can connect (the upgrade handler waits for this app); cloud sessions go on.

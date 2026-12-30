@@ -30,6 +30,7 @@ export const ELEMENT_FIELDS = {
       "oauthSealed",
       "oauthStatus",
       "oauthStateHash",
+      "oauthGrant",
       "oauthClientId",
       "connectedBy",
       "runnerId",

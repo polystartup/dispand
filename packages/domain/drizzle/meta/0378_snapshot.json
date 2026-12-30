@@ -1,6 +1,6 @@
 {
-  "id": "1c0773e8-2dfc-443a-a0fe-b34abcdb8dc5",
-  "prevId": "2103a642-2aac-4622-8b71-70684c8b9d34",
+  "id": "fd4cf8e8-09c1-4a1d-9f7e-00bc329af9ac",
+  "prevId": "a64082a6-18a1-476f-8fa3-7aa1e4789673",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -15010,6 +15010,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "oauth_grant": {
+          "name": "oauth_grant",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "'none'"
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -15043,6 +15050,21 @@
             }
           ],
           "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "tool_sign_ins_oauth_grant_idx": {
+          "name": "tool_sign_ins_oauth_grant_idx",
+          "columns": [
+            {
+              "expression": "oauth_grant",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -15296,6 +15318,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "oauth_grant": {
+          "name": "oauth_grant",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "'none'"
+        },
         "oauth_client_id": {
           "name": "oauth_client_id",
           "type": "text",
@@ -15368,6 +15397,21 @@
           "columns": [
             {
               "expression": "oauth_state_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "tools_oauth_grant_idx": {
+          "name": "tools_oauth_grant_idx",
+          "columns": [
+            {
+              "expression": "oauth_grant",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

@@ -65,6 +65,7 @@ export { InstalledTools } from "./tools/executor.ts";
 export { pollCaller } from "./tools/poll.ts";
 export { resealToolHeaders, sealToolUrls } from "./tools/reseal.ts";
 export { resealSecrets } from "./secrets-reseal.ts";
+export { markOAuthGrants } from "./tools/grants.ts";
 export { guardedFetch, ownAddresses } from "./tools/network.ts";
 export { imapServer, type MailServerOptions } from "./tools/mail/imap.ts";
 export type { SkillsDirectory } from "./plugins/skills-directory.ts";
