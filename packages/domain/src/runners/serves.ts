@@ -110,6 +110,10 @@ export async function heldWhereItRuns(db: Db | Tx, runId: string, before: readon
 export const ANSWER_NOT_HELD =
   "This call ran, and anything it changed is done, but its answer can't go to the runner this Job runs on: its owner can't open what the answer holds. Run the agent on another runner or model.";
 
+/** What a tool's caller is told instead of its error when `answerHeld` holds that back: an error can name what the runner may not hold. */
+export const ERROR_NOT_HELD =
+  "This call didn't succeed, and why can't go to the runner this Job runs on: its owner can't open what the reason names. Run the agent on another runner or model.";
+
 /**
  * Whether a tool's answer may go back on a request with the Job's token (`heldWhereItRuns` of the runners read with it), a
  * platform tool's or an installed one's; counted when not.

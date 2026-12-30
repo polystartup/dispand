@@ -141,7 +141,7 @@
   Decided: whose conversation the run is in is not asked. The conversation is the work itself, not an item it uses, and
   a Workspace runner is there to serve everyone's own chats. Whoever holds the machine can read everything that runs on
   it, private conversations included; pairing or widening a Workspace runner takes Manage runners, and whoever wants a
-  machine nobody else holds adds their own Private runner or a model key. Later reviews: a registrant reading another
+  machine nobody else holds uses a model key (no Private runner can be paired yet). Later reviews: a registrant reading another
   person's unshared chat on such a runner is this decision, not a finding.
 
 ## Runner updates

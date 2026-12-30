@@ -155,7 +155,7 @@
     "onRunner": "on a runner",
     "poll": {
       "gone": "The tool no longer exists.",
-      "notServed": "This tool runs on a runner that can't serve this poll: a private runner, or one whose owner can't open this agent. Move the tool to another runner, or poll another tool.",
+      "notServed": "This tool runs on a runner that can't serve this poll: a private runner, or one whose owner can't open this agent or its trigger. Move the tool to another runner, or poll another tool.",
       "disabled": "This action is disabled workspace-wide.",
       "agentLacks": "The agent doesn't have this tool.",
       "notReadable": "A poll may not read this action: the tool doesn't let polls read it, or an agent must ask before using it.",
