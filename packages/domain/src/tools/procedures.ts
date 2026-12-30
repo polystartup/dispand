@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, exists, inArray, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNull, ne, not, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import { beforeRemoval } from "../agents/audit.ts";
 import { askAgain } from "../agents/tool-ask.ts";
@@ -28,7 +28,7 @@ import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
 import { external, message, type MessageKey, SayError } from "../messages/index.ts";
 import { allowed, holds, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
-import { hasLevel } from "../access/items.ts";
+import { hasLevel, ownerNow } from "../access/items.ts";
 import { editsAccount, openAccount } from "./access.ts";
 import { blocksSetup, setupReadiness } from "../platform/readiness.ts";
 import { postponeSetup } from "../platform/setup-inbox.ts";
@@ -41,14 +41,12 @@ const seen = (context: Parameters<typeof triggerReader>[0] extends infer C ? Omi
 
 /**
  * Refuses a change to the tool (rename, address, settings) to whoever may not make it: `editsAccount` for a person;
- * a Job, Set up tools as `holds` reads it, on an account it can use. Deleting it takes Set up tools still, whoever
- * connected it (`remove`'s gate): `deleting` checks only its use. One the caller can't use reads as missing.
+ * a Job, Set up tools as `holds` reads it, on an account it can use. One the caller can't use reads as missing.
  */
-async function refuseEdit(context: Pick<InitialContext, "job" | "approvedBy"> & Admitted & { db: Db | Tx }, toolId: string, deleting = false) {
+async function refuseEdit(context: Pick<InitialContext, "job" | "approvedBy"> & Admitted & { db: Db | Tx }, toolId: string) {
   const { workspaceId } = context.access;
   if (!(await hasLevel(seen(context, context.db), workspaceId, { kind: "account", id: toolId }, "view")))
     throw new ORPCError("NOT_FOUND", message("tools.notFound"));
-  if (deleting) return;
   const may = context.jobPlace ? await holds(context, "tools") : await editsAccount(context.db, workspaceId, context.actorId, toolId);
   if (!may) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
 }
@@ -1178,7 +1176,7 @@ const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
 // Agents, skill packages and Tool steps hold a tool: `toolHolder`. `openOnly`: a private agent the caller can't open loses it instead, and they aren't told.
 async function deleteTool(tx: Tx, context: Pick<InitialContext, "job"> & Admitted, id: string, openOnly = false) {
   const [row] = await tx
-    .select({ id: toolsTable.id, name: toolsTable.name, pluginId: toolsTable.pluginId })
+    .select({ id: toolsTable.id, name: toolsTable.name, pluginId: toolsTable.pluginId, access: toolsTable.access })
     .from(toolsTable)
     .where(and(eq(toolsTable.id, id), eq(toolsTable.workspaceId, context.access.workspaceId)))
     .for("update");
@@ -1193,14 +1191,10 @@ async function deleteTool(tx: Tx, context: Pick<InitialContext, "job"> & Admitte
   await recordToolLife(tx, context, "tool.deleted", row);
 }
 
+// Set up tools, whether or not they can use it: who sets up tools sees each account there (`closed`), and may remove one.
 const remove = permittedTo("tools")
   .input(z.object({ id: z.string() }))
-  .handler(({ input, context }) =>
-    context.db.transaction(async (tx) => {
-      await refuseEdit({ ...context, db: tx }, input.id, true);
-      await deleteTool(tx, context, input.id);
-    }),
-  );
+  .handler(({ input, context }) => context.db.transaction((tx) => deleteTool(tx, context, input.id)));
 
 /** Deletes a shared account the caller began to connect and never finished: theirs alone, as any other tool is a manager's to delete (`remove`). */
 const deleteMine = memberProcedure.input(z.object({ id: z.string() })).handler(({ input, context }) =>
@@ -1222,6 +1216,20 @@ const list = memberProcedure.handler(async ({ context }) => {
     .where(and(eq(toolsTable.workspaceId, context.access.workspaceId), openAccount(seen(context, context.db))))
     .orderBy(asc(toolsTable.createdAt), asc(toolsTable.id));
   return views(context, rows);
+});
+
+/**
+ * The shared accounts the caller can't use, to who sets up tools: that each is there, whose it is (its owner, or the organization's
+ * owner once they left) and since when; never its name, address or actions.
+ */
+const closed = permittedTo("tools").handler(async ({ context }) => {
+  const { workspaceId } = context.access;
+  const rows = await context.db
+    .select({ id: toolsTable.id, ownerId: toolsTable.ownerId, createdAt: toolsTable.createdAt })
+    .from(toolsTable)
+    .where(and(eq(toolsTable.workspaceId, workspaceId), not(openAccount(seen(context, context.db)))))
+    .orderBy(asc(toolsTable.createdAt), asc(toolsTable.id));
+  return Promise.all(rows.map(async (r) => ({ id: r.id, owner: (await ownerNow(context.db, workspaceId, r.ownerId))?.name ?? null, createdAt: r.createdAt })));
 });
 
 const get = memberProcedure
@@ -1295,6 +1303,7 @@ export const tools = {
   update,
   delete: remove,
   list,
+  closed,
   get,
   refresh,
   authorize,

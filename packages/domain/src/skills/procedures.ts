@@ -411,13 +411,18 @@ async function setRequiredTools(tx: Tx, packageId: string, ids: string[]): Promi
 }
 
 /** The list view of packages: their skills, plugin and required tools. */
-async function views(db: Db, rows: PackageRow[]) {
+async function views(db: Db, rows: PackageRow[], reader?: Caller) {
   const ids = rows.map((r) => r.id);
   const skillRows = ids.length ? await db.select().from(skillsTable).where(inArray(skillsTable.packageId, ids)).orderBy(asc(skillsTable.name)) : [];
   const pluginIds = rows.flatMap((r) => (r.pluginId ? [r.pluginId] : []));
   const required = ids.length
     ? await db
-        .select({ packageId: skillPackageTools.packageId, id: toolsTable.id, name: toolsTable.name })
+        // A tool the reader can't use is kept by its id, unnamed: a save of the package keeps it.
+        .select({
+          packageId: skillPackageTools.packageId,
+          id: toolsTable.id,
+          name: reader ? sql<string | null>`case when ${openAccount(reader)} then ${toolsTable.name} end` : sql<string | null>`${toolsTable.name}`,
+        })
         .from(skillPackageTools)
         .innerJoin(toolsTable, eq(toolsTable.id, skillPackageTools.toolId))
         .where(inArray(skillPackageTools.packageId, ids))
@@ -437,12 +442,12 @@ async function views(db: Db, rows: PackageRow[]) {
 
 const list = memberProcedure.handler(async ({ context }) => {
   const rows = await context.db.select().from(skillPackages).where(eq(skillPackages.workspaceId, context.access.workspaceId)).orderBy(asc(skillPackages.name));
-  return views(context.db, rows);
+  return views(context.db, rows, triggerReader(context));
 });
 
 const get = memberProcedure.input(PackageId).handler(async ({ input, context }) => {
   const row = await find(context.db, context.access.workspaceId, input.packageId);
-  const [view] = await views(context.db, [row]);
+  const [view] = await views(context.db, [row], triggerReader(context));
   // Beside the plugin's own files: what of a plugin's skill is its owner's change.
   const files = await context.db
     .select({

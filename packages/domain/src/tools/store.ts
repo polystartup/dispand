@@ -801,8 +801,15 @@ export const recordToolLife = (
   tx: Tx,
   context: Pick<InitialContext, "job"> & Admitted,
   action: "tool.created" | "tool.deleted",
-  tool: Pick<Row, "id" | "name">,
-) => recordAudit(tx, { ...calledBy(context), action, resource: { type: "tool", id: tool.id }, details: { toolName: tool.name } });
+  tool: Pick<Row, "id" | "name"> & { access?: Row["access"] },
+) =>
+  recordAudit(tx, {
+    ...calledBy(context),
+    action,
+    resource: { type: "tool", id: tool.id },
+    // A restricted one's deletion says so: its rows stay held back from who couldn't use it (`closedAccount`, `audit/list.ts`).
+    details: { toolName: tool.name, ...(tool.access && tool.access !== "workspace" ? { access: tool.access } : {}) },
+  });
 
 export async function createTool(context: Pick<InitialContext, "db" | "secrets" | "tools" | "job" | "pluginRecord"> & Admitted, input: ToolFields) {
   const row = await context.db.transaction(async (tx) => {

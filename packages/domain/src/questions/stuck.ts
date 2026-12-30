@@ -24,6 +24,7 @@ import type { RunnerHub } from "../runners/hub.ts";
 import { errorKind } from "../log.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { openAgent, openTrigger } from "../triggers/access.ts";
+import { openAccount } from "../tools/access.ts";
 import { type Access, hasRole } from "../workspace/authorize.ts";
 
 // The Inbox's Stuck group: work that can't go on by itself and won't fail on its own, worked out at each read, so an item
@@ -72,6 +73,8 @@ export function lostSignIns(db: Db, readerId: string, { workspaceId, role }: Pic
           eq(tools.auth, "oauth"),
           eq(tools.oauthStatus, "reauthorize"),
           manages ? undefined : eq(tools.signedInBy, readerId),
+          // Only one they can use: signing in again takes it.
+          openAccount({ db, ownerId: readerId }),
         ),
       )
       .orderBy(tools.name, tools.id);
@@ -94,6 +97,8 @@ export async function lostAmong(db: Db, readerId: string, access: Pick<Access, "
         eq(tools.auth, "oauth"),
         eq(tools.oauthStatus, "reauthorize"),
         manages ? undefined : eq(tools.signedInBy, readerId),
+        // Only one they can use: signing in again takes it.
+        openAccount({ db, ownerId: readerId }),
       ),
     );
   return new Set(rows.map((r) => r.id));

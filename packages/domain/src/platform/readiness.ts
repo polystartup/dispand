@@ -2,6 +2,7 @@ import { everyone } from "../access/kinds.ts";
 import { and, asc, desc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { openAgent } from "../triggers/access.ts";
+import { openAccount } from "../tools/access.ts";
 import {
   agents,
   agentSkills,
@@ -287,6 +288,9 @@ function appliedItems(applied: Pick<typeof proposals.$inferSelect, "id" | "items
   return { agentIds, toolIds, triggerIds, drafts, title: title ?? first, made, unmade, madeItems };
 }
 
+/** The tool accounts open to everyone, or to one of these people: as agents (`keepOpen`), a restricted one is told only to who may use it. */
+const openToOne = (db: ReadinessApp["db"], personIds: string[]) => or(everyone("account"), ...personIds.map((ownerId) => openAccount({ db, ownerId })));
+
 /** Leaves in these setups the agents that are open to one of these people, or to everyone. */
 async function keepOpen(db: ReadinessApp["db"], setups: { agentIds: Set<string> }[], personIds: string[]): Promise<void> {
   const agentIds = setups.flatMap((s) => [...s.agentIds]);
@@ -356,11 +360,8 @@ export async function readinessOf(
     .where(inArray(runs.id, runIds));
   const personOf = (runId: string) => people.find((p) => p.runId === runId && (p.unshared || p.ownerId === readerId))?.ownerId;
   // Its agents, but someone's private one: neither it nor what it uses is told to anyone else.
-  await keepOpen(
-    db,
-    setups,
-    runIds.flatMap((runId) => personOf(runId) ?? []),
-  );
+  const persons = runIds.flatMap((runId) => personOf(runId) ?? []);
+  await keepOpen(db, setups, persons);
   // Its agents' tools: chosen, and those their skill packages bring.
   const agentIds = [...new Set(setups.flatMap((s) => [...s.agentIds]))];
   const held = agentIds.length
@@ -380,7 +381,7 @@ export async function readinessOf(
       ? db
           .select()
           .from(tools)
-          .where(and(eq(tools.workspaceId, workspaceId), inArray(tools.id, toolIds)))
+          .where(and(eq(tools.workspaceId, workspaceId), inArray(tools.id, toolIds), openToOne(db, persons)))
           .orderBy(asc(tools.name), asc(tools.id))
       : [],
     db

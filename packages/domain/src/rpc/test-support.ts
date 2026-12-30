@@ -130,6 +130,7 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "plugins.conflicts": (s) => s.triggers.map((id) => ({ kind: "trigger", id })),
   "tables.list": once,
   "tools.list": once,
+  "tools.closed": once,
   "skills.list": once,
   "push.list": once,
   "onboarding.status": once,

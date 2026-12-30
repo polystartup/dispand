@@ -143,10 +143,7 @@ test("account access › one who can't use an account doesn't find it: not in th
   await call(router.tools.update, { id: listed, name: "Support" }, { context: s.pat });
   await db.update(tools).set({ connectedBy: "sam" }).where(eq(tools.id, listed));
   await expect(call(router.tools.update, { id: listed, name: "Mine" }, { context: s.sam })).rejects.toMatchObject(missing);
-  // Deleting takes Set up tools, and its use first: a manager off its list doesn't find it either.
   await expect(call(router.tools.delete, { id: listed }, { context: s.sam })).rejects.toMatchObject({ code: "FORBIDDEN" });
-  const max = await personContext(s.owner, "max", "manager");
-  await expect(call(router.tools.delete, { id: listed }, { context: max })).rejects.toMatchObject(missing);
   // An agent: newly named, refused; one it has already stays through Sam's save.
   const agentId = await s.agent("Clerk");
   const save = (toolIds: string[]) =>
@@ -160,4 +157,49 @@ test("account access › one who can't use an account doesn't find it: not in th
     call(router.skills.create, { name: `tidy-${context.ownerId}`, description: "Tidy", instructions: "Tidy", requiredToolIds: [listed] }, { context });
   await expect(skill(s.sam)).rejects.toMatchObject(missing);
   await skill(s.pat);
+});
+
+test("account access › who sets up tools sees each account they can't use, unnamed, with its owner and date, and may remove it", async () => {
+  const s = await setup();
+  await s.tool();
+  const listed = await s.tool({ name: "Payroll" });
+  await s.custom(listed, "pat");
+  const max = await personContext(s.owner, "max", "manager");
+  const closed = await call(router.tools.closed, undefined, { context: max });
+  expect(closed).toEqual([{ id: listed, owner: expect.any(String), createdAt: expect.any(Date) }]);
+  expect(JSON.stringify(closed)).not.toContain("Payroll");
+  // The owner uses it: nothing is closed to them.
+  expect(await call(router.tools.closed, undefined, { context: s.owner })).toEqual([]);
+  await expect(call(router.tools.closed, undefined, { context: s.sam })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  // Its Audit rows hold back its name from who can't use it; its deletion says it was restricted, so they stay held once it is gone.
+  const names = async (context: typeof max) =>
+    (await call(router.audit.list, { resourceType: "tool", resourceId: listed }, { context })).rows.map((r) => (r.details as { toolName?: string }).toolName);
+  await s.owner.db.insert(audit).values({
+    id: "audit_made",
+    workspaceId: s.owner.workspaceId,
+    actor: { type: "user", userId: s.owner.ownerId },
+    action: "tool.created",
+    resourceType: "tool",
+    resourceId: listed,
+    result: "ok",
+    details: { toolName: "Payroll" },
+  } as never);
+  expect(await names(max)).toEqual(["A restricted item"]);
+  expect(await names(s.owner)).toEqual(["Payroll"]);
+  await call(router.tools.delete, { id: listed }, { context: max });
+  expect(await names(max)).toEqual(["A restricted item", "A restricted item"]);
+});
+
+test("account access › search and a skill's required tools don't name an account the reader can't use", async () => {
+  const s = await setup();
+  const listed = await s.tool({ name: "Payroll" });
+  await s.custom(listed, "pat");
+  const found = async (context: typeof s.pat) => (await call(router.search.resources, { query: "payroll" }, { context })).tools.map((t) => t.name);
+  expect(await found(s.pat)).toEqual(["Payroll"]);
+  expect(await found(s.sam)).toEqual([]);
+  // The skill keeps it, by its id: a save by Sam keeps it too.
+  await call(router.skills.create, { name: "pay", description: "Pay", instructions: "Pay", requiredToolIds: [listed] }, { context: s.pat });
+  const required = async (context: typeof s.pat) => (await call(router.skills.list, undefined, { context })).find((p) => p.name === "pay")!.requiredTools;
+  expect(await required(s.pat)).toEqual([{ id: listed, name: "Payroll" }]);
+  expect(await required(s.sam)).toEqual([{ id: listed, name: null }]);
 });

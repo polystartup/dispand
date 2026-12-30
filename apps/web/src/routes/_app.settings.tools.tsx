@@ -13,8 +13,7 @@ import { ToolSheet, type Tool } from "../components/settings/ToolSheet.tsx";
 import { PluginTabs } from "../components/settings/ResourceTabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { orpc } from "../lib/api.ts";
-import { managesWorkspace } from "../lib/roles.ts";
-import { useWorkspaces } from "../lib/workspace.tsx";
+import { useCan } from "../lib/can.ts";
 import { qualifiedName } from "@dispand/domain/plugins/names";
 import { useStored } from "@/lib/message";
 
@@ -32,8 +31,7 @@ function Tools() {
   );
   const [browsing, setBrowsing] = useState(false);
   const refresh = useMutation(orpc.tools.refresh.mutationOptions());
-  const { current } = useWorkspaces();
-  const manages = managesWorkspace(current?.role);
+  const manages = useCan("tools");
   // The workspace's one private tool of a server holds each person's own account, which shows in the page of the server's shared tool, as
   // "Your account". It is listed to who manages it, and to everyone while the server has no shared tool to open.
   const all = tools.data ?? [];

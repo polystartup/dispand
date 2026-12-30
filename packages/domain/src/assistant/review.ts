@@ -7,6 +7,7 @@ import { inScope, openTables, type TableCaller, tableMark, tellTables } from "..
 import { tableScope } from "../platform/rights.ts";
 import { inSpan, tracer } from "../telemetry/index.ts";
 import { openAgent, openTrigger } from "../triggers/access.ts";
+import { openAccount } from "../tools/access.ts";
 import { type ProvidesClient, signInOf } from "../tools/catalog.ts";
 import { isRunBound } from "../engine/views.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
@@ -74,7 +75,11 @@ export async function reviewSignals(
         .from(tables)
         .where(and(eq(tables.workspaceId, workspaceId), open))
         .orderBy(asc(tables.name), asc(tables.id)),
-      db.select().from(tools).where(eq(tools.workspaceId, workspaceId)).orderBy(asc(tools.name), asc(tools.id)),
+      db
+        .select()
+        .from(tools)
+        .where(and(eq(tools.workspaceId, workspaceId), openAccount({ db, ownerId: personId, job })))
+        .orderBy(asc(tools.name), asc(tools.id)),
       db
         .select({
           id: triggers.id,

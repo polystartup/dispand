@@ -1764,6 +1764,8 @@ export const NOT_TOOLS: string[] = [
   "triggers.closed",
   "agents.closed",
   "pages.closed",
+  // That accounts are there they can't use: who sets up tools knows it, never a Job.
+  "tools.closed",
   // That Jobs still going are there that nobody may open: their overseer's to know and stop, never a Job's.
   "runs.closed",
   // Whether an agent's Jobs may wait: a manager's switch, never an agent's (a proposal may only turn it off, as it makes one: `agents.create`).
