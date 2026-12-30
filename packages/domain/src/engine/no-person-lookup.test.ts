@@ -43,7 +43,13 @@ type Kind = "identity" | "copy" | "caller";
 /** [file, the function its statement is in (`owner`'s path), the statement, how many such statements there, why it stays]. */
 const ALLOWED: [string, string, string, number, Kind][] = [
   // A limit on an item since deleted leaves the run to its own person: whether the reader is that person.
-  ["access/limits.ts", "limitsOpen", "return heldBy(db, run, workspaces, open, sql`(${run.ownerId} = ${person}) is not true`);", 1, "identity"],
+  [
+    "access/limits.ts",
+    "limitsOpen",
+    "return heldBy(db, run, workspaces, open, { gone: sql`(${run.ownerId} = ${person}) is not true`, kept: exceptChats ? chat : undefined });",
+    1,
+    "identity",
+  ],
   // Who an agent's change is by: the run's person, whose answer it is.
   [
     "agents/remember.ts",

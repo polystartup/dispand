@@ -69,7 +69,10 @@ export async function holdsRun(db: Db | Tx, runId: string, runnerId: string): Pr
 }
 
 /** Of `run`'s row, whether `caller` may open its agent and trigger (a deleted one holds nothing) and its limits (`limitsOpen`). */
-function opens(caller: Caller & { ownerId: string }, run: { id: Column; ownerId: Column; agentId: Column; triggerId: Column; workspaceId: Column }): SQL {
+function opens(
+  caller: Caller & { ownerId: string },
+  run: { id: Column; ownerId: Column; conversationId: Column; agentId: Column; triggerId: Column; workspaceId: Column },
+): SQL {
   const { db } = caller;
   const closed = (table: typeof agents | typeof triggers, kind: "agent" | "trigger", id: Column, also?: SQL) =>
     notExists(
@@ -80,7 +83,11 @@ function opens(caller: Caller & { ownerId: string }, run: { id: Column; ownerId:
     );
   // A chat's own trigger (`isChat`) is its person's alone by its kind, not a restricted item: what their chat may run on is a matter of its agent.
   const notChat = sql`not (${triggers.config}->>'kind' = 'manual' and ${triggers.config}->>'placement' = 'chat')`;
-  return and(closed(agents, "agent", run.agentId), closed(triggers, "trigger", run.triggerId, notChat), limitsOpen(caller, run, sql`${run.workspaceId}`))!;
+  return and(
+    closed(agents, "agent", run.agentId),
+    closed(triggers, "trigger", run.triggerId, notChat),
+    limitsOpen(caller, run, sql`${run.workspaceId}`, { exceptChats: true }),
+  )!;
 }
 
 /**
