@@ -89,7 +89,9 @@ Its Jobs then use the account of the trigger's owner, and only theirs:
 
 People who manage the workspace know that a private trigger exists, on which agent, whose it is and what it costs, under the name "Private trigger". On the agent's page the trigger shows as a row, "Private, {person}'s", with what it cost this month and **Delete**. They can't open it or turn it off. **Delete** asks "Delete {person}'s private trigger?" and says how many forms on pages go with it; **Delete trigger** confirms, and it can't be undone. When its owner leaves the workspace, a private trigger stops and stays there until the owner is back or a manager deletes it. A private trigger that came with a plugin doesn't follow the plugin's updates.
 
-The triggers of a [private agent](../agents/agents.md#private-agents) are all private, and can't be opened while it is ("This agent is private, so its triggers are too: open the agent to the workspace first."). Opening the agent leaves them private: open each one here.
+The triggers of a [private agent](../agents/agents.md#private-agents) are all private, and can't be opened while it is ("This agent is private, so its triggers are too: open the agent to the workspace first."). Opening the agent leaves them private: open each one here. A trigger already open to the workspace when its agent is made private stays so: it can be saved as it is or made private, but not opened again or taken over until the agent is opened.
+
+Taking over in **Who has access** a poll that read its previous owner's private account, or a private trigger, says first how many waiting items go; if more arrived since, nothing is saved and the dialog says so.
 
 A private trigger goes with its agent: deleting the agent deletes its triggers, other people's private ones included.
 

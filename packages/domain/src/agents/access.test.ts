@@ -295,6 +295,13 @@ test("agent access › opening a trigger of a private agent is refused with its 
     "workspace",
     "workspace",
   ]);
+  // Made Private again, its trigger stays Workspace: a save that leaves it so isn't refused, and nor is one that narrows it.
+  expect(await setAccess(s.pat, "agent", s.made.id, "private")).toHaveProperty("version");
+  expect((await previewOf(s.pat, { kind: "trigger", id: mine.id, access: "workspace", grants: [] })).refused).toBeNull();
+  expect(await setAccess(s.pat, "trigger", mine.id, "workspace")).toHaveProperty("version");
+  expect(await setAccess(s.pat, "trigger", mine.id, "private")).toHaveProperty("version");
+  // Opened again, it is.
+  expect(await setAccess(s.pat, "trigger", mine.id, "workspace")).toHaveProperty("refused");
 });
 
 test("agent access › its owner's own private conversation alone consults it, and is shared by nobody while it has a Job there", async () => {
