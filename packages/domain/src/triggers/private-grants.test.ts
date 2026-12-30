@@ -4,6 +4,7 @@ import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import ts from "@typescript/typescript6";
 import { expect, test } from "vitest";
+import { SETTABLE } from "../access/procedures.ts";
 import { agents, questions, runs, toolSignInAgents, toolSignIns, tools, triggers, workspaceMembers } from "../db/schema.ts";
 import { exposedTools } from "../platform/exposed.ts";
 import { router } from "../rpc/router.ts";
@@ -582,6 +583,9 @@ const TOKENS = "The tokens of a sign-in and whether they work, under the id it h
 const GIVEN = "A tool the agent has, the gift of every path here: a trigger uses it only if its owner was shown it, and none it lost.";
 const PIECE = "A piece of SQL, no statement:";
 const WRITERS: Record<string, string[] | string> = {
+  // Neither an agent nor a trigger is a kind `set` changes (`SETTABLE`), so neither is written; made one, it is listed here.
+  "access/procedures.ts | apply | update an unknown table": "An item of a kind `set` changes: no agent nor trigger.",
+  "access/procedures.ts | set | update an unknown table": "An item of a kind `set` changes, locked by id: no agent nor trigger.",
   "agents/access.ts | openToWorkspace | update agents": pathsOf("its agent, private, is opened"),
   "agents/builtin.ts | ensureAssistant | insert agents": "Stem, the workspace's, as it is made, when no trigger is on it.",
   // A copy: its maker's own, private from the start, no trigger on it, and no yes to an account written (`agents/copy.test.ts`).
@@ -700,6 +704,10 @@ test("every writer of what allows a person's private account is listed, with the
   expect(times.sort(), "a new writer of what allows a private account: list it in WRITERS with the paths that go through it").toEqual(
     Object.keys(WRITERS).sort(),
   );
+  expect(
+    ["agent", "trigger"].filter((kind) => SETTABLE.has(kind as never)),
+    "a kind `set` changes, which allows a private account",
+  ).toEqual([]);
   for (const [writer, paths] of Object.entries(WRITERS)) {
     expect(paths.length, writer).toBeGreaterThan(0);
     if (typeof paths !== "string") for (const path of paths) expect([...Object.keys(PATHS), ...Object.keys(ANSWERS)], writer).toContain(path);
