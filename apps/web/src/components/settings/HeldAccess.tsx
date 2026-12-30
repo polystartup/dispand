@@ -1,5 +1,7 @@
-import { useId } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useCan } from "../../lib/can.ts";
+import { useWorkspaces } from "../../lib/workspace.tsx";
 
 export type HeldAccess = "private" | "workspace";
 
@@ -16,18 +18,21 @@ export function HeldAccessChoice({
   onChange,
   shares,
   workspace,
+  locked,
 }: {
   kind: "runner" | "harness";
   value: HeldAccess;
   onChange: (access: HeldAccess) => void;
   shares: boolean;
   workspace: string;
+  /** Once it is saved: shown as it is, changed in its "Who has access" dialog alone. */
+  locked?: boolean;
 }) {
   const { t } = useTranslation("harnesses");
   const id = useId();
   if (!shares) return <p className="text-[13px] text-muted">{t(`heldAccess.${kind}.privateOnly`)}</p>;
   return (
-    <fieldset>
+    <fieldset disabled={locked}>
       <legend className="mb-1.5 text-[14px] font-medium">{t("heldAccess.question")}</legend>
       {ACCESSES.map((access) => (
         <label key={access} className="flex min-h-11 items-start gap-3 py-1.5 text-[14px]">
@@ -50,6 +55,20 @@ export function HeldAccessChoice({
       ))}
     </fieldset>
   );
+}
+
+/**
+ * A new runner's or harness's choice, and the access to send: the workspace's by default for who may share it (the kind's
+ * permission, and `allowed`: not on a Private runner), else Private. `locked` once a save made it: what it was made as stays.
+ */
+export function useHeldChoice(kind: "runner" | "harness", allowed = true, locked = false): { access: HeldAccess; choice: ReactNode } {
+  const shares = useCan(kind === "runner" ? "runners" : "harnesses") && allowed;
+  const { current } = useWorkspaces();
+  const [value, setValue] = useState<HeldAccess>(shares ? "workspace" : "private");
+  return {
+    access: shares ? value : "private",
+    choice: <HeldAccessChoice kind={kind} value={value} onChange={setValue} shares={shares} workspace={current?.name ?? ""} locked={locked} />,
+  };
 }
 
 /** Its access in a list's words: Private or Workspace, and paused while its owner is Read-only. */

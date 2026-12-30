@@ -2,10 +2,8 @@ import { cliTooOld } from "@dispand/runner-protocol";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
-import { useId, useState, type ComponentProps } from "react";
+import { useEffect, useId, useRef, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
-import { SaveButton } from "@/components/ui/save";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
@@ -15,9 +13,12 @@ import { refusal } from "../../lib/refusal.ts";
 import { AddRunner } from "./AddRunner.tsx";
 import { ModelEffortPicker } from "./HarnessModelPicker.tsx";
 import { PickerField } from "./PickerPopup.tsx";
-import { CloudHarnessForm } from "./CloudHarnessForm.tsx";
+import { CloudHarnessForm, HarnessActions } from "./CloudHarnessForm.tsx";
 import { type CloudKey, CloudKeyStep } from "./CloudKeyStep.tsx";
 import { cliLabels, FormField, missingKey } from "./parts.tsx";
+import { useHeldChoice } from "./HeldAccess.tsx";
+import { ItemAccess } from "../access/ItemAccess.tsx";
+import { useCan } from "../../lib/can.ts";
 
 export type Runner = Awaited<ReturnType<typeof api.runners.list>>[number];
 
@@ -40,6 +41,9 @@ export const harnessTabs = [
 ] as const;
 
 type PermissionMode = CliHarness["permissionMode"];
+
+/** The modes that let a CLI run more without asking than its default: the server's `WIDENING`. */
+const WIDER: readonly PermissionMode[] = ["acceptEdits", "bypassPermissions"];
 
 /** The permission modes each CLI's sessions accept (the runner protocol's). */
 const cliPermissions: Record<CliHarness["kind"], PermissionMode[]> = {
@@ -67,6 +71,8 @@ type Props = {
   runnerId?: string;
   /** The conversation whose setup card adds it: it wakes once the harness runs. */
   runId?: string;
+  /** A new one for Stem: the workspace's, on a runner that serves the workspace (`agents.ensureAssistant`). */
+  forStem?: boolean;
   onClose: () => void;
   onSaved: (harness: Harness, created: boolean) => void;
 };
@@ -74,8 +80,20 @@ type Props = {
 const TYPES = ["cloud", "cli"] as const;
 
 /** The "New harness" sheet (Cloud or CLI), or the editor of an existing harness. Mount it only while open. */
-export function HarnessSheet({ harness, runners, type: chosen, runnerId, runId, onClose, onSaved }: Props) {
+export function HarnessSheet({ harness: opened, runners, type: chosen, runnerId, runId, forStem, onClose, onSaved }: Props) {
   const { t } = useTranslation("harnesses");
+  // Its access as the list has it now: changed in its "Who has access" dialog while the sheet is open, it follows.
+  const listed = useQuery({ ...orpc.harnesses.list.queryOptions(), enabled: !!opened, select: (list) => list.find((h) => h.id === opened?.id) });
+  // Its key too: made Private, a model key loses it (`access.set`), and the form asks for another.
+  const harness =
+    opened && listed.data
+      ? { ...opened, access: listed.data.access, mine: listed.data.mine, ...("apiKeySet" in listed.data ? { apiKeySet: listed.data.apiKeySet } : {}) }
+      : opened;
+  // Who manages harnesses changes any; anyone else, their own Private one alone.
+  const manages = useCan("harnesses");
+  const changes = !harness || manages || (harness.mine && harness.access === "private");
+  // A key at its own address takes Manage harnesses to save (`refuseWider`): its owner may still delete it.
+  const edits = changes && (manages || harness?.type !== "cloud" || (harness.kind !== "openai-compatible" && !harness.baseUrl));
   const [type, setType] = useState<Harness["type"] | null>(harness?.type ?? chosen ?? null);
   const [step, setStep] = useState<"form" | "runner">("form");
   // A new cloud harness starts from its key; the form opens once the key step is done.
@@ -121,23 +139,53 @@ export function HarnessSheet({ harness, runners, type: chosen, runnerId, runId, 
             </div>
           ) : keyStep ? (
             <CloudKeyStep onNext={setKey} onCancel={onClose} />
-          ) : type === "cloud" ? (
-            <CloudHarnessForm harness={harness?.type === "cloud" ? harness : undefined} preset={key ?? undefined} onClose={onClose} onSaved={onSaved} />
           ) : (
-            <CliHarnessForm
-              harness={harness?.type === "cli" ? harness : undefined}
-              runners={runners}
-              runnerId={runnerId}
-              runId={runId}
-              step={step}
-              setStep={setStep}
-              onClose={onClose}
-              onSaved={onSaved}
-            />
+            <>
+              {harness && step === "form" && <HeldInfo harness={harness} changes={changes} edits={edits} />}
+              {type === "cloud" ? (
+                <CloudHarnessForm
+                  harness={harness?.type === "cloud" ? harness : undefined}
+                  preset={key ?? undefined}
+                  onClose={onClose}
+                  onSaved={onSaved}
+                  changes={edits}
+                  deletes={changes}
+                />
+              ) : (
+                <CliHarnessForm
+                  changes={changes}
+                  forStem={forStem}
+                  harness={harness?.type === "cli" ? harness : undefined}
+                  runners={runners}
+                  runnerId={runnerId}
+                  runId={runId}
+                  step={step}
+                  setStep={setStep}
+                  onClose={onClose}
+                  onSaved={onSaved}
+                />
+              )}
+            </>
           )}
         </div>
       </SheetContent>
     </Sheet>
+  );
+}
+
+/** A saved harness's access: who it serves, set in its "Who has access" dialog; who added it, to who oversees; and whether it is paused. */
+function HeldInfo({ harness, changes, edits }: { harness: Harness; changes: boolean; edits: boolean }) {
+  const { t } = useTranslation("harnesses");
+  return (
+    <div className="mb-5 space-y-2 text-[14px]">
+      <ItemAccess
+        item={{ kind: "harness", id: harness.id }}
+        extraOf={() => ({ notes: (_access, _state, notes) => notes?.keyGoes && <p>{t("heldAccess.keyGoes")}</p> })}
+      />
+      {harness.owner && <p className="text-muted">{t("list.addedBy", { name: harness.owner.name })}</p>}
+      {harness.paused && <p className="text-danger">{t("heldAccess.pausedDetail")}</p>}
+      {!edits && <p className="text-muted">{t(changes ? "sheet.addressManagers" : "sheet.cantChange")}</p>}
+    </div>
   );
 }
 
@@ -163,11 +211,13 @@ function cliStatus(t: TFunction<"harnesses">, kind: CliHarness["kind"], runner?:
 
 type CliProps = Omit<Props, "harness"> & {
   harness?: CliHarness;
+  /** False when the person may only read it: no field changes, and no Save or Delete. */
+  changes: boolean;
   step: "form" | "runner";
   setStep: (step: "form" | "runner") => void;
 };
 
-function CliHarnessForm({ harness, runners, runnerId: connected, runId, step, setStep, onClose, onSaved }: CliProps) {
+function CliHarnessForm({ harness, runners, runnerId: connected, runId, step, setStep, onClose, onSaved, changes, forStem }: CliProps) {
   const { t } = useTranslation("harnesses");
   // Read once, as the form mounts: a later read of the harness doesn't change what is being edited.
   const [defaultValues] = useState(() => ({
@@ -181,9 +231,14 @@ function CliHarnessForm({ harness, runners, runnerId: connected, runId, step, se
   const form = useForm({ defaultValues, onSubmit: ({ value }) => save(value) });
   const { name, runnerId, kind, permissionMode, model, effort } = useSelector(form.store, (s) => s.values);
   const runner = runners.find((r) => r.id === runnerId);
+  // A Private runner serves only its owner's own work: a harness on it is Private too.
+  const held = useHeldChoice("harness", runner?.access !== "private");
   const detected = !!reportedVersion(kind, runner);
   const existingRunnerId = harness?.kind === kind ? harness.runnerId : undefined;
-  const canSave = detected || runnerId === existingRunnerId;
+  const theirs = !forStem && (!harness || (harness.access === "private" && harness.mine));
+  // A Private runner serves its owner alone (`requireRunner`): only their own Private harness goes there, however it was picked.
+  const serves = (r?: Runner) => r?.access !== "private" || (r.mine && theirs) || r.id === existingRunnerId;
+  const canSave = (detected || runnerId === existingRunnerId) && serves(runner);
   const models = useQuery({ ...orpc.harnesses.models.queryOptions({ input: { runnerId, kind } }), enabled: detected, retry: false, staleTime: 60_000 });
   const [error, setError] = useState<string | null>(null);
   const create = useMutation(orpc.harnesses.create.mutationOptions());
@@ -209,8 +264,7 @@ function CliHarnessForm({ harness, runners, runnerId: connected, runId, step, se
         ? await update.mutateAsync({ ...fields, id: harness.id })
         : await create.mutateAsync({
             ...fields,
-            // A Private runner serves only its owner's own work: a harness on it is Private too.
-            ...(runner?.access === "private" ? { access: "private" as const } : {}),
+            access: forStem ? "workspace" : held.access,
             ...(runId ? { runId } : {}),
           });
       onSaved(saved, !harness);
@@ -238,6 +292,8 @@ function CliHarnessForm({ harness, runners, runnerId: connected, runId, step, se
           onCancel={() => setStep("form")}
           onConnected={(id) => {
             form.setFieldValue("runnerId", id);
+            // A wider mode may not hold on the runner just added: back to Default, chosen again if it does.
+            if (WIDER.includes(permissionMode)) form.setFieldValue("permissionMode", "default");
             setStep("form");
           }}
         />
@@ -250,80 +306,80 @@ function CliHarnessForm({ harness, runners, runnerId: connected, runId, step, se
             void form.handleSubmit();
           }}
         >
-          <form.Field name="name">
-            {(field) => (
-              <FormField label={t("sheet.name")} htmlFor="harness-name" error={field.state.meta.errors[0]}>
-                {/* eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the sheet just opened */}
-                <Input id="harness-name" value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} maxLength={100} required autoFocus />
-              </FormField>
-            )}
-          </form.Field>
+          <fieldset disabled={!changes} className="min-w-0 space-y-5">
+            <form.Field name="name">
+              {(field) => (
+                <FormField label={t("sheet.name")} htmlFor="harness-name" error={field.state.meta.errors[0]}>
+                  {/* eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the sheet just opened */}
+                  <Input id="harness-name" value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} maxLength={100} required autoFocus />
+                </FormField>
+              )}
+            </form.Field>
 
-          <FormField label={t("sheet.cli")} htmlFor="harness-cli">
-            <Select
-              value={kind}
-              onValueChange={(v) => {
-                const next = v as CliHarness["kind"];
-                form.setFieldValue("kind", next);
-                // Codex has no "Accept file edits" or "Plan only".
-                if (!cliPermissions[next].includes(permissionMode)) form.setFieldValue("permissionMode", "default");
+            <FormField label={t("sheet.cli")} htmlFor="harness-cli">
+              <Select
+                value={kind}
+                onValueChange={(v) => {
+                  const next = v as CliHarness["kind"];
+                  form.setFieldValue("kind", next);
+                  // Codex has no "Accept file edits" or "Plan only".
+                  if (!cliPermissions[next].includes(permissionMode)) form.setFieldValue("permissionMode", "default");
+                }}
+              >
+                <SelectTrigger id="harness-cli" className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {Object.entries(cliLabels).map(([value, label]) => (
+                    <SelectItem key={value} value={value}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </FormField>
+
+            <RunnerField
+              runners={runners}
+              kind={kind}
+              runner={runner}
+              value={runnerId}
+              existingRunnerId={existingRunnerId}
+              serves={serves}
+              onChange={(v) => (v === ADD_RUNNER ? setStep("runner") : form.setFieldValue("runnerId", v))}
+            />
+
+            <PermissionField kind={kind} runner={runner} permissionMode={permissionMode} onChange={(v) => form.setFieldValue("permissionMode", v)} />
+
+            <DefaultModel
+              models={models.data}
+              failed={models.isError}
+              model={model}
+              effort={effort}
+              busy={busy}
+              onChange={(next, nextEffort) => {
+                form.setFieldValue("model", next);
+                form.setFieldValue("effort", nextEffort);
               }}
-            >
-              <SelectTrigger id="harness-cli" className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {Object.entries(cliLabels).map(([value, label]) => (
-                  <SelectItem key={value} value={value}>
-                    {label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </FormField>
-
-          <RunnerField
-            runners={runners}
-            kind={kind}
-            runner={runner}
-            value={runnerId}
-            existingRunnerId={existingRunnerId}
-            onChange={(v) => (v === ADD_RUNNER ? setStep("runner") : form.setFieldValue("runnerId", v))}
-          />
-
-          <PermissionField kind={kind} runner={runner} permissionMode={permissionMode} onChange={(v) => form.setFieldValue("permissionMode", v)} />
-
-          <DefaultModel
-            models={models.data}
-            failed={models.isError}
-            model={model}
-            effort={effort}
-            busy={busy}
-            onChange={(next, nextEffort) => {
-              form.setFieldValue("model", next);
-              form.setFieldValue("effort", nextEffort);
-            }}
-            onEffortChange={(next) => form.setFieldValue("effort", next)}
-          />
+              onEffortChange={(next) => form.setFieldValue("effort", next)}
+            />
+            {!harness && !forStem && held.choice}
+          </fieldset>
 
           {error && (
             <p role="alert" className="text-[13px] text-danger">
               {error}
             </p>
           )}
-          <div className="flex items-center gap-2 pt-1">
-            <SaveButton pending={busy} disabled={busy || !name.trim() || !canSave}>
-              {harness ? t("sheet.save") : t("sheet.create")}
-            </SaveButton>
-            <Button type="button" variant="ghost" onClick={onClose}>
-              {t("sheet.cancel")}
-            </Button>
-            {harness && (
-              <Button type="button" variant="ghost" className="ml-auto text-danger" disabled={busy} onClick={() => void remove()}>
-                {t("sheet.delete")}
-              </Button>
-            )}
-          </div>
+          <HarnessActions
+            editing={!!harness}
+            changes={changes}
+            deletes={changes}
+            pending={busy}
+            disabled={busy || !name.trim() || !canSave}
+            onClose={onClose}
+            onDelete={() => void remove()}
+          />
         </form>
       )}
     </>
@@ -393,15 +449,26 @@ function PermissionField({
   onChange: (mode: PermissionMode) => void;
 }) {
   const { t } = useTranslation("harnesses");
+  // A wider mode takes Manage harnesses, except on the person's own Private runner (the server's `refuseWider`).
+  const widens = useCan("harnesses") || (runner?.access === "private" && !!runner.mine);
+  // Moved to a runner where it can't keep a wider mode: back to Default, as the server would refuse it.
+  const shown = useRef(runner?.id);
+  useEffect(() => {
+    // Not a runner gone from the list (`runner` undefined): only another one picked.
+    if (!runner || shown.current === runner.id) return;
+    shown.current = runner.id;
+    if (!widens && WIDER.includes(permissionMode)) onChange("default");
+  }, [runner, widens, permissionMode, onChange]);
+  const hint = permissionMode === "bypassPermissions" ? bypassHint(t, runner) : widens ? undefined : t("sheet.modeManagers");
   return (
-    <FormField label={t("sheet.permissions")} htmlFor="harness-permissions" hint={permissionMode === "bypassPermissions" ? bypassHint(t, runner) : undefined}>
+    <FormField label={t("sheet.permissions")} htmlFor="harness-permissions" hint={hint}>
       <Select value={permissionMode} onValueChange={(v) => onChange(v as PermissionMode)}>
         <SelectTrigger id="harness-permissions" className="w-full">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
           {cliPermissions[kind].map((value) => (
-            <SelectItem key={value} value={value}>
+            <SelectItem key={value} value={value} disabled={!widens && WIDER.includes(value)}>
               {t(`permission.${value}`)}
             </SelectItem>
           ))}
@@ -418,10 +485,12 @@ function RunnerField(props: {
   runner?: Runner;
   value: string;
   existingRunnerId?: string;
+  /** Whether a runner may take this harness (`CliHarnessForm`). */
+  serves: (runner: Runner) => boolean;
   onChange: (value: string) => void;
 }) {
   const { t } = useTranslation("harnesses");
-  const { runners, kind, runner, value, existingRunnerId, onChange } = props;
+  const { runners, kind, runner, value, existingRunnerId, serves, onChange } = props;
   return (
     <FormField label={t("sheet.runner")} htmlFor="harness-runner" hint={cliStatus(t, kind, runner)}>
       <Select value={value} onValueChange={onChange}>
@@ -432,7 +501,7 @@ function RunnerField(props: {
           {runners.map((r) => {
             const eligible = !!reportedVersion(kind, r) || r.id === existingRunnerId;
             return (
-              <SelectItem key={r.id} value={r.id} disabled={!eligible}>
+              <SelectItem key={r.id} value={r.id} disabled={!eligible || !serves(r)}>
                 {eligible
                   ? t(r.status === "online" ? "sheet.runnerOption" : r.status === "outdated" ? "sheet.runnerOutdated" : "sheet.runnerOffline", {
                       name: r.name,

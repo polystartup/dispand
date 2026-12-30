@@ -12,12 +12,16 @@ import { refusal } from "../../lib/refusal.ts";
 import { presetName } from "./cloud-harness-input.ts";
 import type { Harness } from "./HarnessSheet.tsx";
 import { FormField } from "./parts.tsx";
+import { useCan } from "../../lib/can.ts";
 
 type Kind = Extract<Harness, { type: "cloud" }>["kind"];
 type Detected = Awaited<ReturnType<typeof api.harnesses.detect>>;
 
 /** The providers, each named by `harnesses:provider.<kind>`. */
 export const CLOUD_PROVIDERS: Kind[] = ["anthropic", "openai", "openai-compatible"];
+
+/** The providers the person may pick: an OpenAI-compatible server's address takes Manage harnesses (the server refuses it otherwise). */
+export const useCloudProviders = (): Kind[] => (useCan("harnesses") ? CLOUD_PROVIDERS : CLOUD_PROVIDERS.filter((k) => k !== "openai-compatible"));
 
 /**
  * What the key step found, for the rest of the form: where the key goes, the name to start from,
@@ -218,13 +222,14 @@ function ProviderSelect({
   ...trigger
 }: { id: string; kind: Kind | ""; inline?: boolean; onPick: (kind: Kind) => void } & AriaAttributes) {
   const { t } = useTranslation("harnesses");
+  const providers = useCloudProviders();
   return (
     <Select value={kind} onValueChange={(v) => onPick(v as Kind)}>
       <SelectTrigger {...trigger} className={inline ? "border-0 font-medium hover:bg-hover" : "w-full"}>
         <SelectValue placeholder={t("cloud.pickProvider")} />
       </SelectTrigger>
       <SelectContent>
-        {CLOUD_PROVIDERS.map((value) => (
+        {providers.map((value) => (
           <SelectItem key={value} value={value}>
             {t(`provider.${value}`)}
           </SelectItem>

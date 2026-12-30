@@ -11,7 +11,8 @@ import { orpc } from "../../lib/api.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { cloudErrors, cloudInput, NO_EFFORT } from "./cloud-harness-input.ts";
 import { BudgetAsk, HarnessPrice, useSpendingAsks } from "./HarnessPrice.tsx";
-import { CLOUD_PROVIDERS, type CloudKey } from "./CloudKeyStep.tsx";
+import { CLOUD_PROVIDERS, type CloudKey, useCloudProviders } from "./CloudKeyStep.tsx";
+import { useHeldChoice } from "./HeldAccess.tsx";
 import type { Harness } from "./HarnessSheet.tsx";
 import { HarnessIcon, ModelEffortPicker } from "./HarnessModelPicker.tsx";
 import { PickerField } from "./PickerPopup.tsx";
@@ -32,6 +33,10 @@ type Props = {
   preset?: CloudKey;
   onClose: () => void;
   onSaved: (harness: Harness, created: boolean) => void;
+  /** False when the person may only read it: no field changes, and no Save. */
+  changes?: boolean;
+  /** Whether they may delete it, which its owner may even where they can't save it. */
+  deletes?: boolean;
 };
 
 /** The form's values: the harness's (its key never comes back), a key step's, or a new harness's on Anthropic. */
@@ -53,8 +58,9 @@ function initialValues(harness: CloudHarness | undefined, preset: CloudKey | und
 }
 
 /** The form of a cloud harness: a provider's API with a key, sealed on the server. */
-export function CloudHarnessForm({ harness, preset, onClose, onSaved }: Props) {
+export function CloudHarnessForm({ harness, preset, onClose, onSaved, changes = true, deletes = changes }: Props) {
   const { t, i18n } = useTranslation("harnesses");
+  const providers = useCloudProviders();
   const queryClient = useQueryClient();
   // Read once, as the form opens: a read of the harness again doesn't change what is being edited.
   const [defaultValues] = useState(() => initialValues(harness, preset));
@@ -82,6 +88,8 @@ export function CloudHarnessForm({ harness, preset, onClose, onSaved }: Props) {
   const del = useMutation(orpc.harnesses.delete.mutationOptions());
   const asks = useSpendingAsks(harness, kind, baseUrl, model.trim());
   const busy = create.isPending || update.isPending || del.isPending || asks.busy;
+  // Fixed while a save is on its way, and once one made it (a later step failed): `update` never changes its access.
+  const held = useHeldChoice("harness", true, busy || asks.made);
 
   const keySet = harness?.apiKeySet === true && !clearKey;
   // Only where it is needed: an OpenAI-compatible server, or a harness saved with one.
@@ -101,7 +109,13 @@ export function CloudHarnessForm({ harness, preset, onClose, onSaved }: Props) {
   async function save(input: ReturnType<typeof cloudInput>) {
     if (!asks.valid) return;
     try {
-      onSaved(await asks.save({ create: () => create.mutateAsync(input), update: (id) => update.mutateAsync({ ...input, id }) }, input.model), !harness);
+      onSaved(
+        await asks.save(
+          { create: () => create.mutateAsync({ ...input, access: held.access }), update: (id) => update.mutateAsync({ ...input, id }) },
+          input.model,
+        ),
+        !harness,
+      );
     } catch (e) {
       setError(refusal(e, t("sheet.saveFailed"), ["BAD_REQUEST"]));
     }
@@ -133,157 +147,186 @@ export function CloudHarnessForm({ harness, preset, onClose, onSaved }: Props) {
         void form.handleSubmit();
       }}
     >
-      {preset?.failure && (
-        <p role="status" className="rounded-xl bg-soft px-4 py-3 text-[13px]">
-          {t("cloud.detectFailed", { reason: preset.failure })}
-        </p>
-      )}
-
-      <form.Field name="name">
-        {(field) => (
-          <FormField label={t("sheet.name")} htmlFor="harness-name" error={field.state.meta.errors[0]}>
-            {/* eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the sheet just opened */}
-            <Input id="harness-name" value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} aria-required autoFocus />
-          </FormField>
+      <fieldset disabled={!changes} className="min-w-0 space-y-5">
+        {preset?.failure && (
+          <p role="status" className="rounded-xl bg-soft px-4 py-3 text-[13px]">
+            {t("cloud.detectFailed", { reason: preset.failure })}
+          </p>
         )}
-      </form.Field>
 
-      <ProviderIcon kind={kind} />
+        <form.Field name="name">
+          {(field) => (
+            <FormField label={t("sheet.name")} htmlFor="harness-name" error={field.state.meta.errors[0]}>
+              {/* eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the sheet just opened */}
+              <Input id="harness-name" value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} aria-required autoFocus />
+            </FormField>
+          )}
+        </form.Field>
 
-      <FormField label={t("cloud.provider")} htmlFor="harness-provider">
-        <Select value={kind} onValueChange={(v) => changeKind(v as Kind)} disabled={!!harness}>
-          <SelectTrigger id="harness-provider" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {CLOUD_PROVIDERS.map((value) => (
-              <SelectItem key={value} value={value}>
-                {t(`provider.${value}`)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-      </FormField>
+        <ProviderIcon kind={kind} />
 
-      {showsBaseUrl(kind) && (
-        <form.Field name="baseUrl">
+        <FormField label={t("cloud.provider")} htmlFor="harness-provider">
+          <Select value={kind} onValueChange={(v) => changeKind(v as Kind)} disabled={!!harness}>
+            <SelectTrigger id="harness-provider" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {(harness ? CLOUD_PROVIDERS : providers).map((value) => (
+                <SelectItem key={value} value={value}>
+                  {t(`provider.${value}`)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </FormField>
+
+        {showsBaseUrl(kind) && (
+          <form.Field name="baseUrl">
+            {(field) => (
+              <FormField
+                label={kind === "openai-compatible" ? t("cloud.baseUrl") : t("cloud.baseUrlOptional")}
+                htmlFor="harness-base-url"
+                hint={kind === "openai-compatible" ? t("cloud.baseUrlHint") : t("cloud.baseUrlDefault")}
+                error={field.state.meta.errors[0]}
+              >
+                <Input
+                  id="harness-base-url"
+                  type="url"
+                  value={field.state.value}
+                  onChange={(e) => field.handleChange(e.target.value)}
+                  onBlur={leave}
+                  aria-required={kind === "openai-compatible"}
+                />
+              </FormField>
+            )}
+          </form.Field>
+        )}
+
+        <form.Field name="apiKey">
           {(field) => (
             <FormField
-              label={kind === "openai-compatible" ? t("cloud.baseUrl") : t("cloud.baseUrlOptional")}
-              htmlFor="harness-base-url"
-              hint={kind === "openai-compatible" ? t("cloud.baseUrlHint") : t("cloud.baseUrlDefault")}
+              label={kind === "openai-compatible" ? t("cloud.apiKeyOptional") : t("cloud.apiKey")}
+              htmlFor="harness-api-key"
+              hint={t("cloud.apiKeyHint")}
               error={field.state.meta.errors[0]}
             >
               <Input
-                id="harness-base-url"
-                type="url"
+                id="harness-api-key"
+                type="password"
+                autoComplete="off"
                 value={field.state.value}
                 onChange={(e) => field.handleChange(e.target.value)}
                 onBlur={leave}
-                aria-required={kind === "openai-compatible"}
+                placeholder={keySet ? t("cloud.keySet") : ""}
+                aria-required={kind !== "openai-compatible" && !keySet}
               />
             </FormField>
           )}
         </form.Field>
-      )}
-
-      <form.Field name="apiKey">
-        {(field) => (
-          <FormField
-            label={kind === "openai-compatible" ? t("cloud.apiKeyOptional") : t("cloud.apiKey")}
-            htmlFor="harness-api-key"
-            hint={t("cloud.apiKeyHint")}
-            error={field.state.meta.errors[0]}
-          >
-            <Input
-              id="harness-api-key"
-              type="password"
-              autoComplete="off"
-              value={field.state.value}
-              onChange={(e) => field.handleChange(e.target.value)}
-              onBlur={leave}
-              placeholder={keySet ? t("cloud.keySet") : ""}
-              aria-required={kind !== "openai-compatible" && !keySet}
-            />
-          </FormField>
+        {harness?.apiKeySet && kind === "openai-compatible" && !apiKey && (
+          <label className="flex items-center gap-2 text-[13px] text-muted">
+            <input type="checkbox" checked={clearKey} onChange={(e) => form.setFieldValue("clearKey", e.target.checked)} />
+            {t("cloud.removeKey")}
+          </label>
         )}
-      </form.Field>
-      {harness?.apiKeySet && kind === "openai-compatible" && !apiKey && (
-        <label className="flex items-center gap-2 text-[13px] text-muted">
-          <input type="checkbox" checked={clearKey} onChange={(e) => form.setFieldValue("clearKey", e.target.checked)} />
-          {t("cloud.removeKey")}
-        </label>
-      )}
 
-      <form.Field name="model">
-        {(field) => (
-          <ModelField
-            harness={harness}
-            probe={probe}
-            showEffort={kind !== "openai-compatible"}
-            effort={effort === NO_EFFORT ? null : effort}
-            onEffortChange={(next) => form.setFieldValue("effort", next ?? NO_EFFORT)}
-            disabled={busy}
-            value={field.state.value}
-            onChange={field.handleChange}
-            error={field.state.meta.errors[0]}
-          />
-        )}
-      </form.Field>
-
-      <form.Field name="systemPrompt">
-        {(field) => (
-          <FormField label={t("cloud.systemPrompt")} htmlFor="harness-system-prompt" hint={t("cloud.systemPromptHint")} error={field.state.meta.errors[0]}>
-            <Textarea id="harness-system-prompt" value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} rows={3} />
-          </FormField>
-        )}
-      </form.Field>
-
-      <form.Field name="maxTokens">
-        {(field) => (
-          <FormField label={t("cloud.maxTokens")} htmlFor="harness-max-tokens" hint={t("cloud.maxTokensHint")} error={field.state.meta.errors[0]}>
-            <Input id="harness-max-tokens" type="number" step={1} value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} />
-          </FormField>
-        )}
-      </form.Field>
-
-      {kind === "openai-compatible" && (
-        <form.Field name="temperature">
+        <form.Field name="model">
           {(field) => (
-            <FormField label={t("cloud.temperature")} htmlFor="harness-temperature" error={field.state.meta.errors[0]}>
-              <Input id="harness-temperature" type="number" step={0.1} value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} />
+            <ModelField
+              harness={harness}
+              probe={probe}
+              showEffort={kind !== "openai-compatible"}
+              effort={effort === NO_EFFORT ? null : effort}
+              onEffortChange={(next) => form.setFieldValue("effort", next ?? NO_EFFORT)}
+              disabled={busy}
+              value={field.state.value}
+              onChange={field.handleChange}
+              error={field.state.meta.errors[0]}
+            />
+          )}
+        </form.Field>
+
+        <form.Field name="systemPrompt">
+          {(field) => (
+            <FormField label={t("cloud.systemPrompt")} htmlFor="harness-system-prompt" hint={t("cloud.systemPromptHint")} error={field.state.meta.errors[0]}>
+              <Textarea id="harness-system-prompt" value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} rows={3} />
             </FormField>
           )}
         </form.Field>
-      )}
 
-      {kind === "openai-compatible" && model.trim() && <HarnessPrice model={model.trim()} asks={asks} attempted={attempted} />}
+        <form.Field name="maxTokens">
+          {(field) => (
+            <FormField label={t("cloud.maxTokens")} htmlFor="harness-max-tokens" hint={t("cloud.maxTokensHint")} error={field.state.meta.errors[0]}>
+              <Input id="harness-max-tokens" type="number" step={1} value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} />
+            </FormField>
+          )}
+        </form.Field>
 
-      <BudgetAsk asks={asks} attempted={attempted} />
+        {kind === "openai-compatible" && (
+          <form.Field name="temperature">
+            {(field) => (
+              <FormField label={t("cloud.temperature")} htmlFor="harness-temperature" error={field.state.meta.errors[0]}>
+                <Input id="harness-temperature" type="number" step={0.1} value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} />
+              </FormField>
+            )}
+          </form.Field>
+        )}
+
+        {kind === "openai-compatible" && model.trim() && <HarnessPrice model={model.trim()} asks={asks} attempted={attempted} />}
+
+        <BudgetAsk asks={asks} attempted={attempted} />
+        {!harness && held.choice}
+      </fieldset>
 
       {error && (
         <p role="alert" className="text-[13px] text-danger">
           {error}
         </p>
       )}
-      <div className="flex items-center gap-2 pt-1">
-        <SaveButton pending={busy} disabled={busy}>
-          {harness ? t("sheet.save") : t("sheet.create")}
-        </SaveButton>
-        <Button type="button" variant="ghost" onClick={onClose}>
-          {t("sheet.cancel")}
-        </Button>
-        {harness && (
-          <Button type="button" variant="ghost" className="ml-auto text-danger" disabled={busy} onClick={() => void remove()}>
-            {t("sheet.delete")}
-          </Button>
-        )}
-      </div>
+      <HarnessActions editing={!!harness} changes={changes} deletes={deletes} pending={busy} disabled={busy} onClose={onClose} onDelete={() => void remove()} />
     </form>
   );
 }
 
 /** The harness's icon, its provider's mark: shown, not chosen. */
+/** A harness form's Save (or Create), Cancel and Delete: Save and Delete only for who may change it. */
+export function HarnessActions({
+  editing,
+  changes,
+  deletes,
+  pending,
+  disabled,
+  onClose,
+  onDelete,
+}: {
+  editing: boolean;
+  changes: boolean;
+  deletes: boolean;
+  pending: boolean;
+  disabled: boolean;
+  onClose: () => void;
+  onDelete: () => void;
+}) {
+  const { t } = useTranslation("harnesses");
+  return (
+    <div className="flex items-center gap-2 pt-1">
+      {changes && (
+        <SaveButton pending={pending} disabled={disabled}>
+          {editing ? t("sheet.save") : t("sheet.create")}
+        </SaveButton>
+      )}
+      <Button type="button" variant="ghost" onClick={onClose}>
+        {t("sheet.cancel")}
+      </Button>
+      {editing && deletes && (
+        <Button type="button" variant="ghost" className="ml-auto text-danger" disabled={pending} onClick={onDelete}>
+          {t("sheet.delete")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function ProviderIcon({ kind }: { kind: Kind }) {
   const { t } = useTranslation("harnesses");
   return (

@@ -577,7 +577,8 @@ const made = { agentId: "agent_a", triggerId: "trigger_chat" };
 
 test("first run: the page misses one key, and a pasted Anthropic key connects it with no harness to pick", async () => {
   fake.agents.assistant.mockResolvedValue(null);
-  fake.harnesses.list.mockResolvedValue([]);
+  // Someone's own Private key isn't one Stem runs on: still the first run.
+  fake.harnesses.list.mockResolvedValue([cloudHarness({ id: "harness_mine", access: "private", mine: true })]);
   fake.harnesses.detect.mockResolvedValue({ models: [{ id: "claude-opus-5-5", label: "Claude Opus 5.5" }], model: "claude-opus-5-5" });
   fake.harnesses.create.mockResolvedValue(cloudHarness({ id: "harness_new", name: "Anthropic (API)", kind: "anthropic" }));
   fake.agents.ensureAssistant.mockResolvedValue(made);

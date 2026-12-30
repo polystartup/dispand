@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { openingOf } from "../agents/access.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { triggers } from "../db/schema.ts";
+import { harnesses, triggers } from "../db/schema.ts";
 import { serverName } from "../tools/store.ts";
 import { type Drops, dropsOf, pollResetDrops } from "../triggers/drops.ts";
 import { takesItems } from "../triggers/model.ts";
@@ -26,6 +26,8 @@ export type Notes = {
   resetsPoll?: boolean;
   /** Taken over from someone else: a poll of their private account, or a private trigger, drops what waits, counted in `drops`. */
   takenDrops?: boolean;
+  /** A model key made Private: the key it holds goes, its owner adds their own (`set`). In the check's version, so a key added meanwhile is told. */
+  keyGoes?: boolean;
 };
 
 /** The notes of changing the item `from` its setting now `to` another, read by `actorId`. */
@@ -38,6 +40,11 @@ export async function notesOf(
   const { workspaceId, actorId } = reader;
   const opens = from === "private" && access === "workspace";
   if (item.kind === "agent") return { opening: opens ? await openingOf(db, workspaceId, item.id, actorId) : null };
+  if (item.kind === "harness") {
+    if (from !== "workspace" || access !== "private") return {};
+    const [row] = await db.select({ type: harnesses.type, sealed: harnesses.apiKeySealed }).from(harnesses).where(eq(harnesses.id, item.id));
+    return row?.type === "cloud" && row.sealed !== null ? { keyGoes: true } : {};
+  }
   if (item.kind !== "trigger") return {};
   const [row] = await db.select().from(triggers).where(eq(triggers.id, item.id));
   if (!row) return {};

@@ -343,7 +343,7 @@ function Editor({ item, api, extra, extraOf, state, onClose, onSaved, saving, se
       {extra?.notes && <div className="space-y-1.5 text-[13px] text-muted empty:hidden">{extra.notes(draft.access, state, mine?.notes, onClose)}</div>}
       {companion && <AlsoSaved extraOf={extraOf} first={companion.first} state={companion.firstState} notes={items?.[0]?.notes} close={onClose} />}
       {companion && items?.[0]?.refused && !refusedNow && <FirstStill name={companion.firstState.name} />}
-      {check.isError && <Problem failed text={t("previewFailed")} onRetry={() => void check.refetch()} />}
+      {check.isError && <Problem failed text={refused(check.error, t("previewFailed"), ["BAD_REQUEST", "FORBIDDEN"])} onRetry={() => void check.refetch()} />}
       {draft.access === "custom" && restrictedList(draft.grants) && (
         <p className="flex gap-2 text-[13px] text-muted">
           <EyeIcon aria-hidden className="mt-0.5 size-4 shrink-0" />

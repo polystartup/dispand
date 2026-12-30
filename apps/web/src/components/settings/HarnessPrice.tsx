@@ -102,6 +102,8 @@ export function useSpendingAsks(harness: { id: string; kind: string; baseUrl?: s
     setPrice,
     priced,
     valid: !(askBudget && budgetCents === null) && priced !== undefined,
+    /** Whether this form made the harness already (a later step failed): saved again, it is updated. */
+    made: madeId !== undefined,
     // Writing, or still reading whether the budget is to be asked for.
     busy: writing || (manages && spending.isPending),
     /**

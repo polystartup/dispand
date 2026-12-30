@@ -11,6 +11,7 @@ import { HarnessLimits } from "../components/settings/HarnessLimits.tsx";
 import { PlanLimitsLine } from "../components/settings/PlanLimits.tsx";
 import { cliFault, cliVersion, HarnessSheet, harnessTabs, type Harness } from "../components/settings/HarnessSheet.tsx";
 import { Empty, List, NextStep, OutdatedRunners, StatusDot } from "../components/settings/parts.tsx";
+import { HeldBadge } from "../components/settings/HeldAccess.tsx";
 import { Tabs } from "../components/settings/Tabs.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
 import { useResourceEditor } from "../lib/resource-editor.ts";
@@ -28,6 +29,8 @@ function Harnesses() {
   const { harness: selectedId } = Route.useSearch();
   const { current } = useWorkspaces();
   const manages = useCan("harnesses");
+  // Anyone who works here adds their own Private one; Read-only people add none.
+  const adds = !!current && current.role !== "reader";
   const settings = useCan("settings");
   // Status is the hub's live view of each runner: refreshed every 5 s.
   const harnesses = useQuery(orpc.harnesses.list.queryOptions({ refetchInterval: 5000 }));
@@ -51,12 +54,13 @@ function Harnesses() {
       <Tabs tabs={harnessTabs.map((tab) => ({ ...tab, label: t(tab.label) }))} />
       <div className="flex items-start justify-between gap-4">
         <PageHeader title={t("list.title")} subtitle={t("list.subtitle")} />
-        {manages && loaded && harnesses.data.length > 0 && (
+        {adds && loaded && harnesses.data.length > 0 && (
           <Button onClick={() => open({})}>
             <Plus /> {t("list.new")}
           </Button>
         )}
       </div>
+      <p className="mb-4 max-w-2xl text-[13px] text-muted">{t("heldAccess.keyHolds")}</p>
 
       {created && (
         <NextStep title={t(fault ? "list.saved" : "list.ready", { name: created.name })}>
@@ -77,7 +81,7 @@ function Harnesses() {
       <OutdatedRunners runners={runners.data ?? []} />
       {loaded && harnesses.data.length === 0 && (
         <Empty title={t("list.emptyTitle")} text={t("list.emptyText")}>
-          {manages && (
+          {adds && (
             <Button onClick={() => open({})}>
               <Plus /> {t("list.new")}
             </Button>
@@ -96,8 +100,14 @@ function Harnesses() {
                     className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition hover:bg-hover"
                   >
                     <span className="min-w-0">
-                      <span className="block truncate text-[15px] font-medium">{h.name}</span>
-                      <span className="block truncate text-[13px] text-muted">{t("list.cloud", { provider: t(`provider.${h.kind}`), model: h.model })}</span>
+                      <span className="block truncate text-[15px] font-medium">
+                        {h.name}
+                        <HeldBadge item={h} />
+                      </span>
+                      <span className="block truncate text-[13px] text-muted">
+                        {h.owner && <span>{t("list.addedBy", { name: h.owner.name })} · </span>}
+                        {t("list.cloud", { provider: t(`provider.${h.kind}`), model: h.model })}
+                      </span>
                     </span>
                   </button>
                 </li>
@@ -112,8 +122,12 @@ function Harnesses() {
                   className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition hover:bg-hover"
                 >
                   <span className="min-w-0">
-                    <span className="block truncate text-[15px] font-medium">{h.name}</span>
+                    <span className="block truncate text-[15px] font-medium">
+                      {h.name}
+                      <HeldBadge item={h} />
+                    </span>
                     <span className="block truncate text-[13px] text-muted">
+                      {h.owner && <span>{t("list.addedBy", { name: h.owner.name })} · </span>}
                       {t("list.cli", {
                         cli: cliVersion(t, h.kind, runner),
                         runner: runner?.name ?? t("list.removedRunner"),
@@ -121,7 +135,8 @@ function Harnesses() {
                       })}
                     </span>
                   </span>
-                  <StatusDot status={runner?.status ?? "offline"} />
+                  {/* Paused serves nothing, whatever its runner says. */}
+                  <StatusDot status={h.paused ? "offline" : (runner?.status ?? "offline")} />
                 </button>
                 <PlanLimitsLine runner={runner} kind={h.kind} />
               </li>

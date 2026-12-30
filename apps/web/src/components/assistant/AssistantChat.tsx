@@ -448,12 +448,17 @@ function FirstRun({ agentPicker, onStart }: { agentPicker: ReactNode; onStart: (
   const assistantName = t("messages:agent.assistant.name");
   const manages = useCan("harnesses");
   // A member waits for a manager's harness: the page moves on by itself once there is one.
-  const harnesses = useQuery({ ...orpc.harnesses.list.queryOptions(), refetchInterval: (q) => (!manages && q.state.data?.length === 0 ? 5000 : false) });
+  // Stem runs on a Workspace harness: someone's own Private one doesn't count.
+  const shared = (list: { access: string }[] | undefined) => !!list?.some((h) => h.access === "workspace");
+  const harnesses = useQuery({
+    ...orpc.harnesses.list.queryOptions(),
+    refetchInterval: (q) => (!manages && q.state.data && !shared(q.state.data) ? 5000 : false),
+  });
   const ensure = useMutation(orpc.agents.ensureAssistant.mutationOptions({ onMutate: onStart }));
   const [connection, setConnection] = useState<"cloud" | "compatible" | "runner">("cloud");
   const onRunner = connection === "runner";
   const runners = useQuery({ ...orpc.runners.list.queryOptions({ refetchInterval: 5000 }), enabled: onRunner });
-  const exists = !!harnesses.data?.length;
+  const exists = shared(harnesses.data);
   useEffect(() => {
     if (exists && ensure.isIdle && !onRunner) ensure.mutate({});
   }, [exists, ensure, onRunner]);
@@ -485,6 +490,7 @@ function FirstRun({ agentPicker, onStart }: { agentPicker: ReactNode; onStart: (
     body = (
       <HarnessSheet
         type="cli"
+        forStem
         runners={runners.data ?? []}
         onClose={() => setConnection("cloud")}
         onSaved={(saved, created) => {

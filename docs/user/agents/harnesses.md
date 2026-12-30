@@ -12,9 +12,24 @@ A harness is what an agent runs on. An agent picks one harness, and a harness ca
 | **Cloud** | Anthropic, OpenAI or an OpenAI-compatible API, with your key. The Dispand server calls the provider. | No |
 | **CLI** | Claude Code or Codex on one of your machines. | Yes |
 
-Open the account menu, then **Harnesses**. The page has two tabs, **Harnesses** and **Runners**. Any member can see them. Only managers and the organization owner can create, edit or delete a harness, or change its limits.
+Open the account menu, then **Harnesses**. The page has two tabs, **Harnesses** and **Runners**. Any member can see them. Anyone with a role other than Read-only can add their own Private harness. People with **Manage harnesses and model keys** add one for the whole workspace, edit or delete any harness, and change its limits. The owner of a Private harness edits and deletes it themselves.
 
 An empty workspace shows **No harness yet**. Choose **New harness** and pick **Cloud** or **CLI**.
+
+## Private and Workspace harnesses
+
+Each harness is either **Private** or **Workspace**, shown next to its name in the list:
+
+- A **Workspace** harness serves anyone in the workspace whose agent picks it, and its key pays for their work.
+- A **Private** harness serves only its owner's own work: their chats and the Jobs of their private triggers.
+
+A new harness asks **Who it serves**: **Only my own work** or **Everyone in** and the workspace's name. Without **Manage harnesses and model keys**, the form says "It will be Private: it serves only your own work." A CLI harness on a Private runner is always Private, since that runner serves only its owner's own work. To change it later, use **Change** in the harness's **Who has access** line. A harness with a model key that is made Private loses its key, and its owner adds their own: a Private key is always one its owner typed. So only someone who may manage harnesses and model keys makes one that holds the workspace's key Private. Made Workspace again, it keeps that key.
+
+A CLI harness runs on its runner, and whoever holds that machine can read everything that runs on it. See [Private and Workspace runners](../runners/index.md#private-and-workspace-runners).
+
+Without **Manage harnesses and model keys**, a Private harness stays within its owner's reach: no **OpenAI-compatible** provider or **Base URL** of their own, and only **Ask before acting** or **Plan only** on a runner that isn't their own Private one. "Wider modes need the "Manage harnesses and model keys" permission, unless the runner is your own Private one."
+
+Who added a harness is shown only to people with **Oversee private items**, as "Added by" and their name. If the owner of a Private harness is made Read-only, it shows **Paused**: it serves nothing until they work in the workspace again. If they are removed, it is deleted, or keeps only its settings, without its key, while an agent still uses it. See [Remove someone](../workspace/people.md).
 
 ## Create a cloud harness
 
@@ -94,6 +109,8 @@ Even in bypass mode, tools that Dispand manages still follow each agent's **Ask 
 ## Edit or delete a harness
 
 Choose a harness in the list to open **Edit harness**. The list shows a CLI harness as its CLI and version on its runner with its permission mode, for example "Claude Code 2.1.250 on build-01 · Ask before acting", with the runner's status. A cloud harness shows its provider and model.
+
+Someone who can't change the harness reads it without **Save** or **Delete**: "Only someone with Manage harnesses and model keys changes it, or its owner while it is Private."
 
 **Delete** is refused while an agent uses the harness: "An agent uses this harness. Delete or move the agent first." See [Create and edit agents](agents.md).
 

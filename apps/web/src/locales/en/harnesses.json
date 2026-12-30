@@ -28,7 +28,8 @@
     "emptyText": "A harness is a CLI on one of your machines, or a provider's API. Agents run on it.",
     "cloud": "{{provider}} · {{model}}",
     "cli": "{{cli}} on {{runner}} · {{permission}}",
-    "removedRunner": "a removed runner"
+    "removedRunner": "a removed runner",
+    "addedBy": "Added by {{name}}"
   },
   "runners": {
     "claude": "Claude Code {{version}}",
@@ -102,7 +103,10 @@
     "keyDescription": "Start with your API key. We check it with the provider and fill in the rest.",
     "next": "Next",
     "checking": "Checking the key…",
-    "checkingServer": "Checking the server…"
+    "checkingServer": "Checking the server…",
+    "cantChange": "Only someone with Manage harnesses and model keys changes it, or its owner while it is Private.",
+    "modeManagers": "Wider modes need the “Manage harnesses and model keys” permission, unless the runner is your own Private one.",
+    "addressManagers": "A key at its own address takes Manage harnesses and model keys to change. You can still delete it."
   },
   "cloud": {
     "provider": "Provider",
@@ -455,6 +459,8 @@
       "privateDetail": "Pays only for your own work: your chats and the Jobs of your private triggers.",
       "workspaceDetail": "Pays for the work of anyone in the workspace whose agent picks it.",
       "privateOnly": "It will be Private: it serves only your own work. To share a harness with the workspace, you need the “Manage harnesses and model keys” permission."
-    }
+    },
+    "keyHolds": "A Private harness serves only its owner's own work: their chats and the Jobs of their private triggers. A CLI harness runs on its runner, and whoever holds that machine can read everything that runs on it.",
+    "keyGoes": "Made Private, it loses its model key: add your own key to use it again."
   }
 }
