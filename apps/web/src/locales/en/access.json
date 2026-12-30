@@ -6,7 +6,8 @@
     "private": "Who has access: Private",
     "workspace": "Who has access: Workspace",
     "custom": "Who has access: Custom",
-    "customOnly": "Who has access: Custom (only you)"
+    "customOnly": "Who has access: Custom (only you)",
+    "customOwner": "Who has access: Custom (only {{name}})"
   },
   "change": "Change",
   "options": {
@@ -117,5 +118,7 @@
     "runner": "Runner",
     "harness": "Harness",
     "conversation": "Conversation"
-  }
+  },
+  "onlyOwner": "Only {{name}} so far. Add a person or a team, or choose Private.",
+  "previewFailed": "Couldn’t check what this change does."
 }

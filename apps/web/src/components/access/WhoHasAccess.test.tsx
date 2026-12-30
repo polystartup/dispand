@@ -239,6 +239,75 @@ test("Give them access opens the other item with the people it lacks, and one sa
   expect(onSaved).toHaveBeenCalledWith("Access to Month-end report saved.");
 });
 
+const toPayroll = (api: ReturnType<typeof fakeApi>) =>
+  api.get.mockImplementation(async (item) =>
+    item.kind === "table" ? { ...base, version: "t-v1", name: "Payroll", grants: [{ subject: { teamId: "fin" }, level: "edit" }] } : base,
+  );
+const giveAccess = async () => {
+  await userEvent.click(await screen.findByRole("radio", { name: /Workspace/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Save access" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Give them access to Payroll" }));
+  await screen.findByRole("combobox", { name: "Access for Cleo Ng" });
+};
+
+test("a save of both refused again offers no second Give: one save carries two items at most", async () => {
+  const api = fakeApi();
+  toPayroll(api);
+  api.save.mockResolvedValueOnce({ ok: false, reason: "refused", refusal }).mockResolvedValueOnce({ ok: false, reason: "refused", refusal });
+  open(api);
+  await giveAccess();
+  await userEvent.click(screen.getByRole("button", { name: "Save access and the page" }));
+  const alert = await screen.findByRole("alertdialog");
+  expect(within(alert).queryByRole("button", { name: /Give them access/ })).toBeNull();
+});
+
+test("either item changed before a save of both: the other item closes and this one reloads and says so", async () => {
+  const api = fakeApi();
+  toPayroll(api);
+  api.save.mockResolvedValueOnce({ ok: false, reason: "refused", refusal }).mockResolvedValueOnce({ ok: false, reason: "changed" });
+  open(api);
+  await giveAccess();
+  await userEvent.click(screen.getByRole("button", { name: "Save access and the page" }));
+  expect(await screen.findByText("Access was changed by someone else. Check it and save again.")).toBeTruthy();
+  expect(screen.queryByRole("heading", { name: "Who has access to Payroll" })).toBeNull();
+});
+
+test("Save waits until what the change does is known, and a check that fails offers Try again", async () => {
+  const api = fakeApi();
+  api.preview.mockRejectedValueOnce(new Error("offline"));
+  open(api);
+  await userEvent.click(await screen.findByRole("button", { name: "Remove Ben Okafor" }));
+  const alert = await screen.findByRole("alert");
+  expect(within(alert).getByText("Couldn’t check what this change does.")).toBeTruthy();
+  const save = screen.getByRole("button", { name: "Save access" });
+  expect(save.getAttribute("aria-disabled")).toBe("true");
+  await userEvent.click(save);
+  expect(api.save).not.toHaveBeenCalled();
+  await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+  await waitFor(() => expect(save.getAttribute("aria-disabled")).toBe("false"));
+  await userEvent.click(save);
+  await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+});
+
+test("the list waits for names, and a directory that fails offers Try again instead of unnamed lines", async () => {
+  const api = fakeApi();
+  api.directory.mockRejectedValueOnce(new Error("offline"));
+  open(api);
+  const alert = await screen.findByRole("alert");
+  expect(within(alert).getByText("Couldn’t load who has access.")).toBeTruthy();
+  expect(screen.queryByRole("list", { name: "Who has access" })).toBeNull();
+  await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("combobox", { name: "Access for Ben Okafor" })).toBeTruthy();
+});
+
+test("someone in several teams shows the highest level they get through one", async () => {
+  const two: Directory = { ...directory, teams: [...directory.teams, { teamId: "ops", name: "Ops", people: ["ben"] }] };
+  const api = fakeApi({ ...base, grants: [...base.grants, { subject: { teamId: "ops" }, level: "manage" }] });
+  api.directory.mockResolvedValue(two);
+  open(api);
+  expect(await screen.findByText("Can manage access through Ops")).toBeTruthy();
+});
+
 test("changed meanwhile: the list reloads as it is now, marked, and nothing is saved over it", async () => {
   const api = fakeApi();
   api.save.mockResolvedValueOnce({ ok: false, reason: "changed" });
@@ -294,6 +363,7 @@ test("the header line names the access and the owner, with Change only for those
   await userEvent.click(screen.getByRole("button", { name: "Change" }));
   expect(onChange).toHaveBeenCalled();
   cleanup();
-  render(<AccessLine state={{ ...base, manage: false }} onChange={onChange} />);
+  render(<AccessLine state={{ ...base, grants: [], you: "ben", manage: false }} onChange={onChange} />);
+  expect(screen.getByText("Who has access: Custom (only Ana Diaz)")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
 });

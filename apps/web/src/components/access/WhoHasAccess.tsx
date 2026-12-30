@@ -50,9 +50,12 @@ const changeOf = (item: Item, state: AccessState, draft: Draft): AccessChange =>
 export function AccessLine({ state, onChange }: { state: AccessState; onChange: () => void }) {
   const { t } = useTranslation("access");
   const only = state.access === "custom" && state.grants.length === 0;
+  const mine = state.owner.userId === state.you;
   return (
     <p className="flex flex-wrap items-center gap-2.5 text-[14px]">
-      <span className="rounded-full bg-soft px-3 py-1 font-medium">{t(only ? "line.customOnly" : `line.${state.access}`)}</span>
+      <span className="rounded-full bg-soft px-3 py-1 font-medium">
+        {only ? (mine ? t("line.customOnly") : t("line.customOwner", { name: state.owner.name })) : t(`line.${state.access}`)}
+      </span>
       <span className="text-muted">{t("ownerLine", { name: state.owner.name })}</span>
       {state.manage && (
         <Button variant="secondary" size="sm" onClick={onChange}>
@@ -72,17 +75,29 @@ export function WhoHasAccess({ item, api, onClose, onSaved }: { item: Item; api:
   const client = useQueryClient();
   const state = useQuery({ queryKey: ["access", item.kind, item.id], queryFn: () => api.get(item), gcTime: 0, retry: false });
   const [live, setLive] = useState<ReadonlySet<string> | null>(null);
+  // Each reload starts the editor again, even when only the other item of a save of both changed.
+  const [reloads, setReloads] = useState(0);
   // Someone else saved first: the list reloads as it is now, and the lines they changed are marked.
   const changed = (before: AccessState, now: AccessState) => {
     const was = new Map(before.grants.map((g) => [keyOf(g.subject), g.level]));
     setLive(new Set(now.grants.filter((g) => was.get(keyOf(g.subject)) !== g.level).map((g) => keyOf(g.subject))));
     client.setQueryData(["access", item.kind, item.id], now);
+    setReloads((n) => n + 1);
   };
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-xl" aria-describedby={undefined}>
         {state.data ? (
-          <Editor key={state.data.version} item={item} api={api} state={state.data} onClose={onClose} onSaved={onSaved} live={live} onChanged={changed} />
+          <Editor
+            key={`${state.data.version}-${reloads}`}
+            item={item}
+            api={api}
+            state={state.data}
+            onClose={onClose}
+            onSaved={onSaved}
+            live={live}
+            onChanged={changed}
+          />
         ) : (
           <>
             <DialogTitle className="font-heading text-xl tracking-[-0.035em]">{t("label")}</DialogTitle>
@@ -115,22 +130,25 @@ type EditorProps = {
   onClose: () => void;
   onSaved?: ((message: string) => void) | undefined;
   /** The other item a refusal opened: its lines are added, and its save carries the first item's (`with`). */
-  companion?: { missing: Subject[]; save: (change: AccessChange) => Promise<SaveResult>; label: string };
+  companion?: { missing: Subject[]; save: (change: AccessChange) => Promise<SaveResult>; label: string; onChanged: () => void };
   /** Lines someone else changed while this dialog was open; null until a save found the access changed. */
   live?: ReadonlySet<string> | null;
   onChanged?: (before: AccessState, now: AccessState) => void;
 };
 
+/** The draft a dialog opens with: the item's access, plus, in the other item's dialog, the people it lacks at Can view. */
+function startDraft(state: AccessState, missing: Subject[] | undefined): Draft {
+  const start = draftOf(state);
+  if (!missing) return start;
+  const listed = new Set(start.grants.map((g) => keyOf(g.subject)));
+  const added = missing.filter((s) => !listed.has(keyOf(s))).map((subject) => ({ subject, level: "view" as const }));
+  return { ...start, access: "custom", grants: [...start.grants, ...added] };
+}
+
 function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged }: EditorProps) {
   const { t } = useTranslation("access");
   const client = useQueryClient();
-  const [draft, setDraft] = useState<Draft>(() => {
-    const start = draftOf(state);
-    if (!companion) return start;
-    const listed = new Set(start.grants.map((g) => keyOf(g.subject)));
-    const added = companion.missing.filter((s) => !listed.has(keyOf(s))).map((subject) => ({ subject, level: "view" as const }));
-    return { ...start, access: "custom", grants: [...start.grants, ...added] };
-  });
+  const [draft, setDraft] = useState<Draft>(() => startDraft(state, companion?.missing));
   const [problem, setProblem] = useState<"failed" | "changed" | null>(live ? "changed" : null);
   const [saving, setSaving] = useState(false);
   const [refusal, setRefusal] = useState<AccessRefusal | null>(null);
@@ -146,9 +164,11 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
   const preview = useQuery({
     queryKey: ["access", "preview", item.kind, item.id, change.access, change.grants],
     queryFn: () => api.preview({ kind: item.kind, id: item.id, access: change.access, grants: change.grants }),
-    enabled: dirty && !companion,
+    enabled: dirty,
     retry: false,
   });
+  // A save waits until what it changes is known, and the list until its names are.
+  const ready = (!dirty || preview.isSuccess) && (draft.access !== "custom" || dir.isSuccess);
 
   async function save() {
     setSaving(true);
@@ -160,6 +180,7 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
         onSaved?.(t("saved", { name: state.name }));
         onClose();
       } else if (result.reason === "refused") setRefusal(result.refusal);
+      else if (companion) companion.onChanged();
       else onChanged?.(state, await api.get(item));
     } catch {
       setProblem("failed");
@@ -187,7 +208,10 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
         disabled={!state.manage || saving}
         onChange={(access) => setDraft((d) => ({ ...d, access }))}
       />
-      {draft.access === "custom" && (
+      {draft.access === "custom" && !dir.data && (
+        <Problem failed={dir.isError} text={dir.isError ? t("loadFailed") : t("loading")} onRetry={() => void dir.refetch()} />
+      )}
+      {draft.access === "custom" && dir.data && (
         <List
           kind={item.kind}
           state={state}
@@ -202,20 +226,14 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
         />
       )}
       <Consequences state={state} draft={draft} preview={dirty ? preview.data : undefined} />
+      {dirty && preview.isError && <Problem failed text={t("previewFailed")} onRetry={() => void preview.refetch()} />}
       {draft.access === "custom" && restrictedList(draft.grants) && (
         <p className="flex gap-2 text-[13px] text-muted">
           <EyeIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span>{t("oversee")}</span>
         </p>
       )}
-      {problem === "failed" && (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl bg-soft px-4 py-3 text-[14px]">
-          <b className="text-destructive">{t("saveFailed")}</b>
-          <Button variant="secondary" size="sm" onClick={() => void save()}>
-            {t("retry")}
-          </Button>
-        </div>
-      )}
+      {problem === "failed" && <Problem failed text={<b className="text-destructive">{t("saveFailed")}</b>} retry={ready} onRetry={() => void save()} />}
       {problem === "changed" && (
         <p role="alert" className="rounded-2xl bg-soft px-4 py-3 text-[14px] font-semibold">
           {t("changed")}
@@ -226,7 +244,14 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
           {t("cancel")}
         </Button>
         {state.manage && (
-          <Button ref={saveButton} disabled={saving || (!dirty && !companion)} onClick={() => void save()}>
+          <Button
+            ref={saveButton}
+            disabled={saving || (!dirty && !companion)}
+            // Not disabled while it waits, so focus a refusal hands back stays on it.
+            aria-disabled={!ready}
+            className="aria-disabled:cursor-not-allowed aria-disabled:opacity-50"
+            onClick={() => ready && void save()}
+          >
             {companion?.label ?? t("save")}
           </Button>
         )}
@@ -239,10 +264,14 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
             setDraft((d) => ({ ...d, ...refusal.fit }));
             setRefusal(null);
           }}
-          onGive={(other) => {
-            setOpened({ item: { kind: other.kind, id: other.id }, missing: refusal.missing });
-            setRefusal(null);
-          }}
+          onGive={
+            companion
+              ? undefined
+              : (other) => {
+                  setOpened({ item: { kind: other.kind, id: other.id }, missing: refusal.missing });
+                  setRefusal(null);
+                }
+          }
           onCancel={() => setRefusal(null)}
           returnFocus={saveButton}
         />
@@ -255,6 +284,10 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
           label={t("saveBoth", { the: t(`the.${item.kind}`) })}
           save={(other) => api.save({ ...change, with: other })}
           onClose={() => setOpened(null)}
+          onChanged={async () => {
+            setOpened(null);
+            onChanged?.(state, await api.get(item));
+          }}
           onSaved={() => {
             setOpened(null);
             void client.invalidateQueries({ queryKey: ["access", item.kind, item.id] });
@@ -342,7 +375,9 @@ function List({ kind, state, draft, directory, names, readOnly, live, disabled, 
   // A person also let in, higher, through a team on the list.
   const through = (s: Subject, level: Level) => {
     if (!("userId" in s)) return null;
-    const by = draft.grants.find((g) => "teamId" in g.subject && RANK[g.level] > RANK[level] && teams.get(keyOf(g.subject))?.people.includes(s.userId));
+    const by = draft.grants
+      .filter((g) => "teamId" in g.subject && RANK[g.level] > RANK[level] && teams.get(keyOf(g.subject))?.people.includes(s.userId))
+      .reduce<Grant | undefined>((top, g) => (top && RANK[top.level] >= RANK[g.level] ? top : g), undefined);
     return by ? t("through", { level: t(`level.${levelWord(kind, by.level)}`), team: teams.get(keyOf(by.subject))!.name }) : null;
   };
   const levels = levelsOf(kind);
@@ -420,7 +455,11 @@ function List({ kind, state, draft, directory, names, readOnly, live, disabled, 
           );
         })}
       </ul>
-      {draft.grants.length === 0 && <p className="mt-2 text-[13px] text-muted">{t("onlyYou")}</p>}
+      {draft.grants.length === 0 && (
+        <p className="mt-2 text-[13px] text-muted">
+          {state.owner.userId === state.you || draft.takeOver ? t("onlyYou") : t("onlyOwner", { name: state.owner.name })}
+        </p>
+      )}
       {!disabled && (
         <Add
           state={state}
@@ -588,7 +627,8 @@ type RefusedProps = {
   kind: AccessKind;
   refusal: AccessRefusal;
   onChange: () => void;
-  onGive: (other: AccessRefusal["items"][number]) => void;
+  /** Absent in the other item's dialog: one save carries two items at most. */
+  onGive: ((other: AccessRefusal["items"][number]) => void) | undefined;
   onCancel: () => void;
   returnFocus: React.RefObject<HTMLButtonElement | null>;
 };
@@ -633,7 +673,7 @@ function Refused({ kind, refusal, onChange, onGive, onCancel, returnFocus }: Ref
           <Button variant="ghost" onClick={onCancel}>
             {t("cancel")}
           </Button>
-          {one?.manage && (
+          {one?.manage && onGive && (
             <Button variant="secondary" onClick={() => onGive(one)}>
               {t("refused.give", { item: one.name })}
             </Button>
@@ -647,6 +687,23 @@ function Refused({ kind, refusal, onChange, onGive, onCancel, returnFocus }: Ref
   );
 }
 
+/** What couldn't be loaded or checked, with Try again; a status while it still loads. */
+function Problem({ failed, text, retry = true, onRetry }: { failed: boolean; text: React.ReactNode; retry?: boolean; onRetry: () => void }) {
+  const { t } = useTranslation("access");
+  return failed ? (
+    <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl bg-soft px-4 py-3 text-[14px]">
+      {text}
+      <Button variant="secondary" size="sm" disabled={!retry} onClick={onRetry}>
+        {t("retry")}
+      </Button>
+    </div>
+  ) : (
+    <p role="status" className="text-[14px] text-muted">
+      {text}
+    </p>
+  );
+}
+
 type CompanionProps = {
   item: Item;
   api: AccessApi;
@@ -655,17 +712,19 @@ type CompanionProps = {
   save: (change: AccessChange) => Promise<SaveResult>;
   onClose: () => void;
   onSaved: () => void;
+  /** Either item changed before the save: the first one reloads and says so. */
+  onChanged: () => void;
 };
 
 /** The other item's access, opened from a refusal with the people it lacks at Can view: one save writes both. */
-function Companion({ item, api, missing, label, save, onClose, onSaved }: CompanionProps) {
+function Companion({ item, api, missing, label, save, onClose, onSaved, onChanged }: CompanionProps) {
   const { t } = useTranslation("access");
   const state = useQuery({ queryKey: ["access", item.kind, item.id], queryFn: () => api.get(item), gcTime: 0, retry: false });
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="max-w-xl" aria-describedby={undefined}>
         {state.data ? (
-          <Editor item={item} api={api} state={state.data} onClose={onClose} onSaved={onSaved} companion={{ missing, save, label }} />
+          <Editor item={item} api={api} state={state.data} onClose={onClose} onSaved={onSaved} companion={{ missing, save, label, onChanged }} />
         ) : (
           <>
             <DialogTitle className="font-heading text-xl tracking-[-0.035em]">{t("label")}</DialogTitle>

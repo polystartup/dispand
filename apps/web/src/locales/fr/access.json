@@ -6,7 +6,8 @@
     "private": "Qui a accès : Privé",
     "workspace": "Qui a accès : Espace de travail",
     "custom": "Qui a accès : Personnalisé",
-    "customOnly": "Qui a accès : Personnalisé (vous seul)"
+    "customOnly": "Qui a accès : Personnalisé (seulement vous)",
+    "customOwner": "Qui a accès : Personnalisé (seulement {{name}})"
   },
   "change": "Modifier",
   "options": {
@@ -15,7 +16,7 @@
     "custom": "Personnalisé"
   },
   "help": {
-    "private": "Vous seul. Les personnes qui supervisent l’espace voient qu’il existe, son propriétaire et son coût, pas son nom ni son contenu.",
+    "private": "Seulement vous. Les personnes qui supervisent l’espace voient qu’il existe, son propriétaire et son coût, pas son nom ni son contenu.",
     "privateOther": "Seulement {{name}}, son propriétaire.",
     "workspace_view": "Tout le monde dans {{workspace}} peut le consulter.",
     "workspace_use": "Tout le monde dans {{workspace}} peut l’utiliser.",
@@ -70,7 +71,7 @@
   "remove": "Retirer {{name}}",
   "add": "Ajouter une personne ou une équipe",
   "noMatch": "Aucune personne ni équipe ne correspond à « {{query}} ».",
-  "onlyYou": "Vous seul pour l’instant. Ajoutez une personne ou une équipe, ou choisissez Privé.",
+  "onlyYou": "Seulement vous pour l’instant. Ajoutez une personne ou une équipe, ou choisissez Privé.",
   "oversee": "Qui d’autre le voit : les administrateurs et les personnes qui supervisent les éléments privés voient qu’il existe, son propriétaire, sa date et son coût, et peuvent le supprimer. Seules les personnes de la liste voient son nom et son contenu.",
   "makeItMine": "En devenir propriétaire",
   "mine": "{{item}} sera à vous. {{owner}} garde seulement ce que la liste lui donne.",
@@ -117,5 +118,7 @@
     "runner": "Runner",
     "harness": "Harnais",
     "conversation": "Conversation"
-  }
+  },
+  "onlyOwner": "Seulement {{name}} pour l’instant. Ajoutez une personne ou une équipe, ou choisissez Privé.",
+  "previewFailed": "Impossible de vérifier l’effet de ce changement."
 }
