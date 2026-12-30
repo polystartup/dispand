@@ -274,6 +274,9 @@ test("account access › at each use, the person the work is for must use the ac
   };
   expect(await usableFor(db, listed, await poll("trigger_pat", "pat"))).toBe(true);
   expect(await usableFor(db, listed, await poll("trigger_sam", "sam"))).toBe(false);
+  // A poll read before it is saved: for who previews it.
+  expect(await usableFor(db, listed, { triggerId: "", previewer: "pat" })).toBe(true);
+  expect(await usableFor(db, listed, { triggerId: "", previewer: "sam" })).toBe(false);
   // A run with nobody behind it uses only what everyone may.
   const nobody = { runId: "run_none", agentId: null };
   expect([await usableFor(db, open, nobody), await usableFor(db, listed, nobody)]).toEqual([true, false]);

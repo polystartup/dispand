@@ -16,24 +16,30 @@ import { can } from "../workspace/permissions.ts";
 export const openAccount = (reader: Caller): SQL => accessible("account", reader, "view");
 
 /**
- * Whether the person `work` is for may use the tool's shared account now, read at each use: a run's person (`runs.owner_id`, with its
- * limits), or a poll's trigger's owner. Stem uses only one open to everyone (until it acts for the person chatting); a trigger with no
- * owner left, the same.
+ * Which tool accounts the person `work` is for may use now, as a condition on `tools`, read at each use: a run's person
+ * (`runs.owner_id`, with its limits), a poll's trigger's owner, or who previews a poll. Stem uses only one open to everyone (until
+ * it acts for the person chatting); a trigger with no owner left, the same.
  */
-export async function usableFor(db: Db | Tx, toolId: string, work: Work): Promise<boolean> {
+export async function usableBy(db: Db | Tx, work: Work): Promise<SQL> {
   let caller: Caller | null = null;
   if ("runId" in work) {
     const [agent] = work.agentId ? await db.select({ builtIn: agents.builtIn }).from(agents).where(eq(agents.id, work.agentId)) : [];
     const stem = !!agent?.builtIn;
     if (!stem) caller = { db, ownerId: "", job: { runId: work.runId } };
   } else {
-    const [trigger] = await db.select({ ownerId: triggers.ownerId }).from(triggers).where(eq(triggers.id, work.triggerId));
-    if (trigger?.ownerId) caller = { db, ownerId: trigger.ownerId };
+    const [trigger] = work.triggerId ? await db.select({ ownerId: triggers.ownerId }).from(triggers).where(eq(triggers.id, work.triggerId)) : [];
+    const ownerId = trigger?.ownerId ?? work.previewer;
+    if (ownerId) caller = { db, ownerId };
   }
+  return caller ? openAccount(caller) : everyone("account");
+}
+
+/** `usableBy` of one tool. */
+export async function usableFor(db: Db | Tx, toolId: string, work: Work): Promise<boolean> {
   const [row] = await db
     .select({ id: tools.id })
     .from(tools)
-    .where(and(eq(tools.id, toolId), caller ? openAccount(caller) : everyone("account")));
+    .where(and(eq(tools.id, toolId), await usableBy(db, work)));
   return !!row;
 }
 

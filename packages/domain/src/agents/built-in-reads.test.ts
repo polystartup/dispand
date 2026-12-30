@@ -70,7 +70,7 @@ const LISTED: [string, string, number, string][] = [
   ["packages/domain/src/skills/procedures.ts", "refuseReadOnly", 1, "a skill's"],
   ["packages/domain/src/skills/procedures.ts", "views", 1, "a skill's"],
   ["packages/domain/src/skills/proposed.ts", "ownSkill", 1, "a skill's"],
-  ["packages/domain/src/tools/access.ts", "usableFor", 2, "uses an account open to everyone alone, until it acts with the rights of the person chatting"],
+  ["packages/domain/src/tools/access.ts", "usableBy", 2, "uses an account open to everyone alone, until it acts with the rights of the person chatting"],
 ];
 /** Where a read stands beside the row's person and decides nothing by it: the table's definition, and the row as it is shown. */
 const WHOLE_ROW = ["packages/domain/src/db/schema.ts", "packages/domain/src/agents/procedures.ts"];
