@@ -664,6 +664,7 @@ export class Scheduler {
           .update(schedules)
           .set({ nextFireAt: soon < next ? soon : next })
           .where(eq(schedules.workflowId, s.workflowId));
+        spanEvent("scheduler.accessHeld", { "dispand.workflow.id": s.workflowId });
         continue;
       }
       if (at) {
@@ -721,6 +722,7 @@ export class Scheduler {
         .set({ nextFireAt: soon < next ? soon : next })
         .where(eq(triggers.id, t.id));
       await waitForAccess(tx, t, lost, now);
+      spanEvent("scheduler.accessHeld", { "dispand.trigger.id": t.id });
       return [];
     }
     await accessBack(tx, t, now);
@@ -783,14 +785,18 @@ export class Scheduler {
     for (const t of due) {
       if (t.config.kind !== "poll") continue;
       const config = t.config;
-      // Its owner, still here, may no longer open it or its agent, and as many items wait as a hold keeps: it reads nothing more until access is back.
-      if ((await accessHeld(tx, t)) && (await this.waitingItems(tx, t.id)) >= MAX_HELD_POLL_ITEMS) {
+      // Its owner, still here, may no longer open it or its agent: it calls nothing until access is back, and they are told.
+      const lost = await accessHeld(tx, t);
+      if (lost) {
         await tx
           .update(triggers)
           .set({ nextFireAt: new Date(now.getTime() + ACCESS_RECHECK_MS) })
           .where(eq(triggers.id, t.id));
+        await waitForAccess(tx, t, lost, now);
+        spanEvent("scheduler.accessHeld", { "dispand.trigger.id": t.id });
         continue;
       }
+      await accessBack(tx, t, now);
       await tx
         .update(triggers)
         .set({ nextFireAt: new Date(now.getTime() + config.interval * 1000) })
@@ -1128,17 +1134,14 @@ export class Scheduler {
     if (baseline) return finish("baseline", set, [], token);
     const deferred = fresh.filter((i) => i.status === "deferred");
     const runIds = deferred.length ? await this.fireItems(tx, trigger, deferred, now, await this.room(tx, trigger, now)) : [];
-    const held = trigger.heldAt || (await this.automationsHeldOf(tx, trigger.id)) || (await accessHeld(tx, trigger));
-    return finish("polled", set, runIds, token, held ? (await this.waitingItems(tx, trigger.id)) >= MAX_HELD_POLL_ITEMS : false);
-  }
-
-  /** How many of a trigger's items wait. */
-  private async waitingItems(tx: Tx, triggerId: string): Promise<number> {
-    const [waiting] = await tx
-      .select({ n: count() })
-      .from(pollItems)
-      .where(and(eq(pollItems.triggerId, triggerId), deferredPollItem));
-    return waiting?.n ?? 0;
+    const [waiting] =
+      trigger.heldAt || (await this.automationsHeldOf(tx, trigger.id))
+        ? await tx
+            .select({ n: count() })
+            .from(pollItems)
+            .where(and(eq(pollItems.triggerId, trigger.id), deferredPollItem))
+        : [];
+    return finish("polled", set, runIds, token, (waiting?.n ?? 0) >= MAX_HELD_POLL_ITEMS);
   }
 
   /**
@@ -1151,7 +1154,7 @@ export class Scheduler {
       .selectDistinct({ triggerId: pollItems.triggerId })
       .from(pollItems)
       .innerJoin(triggers, eq(triggers.id, pollItems.triggerId))
-      .where(and(deferredPollItem, triggerNotHeld, pollItemWithin(allowed)))
+      .where(and(deferredPollItem, triggerNotHeld(this.db), pollItemWithin(allowed)))
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
       await this.unit(claims, async (tx) => {
@@ -1311,7 +1314,7 @@ export class Scheduler {
       .selectDistinct({ triggerId: eventFires.triggerId })
       .from(eventFires)
       .innerJoin(triggers, eq(triggers.id, eventFires.triggerId))
-      .where(and(deferredEventFire, triggerNotHeld, eventFireWithin(allowed)))
+      .where(and(deferredEventFire, triggerNotHeld(this.db), eventFireWithin(allowed)))
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
       await this.unit(claims, async (tx) => {
@@ -1595,6 +1598,7 @@ export class Scheduler {
     if (lost) {
       await markWaiting(tx, trigger, undefined);
       await waitForAccess(tx, trigger, lost, now);
+      spanEvent("scheduler.accessHeld", { "dispand.trigger.id": trigger.id });
       return 0;
     }
     await accessBack(tx, trigger, now);

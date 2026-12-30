@@ -807,9 +807,9 @@ test("access wait › a delivery to a trigger whose owner lost its agent waits, 
     payload: { notice: "accessHeld", source: { kind: "trigger", triggerId: trigger.id }, closed: { kind: "agent", id: s.agent.id }, ask: s.context.ownerId },
   });
   expect(await audited()).toEqual([["trigger.held", "accessLost"]]);
-  // Pat reads the trigger's name and whom to ask, never the agent's, which they may not open; and can't close it.
+  // Pat reads whom to ask, never the agent's name nor the trigger's while its agent is closed to them; and can't close it.
   const [told] = await call(router.questions.notices, { status: "all" }, { context: pat });
-  expect(told).toMatchObject({ notice: { notice: "accessHeld", closed: "agent" }, access: { name: "Watch", agent: null, ask: expect.any(String) } });
+  expect(told).toMatchObject({ notice: { notice: "accessHeld", closed: "agent" }, access: { name: null, agent: null, ask: expect.any(String) } });
   expect(JSON.stringify(told!.notice)).not.toContain(s.agent.id);
   // Pat's alone: no manager is told.
   expect((await call(router.questions.notices, { status: "all" }, { context: s.context })).filter((n) => n.notice.notice === "accessHeld")).toEqual([]);
@@ -846,4 +846,31 @@ test("access wait › a private trigger's owner who left: a delivery is not foun
   await s.scheduler.tick();
   expect(await items()).toEqual([]);
   expect(await s.db.select().from(pollItems).where(eq(pollItems.triggerId, trigger.id))).toEqual([]);
+});
+
+test("access wait › a poll whose owner lost its agent calls nothing, and its item goes with the trigger once deleted", async () => {
+  const s = await setup();
+  const pat = await personContext(s.context, "pat", "member");
+  const poll = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Mail", instructions: "Work.", rateCap: 60, config: { kind: "webhook" } },
+    { context: pat },
+  );
+  await s.db
+    .update(triggers)
+    .set({
+      kind: "poll",
+      config: { kind: "poll", toolId: "tool_mail", action: "list", arguments: {}, itemsPath: "", idPath: "id", interval: 60 },
+      nextFireAt: s.time.now(),
+    })
+    .where(eq(triggers.id, poll.id));
+  await s.db.update(agents).set({ access: "private" }).where(eq(agents.id, s.agent.id));
+  s.mailbox.push({ id: "m1" });
+  await s.scheduler.tick();
+  s.time.add(61 * MINUTE);
+  await s.scheduler.tick();
+  expect(s.calls).toEqual([]);
+  expect(await call(router.questions.notices, { status: "pending" }, { context: pat })).toHaveLength(1);
+  await s.db.delete(triggers).where(eq(triggers.id, poll.id));
+  expect(await call(router.questions.notices, { status: "pending" }, { context: pat })).toEqual([]);
 });

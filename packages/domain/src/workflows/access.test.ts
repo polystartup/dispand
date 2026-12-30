@@ -376,7 +376,7 @@ test("a schedule whose person, still a member, may no longer open its workflow f
 });
 
 test("a Workspace workflow's schedule whose step's agent someone else made private waits: its person is told to ask the agent's owner, and it fires once when the agent is open again", async () => {
-  const { owner, agent, scheduler, later, fires, items } = await missedSchedule(true);
+  const { owner, agent, created, scheduler, later, fires, items } = await missedSchedule(true);
   await owner.db.update(agents).set({ access: "private", ownerId: owner.ownerId }).where(eq(agents.id, agent.id));
   await scheduler.tick();
   later(6 * 60_000);
@@ -385,11 +385,17 @@ test("a Workspace workflow's schedule whose step's agent someone else made priva
   expect(await items()).toEqual([
     expect.objectContaining({ status: "pending", payload: expect.objectContaining({ closed: { kind: "agent", id: agent.id }, ask: owner.ownerId }) }),
   ]);
+  const audited = async () =>
+    (await owner.db.select().from(audit).where(eq(audit.resourceId, created.id)))
+      .filter((a) => a.action === "trigger.held" || a.action === "trigger.released")
+      .map((a) => a.action);
+  expect(await audited()).toEqual(["trigger.held"]);
   await owner.db.update(agents).set({ access: "workspace" }).where(eq(agents.id, agent.id));
   later(6 * 60_000);
   await scheduler.tick();
   expect(await fires()).toHaveLength(1);
   expect((await items())[0]).toMatchObject({ status: "answered" });
+  expect(await audited()).toEqual(["trigger.held", "trigger.released"]);
 });
 
 test("a Private workflow whose owner left is not due: nothing fires, waits or is told", async () => {

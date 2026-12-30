@@ -105,7 +105,7 @@ export async function dueWaits(db: Db, now: Date): Promise<{ id: string; runId: 
         delivered: waits.delivered,
       })
       .from(waits)
-      .where(and(eq(waits.state, "waiting"), resting, or(settles, and(eq(waits.kind, "event"), itemWaiting(systemId))))),
+      .where(and(eq(waits.state, "waiting"), resting, or(settles, and(eq(waits.kind, "event"), itemWaiting(db, systemId))))),
   );
   const due: { id: string; runId: string }[] = [];
   // A trigger's item above the floor that the scheduler wouldn't hand on (`itemDue`) makes it due no more than none: read in

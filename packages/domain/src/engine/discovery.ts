@@ -31,7 +31,7 @@ import { hasRole, isManager } from "../workspace/authorize.ts";
 import { readying, readyingLapsed } from "../workspace/readying.ts";
 import { notHeld } from "../workspace/gate.ts";
 import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
-import { standing } from "../triggers/access.ts";
+import { accessLost, standing } from "../triggers/access.ts";
 
 // Background work that spans workspaces runs per workspace through `eachScope`: these listings say
 // which workspaces have work due, read under SYSTEM (ids, workspace ids, status and scheduling
@@ -71,7 +71,17 @@ export const dueTrigger = (db: Db | Tx, kind: "schedule" | "poll", now: Date) =>
  * A trigger the tick visits for what waits on it: one on hold isn't, so however many are held, none takes the place of one that
  * can start. Off, it is visited all the same, held or not: what waits on it is refused.
  */
-export const triggerNotHeld = or(not(triggerOnHold), eq(triggers.enabled, false));
+export const triggerNotHeld = (db: Db | Tx) => or(and(not(triggerOnHold), not(accessWaiting(db))), eq(triggers.enabled, false))!;
+/**
+ * A trigger whose work waits for its owner to get access back, told already (`triggers/access-wait.ts`): no claim takes it, so
+ * however many wait, none takes the place of one that can start. Once access is back, the next claim takes it and closes the item.
+ */
+const accessWaiting = (db: Db | Tx) =>
+  and(
+    sql`exists (select 1 from ${questions} where ${questions.kind} = 'notice' and ${questions.status} = 'pending'
+      and ${questions.payload}->>'notice' = 'accessHeld' and ${questions.payload}->'source'->>'triggerId' = ${triggers.id})`,
+    accessLost(db),
+  )!;
 /** An event's root is paused (or absent: a person's write before its first Job). */
 export const notPaused = or(isNull(roots.state), ne(roots.state, "paused"));
 export const dueEvent = and(isNull(events.processedAt), notPaused);
@@ -328,7 +338,10 @@ export function eventScopes(db: Db): Promise<Scope[]> {
         .leftJoin(roots, eq(roots.id, events.rootId))
         .innerJoin(workspaces, eq(workspaces.id, events.workspaceId))
         .where(dueEvent),
-    () => ofTriggers(db).innerJoin(eventFires, eq(eventFires.triggerId, triggers.id)).where(and(deferredEventFire, triggerNotHeld)),
+    () =>
+      ofTriggers(db)
+        .innerJoin(eventFires, eq(eventFires.triggerId, triggers.id))
+        .where(and(deferredEventFire, triggerNotHeld(db))),
   );
 }
 
@@ -344,7 +357,10 @@ export function takeScopes(db: Db): Promise<Scope[]> {
 export function pollScopes(db: Db, now: Date): Promise<Scope[]> {
   return listed(
     () => ofTriggers(db).where(dueTrigger(db, "poll", now)),
-    () => ofTriggers(db).innerJoin(pollItems, eq(pollItems.triggerId, triggers.id)).where(and(deferredPollItem, triggerNotHeld)),
+    () =>
+      ofTriggers(db)
+        .innerJoin(pollItems, eq(pollItems.triggerId, triggers.id))
+        .where(and(deferredPollItem, triggerNotHeld(db))),
   );
 }
 

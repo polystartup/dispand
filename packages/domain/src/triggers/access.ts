@@ -1,4 +1,4 @@
-import { and, eq, exists, inArray, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, exists, inArray, isNotNull, not, or, type SQL, sql } from "drizzle-orm";
 import { accessible, type Caller } from "../access/check.ts";
 import { everyone, restricted } from "../access/kinds.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -100,6 +100,14 @@ export async function accessHeld(db: Db | Tx, trigger: { id: string; ownerId: st
   if (!row?.here) return null;
   return !row.trigger ? "trigger" : !row.agent ? "agent" : null;
 }
+
+/** `accessHeld`, as a condition on a trigger's row: its owner, still in its workspace, may no longer open it or its agent. */
+export const accessLost = (db: Db | Tx): SQL =>
+  and(
+    isNotNull(triggers.ownerId),
+    hasRole(db, triggers.ownerId, sql`(select ${agents.workspaceId} from ${agents} where ${agents.id} = ${triggers.agentId})`),
+    not(openTrigger({ db, ownerId: triggers.ownerId })),
+  )!;
 
 /** What a private trigger is called to everyone else, and in every record that outlives a reader's check: its name may say what it is about. */
 export const PRIVATE_NAME = "Private trigger";

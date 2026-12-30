@@ -6,7 +6,7 @@ import { closedAgents, privateTo } from "../engine/problems.ts";
 import { agents, triggers, user, workflowVersions, workflows } from "../db/schema.ts";
 import { type AccessHeldPayload, closeAccessHeld, openAccessHeld } from "../spending/items.ts";
 import { hasRole } from "../workspace/authorize.ts";
-import { type AccessHeld, openAgent, recordedName } from "./access.ts";
+import { type AccessHeld, openAgent, openTrigger, recordedName } from "./access.ts";
 
 // A trigger whose owner, still in the workspace, may no longer open it or its agent: its work waits (`Scheduler.room`, a schedule's
 // claim), as a budget's hold keeps it, with the same caps; its owner is told once, and the item closes as a tick finds access back.
@@ -73,12 +73,22 @@ export async function scheduleWaits(tx: Tx, schedule: { workflowId: string; owne
         : agent
           ? { kind: "agent" as const, id: agent.id, ask: agent.ownerId }
           : null;
+  // Audited as a schedule's other changes are, under `trigger.*` (`trigger.workflowSchedule`).
+  const audit = (action: "trigger.held" | "trigger.released") =>
+    recordAudit(tx, {
+      workspaceId: w.workspaceId,
+      ownerId: schedule.ownerId,
+      actor: { type: "scheduler" },
+      action,
+      resource: { type: "workflow", id: schedule.workflowId },
+      details: { reason: "accessLost" },
+    });
   if (!held || !schedule.ownerId) {
-    await closeAccessHeld(tx, w.workspaceId, source, now);
+    if (await closeAccessHeld(tx, w.workspaceId, source, now)) await audit("trigger.released");
     return false;
   }
   const { ask, ...closed } = held;
-  await openAccessHeld(tx, w.workspaceId, schedule.ownerId, { source, closed, ask, openedAt: now.toISOString() }, now);
+  if (await openAccessHeld(tx, w.workspaceId, schedule.ownerId, { source, closed, ask, openedAt: now.toISOString() }, now)) await audit("trigger.held");
   return true;
 }
 
@@ -95,7 +105,7 @@ export async function accessWords(db: Db | Tx, workspaceId: string, p: AccessHel
           db
             .select({ name: triggers.name })
             .from(triggers)
-            .where(and(eq(triggers.id, p.source.triggerId), accessible("trigger", reader, "view"))),
+            .where(and(eq(triggers.id, p.source.triggerId), openTrigger(reader))),
         )
       : await one(
           db

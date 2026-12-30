@@ -619,14 +619,14 @@ function askedWords(h: Ground) {
     if (p.notice === "automationsHeld") return { kind: p.kind, notice: p.notice, personId: named("people", p.by) };
     if (p.notice === "accessHeld") {
       const { source, closed, ask, openedAt } = p;
-      const of = { trigger: "triggers", agent: "agents", workflow: "workflows" } as const;
+      const of = { trigger: "triggers", agent: "agents", workflow: ["workflows", "deletedWorkflows"] } as const;
       return {
         kind: p.kind,
         notice: p.notice,
         source:
           source.kind === "trigger"
             ? { kind: source.kind, triggerId: named("triggers", source.triggerId) }
-            : { kind: source.kind, workflowId: named("workflows", source.workflowId) },
+            : { kind: source.kind, workflowId: named(["workflows", "deletedWorkflows"], source.workflowId) },
         closed: { kind: closed.kind, id: named(of[closed.kind], closed.id) },
         askId: nameOrNull("people", ask),
         openedAt,
