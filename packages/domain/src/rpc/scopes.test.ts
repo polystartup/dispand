@@ -258,6 +258,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "runs.addContext",
     "runs.browser",
     "runs.changeDeadline",
+    "runs.closed",
     "runs.conversations",
     "runs.editQueued",
     "runs.goOn",

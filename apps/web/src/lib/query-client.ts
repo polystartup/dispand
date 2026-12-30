@@ -135,7 +135,7 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
  * date. Only that list: a failed read of the namespace's access checks would replace the page, and the error with it.
  */
 const staleOnFailure: Partial<Record<OrpcPath, OrpcPath[]>> = {
-  "runs.stop": ["runs.list"],
+  "runs.stop": ["runs.list", "runs.closed"],
   // The action's input changed since the page read it: the limits are set on the one it has now.
   "agents.setToolLimits": ["agents.toolAsk"],
   // Already revoked, from another window: the list says so.
