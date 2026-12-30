@@ -37,7 +37,8 @@ export const assistantCommands = memberProcedure
       .from(harnesses)
       .where(and(eq(harnesses.id, (!input.runId && input.harnessId) || agent.harnessId), eq(harnesses.workspaceId, context.access.workspaceId)));
     if (!input.runId && input.harnessId && !saved) throw new ORPCError("NOT_FOUND", message("agent.harnessNotFound"));
-    let target = saved?.type === "cli" ? { runnerId: saved.runnerId!, kind: saved.kind as "codex" | "claude-code" } : null;
+    let target: { harnessId: string; runnerId: string; kind: "codex" | "claude-code" } | null =
+      saved?.type === "cli" ? { harnessId: saved.id, runnerId: saved.runnerId!, kind: saved.kind as "codex" | "claude-code" } : null;
     let sessionId: string | undefined;
     if (input.runId) {
       const [run] = await context.db
@@ -64,15 +65,21 @@ export const assistantCommands = memberProcedure
         : undefined;
       const h =
         (step?.chatSelection?.pending ? undefined : step?.harness) ??
-        (historical?.type === "cli" ? { runnerId: historical.runnerId!, kind: historical.kind as "codex" | "claude-code" } : undefined);
-      target = h && !("type" in h && h.type === "cloud") && "runnerId" in h ? { runnerId: h.runnerId, kind: h.kind } : null;
+        (historical?.type === "cli" ? { id: historical.id, runnerId: historical.runnerId!, kind: historical.kind as "codex" | "claude-code" } : undefined);
+      target = h && !("type" in h && h.type === "cloud") && "runnerId" in h ? { harnessId: h.id, runnerId: h.runnerId, kind: h.kind } : null;
       sessionId = !step?.chatSelection?.pending && (run.status === "running" || run.status === "waiting") ? (step?.sessionId ?? undefined) : undefined;
     }
     // Only from a harness and a runner the caller may have work run on: a Private one asks its owner's machine.
     const caller = { db: context.db, ownerId: context.actorId };
     const ws = context.access.workspaceId;
-    if (!input.runId && saved && !(await hasLevel(caller, ws, { kind: "harness", id: saved.id }, "view"))) target = null;
-    if (target && !(await hasLevel(caller, ws, { kind: "runner", id: target.runnerId }, "view"))) target = null;
+    if (
+      target &&
+      !(
+        (await hasLevel(caller, ws, { kind: "harness", id: target.harnessId }, "view")) &&
+        (await hasLevel(caller, ws, { kind: "runner", id: target.runnerId }, "view"))
+      )
+    )
+      target = null;
     let native: HarnessCommand[] = [];
     let nativeUnavailable = false;
     if (target) {

@@ -361,7 +361,18 @@ async function requireRuleHarnesses(db: Db, workspaceId: string, rule: ModelRule
   // `shared` (Stem): only ones that serve everyone's work, on a runner that does.
   const open = shared
     ? sql`(${harnesses.access} = 'workspace' and (${harnesses.runnerId} is null or exists (select 1 from ${runners} where ${runners.id} = ${harnesses.runnerId} and ${runners.access} = 'workspace')))`
-    : accessible("harness", viewer, "view");
+    : and(
+        accessible("harness", viewer, "view"),
+        or(
+          isNull(harnesses.runnerId),
+          exists(
+            db
+              .select({ one: sql`1` })
+              .from(runners)
+              .where(and(eq(runners.id, harnesses.runnerId), accessible("runner", viewer, "view"))),
+          ),
+        ),
+      );
   const [closed] = await db
     .select({ id: harnesses.id })
     .from(harnesses)
