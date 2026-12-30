@@ -31,6 +31,7 @@ const EXCUSED: Record<string, string> = {
   "pages/timeline-read.ts": CARRIED,
   "platform/tools.ts": CARRIED,
   "runners/grants.ts": CARRIED,
+  "runners/serves.ts": "whose own work a Job not made yet will be, as `ownWork` reads a private trigger's",
   "spending/kept.ts": CARRIED,
   "spending/rows.ts": OWN,
   "workspace/hand-over.ts": "a removed person's own private ones, which their removal deletes when it is chosen",

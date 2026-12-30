@@ -1,13 +1,27 @@
 import { and, eq, isNull, or, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { harnesses, runners } from "../db/schema.ts";
-import { ownWork } from "./grants.ts";
+import { harnesses, runners, triggers } from "../db/schema.ts";
+import { ownWork, type RunFacts } from "./grants.ts";
 
 // A Private runner or harness (a model key, or a CLI on a runner) serves only its owner's own work, private to them, as their
 // private account on a tool does (`ownWork`), read when used; a Workspace one serves anyone's.
 
 /** The one person whose Private runners and harnesses may serve the run `runId`: whose own work it is, read now; else null. */
 export const servedFor = async (db: Db | Tx, runId: string | undefined): Promise<string | null> => (runId ? (await ownWork(db, runId)).person : null);
+
+/**
+ * `servedFor` of `run`, or of a Job not made yet (no `id`), such as a Take next list's next one: its trigger's owner's
+ * when it is their private trigger whose private use holds, as `ownWork` will read the Job once made; else null.
+ */
+export async function servedForFacts(db: Db | Tx, run: RunFacts): Promise<string | null> {
+  if (run.id) return servedFor(db, run.id);
+  if (!run.triggerId || !run.ownerId) return null;
+  const [t] = await db
+    .select({ access: triggers.access, ownerId: triggers.ownerId, openedBy: triggers.privateOpenedBy })
+    .from(triggers)
+    .where(eq(triggers.id, run.triggerId));
+  return t?.access === "private" && t.ownerId === run.ownerId && t.openedBy === run.ownerId ? run.ownerId : null;
+}
 
 /** Whether `item` may serve the work of `person` (`servedFor`). */
 export const serves = (item: { access: string; ownerId: string | null }, person: string | null): boolean =>

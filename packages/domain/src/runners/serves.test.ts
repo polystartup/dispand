@@ -1,12 +1,12 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { harnesses, runners, runs, stepRuns } from "../db/schema.ts";
+import { harnesses, runners, runs, stepRuns, triggers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
-import { servedFor, serves, servesNow } from "./serves.ts";
+import { servedFor, servedForFacts, serves, servesNow } from "./serves.ts";
 import { asCli, harnessIn, ownerContext, personContext, runnerWithClis } from "./test-support.ts";
 
 // A Private runner or harness serves only its owner's own work (`ownWork`); a Workspace one anyone's.
@@ -46,7 +46,7 @@ async function setup() {
       .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)));
     return { runId, step: step! };
   };
-  return { context, runnerId, harnessId: harness.id, agentId: agent.id, job };
+  return { context, runnerId, harnessId: harness.id, agentId: agent.id, triggerId: trigger.id, job };
 }
 
 test("a Private harness or runner serves none of the work that isn't its owner's own, and says what to do", async () => {
@@ -82,7 +82,22 @@ test("a Private harness or runner serves none of the work that isn't its owner's
 });
 
 test("whose own work a run is: their own conversation's, not a Job started by hand", async () => {
-  const { context, agentId, job } = await setup();
+  const { context, agentId, triggerId: button, job } = await setup();
+  // A Job not made yet (a Take next list's next one) is its owner's own only of their private trigger whose private use holds.
+  const next = {
+    source: "agent",
+    cause: null,
+    trigger: { type: "event", eventId: "", outputs: {} },
+    ownerId: context.ownerId,
+    workspaceId: context.workspaceId,
+    triggerId: button,
+    workflowId: null,
+  } as const;
+  expect(await servedForFacts(context.db, next)).toBeNull();
+  await context.db.update(triggers).set({ access: "private", privateOpenedBy: context.ownerId }).where(eq(triggers.id, button));
+  expect(await servedForFacts(context.db, next)).toBe(context.ownerId);
+  expect(await servedForFacts(context.db, { ...next, ownerId: "mia" })).toBeNull();
+  await context.db.update(triggers).set({ access: "workspace", privateOpenedBy: null }).where(eq(triggers.id, button));
   const { triggerId } = await call(router.agents.chat, { agentId }, { context });
   const { runId: chatId } = await call(router.jobs.start, { triggerId }, { context });
   expect(await servedFor(context.db, chatId)).toBe(context.ownerId);
