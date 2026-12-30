@@ -109,7 +109,7 @@ A manager or the owner can take someone out of the workspace.
 1. On **People**, find the person and choose **Remove access**. The organization owner's row has no such button.
 2. Confirm "Remove ...’s workspace access?".
 
-The person loses their role in this workspace. Pending invitations to or from them in this workspace are deleted, and the personal subscriptions they enrolled on this workspace's runners end. The accounts they connected for themselves on its tools are disconnected, and Dispand also ends each connection at its provider where the provider allows it, unless the same account is still connected somewhere else in Dispand. They stay in the organization and keep any role in other workspaces. Audit records "Workspace access removed".
+The person loses their role in this workspace. Pending invitations to or from them in this workspace are deleted, and the personal subscriptions they enrolled on this workspace's runners end. The accounts they connected for themselves on its tools are disconnected, and Dispand also tries to end each connection at its provider where the provider allows it, unless the same account is still connected somewhere else in Dispand. The provider's own account settings show whether a connection ended there. They stay in the organization and keep any role in other workspaces. Audit records "Workspace access removed".
 
 ## Turn off a member's two-factor sign-in
 
@@ -131,7 +131,7 @@ Without one, whoever runs the server resets their password with the setup code: 
 
 The organization owner changes the role of a person who already has one in the workspace from their row on **People**, with the selector **Role for ...**: **Manager**, **Member** or **Read-only**. Choose **Change role** to save the role you picked. The owner's own row has no selector.
 
-Making someone **Read-only** asks first: "Make ... Read-only?" They lose access to agents, conversations and the Inbox, their AI-app connections stop, and the accounts they connected for themselves on its tools end, at the provider too, as when their workspace access is removed. Choose **Make Read-only**, or **Keep ...** to leave the role as it is. Once it is saved, the page says "... is now Read-only.", or "... is now ..." for another role.
+Making someone **Read-only** asks first: "Make ... Read-only?" They lose access to agents, conversations and the Inbox, their AI-app connections stop, and the accounts they connected for themselves on its tools end, and Dispand tries to end them at the provider too, as when their workspace access is removed. Choose **Make Read-only**, or **Keep ...** to leave the role as it is. Once it is saved, the page says "... is now Read-only.", or "... is now ..." for another role.
 
 What waits for a person made Read-only goes where it would if they left the workspace:
 
@@ -154,8 +154,8 @@ The **Organization members** section lists everyone in the organization with the
 
 - **Give a role:** pick a workspace and a role (**Workspace member**, **Workspace manager** or **Read-only**) in the row, then choose **Add to workspace**.
 - **Take a role away:** choose **Remove** on the role chip.
-- **Remove from organization:** the person loses access to every workspace, and their own account connections end there, at the provider too, as when their workspace access is removed. Their account and what they made stay. To bring them back, invite them again.
-- **Make owner:** the person gets every right in every workspace and you become a member. Only they can give the ownership back. Dispand refuses for an account without a password: "This person's account has no password, so they can't own the organization." The dialog tells you which roles you keep, or that you keep none and lose access to all workspaces until the new owner gives you one. Personal subscriptions and their own account connections of the former owner end in workspaces where they keep no role, at the provider too.
+- **Remove from organization:** the person loses access to every workspace, and their own account connections end there, and Dispand tries to end them at the provider too, as when their workspace access is removed. Their account and what they made stay. To bring them back, invite them again.
+- **Make owner:** the person gets every right in every workspace and you become a member. Only they can give the ownership back. Dispand refuses for an account without a password: "This person's account has no password, so they can't own the organization." The dialog tells you which roles you keep, or that you keep none and lose access to all workspaces until the new owner gives you one. Personal subscriptions and their own account connections of the former owner end in workspaces where they keep no role, and Dispand tries to end those connections at the provider too.
 - **Delete:** see below.
 
 :::hosted
@@ -166,7 +166,7 @@ Billing doesn't move with ownership. When the paying customer's e-mail differs f
 
 **Delete** (owner only) archives a person:
 
-- Sign-in is refused at once, every session of theirs ends and they leave the organization. Their own account connections end, at the provider too, as when their workspace access is removed.
+- Sign-in is refused at once, every session of theirs ends and they leave the organization. Their own account connections end, and Dispand tries to end them at the provider too, as when their workspace access is removed.
 - What they made stays: rows, agents, shared chats and Audit records.
 - Their account and data are deleted for good after the retention period (90 days by default, set in [Data retention](retention.md)).
 
