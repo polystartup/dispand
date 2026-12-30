@@ -710,6 +710,8 @@
     "privateLeft": "{{name}} also owns {{items}}. They stay closed and stopped: only someone who oversees private items can hand them over or delete them.",
     "waiting_one": "{{count}} trigger uses {{name}}’s own accounts. It waits until the new owner connects theirs.",
     "waiting_other": "{{count}} triggers use {{name}}’s own accounts. They wait until the new owner connects theirs.",
+    "waitingYou_one": "{{count}} trigger uses {{name}}’s own accounts. It waits until you connect yours.",
+    "waitingYou_other": "{{count}} triggers use {{name}}’s own accounts. They wait until you connect yours.",
     "conversations_one": "{{name}}’s private conversation stops and stays closed.",
     "conversations_other": "{{name}}’s {{count}} private conversations stop and stay closed.",
     "missing": "Choose who takes the items",

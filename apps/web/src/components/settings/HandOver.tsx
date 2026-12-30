@@ -111,7 +111,7 @@ export function HandOver({
   const waiting = o.waiting.workspace + (all && choice.kind === "to" ? o.waiting.private : 0);
   const notes = [
     !all && hasPrivate && { key: "left", text: t("handOver.privateLeft", { name, items: counts(privates) }) },
-    handed && waiting > 0 && { key: "waiting", text: t("handOver.waiting", { name, count: waiting }) },
+    handed && waiting > 0 && { key: "waiting", text: t(choice.kind === "delete" ? "handOver.waitingYou" : "handOver.waiting", { name, count: waiting }) },
     o.conversations > 0 && { key: "conversations", text: t("handOver.conversations", { name, count: o.conversations }) },
   ].filter((n): n is { key: string; text: string } => Boolean(n));
   if (!handed && !notes.length) return null;

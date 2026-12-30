@@ -710,6 +710,8 @@
     "privateLeft": "{{name}} possède aussi {{items}}. Ils restent fermés et arrêtés : seule une personne qui supervise les éléments privés peut les confier ou les supprimer.",
     "waiting_one": "{{count}} déclencheur utilise les comptes de {{name}}. Il attend que le nouveau propriétaire connecte les siens.",
     "waiting_other": "{{count}} déclencheurs utilisent les comptes de {{name}}. Ils attendent que le nouveau propriétaire connecte les siens.",
+    "waitingYou_one": "{{count}} déclencheur utilise les comptes de {{name}}. Il attend que vous connectiez les vôtres.",
+    "waitingYou_other": "{{count}} déclencheurs utilisent les comptes de {{name}}. Ils attendent que vous connectiez les vôtres.",
     "conversations_one": "La conversation privée de {{name}} s’arrête et reste fermée.",
     "conversations_other": "Les {{count}} conversations privées de {{name}} s’arrêtent et restent fermées.",
     "missing": "Choisissez qui reprend les éléments",

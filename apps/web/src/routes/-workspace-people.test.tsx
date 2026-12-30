@@ -699,8 +699,8 @@ test("made Read-only, what they own is asked about too: whoever oversees may del
   expect(within(dialog).getByRole("button", { name: "Choose who takes the items" })).toBeTruthy();
   await user.click(within(dialog).getByRole("radio", { name: /Delete the private items/ }));
   expect(dialog.textContent).toContain("1 private agent and 2 private triggers are deleted. You take the other items. This can’t be undone.");
-  // The private trigger that waited goes with them: only the others are told.
-  expect(dialog.textContent).toContain("2 triggers use Sam’s own accounts.");
+  // The private trigger that waited goes with them: only the others are told, and the remover takes them.
+  expect(dialog.textContent).toContain("2 triggers use Sam’s own accounts. They wait until you connect yours.");
   await user.click(within(dialog).getByRole("button", { name: "Make Read-only" }));
   expect(organization.assign).toHaveBeenCalledWith({ userId: "member", workspaceId: "w", role: "reader", items: { deletePrivate: true } }, expect.anything());
   expect(await screen.findByText("Sam is now Read-only.")).toBeTruthy();

@@ -19,7 +19,7 @@ const LEFT: Record<string, [count: number, reason: string]> = {
   "components/chat/SetupPart.tsx": [2, "one flag for steps of several kinds (models, runners, tools, drafts), whose procedures are being changed in other PRs"],
   "components/questions/ProposalSummary.tsx": [1, "a proposal's manager items: the procedure is being changed in another PR"],
   "components/settings/JobRights.tsx": [1, "tables only managers open: the manager role until tables take access lists"],
-  "components/settings/OrganizationPeople.tsx": [3, "someone's role shown, and the owner's own row"],
+  "components/settings/OrganizationPeople.tsx": [5, "someone's role shown, the owner's own row, and who may take what a person owns"],
   "components/settings/TeamDialog.tsx": [1, "the organization's owner is in Admins by their role"],
   "components/settings/ToolSheet.tsx": [3, "a tool's accounts and its refresh, as the server shows them: the procedure is being changed in another PR"],
   "components/shell/HeldNotice.tsx": [1, "releasing a held workspace is the organization's owner's"],
