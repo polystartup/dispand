@@ -177,7 +177,8 @@ export async function mergeCard(
   if (typeof pull === "string") return { ...asked, unread: "unreadable" };
   // The commit the Job's proof was for: a branch that has left it makes the proof out of date. Only shown: the call's own
   // check of head and base, when it runs, decides. Only a check of this pull request's repository and branch counts.
-  const checked = (run.proof ?? []).findLast(
+  // A fork's branch is in another repository than the call names: none counts for it.
+  const checked = (pull.crossRepository ? [] : (run.proof ?? [])).findLast(
     (p): p is JobCheckProof =>
       p.kind === "check" &&
       p.passed === true &&
