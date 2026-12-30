@@ -286,8 +286,9 @@ test("access › a list names only the workspace's people and teams, each once, 
   await settable(s.owner.db);
   const id = await s.agent("pat", "workspace");
   const { version } = await s.read(s.pat, id);
-  const set = (grants: { subject: { userId: string } | { teamId: string } | { everyone: true }; level: "view" | "edit" | "manage" }[]) =>
-    call(router.access.set, { kind: "agent", id, access: "custom", grants, version }, { context: s.pat });
+  // Saved as the dialog saves it: with the version its check gave.
+  const set = async (grants: { subject: { userId: string } | { teamId: string } | { everyone: true }; level: "view" | "edit" | "manage" }[]) =>
+    call(router.access.set, await checked(s.pat, { kind: "agent", id, access: "custom", grants }), { context: s.pat });
   const refused = (key: string) => ({ code: "BAD_REQUEST", data: { key } });
   await expect(set([{ subject: { teamId: "team_nowhere" }, level: "view" }])).rejects.toMatchObject(refused("access.notOfWorkspace"));
   await expect(set([{ subject: { userId: "ghost" }, level: "view" }])).rejects.toMatchObject(refused("access.notOfWorkspace"));
@@ -329,7 +330,7 @@ test("access › a team a list names isn't deleted: the refusal names what its d
     id: string,
     access: "custom" | "workspace",
     grants: { subject: { teamId: string } | { everyone: true }; level: "view" }[],
-  ) => call(router.access.set, { kind: "agent", id, access, grants, version: (await s.read(context, id)).version }, { context });
+  ) => call(router.access.set, await checked(context, { kind: "agent", id, access, grants }), { context });
   const open = await s.agent("pat", "workspace");
   await set(s.pat, open, "custom", [
     { subject: { everyone: true }, level: "view" },
