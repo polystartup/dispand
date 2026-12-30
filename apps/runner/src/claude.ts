@@ -50,7 +50,6 @@ import { z } from "zod";
 import { codexDenied, type PermissionBoundary, permissionBoundary, PROTECTED_DENIAL, READ_ASK, READ_DENIAL, TOOL_SHAPES } from "./boundary.ts";
 import {
   askChoices,
-  MAX_WAITING,
   MAX_WAITING_BYTES,
   BypassRefused,
   askTool,
@@ -430,12 +429,12 @@ function claudeInput(ctx: { queryReady: Promise<ReturnType<typeof query>>; gate:
     return uuid;
   }
 
-  /** Whether the session may take `text` on top of what waits: past the limits, it ends. */
+  /** Whether the session may take `text` on top of what waits: past its bytes, it ends. */
   function admit(text: string): boolean {
     const waiting = [...unansweredBytes.values()].reduce((a, b) => a + b, 0);
-    if (unanswered.length <= MAX_WAITING && waiting + Buffer.byteLength(text) <= MAX_WAITING_BYTES) return true;
+    if (waiting + Buffer.byteLength(text) <= MAX_WAITING_BYTES) return true;
     // Every error is terminal for the engine, so the session ends with it.
-    finish({ type: "error", message: "too many messages waiting for the agent: the session was stopped" });
+    finish({ type: "error", message: "too much text waiting for the agent: the session was stopped" });
     return false;
   }
 

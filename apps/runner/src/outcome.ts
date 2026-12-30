@@ -70,10 +70,9 @@ export class BypassRefused extends Told {
 }
 
 /**
- * Messages sent to a session whose turn hasn't ended yet (read by the CLI or not), on top of the
- * one running, and their bytes: past either, a send is refused.
+ * The bytes of messages sent to a session whose turn hasn't ended yet (read by the CLI or not), on top of the
+ * one running: past them, a send is refused. They are held in the runner's memory; how many there are isn't bounded.
  */
-export const MAX_WAITING = 20;
 export const MAX_WAITING_BYTES = 4 * 1024 * 1024;
 
 /** Questions the session asked the owner and is waiting on, by question id. */

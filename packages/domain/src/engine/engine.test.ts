@@ -1632,11 +1632,11 @@ test("a replayed event retries the advance that failed after it was applied", as
   expect((await runOf(engine, runId)).steps.n_more!.status).toBe("running");
 });
 
-test("a session stopped for too many waiting messages fails its step with the runner's error", async () => {
+test("a session stopped for too much waiting text fails its step with the runner's error", async () => {
   const { adapter, engine, emit, workflow } = await setup(chatThenStep);
   const runId = await engine.startRun(workflow.id);
   const chatSession = adapter.starts[0]!.start.sessionId;
-  const message = "too many messages waiting for the agent: the session was stopped";
+  const message = "too much text waiting for the agent: the session was stopped";
   await emit(chatSession, { type: "error", message });
   const { steps } = await runOf(engine, runId);
   expect(steps.n_chat).toMatchObject({ status: "failed", error: message });

@@ -32,7 +32,6 @@ import {
   askTool,
   BypassRefused,
   type HarnessSession,
-  MAX_WAITING,
   MAX_WAITING_BYTES,
   ownerQuestions,
   requestApproval,
@@ -354,13 +353,13 @@ function codexInput(ctx: {
     return skillInputs(text, skills, deps.skillAliases);
   }
 
-  /** Whether the session may take `text` on top of what waits: past the limits, it ends. */
+  /** Whether the session may take `text` on top of what waits: past its bytes, it ends. */
   function admit(text: string): boolean {
     const texts = [...waiting, ...[...steers.values()].map((s) => s.text)];
     const bytes = texts.reduce((sum, t) => sum + Buffer.byteLength(t), 0);
-    if (texts.length < MAX_WAITING && bytes + Buffer.byteLength(text) <= MAX_WAITING_BYTES) return true;
+    if (bytes + Buffer.byteLength(text) <= MAX_WAITING_BYTES) return true;
     // Every error is terminal for the engine, so the session ends with it.
-    finish({ type: "error", message: "too many messages waiting for the agent: the session was stopped" });
+    finish({ type: "error", message: "too much text waiting for the agent: the session was stopped" });
     return false;
   }
 

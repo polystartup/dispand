@@ -1050,6 +1050,19 @@ test("the prompt runs first, even when a message arrives while the thread opens"
   await s.session.done;
 });
 
+test("well over 20 messages, some sent while the thread opens and some while a turn runs, each reach the agent once, in order", async () => {
+  const notes = Array.from({ length: 30 }, (_, i) => `Note ${i}`);
+  const s = await run({ turns: Array.from({ length: notes.length + 1 }, (_, i) => [message(`Reply ${i}`)]), start: { interactive: true } });
+  for (const note of notes.slice(0, 25)) s.session.send(note);
+  await waitFor(async () => expect((await s.sent("turn/start")).length).toBeGreaterThan(0));
+  for (const note of notes.slice(25)) s.session.send(note);
+  const texts = async () => (await s.sent("turn/start")).flatMap((m) => (m.params as { input: { text: string }[] }).input.map((i) => i.text));
+  await waitFor(async () => expect(await texts()).toEqual(["Summarize", ...notes]));
+  expect(s.events.filter((e) => e.type === "error")).toEqual([]);
+  s.session.stop("test over");
+  await s.session.done;
+});
+
 test("a chat with an empty prompt starts no turn: it waits, and the owner's first message is the first turn", async () => {
   const s = await run({ turns: [[message("Hi")]], start: { interactive: true, prompt: "" } });
   // Its thread, which ran no turn, isn't reported: Codex couldn't resume it (no rollout), its next start makes a new one.

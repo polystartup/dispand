@@ -97,7 +97,7 @@ import { JOB } from "../triggers/model.ts";
 import { issueJobToken } from "../platform/token.ts";
 import type { SecretBox } from "../secrets.ts";
 import { JOB_STEP, jobDef, NOTES_PROPOSE_NAME } from "./job-def.ts";
-import { MAX_CONTEXT, MAX_CONTEXT_BYTES, takesContext } from "../jobs/context.ts";
+import { MAX_UNREAD_CONTEXT_BYTES, takesContext, unreadBytes } from "../jobs/context.ts";
 import { caseOf, currentCaseRun, type KeptInput, startOf } from "./kept-input.ts";
 import { inheritFromRow, inheritMark, markManagersOnly } from "./managers-mark.ts";
 import { inheritLimits, limitJobsOf, limitStart } from "../access/limit-writes.ts";
@@ -1382,13 +1382,9 @@ export class Engine {
         .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP), inArray(stepRuns.status, OPEN_STEP)))
         .for("update");
       if (!step) return null;
-      // Theirs on this Job so far, in all: the row lock above keeps two at once from passing it.
-      const [taken] = await tx
-        .select({ n: count(), bytes: sql<number>`coalesce(sum(octet_length(${messages.text})), 0)::int` })
-        .from(messages)
-        .where(and(eq(messages.runId, runId), eq(messages.role, "user"), eq(messages.ownerId, userId)));
-      if (taken!.n >= MAX_CONTEXT || taken!.bytes + Buffer.byteLength(text) > MAX_CONTEXT_BYTES)
-        throw new EngineError("INVALID", message("engine.contextFull", { max: MAX_CONTEXT }));
+      // Theirs its agent hasn't read yet, never what it has: the row lock above keeps two at once from passing it.
+      if ((await unreadBytes(tx, runId, userId)) + Buffer.byteLength(text) > MAX_UNREAD_CONTEXT_BYTES)
+        throw new EngineError("INVALID", message("engine.contextFull"));
       const [said] = await tx
         .insert(messages)
         .values({ id: newId("msg"), ownerId: userId, runId, stepRunId: step.id, role: "user", text })

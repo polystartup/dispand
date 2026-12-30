@@ -6,7 +6,7 @@ import { Engine } from "../engine/engine.ts";
 import { agentStep, FakeAdapter } from "../engine/test-support.ts";
 import { WAITING_TEXT } from "../engine/waits.ts";
 import { callPlatformTool } from "../platform/call.ts";
-import { MAX_CONTEXT } from "./context.ts";
+import { MAX_UNREAD_CONTEXT_BYTES } from "./context.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, personContext, refusing, runnerWithClis } from "../runners/test-support.ts";
 
@@ -104,18 +104,36 @@ test("context for a waiting Job doesn't end its wait: its session takes it once 
   expect(resumed).toContain("Use the March figures.");
 });
 
-test("a Job takes so many of its person's messages in all, its agent's replies or not: then they go on in a conversation", async () => {
+test("a Job takes any number of its person's messages, some while its turn runs: each reaches its agent once, in order", async () => {
   const s = await setup();
   const { runId, sessionId } = await s.job();
-  const add = (text: string) => refusal(call(router.runs.addContext, { runId, text }, { context: s.as }));
-  for (let i = 0; i < MAX_CONTEXT - 1; i++) expect(await add(`Note ${i}`)).toBeNull();
-  // A reply gives none back.
-  await s.emit(sessionId, { type: "text", delta: "Noted." });
+  const notes = Array.from({ length: 45 }, (_, i) => `Note ${i}`);
+  for (const [i, note] of notes.entries()) {
+    expect(await refusal(call(router.runs.addContext, { runId, text: note }, { context: s.as }))).toBeNull();
+    // Its agent writes as its turn runs: what it has read never counts against what comes next.
+    if (i % 5 === 0) await s.emit(sessionId, { type: "text", delta: `Read ${i}.` });
+  }
   await s.engine.idle();
-  expect(await add("The last one.")).toBeNull();
-  const full = await call(router.runs.addContext, { runId, text: "One more." }, { context: s.as }).catch((err: unknown) => err as ORPCError<string, unknown>);
-  expect(full).toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("Continue in a conversation") });
-  expect((await s.said(runId)).filter((m) => m.ownerId === s.context.ownerId)).toHaveLength(MAX_CONTEXT);
+  expect(s.adapter.sent.filter(([to]) => to === sessionId).map(([, text]) => text)).toEqual(notes);
+  expect((await s.said(runId)).map((m) => m.text)).toEqual(notes);
+});
+
+test("what its agent hasn't read yet is bounded in bytes: past it, a new message waits until it has read them, and the session goes on", async () => {
+  const s = await setup();
+  const { runId, sessionId } = await s.job();
+  // 300,000 bytes each: three fit under the bound, a fourth doesn't.
+  const long = (n: number) => `${n}${"€".repeat(99_999)}`;
+  const add = (text: string) => call(router.runs.addContext, { runId, text }, { context: s.as });
+  for (let i = 0; i < 3; i++) await add(long(i));
+  await s.engine.idle();
+  expect(4 * Buffer.byteLength(long(0))).toBeGreaterThan(MAX_UNREAD_CONTEXT_BYTES);
+  const refused = await add(long(3)).catch((err: unknown) => err as ORPCError<string, unknown>);
+  expect(refused).toMatchObject({ code: "BAD_REQUEST", message: "Wait until the agent has read your last messages, then send this one." });
+  expect(s.adapter.stops).toEqual([]);
+  // Once it has read them, it takes more.
+  await s.emit(sessionId, { type: "text", delta: "Read them." });
+  await s.engine.idle();
+  expect(await refusal(add(long(3)))).toBeNull();
 });
 
 test("a Job that ended before its agent took a message of its person's: its page gives them back, to them alone", async () => {
