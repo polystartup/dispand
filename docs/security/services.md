@@ -84,7 +84,7 @@
   may merge in, whoever opened it, forks included: GitHub's rules on the branch (required reviews and checks, code owners) are
   what keeps a person in the loop where a team wants one, and Dispand never merges past them. It asks by default and may be
   set to run without asking, like any action; Dispand doesn't check that a review happened. A Run or a run-when rule stored
-  for it while it asked before every call comes back as asking (migration `0381`, archive format 5): only a choice made since
+  for it while it asked before every call comes back as asking (migration `0382`, archive format 5): only a choice made since
   lets it run. Every rule below holds at the call
   itself (`queueMerge`), approved or not, so none depends on an approval. A Job without an agent (a workflow's Tool step) or a
   poll can't call it. The call names the head and the base; Dispand reads the
