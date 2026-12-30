@@ -1,3 +1,4 @@
+import { hasLevel } from "../access/items.ts";
 import { pluginNativeKey, workspaceNativeKey } from "../skills/native.ts";
 import { filesOverridden } from "../skills/runner-access.ts";
 import { ORPCError } from "@orpc/server";
@@ -67,6 +68,11 @@ export const assistantCommands = memberProcedure
       target = h && !("type" in h && h.type === "cloud") && "runnerId" in h ? { runnerId: h.runnerId, kind: h.kind } : null;
       sessionId = !step?.chatSelection?.pending && (run.status === "running" || run.status === "waiting") ? (step?.sessionId ?? undefined) : undefined;
     }
+    // Only from a harness and a runner the caller may have work run on: a Private one asks its owner's machine.
+    const caller = { db: context.db, ownerId: context.actorId };
+    const ws = context.access.workspaceId;
+    if (!input.runId && saved && !(await hasLevel(caller, ws, { kind: "harness", id: saved.id }, "view"))) target = null;
+    if (target && !(await hasLevel(caller, ws, { kind: "runner", id: target.runnerId }, "view"))) target = null;
     let native: HarnessCommand[] = [];
     let nativeUnavailable = false;
     if (target) {

@@ -128,4 +128,17 @@ test("Stem goes only on a harness and runner that serve everyone's work; a model
     code: "NOT_FOUND",
   });
   await expect(call(router.harnesses.models, { harnessId }, { context: mia })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // Nor through its rule: a Workspace harness to fall back on, and only the owner's Private one named.
+  const open = (await harnessIn(db, context.workspaceId, context.ownerId, "harness_open")).harnessId;
+  await expect(
+    call(
+      router.agents.update,
+      { id: stemId, name: fields.name, harnessId: open, systemPrompt: fields.systemPrompt, modelRule: { v: 1, harness: [harnessId] } as never },
+      { context },
+    ),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // A Workspace harness on someone else's Private runner is put on no agent of another's.
+  await db.update(harnesses).set({ access: "workspace" }).where(eq(harnesses.id, harnessId));
+  await db.update(runners).set({ access: "private", ownerId: "mia2" }).where(eq(runners.id, runnerId));
+  await expect(call(router.agents.create, { name: "Other", harnessId, systemPrompt: "Hi." }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
