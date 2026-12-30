@@ -874,6 +874,8 @@ test.each([
   const runId = await engine.startRun(workflow.id);
   const sessionId = adapter.starts[0]!.start.sessionId;
   await engine.sendChat(runId, "First input");
+  // A runner starts the turn its input opens once it has that input: on a slower database the send lands later.
+  await vi.waitFor(() => expect(adapter.sent.map(([, text]) => text)).toEqual(["First input"]));
   await emit(sessionId, { type: "turn-start", turnId: "first", interruptible: true });
   let acknowledge!: (outcome: "requested") => void;
   const held = new Promise<"requested">((resolve) => {
