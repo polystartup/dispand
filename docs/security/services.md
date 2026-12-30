@@ -86,8 +86,8 @@
   set to run without asking, like any action; Dispand doesn't check that a review happened. A Run or a run-when rule stored
   for it while it asked before every call comes back as asking (migration `0382`, archive format 5): only a choice made since
   lets it run. Every rule below holds at the call
-  itself (`queueMerge`), approved or not, so none depends on an approval. A Job without an agent (a workflow's Tool step) or a
-  poll can't call it. The call names the head and the base; Dispand reads the
+  itself (`queueMerge`), approved or not, so none depends on an approval. A workflow's Tool step may call it,
+  as its builder chose it, with no approval like any Tool step; a poll can't, as it runs outside any Job. The call names the head and the base; Dispand reads the
   pull request with GitHub's GraphQL API, checks it is open and not a draft, at that head and into that base, mergeable,
   with no unresolved review thread, no failed or unfinished check on that head (the required ones, or all reported) and
   no other open pull request from its base, then enqueues it on the base's merge queue, or merges it with the repository's
