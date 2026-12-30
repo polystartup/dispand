@@ -39,6 +39,8 @@ async function githubGraphql() {
     status: 200,
     unresolved: 0,
     contexts: [{ __typename: "CheckRun", status: "COMPLETED", conclusion: "SUCCESS", isRequired: true }] as unknown[],
+    /** Reads GitHub answered. */
+    reads: 0,
   };
   const writes: { query: string; variables: Record<string, unknown>; authorization: string }[] = [];
   /** The next write's answer is lost (a 502, or with `nested` an error deeper in its answer), after GitHub took it when `takes`. */
@@ -68,6 +70,7 @@ async function githubGraphql() {
         pr.state = "MERGED";
         return json({ data: { mergePullRequest: { pullRequest: { baseRefName: pr.wentTo } } } });
       }
+      pr.reads++;
       if (pr.status !== 200) return void res.writeHead(pr.status, { "content-type": "application/json" }).end("{}");
       json({
         data: {
@@ -355,6 +358,25 @@ test("a queue_merge Approval's card shows the pull request as GitHub has it, che
   expect(await mergeCard(s.context.db, s.context.secrets, { ...q(ARGS), about: { action: "publish_branch", toolId: s.toolId } }, s.api.url)).toBeNull();
   expect(await mergeCard(s.context.db, s.context.secrets, { ...q(ARGS), about: { action: QUEUE_MERGE, toolId: "tool_gone" } }, s.api.url)).toBeNull();
   expect(await mergeCard(s.context.db, s.context.secrets, { ...q(ARGS), runId: "run_gone" }, s.api.url)).toBeNull();
+  // Opened again within the minute: GitHub was read once.
+  expect(s.api.pr.reads).toBe(1);
+  // A Job whose check passed on another commit than the branch is at now: out of date, without another read.
+  expect(again).not.toHaveProperty("outdated");
+  const check = (sha: string, passed: boolean) => ({
+    ...{ kind: "check" as const, requestId: `req_${sha}`, runnerId: null, repository: "https://github.com/acme/api", branch: "dispand/fix" },
+    ...{ sha, passed, startedAt: "2026-12-30T10:00:00.000Z", at: "2026-12-30T10:01:00.000Z" },
+  });
+  await s.context.db
+    .update(runs)
+    .set({ proof: [check("c".repeat(40), true), check("d".repeat(40), false)] })
+    .where(eq(runs.id, s.runId));
+  expect(await mergeCard(s.context.db, s.context.secrets, q(ARGS), s.api.url)).toMatchObject({ outdated: { checked: "c".repeat(40), now: HEAD } });
+  await s.context.db
+    .update(runs)
+    .set({ proof: [check(HEAD, true)] })
+    .where(eq(runs.id, s.runId));
+  expect(await mergeCard(s.context.db, s.context.secrets, q(ARGS), s.api.url)).not.toHaveProperty("outdated");
+  expect(s.api.pr.reads).toBe(1);
   // Asked in a step: the step's agent is the one whose published branch counts.
   const step = await launchedStep(s.context.db, s.runId);
   const inStep = await mergeCard(s.context.db, s.context.secrets, { ...q(ARGS), stepRunId: step.id }, s.api.url);

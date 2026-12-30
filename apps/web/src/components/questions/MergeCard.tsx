@@ -15,6 +15,7 @@ export type MergeView = { repository: string; pullRequest: number; head: string;
       checks: { passed: number; failed: number; pending: number } | null;
       unresolved: number | null;
       conditions: { key: Condition; ok: boolean }[];
+      outdated?: { checked: string; now: string };
     }
 );
 
@@ -46,6 +47,9 @@ export function MergeCard({ card: read }: { card: MergeView }) {
         </a>{" "}
         <span className="text-muted">· {card.branch}</span>
       </p>
+      {card.outdated && (
+        <p className="font-medium text-danger">{t("merge.outdated", { checked: card.outdated.checked.slice(0, 7), now: card.outdated.now.slice(0, 7) })}</p>
+      )}
       <p>{card.way ? t(`merge.way.${card.way}`, { base: card.base }) : t("merge.way.none")}</p>
       <ul className="space-y-0.5 text-[13px]">
         {card.conditions.map((c) => (
