@@ -412,6 +412,9 @@ test(
     const { runId } = lantern.job;
     const job = await s.start(bo, s.clerk.id, s.clerk.button);
     await s.engine.idle();
+    // Its steps as on a model key, no runner: what it reads of Ana's private triggers would hold its answers back from a
+    // runner whose registrant can't open them (`runners/serves.test.ts`), and this reads the conversation's sharing alone.
+    await db.update(stepRuns).set({ runnerId: null }).where(eq(stepRuns.runId, job.runId));
 
     const its = [runId, lantern.consulted.runId];
     // Both are paused, for what the spending reads and a manager's Inbox tell: the conversation at the workspace's budget, and
