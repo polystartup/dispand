@@ -157,7 +157,10 @@
   background agents) is asked to stop, not waited for: what it used comes with a later report,
   or the resumed session's. Unheld, a session without a conversation waits for them: a turn that ends while Claude
   Code's background tasks run decides nothing, and the turn the CLI starts with their results does; if none starts
-  within `TASK_WAKE_MS` of the last one's end, the earlier turn's end stands. A hold meanwhile is a held end at once. A `session.stop` then ends the session with `session-ended` alone, no
+  within `TASK_WAKE_MS` of the last one's end, the earlier turn's end stands. Codex starts no turn with its subagents'
+  results: a turn that ends while their turns run decides once they have all ended. A hold meanwhile is a held end, at
+  once on Claude Code, once the cut turns have ended on Codex. Outputs accepted meanwhile go out with the session's last
+  event, as theirs completes the step. A `session.stop` then ends the session with `session-ended` alone, no
   `error`, as nothing failed, and its transcript can be resumed. 42 is the first protocol whose runners
   report usage: the hub turns older ones away.
 - **Acknowledged delivery (protocol 43):** a session's start, chat messages and answers are

@@ -124,6 +124,12 @@ async function play(steps: Step[], threadId: string, turnId: string) {
   }
   activeTurn = undefined;
   send({ method: "turn/completed", params: { threadId, turn: { id: turnId, items: [], status, error } } });
+  // Once, a moment after the first turn's end: a subagent's turn that outlives it.
+  const after = env.FAKE_CODEX_AFTER_TURN;
+  if (after) {
+    delete env.FAKE_CODEX_AFTER_TURN;
+    setTimeout(() => (JSON.parse(after) as { method: string; params: unknown }[]).forEach((m) => send(m)), 100);
+  }
 }
 
 createInterface({ input: process.stdin }).on("line", (line) => {
