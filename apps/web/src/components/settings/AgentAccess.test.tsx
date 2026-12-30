@@ -231,3 +231,27 @@ test("who manages the workspace reads whose private agent is there and its cost,
   show(<ClosedAgents />);
   expect(fake.agents.closed).not.toHaveBeenCalled();
 });
+
+test("a private agent's deletion that fails says why and keeps it; Cancel or Escape closes, and opened again, it asks afresh", async () => {
+  fake.agents.closed.mockResolvedValue([{ id: "agent_9", owner: { name: "Ann" } }]);
+  fake.spending.month.mockResolvedValue({ byAgent: [], budgets: [], jobLimits: [] } as never);
+  fake.agents.delete.mockRejectedValue(new Error("This agent doesn't exist"));
+  const user = show(<ClosedAgents />);
+  const open = async () => {
+    await user.click(await screen.findByRole("button", { name: "Delete Ann's private agent" }));
+    return screen.findByRole("dialog", { name: "Delete Ann's private agent?" });
+  };
+
+  let dialog = await open();
+  await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+  expect((await within(dialog).findByRole("alert")).textContent).toBe("This agent doesn't exist");
+  expect(screen.getByText("Private, Ann's")).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  dialog = await open();
+  expect(within(dialog).queryByRole("alert")).toBeNull();
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(fake.agents.delete).toHaveBeenCalledTimes(1);
+});

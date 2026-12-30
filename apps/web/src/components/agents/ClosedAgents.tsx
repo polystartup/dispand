@@ -26,6 +26,11 @@ export function ClosedAgents() {
     below.current?.focus();
   };
   const personOf = (r: (typeof rows)[number]) => r.owner?.name ?? t("access.someone");
+  // Closed without deleting, it forgets a refusal: opened again, it asks afresh.
+  const close = () => {
+    remove.reset();
+    setDeleting(null);
+  };
   return (
     <div ref={below} tabIndex={-1} className="mt-4 outline-none empty:hidden">
       {rows.length > 0 && (
@@ -64,9 +69,7 @@ export function ClosedAgents() {
         <Dialog
           open
           onOpenChange={(next) => {
-            if (next || remove.isPending) return;
-            remove.reset();
-            setDeleting(null);
+            if (!next && !remove.isPending) close();
           }}
         >
           <DialogContent>
@@ -78,7 +81,7 @@ export function ClosedAgents() {
               </p>
             )}
             <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="ghost" disabled={remove.isPending} onClick={() => setDeleting(null)}>
+              <Button variant="ghost" disabled={remove.isPending} onClick={close}>
                 {t("access.deleteCancel")}
               </Button>
               <Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate({ id: deleting.id }, { onSuccess: onDeleted })}>
