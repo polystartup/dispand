@@ -769,7 +769,7 @@ test("a GitHub tool set to read only publishes nothing: publish_branch is refuse
   const s = await setup();
   await call(router.tools.update, { id: s.toolId, headers: { authorization: "Bearer ghp_secret123", "X-MCP-Readonly": "true" } }, { context: s.context });
   expect(await s.publish({ repository: "acme/api", branch: "dispand/hello", staged: "push_1" })).toMatchObject({
-    result: { isError: true, text: "This GitHub tool is set to read only, so it can't publish a branch or merge." },
+    result: { isError: true, text: "This GitHub tool is set to read only, so it can't publish a branch, merge or approve." },
   });
   expect(await s.context.db.select().from(toolEffects).where(eq(toolEffects.runId, s.runId))).toEqual([]);
   expect(s.api.seen).toEqual([]);
