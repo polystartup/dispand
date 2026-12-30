@@ -15,7 +15,6 @@ afterEach(async () => {
 /** A Docker double whose `exec` logs its arguments; `exec -i` runs an exec server double that echoes each line upper-cased. */
 async function setup() {
   const dir = await mkdtemp(join(tmpdir(), "forward-"));
-  cleanup.push(() => rm(dir, { recursive: true, force: true }));
   const docker = join(dir, "docker");
   await writeFile(
     docker,
@@ -23,7 +22,13 @@ async function setup() {
   );
   await chmod(docker, 0o755);
   const forward = await openExecForward("127.0.0.1", "dispand-worker-cmd", { docker });
-  cleanup.push(() => forward.close());
+  cleanup.push(async () => {
+    await forward.close();
+    // Each connection's server is ended by a call of its own, which may still be writing here once the forward closed.
+    const ends = async () => (await readFile(join(dir, "log"), "utf8").catch(() => "")).split("\n").filter((c) => c && !c.startsWith("exec -i ")).length;
+    await expect.poll(ends).toBe(forward.stats.connections);
+    await rm(dir, { recursive: true, force: true });
+  });
   return { dir, forward };
 }
 
