@@ -1,7 +1,21 @@
 import { call } from "@orpc/server";
 import { and, eq, inArray } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, agentTables, audit, runs, pollItems, teamMembers, teamPermissions, teams, triggers, workspaceMembers } from "../db/schema.ts";
+import {
+  accessGrants,
+  agents,
+  agentTables,
+  audit,
+  pages,
+  pageVersions,
+  runs,
+  pollItems,
+  teamMembers,
+  teamPermissions,
+  teams,
+  triggers,
+  workspaceMembers,
+} from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
@@ -11,7 +25,7 @@ import { ensureBuiltinTeams } from "./permissions.ts";
 
 // What a removed person owned: handed to someone who stays, or their private items deleted and the rest the remover's.
 
-const NONE_LEFT = { private: { agents: 0, triggers: 0 }, restricted: { agents: 0, triggers: 0, schedules: 0 } };
+const NONE_LEFT = { private: { agents: 0, triggers: 0, pages: 0 }, restricted: { agents: 0, triggers: 0, schedules: 0, pages: 0 } };
 const BUTTON: TriggerConfig = { kind: "manual", placement: "button" };
 
 /** Pat owns a workspace agent with a trigger, and a private agent with one; Sam is a member, Rea Read-only. */
@@ -192,13 +206,17 @@ test("made Read-only, they hand over what they own there as when removed; a role
           agents: 2,
           triggers: 3,
           schedules: 0,
+          pages: 0,
           deletedAgents: 0,
           deletedTriggers: 0,
+          deletedPages: 0,
           leftAgents: 0,
           leftTriggers: 0,
           leftSchedules: 0,
+          leftPages: 0,
           leftPrivateAgents: 0,
           leftPrivateTriggers: 0,
+          leftPrivatePages: 0,
         }),
       ),
     );
@@ -224,7 +242,7 @@ test("someone with People but not Oversee removes them all the same: the Workspa
   const remove = await samHasPeople(s);
   expect(await remove({ deletePrivate: true })).toEqual({
     removed: true,
-    left: { private: { agents: 1, triggers: 2 }, restricted: { agents: 0, triggers: 0, schedules: 0 } },
+    left: { private: { agents: 1, triggers: 2, pages: 0 }, restricted: { agents: 0, triggers: 0, schedules: 0, pages: 0 } },
   });
   expect(await s.owners()).toEqual({
     [s.open.id]: "sam",
@@ -264,9 +282,22 @@ test("an item naming a table only managers open is handed over only by a manager
   // Its trigger names no table, but goes with its agent's: both stay.
   expect(await remove({ to: "sam" })).toEqual({
     removed: true,
-    left: { private: { agents: 1, triggers: 2 }, restricted: { agents: 1, triggers: 1, schedules: 0 } },
+    left: { private: { agents: 1, triggers: 2, pages: 0 }, restricted: { agents: 1, triggers: 1, schedules: 0, pages: 0 } },
   });
   expect((await s.owners())[s.open.id]).toBe("pat");
+});
+
+test("a built page whose powers name a managers-only table stays the person's when its remover isn't a manager, handed over or deleted", async () => {
+  for (const items of [{ to: "sam" }, { deletePrivate: true }]) {
+    const s = await setup();
+    const salaries = await call(router.tables.create, { name: "Salaries" }, { context: s.owner });
+    await call(router.tables.setManagersOnly, { id: salaries.id, managersOnly: true }, { context: s.owner });
+    await s.owner.db.insert(pages).values({ id: "page_built", workspaceId: s.owner.workspaceId, ownerId: "pat", title: "Pay", access: "private" });
+    await s.owner.db.insert(pageVersions).values({ pageId: "page_built", version: 1, code: "", powers: { read: [salaries.id] } });
+    const remove = await samHasPeople(s, ["oversee"]);
+    expect(await remove(items)).toMatchObject({ left: { restricted: { pages: 1 } } });
+    expect(await s.owner.db.select({ ownerId: pages.ownerId }).from(pages)).toEqual([{ ownerId: "pat" }]);
+  }
 });
 
 test("someone who oversees but isn't a manager: a private item naming a managers-only table stays for that table, not for being private", async () => {
@@ -277,7 +308,7 @@ test("someone who oversees but isn't a manager: a private item naming a managers
   const remove = await samHasPeople(s, ["oversee"]);
   expect(await remove({ to: "sam" })).toEqual({
     removed: true,
-    left: { private: { agents: 0, triggers: 0 }, restricted: { agents: 1, triggers: 1, schedules: 0 } },
+    left: { private: { agents: 0, triggers: 0, pages: 0 }, restricted: { agents: 1, triggers: 1, schedules: 0, pages: 0 } },
   });
   expect((await s.owners())[s.mine.id]).toBe("pat");
 });
@@ -318,6 +349,7 @@ test("before the question, what the person owns, by kind: counts alone, and whet
     agents: { workspace: 1, private: 1 },
     triggers: { workspace: 1, private: 2 },
     schedules: 0,
+    pages: { workspace: 0, private: 0 },
     waiting: { workspace: 0, private: 0 },
     conversations: 1,
   };
@@ -346,4 +378,37 @@ test("a trigger that reads the person's own account is counted as waiting for it
   // Someone without Oversee isn't told which private triggers need an account.
   await samHasPeople(s as never);
   expect(await call(router.workspace.ownedBy, { ...where, userId: "pat" }, { context: s.sam })).toMatchObject({ waiting: { workspace: 1, private: 0 } });
+});
+
+test("a removed person's pages go as their agents do: the Workspace ones to whoever takes them, the Private ones by whoever oversees them", async () => {
+  const pagesOf = async (s: Awaited<ReturnType<typeof setup>>) => {
+    const { db, workspaceId } = s.owner;
+    await db.insert(pages).values([
+      { id: "page_open", workspaceId, ownerId: "pat", title: "Open", access: "workspace" },
+      { id: "page_mine", workspaceId, ownerId: "pat", title: "Mine", access: "private" },
+    ]);
+    await db.insert(accessGrants).values({ id: "grant_mine", workspaceId, itemType: "page", itemId: "page_mine", userId: "sam", level: "view" });
+    return async () => Object.fromEntries((await db.select({ id: pages.id, ownerId: pages.ownerId }).from(pages)).map((p) => [p.id, p.ownerId]));
+  };
+  // Handed over by whoever oversees: both, as they are.
+  let s = await setup();
+  let owners = await pagesOf(s);
+  const where = { organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId, userId: "pat" };
+  expect(await call(router.workspace.ownedBy, where, { context: s.owner })).toMatchObject({ pages: { workspace: 1, private: 1 } });
+  await s.remove({ to: "sam" });
+  expect(await owners()).toEqual({ page_open: "sam", page_mine: "sam" });
+  expect(await s.removedRow()).toMatchObject({ pages: 2, deletedPages: 0, leftPages: 0 });
+  // The Private ones deleted, with their lists: the others the remover's.
+  s = await setup();
+  owners = await pagesOf(s);
+  await s.remove({ deletePrivate: true });
+  expect(await owners()).toEqual({ page_open: s.owner.ownerId });
+  expect(await s.owner.db.select().from(accessGrants)).toEqual([]);
+  expect(await s.removedRow()).toMatchObject({ pages: 1, deletedPages: 1 });
+  // Without Oversee: the Private one stays, closed, counted.
+  s = await setup();
+  owners = await pagesOf(s);
+  const remove = await samHasPeople(s);
+  expect(await remove({ deletePrivate: true })).toMatchObject({ left: { private: { pages: 1 }, restricted: { pages: 0 } } });
+  expect(await owners()).toEqual({ page_open: "sam", page_mine: "pat" });
 });

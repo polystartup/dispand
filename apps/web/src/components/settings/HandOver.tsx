@@ -7,14 +7,15 @@ import { orpc, type api } from "../../lib/api.ts";
 // What becomes of what a person owns as their access ends: the question a removal asks, read from the counts of what they own
 // (`workspace.ownedBy`, `organization.ownedBy`): never names. Handed to someone who stays, or, for whoever oversees private items,
 // their private items deleted and the rest the remover's. Their items stay as they are only when the counts couldn't be read, or,
-// for the private ones, when the remover doesn't oversee them.
+// for the private ones, when the remover doesn't oversee them: a private page left stays its owner's to open, closed to everyone
+// else, never "stopped".
 
 /** `workspaces`: for a removal from the organization, how many workspaces the counts cover, as the server read them. */
 export type Owned = Awaited<ReturnType<typeof api.workspace.ownedBy>> & { workspaces?: number };
 export type Items = { to: string } | { deletePrivate: true };
 type Choice = { kind: "to"; to: string } | { kind: "delete" };
 export type Candidate = { userId: string; name: string; email: string };
-type Kind = "agents" | "triggers" | "schedules" | "privateAgents" | "privateTriggers";
+type Kind = "agents" | "triggers" | "schedules" | "pages" | "privateAgents" | "privateTriggers" | "privatePages";
 
 const sum = (n: { workspace: number; private: number }, all: boolean) => n.workspace + (all ? n.private : 0);
 
@@ -29,8 +30,8 @@ export function useHandOver(
   const [choice, setChoice] = useState<Choice>({ kind: "to", to: "" });
   // Only a fresh, successful read asks: a failed refresh, or one still running as the dialog opens again, keeps no old choice.
   const data = owned.isSuccess && !owned.isFetching ? owned.data : undefined;
-  const handed = data ? sum(data.agents, data.oversees) + sum(data.triggers, data.oversees) + data.schedules : 0;
-  const deletes = data?.oversees && !self ? data.agents.private + data.triggers.private : 0;
+  const handed = data ? sum(data.agents, data.oversees) + sum(data.triggers, data.oversees) + data.schedules + sum(data.pages, data.oversees) : 0;
+  const deletes = data?.oversees && !self ? data.agents.private + data.triggers.private + data.pages.private : 0;
   // Something to hand over or delete: else there is no choice to make.
   const asks = handed + deletes > 0;
   const to = choice.kind === "to" ? choice.to : "";
@@ -77,7 +78,7 @@ export function HandOver({
 }) {
   const { t } = useTranslation("settings");
   const counts = useCounts();
-  const { owned, data, choice, setChoice } = state;
+  const { owned, data, choice, setChoice, deletes } = state;
   if (owned.isError)
     return (
       <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl bg-soft px-4 py-3 text-sm">
@@ -93,24 +94,25 @@ export function HandOver({
         {t("handOver.loading", { name })}
       </p>
     );
-  const o = data;
-  const all = o.oversees;
+  const [o, all] = [data, data.oversees];
   const shown: [Kind, number][] = [
     ["agents", sum(o.agents, all)],
     ["triggers", sum(o.triggers, all)],
     ["schedules", o.schedules],
+    ["pages", sum(o.pages, all)],
   ];
   const privates: [Kind, number][] = [
     ["privateAgents", o.agents.private],
     ["privateTriggers", o.triggers.private],
+    ["privatePages", o.pages.private],
   ];
-  const hasPrivate = o.agents.private + o.triggers.private > 0;
+  const hasPrivate = o.agents.private + o.triggers.private + o.pages.private > 0;
   const handed = shown.some(([, n]) => n > 0);
-  const deletes = state.deletes;
   // What waits for the new owner's accounts: of what is handed over, after a deletion.
   const waiting = o.waiting.workspace + (all && choice.kind === "to" ? o.waiting.private : 0);
   const notes = [
-    !all && hasPrivate && { key: "left", text: t("handOver.privateLeft", { name, items: counts(privates) }) },
+    !all && o.agents.private + o.triggers.private > 0 && { key: "left", text: t("handOver.privateLeft", { name, items: counts(privates.slice(0, 2)) }) },
+    !all && o.pages.private > 0 && { key: "leftPages", text: t("handOver.privateLeftPages", { name, items: counts(privates.slice(2)) }) },
     handed && waiting > 0 && { key: "waiting", text: t(choice.kind === "delete" ? "handOver.waitingYou" : "handOver.waiting", { name, count: waiting }) },
     o.conversations > 0 && { key: "conversations", text: t("handOver.conversations", { name, count: o.conversations }) },
   ].filter((n): n is { key: string; text: string } => Boolean(n));
@@ -215,7 +217,10 @@ export function HandOver({
 }
 
 /** What a removal left with the person, by reason (`leftOf` on the server). */
-export type Left = { private: { agents: number; triggers: number }; restricted: { agents: number; triggers: number; schedules: number } };
+export type Left = {
+  private: { agents: number; triggers: number; pages: number };
+  restricted: { agents: number; triggers: number; schedules: number; pages: number };
+};
 
 /** What a removal's outcome adds: what stayed with the person, by reason and kind, never which. */
 export function useLeftSaid() {
@@ -228,14 +233,17 @@ export function useLeftSaid() {
       ["privateAgents", p.agents],
       ["privateTriggers", p.triggers],
     ]);
+    const closedPages = counts([["privatePages", p.pages]]);
     const held = counts([
       ["agents", r.agents],
       ["triggers", r.triggers],
       ["schedules", r.schedules],
+      ["pages", r.pages],
     ]);
     return [
       closed && t("handOver.left", { name, items: closed }),
-      held && t("handOver.leftRestricted", { name, items: held, count: r.agents + r.triggers + r.schedules }),
+      closedPages && t("handOver.leftPages", { name, items: closedPages }),
+      held && t("handOver.leftRestricted", { name, items: held, count: r.agents + r.triggers + r.schedules + r.pages }),
     ]
       .filter(Boolean)
       .join(" ");

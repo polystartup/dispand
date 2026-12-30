@@ -424,12 +424,16 @@ export const AuditDetails = z
     schedules: n,
     deletedAgents: n,
     deletedTriggers: n,
+    pages: n,
+    deletedPages: n,
     /** What stayed the person's, by kind; of those, the private ones a remover without Oversee couldn't touch (the rest name a table only managers open). */
     leftAgents: n,
     leftTriggers: n,
     leftSchedules: n,
     leftPrivateAgents: n,
     leftPrivateTriggers: n,
+    leftPages: n,
+    leftPrivatePages: n,
     /** What an export of the setup (`setup.exported`) carried beside those, what it left behind, and its values that look like a key. */
     workflows: n,
     leftBehind: n,

@@ -113,12 +113,12 @@ The person loses their role in this workspace. Pending invitations to or from th
 
 ### What becomes of what they own
 
-When the person owns agents, triggers or schedules, the confirmation also asks who takes them. It counts what they own by kind, never by name: "What ... owns here: 3 agents, 5 triggers and 1 schedule."
+When the person owns agents, triggers, schedules or pages, the confirmation also asks who takes them. It counts what they own by kind, never by name: "What ... owns here: 3 agents, 5 triggers, 1 schedule and 2 pages."
 
 - **Hand them to**: choose someone who keeps a role other than Read-only, yourself included, in **Choose a person**. Nobody is chosen at first, and the button says "Choose who takes the items" until you pick someone. The new owner gets every item. Automations run on the workspace's model key until the new owner chooses their own subscription. Private items stay private, now to them.
-- **Delete the private items, take the rest**: their private agents and triggers are deleted and you take the other items. This can't be undone.
+- **Delete the private items, take the rest**: their private agents, triggers and pages are deleted and you take the other items. This can't be undone.
 
-Only someone who oversees private items sees the second choice, and only they hand over private items. Without that permission you still remove the person: you hand over the other items, and the confirmation says how many private items stay with them, closed and stopped. An item that uses a table only managers open stays with the person unless a manager removes them. Afterwards the page says what stayed, and why: "1 private agent and 2 private triggers stayed with ..., closed and stopped." for private items, "1 trigger stayed with .... It uses a table only managers open, so a manager must take it over." for the others. When you have only one choice, the dialog shows just **Hand them to** and its list.
+Only someone who oversees private items sees the second choice, and only they hand over private items. Without that permission you still remove the person: you hand over the other items, and the confirmation says how many private items stay with them, closed and stopped. A private page stays theirs to open, closed to everyone else. An item that uses a table only managers open, or a page that shows one, stays with the person unless a manager removes them. Afterwards the page says what stayed, and why: "1 private agent and 2 private triggers stayed with ..., closed and stopped." for private items, "1 trigger stayed with .... It uses a table only managers open, so a manager must take it over." for the others. When you have only one choice, the dialog shows just **Hand them to** and its list.
 
 The confirmation also says when some of their triggers use their own accounts: those wait until the new owner connects theirs (you, when you delete the private items and take the rest). If they have private conversations, it says that these stop and stay closed. If what they own can't be loaded, you can still remove them and their items stay as they are.
 
