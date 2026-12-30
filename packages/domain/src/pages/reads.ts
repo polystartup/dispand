@@ -1,3 +1,4 @@
+import { limitsOpenToAll } from "../access/limits.ts";
 import { and, desc, eq, gte, isNull, lt, not, sql } from "drizzle-orm";
 import type { SecretBox } from "../secrets.ts";
 import { z } from "zod";
@@ -90,6 +91,7 @@ const jobsList: PageRead = {
           visibleJobs(context),
           isNull(runs.conversationId),
           not(runs.managersOnly),
+          limitsOpenToAll(context.db, runs, sql`${context.access.workspaceId}`),
           input.agentId ? eq(runs.agentId, input.agentId) : undefined,
           input.triggerId ? eq(runs.triggerId, input.triggerId) : undefined,
           input.status ? eq(runs.status, input.status) : undefined,

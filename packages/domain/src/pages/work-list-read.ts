@@ -1,5 +1,6 @@
+import { limitsOpenToAll } from "../access/limits.ts";
 import { everyone } from "../access/kinds.ts";
-import { and, eq, isNull, not } from "drizzle-orm";
+import { and, eq, isNull, not, sql } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
 import { z } from "zod";
 import { reachOf, tableCaller } from "../data/table-access.ts";
@@ -66,7 +67,12 @@ export const workListRead: PageRead = {
     const { access } = context;
     const [person] = await context.db.select({ language: user.language }).from(user).where(eq(user.id, context.actorId));
     const language: Language = person?.language === "fr" ? "fr" : "en";
-    const readable = and(visibleJobs({ ...context, job: undefined }), isNull(runs.conversationId), not(runs.managersOnly));
+    const readable = and(
+      visibleJobs({ ...context, job: undefined }),
+      isNull(runs.conversationId),
+      not(runs.managersOnly),
+      limitsOpenToAll(context.db, runs, sql`${context.access.workspaceId}`),
+    );
     // One snapshot: what may be read is checked with what is read, whatever changes meanwhile.
     return inSnapshot(context.db, async (tx) => {
       // One it doesn't name, or one its opener may not open, is not found, as opening the table isn't; "all" never reaches one only managers open.

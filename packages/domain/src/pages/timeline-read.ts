@@ -1,3 +1,4 @@
+import { limitsOpenToAll } from "../access/limits.ts";
 import { everyone } from "../access/kinds.ts";
 import { and, asc, eq, exists, or, inArray, isNull, not, notInArray, type SQL, sql } from "drizzle-orm";
 import { ORPCError } from "@orpc/server";
@@ -111,7 +112,12 @@ export const timelineRead: PageRead = {
       // One it doesn't name, or one its opener may not open, is not found, as opening the table isn't; "all" never reaches one only managers open.
       const { within, known } = await reachOf(tx, tableCaller(context), context.given as string[] | "all", [tableId]);
       if (!within || !known) throw new ORPCError("NOT_FOUND", message("data.table.notFound"));
-      const readable = and(visibleJobs({ ...context, db: tx, job: undefined }), isNull(runs.conversationId), not(runs.managersOnly));
+      const readable = and(
+        visibleJobs({ ...context, db: tx, job: undefined }),
+        isNull(runs.conversationId),
+        not(runs.managersOnly),
+        limitsOpenToAll(tx, runs, sql`${context.access.workspaceId}`),
+      );
       const shownTrigger = and(eq(agents.workspaceId, context.access.workspaceId), everyone("trigger"), everyone("agent"));
       const ofRow = and(eq(events.tableId, tableId), eq(events.rowId, rowId));
       const told = and(shownTrigger, await openLists(tx, context, context.given as TableScope, shownTrigger));

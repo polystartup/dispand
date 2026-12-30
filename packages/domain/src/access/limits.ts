@@ -1,4 +1,5 @@
 import { and, type Column, eq, inArray, isNull, notExists, or, type SQL, sql, type SQLWrapper } from "drizzle-orm";
+import type { Db, Tx } from "../db/client.ts";
 import { agents, runLimits, triggers } from "../db/schema.ts";
 import { openAgent } from "../triggers/access.ts";
 import { privatePerson } from "../workspace/private-person.ts";
@@ -21,16 +22,29 @@ export function limitsOpen(caller: Caller, run: { id: Column; ownerId: Column },
   // A Job counts as its person only as their own conversation they haven't shared, as for their private items.
   const person = caller.job ? sql`(${privatePerson(db, caller.job.runId)})` : caller.ownerId;
   // Anything short of a yes closes an item: a person since deleted, whose id is null, is nobody's yes.
+  const open = (kind: CheckedKind) => (kind === "agent" ? openAgent(caller) : accessible("trigger", caller, "view"));
+  // An item since deleted holds the run for anyone but its own person.
+  return heldBy(db, run, workspaces, open, sql`(${run.ownerId} = ${person}) is not true`);
+}
+
+/**
+ * Whether every member of the workspace may open each restricted item the run `run` used, as a condition on its row:
+ * where what one reads, others may read too (a page's reads, whatever its opener may open). An item since deleted holds
+ * it. Decided once per statement, as `limitsOpen`.
+ */
+export function limitsOpenToAll(db: Db | Tx, run: { id: Column }, workspaces: SQLWrapper): SQL {
+  return heldBy(db, run, workspaces, () => sql`false`, sql`true`);
+}
+
+/** No limit of `run` closed: its item `open` to nobody it says, or gone and `gone` holds. */
+function heldBy(db: Db | Tx, run: { id: Column }, workspaces: SQLWrapper, open: (kind: CheckedKind) => SQL, gone: SQL): SQL {
   const closed = (kind: CheckedKind) => {
     const { table, workspaceId } = KINDS[kind];
-    const open = kind === "agent" ? openAgent(caller) : accessible("trigger", caller, "view");
     return db
       .select({ id: table.id })
       .from(table)
-      .where(and(sql`${workspaceId} in (${workspaces})`, restricted(kind), sql`(${open}) is not true`));
+      .where(and(sql`${workspaceId} in (${workspaces})`, restricted(kind), sql`(${open(kind)}) is not true`));
   };
-  // An item since deleted holds the run for anyone but its own person.
-  const notTheirs = sql`(${run.ownerId} = ${person}) is not true`;
   const agentOf = sql`case ${runLimits.itemType} when 'agent' then ${runLimits.itemId} when 'trigger' then ${triggers.agentId} end`;
   return notExists(
     db
@@ -42,7 +56,7 @@ export function limitsOpen(caller: Caller, run: { id: Column; ownerId: Column },
         and(
           eq(runLimits.runId, run.id),
           inArray(runLimits.itemType, CHECKED),
-          or(and(isNull(agents.id), isNull(triggers.id), notTheirs), inArray(agents.id, closed("agent")), inArray(triggers.id, closed("trigger"))),
+          or(and(isNull(agents.id), isNull(triggers.id), gone), inArray(agents.id, closed("agent")), inArray(triggers.id, closed("trigger"))),
         ),
       ),
   );
