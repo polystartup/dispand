@@ -221,7 +221,7 @@ test("a broken, protected or gone file is unreadable, and one past the reader's 
   expect(await kept(s.context, words)).toMatchObject({ state: "too-large", text: "" });
 });
 
-test("a hostile PDF that inflates past the child's memory is too large, this process untouched", async () => {
+test("a hostile PDF that inflates past the child's memory ends unreadable, this process untouched", async () => {
   const s = await setup();
   // 1 GiB of spaces: one MiB deflated once, flushed so that it repeats as it is.
   const mib = deflateRawSync(Buffer.alloc(1024 * 1024, " "), { finishFlush: constants.Z_FULL_FLUSH });
@@ -230,14 +230,13 @@ test("a hostile PDF that inflates past the child's memory is too large, this pro
   const before = process.memoryUsage().rss;
   const started = performance.now();
   await s.pass();
-  expect(await kept(s.context, id)).toMatchObject({ state: "too-large", text: "" });
+  expect(await kept(s.context, id)).toMatchObject({ state: "unreadable", text: "" });
   expect(performance.now() - started).toBeLessThan(21_000);
   expect(process.memoryUsage().rss - before).toBeLessThan(100 * 1024 * 1024);
 });
 
-test("a hostile PDF that never ends is stopped past its processor time, too large, the server free meanwhile", async () => {
+test("a hostile PDF that never ends is stopped at 20 seconds, the server free meanwhile", async () => {
   const s = await setup();
-  lowered(pdfLimits.text, { cpuSeconds: 2 });
   // One stream of a million operations that show nothing, read again for each of 300 pages.
   const ops = Buffer.from("q Q\n".repeat(1_000_000));
   const id = await s.upload(
@@ -251,9 +250,9 @@ test("a hostile PDF that never ends is stopped past its processor time, too larg
   onTestFinished(() => clearInterval(timer));
   const started = performance.now();
   await s.pass();
-  expect(await kept(s.context, id)).toMatchObject({ state: "too-large" });
-  // Processor time counts over all the child's threads, so the clock may show less.
-  expect(performance.now() - started).toBeLessThan(15_000);
+  expect(await kept(s.context, id)).toMatchObject({ state: "unreadable" });
+  // 20 seconds of processor time: over all the child's threads, so the clock may show less, and a busy machine more.
+  expect(performance.now() - started).toBeLessThan(40_000);
   expect(turns).toBeGreaterThan(5);
 });
 

@@ -177,9 +177,9 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   "at most two files are read at once: a third waits for one of the first two",
   "a workbook with macros is read as its values, its VBA part left alone" and
   "a link to another workbook is never fetched: the value saved here is read".
-- **A PDF's text is read only in such a child process**, stopped past 20 seconds of processor time or once its memory passes 512 MB, and files are read for search one at a time.
-  [`file-text.test.ts`](packages/domain/src/data/file-text.test.ts): "a hostile PDF that inflates past the child's memory is too large, this process untouched",
-  "a hostile PDF that never ends is stopped past its processor time, too large, the server free meanwhile",
+- **A PDF's text is read only in such a child process**, stopped at 20 seconds or once its memory passes 512 MB, and files are read for search one at a time.
+  [`file-text.test.ts`](packages/domain/src/data/file-text.test.ts): "a hostile PDF that inflates past the child's memory ends unreadable, this process untouched",
+  "a hostile PDF that never ends is stopped at 20 seconds, the server free meanwhile",
   "a pass reads at most 4 files, oldest first and one at a time: files already stored are caught up with by later passes" and
   "the scheduler's tick starts a pass beside it: never two at once, and a stop leaves the file under way for the next start".
 - **The text kept of a document never outlives its file, and only a table's files have one**: a chat's attachment or a Job's own file has none until a table keeps it.

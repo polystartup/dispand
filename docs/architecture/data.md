@@ -222,8 +222,8 @@
   workspace's scope (`eachScope`, `textScopes`). By first bytes: a PDF through `pdfText` (a child process: 300 pages, 20 s of processor time, 128 MB of heap,
   512 MB in all; 60 s on the clock is `busy`), Word and Excel through `officeRead`, anything else without a NUL byte as text, decoded as a CSV import
   (`decodeText`). The row (migration 0232) goes in whatever came of it, so no file is read twice: `state` is `ok`, `cut` (past 200,000
-  characters or 300 pages), `none` (an image, another format, no text), `unreadable` (broken, protected, gone from
-  the store) or `too-large` (past a PDF's or the Office reader's limits, or more different words than a `tsvector` holds). It holds the text as read and
+  characters or 300 pages), `none` (an image, another format, no text), `unreadable` (broken, protected, past a PDF's limits, gone from
+  the store) or `too-large` (past the Office reader's limits, or more different words than a `tsvector` holds). It holds the text as read and
   two vectors, `english` and `french`, of the text folded in JavaScript (`foldText`: no accents, no case, as `unaccent` isn't in
   PGlite); a query must be folded the same way. A read that throws (the store, the database, a reader the busy server couldn't finish or start) stores nothing: the file is tried
   again once no other waits, three times in all until the process restarts. The row goes with its attachment (`on delete cascade`). Two replicas may read one file, the second

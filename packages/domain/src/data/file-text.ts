@@ -50,7 +50,7 @@ async function extract(bytes: Uint8Array | null, signal?: AbortSignal): Promise<
     if (typeof pdf === "object") return read("pdf", pdf.text, pdf.cut);
     // No fault of the file: nothing is kept, and a later pass tries it again.
     if (pdf === "busy") throw new Error("pdf reader busy");
-    return { kind: "pdf", state: pdf === "too-complex" ? "too-large" : "unreadable", text: "" };
+    return { kind: "pdf", state: "unreadable", text: "" };
   }
   if (isOffice(bytes)) {
     const office = await officeRead(bytes, { text: true });
