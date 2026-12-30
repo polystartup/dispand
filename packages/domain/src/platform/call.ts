@@ -200,9 +200,10 @@ export async function callPlatformTool(app: PlatformApp, job: JobIdentity, name:
       logError("platform tool limits not kept", err, { ref: `${job.runId}:${tool.name}` });
       return { ok: false, error: LIMITS_NOT_KEPT };
     }
-    // Nor given to a runner whose registrant may not open what it holds now (`runners/serves.ts`).
+    // Nor given to a runner whose registrant may not open what it holds now (`runners/serves.ts`). The call itself
+    // happened: its Audit row says what it did, and only the answer is held back.
     if (!(await heldWhereItRuns(app.db, job.runId))) {
-      seen.reason = "not-held";
+      counts.counter("dispand.platform.answer_withheld", { description: "Platform tool answers held back from a runner that can't hold the run" }).add(1);
       return { ok: false, error: NOT_HELD };
     }
     return result;

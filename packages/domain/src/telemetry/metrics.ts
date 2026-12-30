@@ -176,6 +176,8 @@ export const METRICS = {
   "dispand.connector.oauth_requests": ["dispand.connector.endpoint", "dispand.result"],
   // `proposal_apply` (`platform/call.ts`): every item made (done), some refused by an earlier call (partial), stopped at a refusal or at an item still being made, or refused at once.
   "dispand.proposals.applied": ["dispand.result"],
+  // A platform tool's answer held back from a runner whose registrant can't open the run (`platform/call.ts`); no attribute: which tool is in its Audit row.
+  "dispand.platform.answer_withheld": [],
   // A plugin's setup run by its owner (`plugins/setup.ts`): every item made (done), stopped at a refusal, or failed.
   "dispand.plugins.setups": ["dispand.result"],
   // A plugin's install, update, uninstall, table change or native approval applied from its row (`plugins/common.ts`, `acted`), and how it ended: done or failed.
