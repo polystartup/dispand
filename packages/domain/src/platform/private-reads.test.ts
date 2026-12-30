@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { conversationReads, messages, questions, runLimits, runs } from "../db/schema.ts";
+import { conversationReads, messages, questions, runLimits, runners, runs } from "../db/schema.ts";
 import { closedLimit } from "../access/limit-writes.ts";
 import { TRIGGERS } from "../workspace/private-reads.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
@@ -206,6 +206,8 @@ test("private reads › each tool that reads another private conversation with t
 
 test("private reads › a Job read by a tool brings the limits of its conversation: whatever reads it is held back from sharing as it is", async () => {
   const s = await setup();
+  // On Ana's runner: what the read brings, a deleted trigger's limit, holds the answer for her alone (`holdsRun`).
+  await s.db.update(runners).set({ ownerId: "ana" });
   for (const [name, input] of Object.entries(RECORDS)) {
     const reader = await s.start(s.quill, "chat");
     // The conversation read holds a restricted item, and read its person's private triggers.
