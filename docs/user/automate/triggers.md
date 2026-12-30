@@ -91,8 +91,6 @@ People who manage the workspace know that a private trigger exists, on which age
 
 The triggers of a [private agent](../agents/agents.md#private-agents) are all private, and can't be opened while it is ("This agent is private, so its triggers are too: open the agent to the workspace first."). Opening the agent leaves them private: open each one here. A trigger already open to the workspace when its agent is made private stays so: it can be saved as it is or made private, but not opened again or taken over until the agent is opened.
 
-Taking over in **Who has access** a poll that read its previous owner's private account, or a private trigger, says first how many waiting items go; if more arrived since, nothing is saved and the dialog says so.
-
 A private trigger goes with its agent: deleting the agent deletes its triggers, other people's private ones included.
 
 Jobs a trigger started before it became private stay readable by the workspace.

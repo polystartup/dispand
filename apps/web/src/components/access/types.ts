@@ -113,7 +113,7 @@ export type AccessApi = {
   get: (item: Item) => Promise<AccessState>;
   directory: () => Promise<Directory>;
   /** Checks the change, and `with`, the other item a refusal opened, as saved with it: one check for each, the change's first. */
-  preview: (change: AccessDraft & { with?: AccessDraft }) => Promise<{ items: AccessPreview[] }>;
+  preview: (change: AccessDraft & { with?: AccessDraft; takeOver?: boolean }) => Promise<{ items: AccessPreview[] }>;
   /** Saves the change, and `with` in the same transaction, each with the version its check gave. */
   set: (change: AccessChange & { with?: Omit<AccessChange, "takeOver"> }) => Promise<SetResult>;
 };

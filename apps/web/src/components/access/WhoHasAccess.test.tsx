@@ -194,6 +194,8 @@ test("Make it mine shows to someone who manages but doesn't own it, and saves wi
   expect(screen.getByText("You will own Month-end report. Ana Diaz keeps only what the list gives them.")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Save access" }));
   await waitFor(() => expect(api.set).toHaveBeenCalledWith(expect.objectContaining({ takeOver: true })));
+  // Checked as it is saved: what taking it over does is in the check the save's version comes from.
+  expect(api.preview).toHaveBeenLastCalledWith(expect.objectContaining({ takeOver: true }));
 });
 
 test("a refused save says why and that nothing was saved; changing this page's access applies the list that fits", async () => {
