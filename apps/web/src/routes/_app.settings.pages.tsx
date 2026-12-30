@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
+import { ClosedPages } from "../components/dashboard/ClosedPages.tsx";
 import { Button } from "@/components/ui/button";
 import { NewPage } from "../components/dashboard/NewPage.tsx";
 import { PageTitle } from "../components/dashboard/PageTitle.tsx";
@@ -67,6 +68,7 @@ function Pages() {
           ))}
         </List>
       )}
+      <ClosedPages />
     </>
   );
 }

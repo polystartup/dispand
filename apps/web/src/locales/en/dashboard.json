@@ -14,6 +14,17 @@
     "retry": "Try again",
     "back": "Help"
   },
+  "closed": {
+    "someone": "someone",
+    "row": "Private page, {{person}}'s",
+    "built": "Built by an agent · Made {{date}}",
+    "widgets": "Widgets · Made {{date}}",
+    "delete": "Delete",
+    "deleteNamed": "Delete {{person}}'s private page",
+    "deleteTitle": "Delete {{person}}'s private page?",
+    "deleteText": "It is deleted with its widgets or its versions, for {{person}} too. This can't be undone.",
+    "cancel": "Cancel"
+  },
   "pages": {
     "title": "Pages",
     "subtitle": "Tools your agents built for this workspace, and your own widget pages.",

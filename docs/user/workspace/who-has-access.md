@@ -8,7 +8,7 @@ Each page says who has access to it. This page explains the settings, who can ch
 ## The settings
 
 - **Private**: only its owner opens it. Nobody else sees it in their lists.
-- **Workspace**: everyone in the workspace can open and edit it. Read-only people open the pages agents built, never change them, and don't see widget pages.
+- **Workspace**: everyone in the workspace can open and edit it. Read-only people open it only when an agent built it, and never change it: a widget page stays closed to them.
 
 A page's header says which one it has, and its owner: "Who has access: Workspace" and "Owner: Ada". The list of pages shows it after each name too ("Widgets · Private").
 
@@ -50,7 +50,7 @@ For the same reason, a form that starts a trigger some people in the workspace c
 
 ## People who oversee private items
 
-**Oversee private items** (see [People and roles](people.md#teams-and-permissions)) covers private agents and triggers. It doesn't open another person's Private page: it isn't listed for them.
+People with **Oversee private items** (see [People and roles](people.md#teams-and-permissions)) see under the list of pages that another person's Private page exists: "Private page, Ada's", whether an agent built it or it holds widgets, and when it was made ("Widgets · Made Dec 1, 2026"). They never see its name or what is in it, and can't open it. They can delete it: **Delete**, then confirm "Delete Ada's private page?". [Audit](audit.md) records "Page deleted" without the page's name.
 
 When a person is purged, their Private pages go with them. Their Workspace pages stay, with "No owner", and so do the widgets they added (see [Delete and restore people](people.md#delete-and-restore-people)).
 

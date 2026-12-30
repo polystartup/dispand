@@ -347,7 +347,7 @@ function Options({ ref, kind, state, value, disabled, onChange }: OptionsProps) 
           ? t("help.privateOther", { name: state.owner.name })
           : t("help.privateNoOwner")
       : access === "workspace"
-        ? t(`help.workspace_${state.gives === "view" ? viewWord(kind) : "edit"}`, { workspace: state.workspace })
+        ? t(kind === "page" ? "help.workspace_page" : `help.workspace_${state.gives === "view" ? viewWord(kind) : "edit"}`, { workspace: state.workspace })
         : t("help.custom");
   return (
     <fieldset ref={ref} className="space-y-1" disabled={disabled}>

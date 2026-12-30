@@ -14,6 +14,17 @@
     "retry": "Réessayer",
     "back": "Aide"
   },
+  "closed": {
+    "someone": "quelqu’un",
+    "row": "Page privée, de {{person}}",
+    "built": "Créée par un agent · Créée le {{date}}",
+    "widgets": "Widgets · Créée le {{date}}",
+    "delete": "Supprimer",
+    "deleteNamed": "Supprimer la page privée de {{person}}",
+    "deleteTitle": "Supprimer la page privée de {{person}} ?",
+    "deleteText": "Elle est supprimée avec ses widgets ou ses versions, pour {{person}} aussi. Cette action est définitive.",
+    "cancel": "Annuler"
+  },
   "pages": {
     "title": "Pages",
     "subtitle": "Les outils créés par vos agents pour cet espace de travail, et vos propres pages de widgets.",

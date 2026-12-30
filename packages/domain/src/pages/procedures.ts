@@ -11,6 +11,7 @@ import {
   pageVersions,
   tables as tablesTable,
   triggers,
+  user,
   widgets as widgetsTable,
   workflows,
   workflowVersions,
@@ -26,7 +27,9 @@ import { queryProblem, summaryProblem } from "../data/query.ts";
 import { message, type MessageKey, type MessageValues } from "../messages/index.ts";
 import { newId } from "../ids.ts";
 import type { ReadingRole } from "../workspace/authorize.ts";
-import { type Admitted, memberProcedure, readerProcedure } from "../rpc/context.ts";
+import { type Admitted, memberProcedure, notJob, permittedTo, readerProcedure } from "../rpc/context.ts";
+import { managing } from "../triggers/procedures.ts";
+import { hasRole } from "../workspace/authorize.ts";
 import { StorableText } from "../text.ts";
 import { ChartConfig, GridConfig, NumberConfig, TableConfig, type WidgetConfig } from "./config.ts";
 import { BREAKPOINTS, fits, GridPos, placeBelow } from "./layout.ts";
@@ -105,6 +108,18 @@ async function requireWidget(context: PageCaller, id: string) {
 async function lockedPage(tx: Tx, context: PageCaller, id: string) {
   await tx.select({ id: pagesTable.id }).from(pagesTable).where(eq(pagesTable.id, id)).for("update");
   return requirePage({ ...context, db: tx }, id, "edit");
+}
+
+/** Another person's Private page of the workspace, locked, which whoever oversees private items may delete without opening it; null otherwise. */
+async function overseenPage(tx: Tx, context: PageCaller & { job?: unknown }, id: string) {
+  const { access } = context;
+  if (access.role === "reader" || !(await managing({ db: tx, access: { ...access, role: access.role }, job: context.job }, "oversee"))) return null;
+  const [row] = await tx
+    .select({ id: pagesTable.id })
+    .from(pagesTable)
+    .where(and(eq(pagesTable.id, id), eq(pagesTable.workspaceId, context.access.workspaceId), eq(pagesTable.access, "private")))
+    .for("update");
+  return row ?? null;
 }
 
 /** A widget, its page locked as `lockedPage` locks it, while the caller may still edit the page. */
@@ -224,13 +239,44 @@ const setPinned = memberProcedure.input(z.object({ id: z.string(), pinned: z.boo
 /** Deletes a page and, by cascade, its widgets, versions and pins. */
 const removePage = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   await context.db.transaction(async (tx) => {
-    const page = await lockedPage(tx, context, input.id);
-    await tx.delete(pagesTable).where(eq(pagesTable.id, page.id));
-    if (page.built) await recordAudit(tx, { ...calledBy(context), action: "page.deleted", resource: { type: "page", id: page.id } });
+    // Its own page first; another person's Private one only to whoever oversees private items, always in the Audit, by its id.
+    const own = await lockedPage(tx, context, input.id).catch(async (error: unknown) => {
+      if (await overseenPage(tx, context, input.id)) return null;
+      throw error;
+    });
+    await tx.delete(pagesTable).where(eq(pagesTable.id, input.id));
+    if (!own || own.built) await recordAudit(tx, { ...calledBy(context), action: "page.deleted", resource: { type: "page", id: input.id } });
   });
 });
 
-export const pages = { list, get, create: createPage, rename: renamePage, setPinned, delete: removePage, use, versions, restore };
+/**
+ * To whoever oversees private items, the pages they can't open, other people's Private ones: that each is there, whether an
+ * agent built it, whose (`owner` null once they may no longer open the workspace) and when it was made. Never its title or
+ * what is in it; they may delete it. Never a Job's read.
+ */
+const closed = permittedTo("oversee")
+  .use(notJob)
+  .handler(async ({ context }) => {
+    const { db, access } = context;
+    const rows = await db
+      .select({ id: pagesTable.id, built: isBuilt, ownerId: pagesTable.ownerId, createdAt: pagesTable.createdAt })
+      .from(pagesTable)
+      .where(and(eq(pagesTable.workspaceId, access.workspaceId), eq(pagesTable.access, "private"), not(accessible("page", triggerReader(context), "view"))))
+      .orderBy(asc(pagesTable.createdAt), asc(pagesTable.id));
+    const ids = rows.flatMap((r) => r.ownerId ?? []);
+    const owners = ids.length
+      ? await db
+          .select({ id: user.id, name: user.name })
+          .from(user)
+          .where(and(inArray(user.id, ids), hasRole(db, user.id, access.workspaceId)))
+      : [];
+    return rows.map(({ id, built, ownerId, createdAt }) => {
+      const owner = owners.find((o) => o.id === ownerId);
+      return { id, built, owner: owner ? { name: owner.name } : null, createdAt };
+    });
+  });
+
+export const pages = { list, get, closed, create: createPage, rename: renamePage, setPinned, delete: removePage, use, versions, restore };
 
 const createForm = z.object({ pageId: z.string(), type: z.literal("workflow-form"), workflowId: z.string(), title: Title.optional() });
 const createTriggerForm = z.object({ pageId: z.string(), type: z.literal("trigger-form"), triggerId: z.string(), title: Title.optional() });
