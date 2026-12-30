@@ -15,8 +15,8 @@ export function jobAgentName(now: string | null | undefined, kept: string | null
   return now ?? (kept === null ? null : deletedAgent(kept));
 }
 
-/** A Job's agent's name from `now`, or the name its Job kept once the agent was deleted, marked. */
-export const orKept = (now: SQL) => sql<string | null>`coalesce(${now}, ${runs.agentName} || ' (Deleted)')`;
+/** A Job's agent's name from `now`, or the name its Job kept once the agent was deleted (`kept`, its `runs.agent_name`), marked. */
+export const orKept = (now: SQL, kept: SQL | typeof runs.agentName = runs.agentName) => sql<string | null>`coalesce(${now}, ${kept} || ' (Deleted)')`;
 
 /** `jobAgentName` in SQL, for a select from `runs` left-joined to `agents` on its agent, as a record others read names it (`recordedAgentName`). Read at use: the modules it comes from import each other. */
 export const jobAgentNameSql = () => orKept(recordedAgentNameSql);
