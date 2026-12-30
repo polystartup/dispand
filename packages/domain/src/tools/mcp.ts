@@ -654,6 +654,12 @@ function revocationEndpoint(metadata: object): string | undefined {
   return typeof endpoint === "string" ? endpoint : undefined;
 }
 
+/** Whether the server takes a client's secret only in the form at its revocation endpoint (`client_secret_post`, not `client_secret_basic`). */
+function postsSecret(metadata: object | undefined): boolean {
+  const methods = metadata && "revocation_endpoint_auth_methods_supported" in metadata ? metadata.revocation_endpoint_auth_methods_supported : undefined;
+  return Array.isArray(methods) && methods.includes("client_secret_post") && !methods.includes("client_secret_basic");
+}
+
 export function httpsOnly(inner: typeof fetch): typeof fetch {
   return (input: string | URL | Request, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input));
@@ -701,11 +707,14 @@ async function revokeAt(fetcher: typeof fetch, provided: BoundClient | undefined
   const client = state.provided !== undefined && provided?.client_id === state.provided ? provided : (held?.client ?? state.entered);
   const body = new URLSearchParams({ token, token_type_hint: held?.tokens?.refresh_token ? "refresh_token" : "access_token" });
   const headers: Record<string, string> = { "content-type": "application/x-www-form-urlencoded", accept: "application/json" };
-  // As at the token endpoint (RFC 7009, 2.1): a secret by HTTP Basic, which every server that issues secrets supports (RFC 6749, 2.3.1);
-  // a public client by its id.
-  if (client?.client_secret)
+  // As at the token endpoint (RFC 7009, 2.1): a secret by HTTP Basic, which every server that issues secrets supports (RFC 6749, 2.3.1),
+  // or in the form when the server names that method alone for its revocation endpoint (RFC 8414); a public client by its id.
+  if (client?.client_secret && !postsSecret(metadata))
     headers.authorization = `Basic ${Buffer.from(`${encodeURIComponent(client.client_id)}:${encodeURIComponent(client.client_secret)}`).toString("base64")}`;
-  else if (client) body.set("client_id", client.client_id);
+  else if (client) {
+    body.set("client_id", client.client_id);
+    if (client.client_secret) body.set("client_secret", client.client_secret);
+  }
   try {
     const response = await httpsOnly(screenedFetch(fetcher, () => undefined).fetch)(endpoint, {
       method: "POST",
