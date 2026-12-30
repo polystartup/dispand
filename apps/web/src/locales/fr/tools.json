@@ -324,6 +324,7 @@
       "workspace": "Espace de travail",
       "privateText": "Vous seul voyez ce déclencheur et ses Jobs, qui peuvent utiliser votre compte {{tool}}.",
       "workspaceText": "Tout l’espace de travail lira ce que ses Jobs rapportent de votre compte {{tool}}.",
+      "workspaceChanges": "Les membres de l’espace de travail peuvent changer ce qu’il lit avec votre compte.",
       "privateNone": "Vous seul voyez ce déclencheur et ses Jobs.",
       "workspaceNone": "Tout l’espace de travail voit ce déclencheur et ses Jobs.",
       "theirs": "Seule la personne concernée, {{person}}, peut rendre ce déclencheur visible à l’espace de travail, car il utilise son compte privé.",

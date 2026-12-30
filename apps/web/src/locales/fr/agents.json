@@ -1019,15 +1019,13 @@
     "workspace": "Espace de travail",
     "privateText": "Vous seul voyez, modifiez et utilisez cet agent, ses déclencheurs et ses Jobs.",
     "workspaceText": "Tout l’espace de travail peut voir, modifier et utiliser cet agent.",
-    "failed": "Impossible de changer qui y a accès. Réessayez.",
+    "narrow": "Ce qui l’utilise le garde : pour toute autre personne, ses déclencheurs, ses workflows et les agents qui le consultent s’arrêtent à leur prochaine utilisation, en disant pourquoi.",
+    "plugin": "Un agent venu d’un plugin reste celui de l’espace de travail : faites-en plutôt une copie privée.",
+    "plugin_unlink": "Un agent venu d’un plugin reste celui de l’espace de travail : faites-en une copie privée, ou déliez-le d’abord de son plugin.",
     "open": {
-      "title": "Ouvrir {{agent}} à l’espace de travail ?",
       "text": "Tout l’espace de travail verra ses instructions, ses compétences et ses outils, pourra les modifier et l’utiliser. Ses déclencheurs et ses Jobs passés restent privés, mais les gestionnaires verront dans l’Audit ce qu’il a fait pendant qu’il était privé, et un chat à vous qui l’a consulté montre ces consultations à ceux avec qui vous le partagez.",
       "triggers": "Les modifications de vos collègues s’appliqueront aussi à vos déclencheurs privés, avec vos comptes.",
-      "memory": "L’espace de travail lira aussi ce qu’il a appris. <look>Le parcourir et l’effacer d’abord</look>",
-      "refused": "Il consulte un agent privé que tout le monde ne peut pas ouvrir : ouvrez aussi cet agent, ou gardez celui-ci privé.",
-      "confirm": "Ouvrir à l’espace de travail",
-      "keep": "Le garder privé"
+      "memory": "L’espace de travail lira aussi ce qu’il a appris. <look>Le parcourir et l’effacer d’abord</look>"
     },
     "follows": {
       "skills": "Il continue d’utiliser les compétences partagées de l’espace de travail (<skills></skills>) : les modifications de vos collègues s’y appliquent toujours.",

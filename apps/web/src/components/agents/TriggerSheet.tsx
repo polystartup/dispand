@@ -22,6 +22,7 @@ import { type PollForm, PollTriggerPanel } from "./PollTriggerPanel.tsx";
 import { type ChangeConfig, PrimitiveTriggerPanel } from "./PrimitiveTriggerPanel.tsx";
 import { TryChange, TryTrigger } from "./TryTrigger.tsx";
 import { type Access, accountsShown, Drops, isYours, TriggerAccess, usePrivateTools } from "./TriggerAccess.tsx";
+import { TriggerItemAccess } from "../access/KindNotes.tsx";
 import { type DoneWhen, doneWhenOf, DoneWhenPanel } from "./DoneWhenPanel.tsx";
 import { useEventList } from "./WebhookEvents.tsx";
 import { FilterFields, useFilterFields } from "./FilterFields.tsx";
@@ -318,7 +319,10 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
   const { used: usedBefore } = usePrivateTools(agentId, was?.kind === "poll" ? was.toolId : undefined, wasChat);
   const access = picksAccess ?? (startsUsing ? "private" : (trigger?.access ?? "private"));
   // What the form shows: sent when picked, or when the save would choose it.
-  const savesAccess = asksAccess && (picksAccess !== null || startsUsing);
+  // Chosen in the form as it is made, or as its owner has it start using one; else in its dialog (`TriggerItemAccess`).
+  // A chat's stays in the form: its dialog has no setting to offer it (`access.get`).
+  const inForm = !trigger || startsUsing || wasChat || starts === "chat";
+  const savesAccess = asksAccess && inForm && (picksAccess !== null || startsUsing);
   const [problem, setProblem] = useState<string | null>(null);
   const busy = create.isPending || update.isPending;
   const error = problem ?? create.error?.message ?? update.error?.message;
@@ -506,9 +510,12 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
               {error}
             </p>
           )}
-          {asksAccess && <TriggerAccess used={used} usedBefore={usedBefore} saves={savesAccess} trigger={trigger} value={access} onChange={setAccess} />}
+          {trigger && !inForm && <TriggerItemAccess trigger={trigger} used={used} />}
+          {asksAccess && (inForm || used.length > 0) && (
+            <TriggerAccess used={used} usedBefore={usedBefore} saves={savesAccess} choose={inForm} trigger={trigger} value={access} onChange={setAccess} />
+          )}
           {starts !== "chat" && starts !== "button" && <Recipient trigger={trigger} takeOver={takingOver} onTakeOver={takeItOver} />}
-          <Drops trigger={trigger} opening={asksAccess && access === "workspace"} takeOver={takingOver} />
+          <Drops trigger={trigger} opening={inForm && asksAccess && access === "workspace"} takeOver={takingOver} />
           {!trigger && starts !== "chat" && starts !== "button" && (
             <p id="trigger-create-off-hint" className="text-[13px] text-muted">
               {t("sheet.createOffHint")}

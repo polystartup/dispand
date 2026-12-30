@@ -38,6 +38,8 @@ Before you save, the dialog says what the change does:
 
 Save stays unavailable until the dialog has checked the change. If it can't check, it says "Couldn’t check what this change does." and you can try again.
 
+When the dialog changes two items at once, such as an agent and the trigger that starts it, the button that saves both stays unavailable while the first one's change is still refused, even if the second one's check passes. Choose another setting for the first, or cancel.
+
 If someone else changed the page's access while the dialog was open, the save stops with "Access was changed by someone else. Check it and save again." The dialog shows the access as it is now.
 
 ## Why a save is refused

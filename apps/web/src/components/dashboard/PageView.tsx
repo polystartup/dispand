@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { moveFocus } from "../../lib/move-focus.ts";
 import { ItemAccess } from "../access/ItemAccess.tsx";
+import { extraOf } from "../access/KindNotes.tsx";
 import { WidgetDeleted } from "../widgets/WidgetHeader.tsx";
 import type { Widget } from "../widgets/WorkflowFormWidget.tsx";
 import { AddWidgetSheet } from "./AddWidgetSheet.tsx";
@@ -30,7 +31,7 @@ export function PageView({ page, heading }: { page: { id: string; widgets: Widge
       <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div className="min-w-0 space-y-2">
           {heading}
-          <ItemAccess item={{ kind: "page", id: page.id }} />
+          <ItemAccess item={{ kind: "page", id: page.id }} extraOf={extraOf} />
         </div>
         <div className="flex gap-2">
           <Button ref={addButton} variant="outline" onClick={() => setAdding(true)}>

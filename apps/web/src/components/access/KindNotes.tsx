@@ -1,0 +1,71 @@
+import { Link } from "@tanstack/react-router";
+import { Trans, useTranslation } from "react-i18next";
+import { useFormat } from "../../lib/format.ts";
+import { AccountsLine, DropLines, isYours, ownerOf, type PrivateTool } from "../agents/TriggerAccess.tsx";
+import type { Trigger } from "../agents/TriggerList.tsx";
+import { ItemAccess } from "./ItemAccess.tsx";
+import type { Access, AccessNotes, ExtraOf } from "./types.ts";
+
+// What each kind says in "Who has access" as a setting is chosen: read from its check alone (`AccessNotes`), the same in its
+// own dialog and in the other item's a refusal opens, whose save writes both.
+
+const opening = (from: string, to: string) => from === "private" && to === "workspace";
+
+/** The notes of each kind: an agent's opening, and all a trigger's save means. */
+export const extraOf: ExtraOf = (item) =>
+  item.kind === "agent"
+    ? { notes: (access, state, notes, close) => opening(state.access, access) && <Opening id={item.id} told={notes?.opening} close={close} /> }
+    : item.kind === "trigger"
+      ? { notes: (access, state, notes) => notes && <TriggerLines notes={notes} access={access} changes={access !== state.access} /> }
+      : undefined;
+
+/** What opening a private agent does: what the workspace will see, and, once checked, its memory, to clear first. */
+export function Opening({ id, told, close }: { id: string; told: AccessNotes["opening"] | undefined; close: () => void }) {
+  const { t } = useTranslation("agents");
+  return (
+    <>
+      <p>{t("access.open.text")}</p>
+      {told?.triggers && <p>{t("access.open.triggers")}</p>}
+      {told?.memory && (
+        <p>
+          <Trans
+            t={t}
+            i18nKey="access.open.memory"
+            components={{ look: <Link to="/settings/agents/$id" params={{ id }} search={{ tab: "memory" }} onClick={close} className="underline" /> }}
+          />
+        </p>
+      )}
+    </>
+  );
+}
+
+/** What saving a trigger's access says: to its owner, the accounts it opens and the sign-ins that stopped working; opening a private one, what goes. */
+function TriggerLines({ notes, access, changes }: { notes: AccessNotes; access: Access; changes: boolean }) {
+  const { t } = useTranslation("tools");
+  const format = useFormat();
+  const { accounts, dropped = [] } = notes;
+  return (
+    <>
+      {accounts && (
+        <p>
+          <AccountsLine names={accounts.map((a) => a.name)} access={access === "private" ? "private" : "workspace"} />
+        </p>
+      )}
+      {changes && dropped.length > 0 && <p>{t("own.access.dropsAccount", { tool: format.list(dropped) })}</p>}
+      {(notes.drops || notes.opensItems) && <DropLines drops={notes.drops ?? false} opens={!!notes.opensItems} />}
+    </>
+  );
+}
+
+/** Who has access to a trigger there is: its line, with the dialog any item has behind Change; to anyone but its owner, why only they change it. */
+export function TriggerItemAccess({ trigger, used }: { trigger: Trigger; used: PrivateTool[] }) {
+  const { t } = useTranslation("tools");
+  return (
+    <div className="space-y-1">
+      <ItemAccess item={{ kind: "trigger", id: trigger.id }} extraOf={extraOf} />
+      {!isYours(trigger) && used.length > 0 && (
+        <p className="text-[13px] text-muted">{t("own.access.theirs", { person: ownerOf(trigger)?.name ?? t("own.access.someone") })}</p>
+      )}
+    </div>
+  );
+}

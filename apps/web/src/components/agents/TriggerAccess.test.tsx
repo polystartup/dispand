@@ -17,7 +17,12 @@ vi.mock("../../lib/workspace.tsx", () => ({
     current: { organizationId: "o", workspaceId: "w", name: "W", role: workspace.role, permissions: permissionsAt(workspace.role) },
   }),
 }));
-vi.mock("@tanstack/react-router", async (original) => ({ ...(await original<typeof import("@tanstack/react-router")>()), useNavigate: () => vi.fn() }));
+vi.mock("@tanstack/react-router", async (original) => ({
+  ...(await original<typeof import("@tanstack/react-router")>()),
+  useNavigate: () => vi.fn(),
+  // A companion agent's opening links to its memory: no router here.
+  Link: (props: { children?: React.ReactNode; to: string }) => <a href={props.to}>{props.children}</a>,
+}));
 const { TriggerSheet } = await import("./TriggerSheet.tsx");
 const { TriggerList } = await import("./TriggerList.tsx");
 
@@ -31,7 +36,66 @@ beforeEach(() => {
   fake.spending.trigger.mockResolvedValue({ budget: null, jobLimit: { cents: null, agentCents: null, workspaceCents: 500 }, others: [] } as never);
   fake.spending.workspace.mockResolvedValue({ timeZone: "UTC", timeZoneSet: false } as never);
   fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", tools: [toolEntry({ toolId: "tool_gmail", name: "Gmail" })] }));
+  fake.access.get.mockResolvedValue(state() as never);
+  checking();
+  fake.access.set.mockResolvedValue({ version: "v2" });
 });
+
+const QUIET = {
+  losing: { names: [], others: 0 },
+  using: { names: [], restricted: 0 },
+  stopChanging: 0,
+  selfLosesManage: false,
+  privateTo: null,
+  refused: null,
+  notes: {},
+};
+type Checked = { kind: string; id: string; access: string };
+/** The server's check of the dialog's change, and of the other item's saved with it (`both`): `said` of each, its version named after it. */
+const checking = (said: (change: Checked, both: boolean) => object = () => ({})) =>
+  fake.access.preview.mockImplementation((async (change: Checked & { with?: Checked }) => ({
+    items: [change, ...(change.with ? [change.with] : [])].map((c) => ({
+      ...QUIET,
+      kind: c.kind,
+      id: c.id,
+      version: `${c.id}-checked`,
+      ...said(c, !!change.with),
+    })),
+  })) as never);
+/** What the check names of the owner's Gmail account. */
+const GMAIL_NOTE = { tool: "tool_gmail", signIn: "signin_gmail", name: "Gmail" };
+/** A trigger's notes, as the server's check says them as `access` is chosen: opening it says what goes. */
+const triggerNotes = (access: string, notes: { accounts?: unknown; dropped?: string[]; drops?: unknown; opensItems?: boolean } = {}) => ({
+  notes: { accounts: null, dropped: [], ...notes, ...(access === "workspace" ? {} : { drops: null, opensItems: false }) },
+});
+/** A trigger there is, as its "Who has access" dialog reads it: Ana's, private. */
+const state = (given: object = {}) => ({
+  version: "v1",
+  name: "Morning mail",
+  owner: { userId: "u_ana", name: "Ana" },
+  access: "private",
+  settings: ["private", "workspace"],
+  gives: "edit",
+  grants: [],
+  manage: true,
+  you: "u_ana",
+  workspace: "Acme",
+  ...given,
+});
+/** Its line's Change, then the dialog it opens with `to` chosen. */
+const choose = async (user: ReturnType<typeof userEvent.setup>, to: "Private" | "Workspace") => {
+  await user.click(await screen.findByRole("button", { name: "Change" }));
+  const dialog = await screen.findByRole("dialog", { name: "Who has access to Morning mail" });
+  await user.click(within(dialog).getByRole("radio", { name: (name) => name.startsWith(to) }));
+  return dialog;
+};
+const saveIn = async (user: ReturnType<typeof userEvent.setup>, dialog: HTMLElement) => {
+  const save = within(dialog).getByRole("button", { name: "Save access" });
+  await waitFor(() => expect(save.getAttribute("aria-disabled")).toBe("false"));
+  await user.click(save);
+  await waitFor(() => expect(fake.access.set).toHaveBeenCalled());
+  return fake.access.set.mock.lastCall![0];
+};
 
 /** The reader's own account on a tool. */
 const signedIn = (id: string, status: "connected" | "reauthorize" = "connected") => ({ mine: { id, status, error: null } });
@@ -84,54 +148,113 @@ test("a chat uses the account of whoever writes there: no access to choose", asy
   expect(screen.queryByRole("group", { name: "Who has access" })).toBeNull();
 });
 
-test("someone else's private account: both options are disabled, and say why", async () => {
+test("someone else's private account: its access is read, with no Change, and says why", async () => {
   fake.tools.list.mockResolvedValue([gmail("private")]);
+  fake.access.get.mockResolvedValue(state({ access: "workspace", settings: [], you: "u_sam" }) as never);
   mount(scheduled({ access: "workspace", owner: { name: "Ana", you: false } }));
-  const group = await screen.findByRole("group", { name: "Who has access" });
-  const workspaceOption = within(group).getByRole<HTMLInputElement>("radio", { name: "Workspace" });
-  expect(workspaceOption.disabled).toBe(true);
-  expect(workspaceOption.checked).toBe(true);
-  expect(within(group).getByRole<HTMLInputElement>("radio", { name: "Private" }).disabled).toBe(true);
-  const why = "Only Ana can make this trigger visible to the workspace, because it uses their private account.";
-  expect(within(group).getByText(why)).toBeTruthy();
-  expect(workspaceOption.getAttribute("aria-describedby")).toBe(within(group).getByText(why).id);
+  expect(await screen.findByText("Only Ana can make this trigger visible to the workspace, because it uses their private account.")).toBeTruthy();
+  expect(await screen.findByText("Owner: Ana")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
 });
-
 test("the owner of a trigger open to the workspace reads that people there can change what it reads", async () => {
   fake.tools.list.mockResolvedValue([gmail("private")]);
   mount(scheduled({ access: "workspace", owner: { name: "Ana", you: true }, information: say("triggers.sharedUse") } as never));
   expect(await screen.findByText("People in the workspace can change what it reads with your account.")).toBeTruthy();
 });
 
-test("the owner of a private button may open it to the workspace", async () => {
+test("the owner of a private button opens it to the workspace in its dialog, for the accounts its check names, apart from the form", async () => {
   fake.tools.list.mockResolvedValue([gmail("private")]);
-  fake.triggers.update.mockResolvedValue(triggerRow());
+  checking((c) => triggerNotes(c.access, { accounts: [GMAIL_NOTE] }));
   const user = mount(triggerRow({ access: "private", instructions: "Work.", owner: { name: "Ana", you: true } } as never));
-  const group = await screen.findByRole("group", { name: "Who has access" });
-  await user.click(within(group).getByRole("radio", { name: "Workspace" }));
-  await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ access: "workspace", accounts: [GMAIL] });
+  const dialog = await choose(user, "Workspace");
+  expect(await within(dialog).findByText("Everyone in the workspace will read what its Jobs bring back from your Gmail account.")).toBeTruthy();
+  // Only the change and its check's version: which accounts it opens, and how many items wait, are the check's, on the server.
+  const sent = await saveIn(user, dialog);
+  expect(sent).toEqual({ kind: "trigger", id: "trigger_1", access: "workspace", grants: [], takeOver: false, version: "trigger_1-checked" });
+  expect(fake.triggers.update).not.toHaveBeenCalled();
 });
 
-test.each(["button", "chat"])(
-  "a private %s that uses no private account, left so as its agent was opened, may be opened by its owner; not while the agent is private",
-  async (placement) => {
-    fake.tools.list.mockResolvedValue([gmail("shared")]);
-    fake.triggers.update.mockResolvedValue(triggerRow());
-    const mine = triggerRow({ access: "private", config: { kind: "manual", placement }, instructions: "Work.", owner: { name: "Ana", you: true } } as never);
-    const user = mount(mine);
-    const group = await screen.findByRole("group", { name: "Who has access" });
-    expect(within(group).getByText("Only you see this trigger and its Jobs.")).toBeTruthy();
-    await user.click(within(group).getByRole("radio", { name: "Workspace" }));
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ access: "workspace", accounts: [] });
-    cleanup();
-    fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", access: "private", tools: [] }));
-    mount(mine);
-    await waitFor(() => expect(fake.agents.get).toHaveBeenCalledTimes(2));
-    expect(screen.queryByRole("group", { name: "Who has access" })).toBeNull();
-  },
-);
+test("a private button that uses no private account, left so as its agent was opened, is opened in its dialog; a chat's stays in the form", async () => {
+  fake.tools.list.mockResolvedValue([gmail("shared")]);
+  const user = mount(
+    triggerRow({ access: "private", config: { kind: "manual", placement: "button" }, instructions: "Work.", owner: { name: "Ana", you: true } } as never),
+  );
+  const sent = await saveIn(user, await choose(user, "Workspace"));
+  expect(sent).toMatchObject({ access: "workspace" });
+  expect(screen.queryByText(/your Gmail account/)).toBeNull();
+  cleanup();
+
+  fake.triggers.update.mockResolvedValue(triggerRow());
+  const mine = triggerRow({
+    access: "private",
+    config: { kind: "manual", placement: "chat" },
+    instructions: "Work.",
+    owner: { name: "Ana", you: true },
+  } as never);
+  const chat = mount(mine);
+  const group = await screen.findByRole("group", { name: "Who has access" });
+  expect(within(group).getByText("Only you see this trigger and its Jobs.")).toBeTruthy();
+  await chat.click(within(group).getByRole("radio", { name: "Workspace" }));
+  await chat.click(screen.getByRole("button", { name: "Save" }));
+  expect(fake.triggers.update.mock.calls[0]![0]).toMatchObject({ access: "workspace", accounts: [] });
+  cleanup();
+  fake.agents.get.mockClear().mockResolvedValue(agentDetail({ id: "agent_1", access: "private", tools: [] }));
+  mount(mine);
+  await waitFor(() => expect(fake.agents.get).toHaveBeenCalled());
+  expect(screen.queryByRole("group", { name: "Who has access" })).toBeNull();
+});
+test("opening a trigger on an agent still private says the refusal as it is chosen, with its two ways out", async () => {
+  fake.tools.list.mockResolvedValue([gmail("shared")]);
+  const refused = {
+    people: { names: [], others: 0 },
+    missing: [],
+    items: [{ kind: "agent" as const, id: "agent_1", name: "Ledger", manage: true, manager: null }],
+    restricted: 0,
+    fit: { access: "private" as const, grants: [] },
+  };
+  // Refused alone; checked with the agent opened too, not, and the agent's check says what opening it shows.
+  checking((c, both) =>
+    c.kind === "agent"
+      ? { notes: { opening: { memory: true, triggers: false } } }
+      : { refused: c.access === "workspace" && !both ? refused : null, ...triggerNotes(c.access, { drops: { waiting: both ? 3 : 2, polls: false } }) },
+  );
+  const user = mount(triggerRow({ access: "private", instructions: "Work.", owner: { name: "Ana", you: true } } as never));
+  const dialog = await choose(user, "Workspace");
+  const alert = await within(dialog).findByRole("alert");
+  expect(within(alert).getByText("Ledger is private, so this trigger would start nothing")).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: "Save access" }).getAttribute("aria-disabled")).toBe("true");
+  // Keep it private: as it was, nothing to save.
+  await user.click(within(alert).getByRole("button", { name: "Keep this trigger private" }));
+  expect(within(dialog).getByRole<HTMLInputElement>("radio", { name: /^Private/ }).checked).toBe(true);
+  expect(within(dialog).queryByRole("alert")).toBeNull();
+  // Or open the agent too: one check and one save cover both.
+  await user.click(within(dialog).getByRole("radio", { name: /^Workspace/ }));
+  fake.access.get.mockImplementation(async (item) => state(item.kind === "agent" ? { name: "Ledger" } : {}) as never);
+  await user.click(await within(dialog).findByRole("button", { name: "Open Ledger to the workspace too" }));
+  const other = await screen.findByRole("dialog", { name: "Who has access to Ledger" });
+  expect(within(other).getByRole<HTMLInputElement>("radio", { name: /^Workspace/ }).checked).toBe(true);
+  expect(await within(other).findByRole("link", { name: "Look through and clear it first" })).toBeTruthy();
+  // What the save of both writes of the trigger is said there too, as that check reads it: one more item waits by then.
+  expect(within(other).getByText("Saving also changes who has access to Morning mail:")).toBeTruthy();
+  expect(within(other).getByText("3 waiting items will be dropped.")).toBeTruthy();
+  expect(fake.access.preview).toHaveBeenLastCalledWith(
+    expect.objectContaining({ kind: "trigger", access: "workspace", with: expect.objectContaining({ kind: "agent", access: "workspace" }) }),
+  );
+  const both = within(other).getByRole("button", { name: "Save access and the trigger" });
+  await waitFor(() => expect(both.getAttribute("aria-disabled")).toBe("false"));
+  // Refused for more waiting: back in the trigger's dialog, where its new count shows before choosing again.
+  const more = "More arrived since you looked, so nothing was changed: check how many wait now, then choose again.";
+  fake.access.set.mockRejectedValueOnce(Object.assign(new Error(more), { code: "CONFLICT" }));
+  await user.click(both);
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Who has access to Ledger" })).toBeNull());
+  expect(await within(dialog).findByText(more)).toBeTruthy();
+  expect(fake.access.set.mock.lastCall![0]).toMatchObject({
+    kind: "trigger",
+    access: "workspace",
+    version: "trigger_1-checked",
+    with: { kind: "agent", access: "workspace", version: "agent_1-checked" },
+  });
+});
 
 const pollOf = (given: Record<string, unknown>) =>
   triggerRow({
@@ -143,65 +266,56 @@ test("opening a private trigger to the workspace says first that all it collecte
   fake.tools.list.mockResolvedValue([gmail("private")]);
   fake.tools.pollable.mockResolvedValue([{ name: "list", pollable: true }] as never);
   const mine = { access: "private", owner: { name: "Ana", you: true } };
-  const user = mount(pollOf({ ...mine, drops: { waiting: 2, polls: true } }));
-  const group = await screen.findByRole("group", { name: "Who has access" });
   const all = () => screen.queryByText("Everything it collected while private is deleted, including what arrives until this change is applied.");
-  expect([all(), screen.queryByText(/will be/)]).toEqual([null, null]);
-  await user.click(within(group).getByRole("radio", { name: "Workspace" }));
-  expect(all()).toBeTruthy();
-  expect(screen.getByText("2 waiting items will be dropped.")).toBeTruthy();
-  expect(screen.getByText("Its poll history will be cleared.")).toBeTruthy();
-  await user.click(within(group).getByRole("radio", { name: "Private" }));
-  expect([all(), screen.queryByText(/will be/)]).toEqual([null, null]);
-  cleanup();
-
-  // One that waits; no poll; nothing at all.
+  // One that waits; no poll; nothing at all: as its check says.
   for (const [drops, said] of [
+    [{ waiting: 2, polls: true }, ["2 waiting items will be dropped.", "Its poll history will be cleared."]],
     [{ waiting: 1, polls: false }, ["1 waiting item will be dropped."]],
     [{ waiting: 0, polls: true }, ["Its poll history will be cleared."]],
-    [undefined, []],
+    [null, []],
   ] as const) {
-    const again = mount(pollOf({ ...mine, ...(drops ? { drops } : {}) }));
-    await again.click(within(await screen.findByRole("group", { name: "Who has access" })).getByRole("radio", { name: "Workspace" }));
-    expect(all()).toBeTruthy();
+    checking((c) => triggerNotes(c.access, { accounts: [GMAIL_NOTE], drops, opensItems: true }));
+    const user = mount(pollOf(mine));
+    const opened = await choose(user, "Workspace");
+    expect(await within(opened).findByText(/Everything it collected/)).toBeTruthy();
     expect(screen.queryAllByText(/will be (dropped|cleared)/).map((p) => p.textContent)).toEqual(said);
+    await user.click(within(opened).getByRole("radio", { name: /^Private/ }));
+    await waitFor(() => expect([all(), screen.queryByText(/will be/)]).toEqual([null, null]));
     cleanup();
   }
 });
-
 test("opening a private trigger to the workspace says first how many table changes that wait will start its Jobs", async () => {
   fake.tools.list.mockResolvedValue([gmail("private")]);
   for (const [changes, said] of [
     [1, "1 waiting table change will start a Job of the workspace."],
     [2, "2 waiting table changes will start Jobs of the workspace."],
   ] as const) {
+    checking((c) => triggerNotes(c.access, { drops: { waiting: 0, polls: false, changes } }));
     const config = { kind: "primitive", tableId: "table_1", operations: ["created"] };
-    const drops = { waiting: 0, polls: false, changes };
-    const user = mount(triggerRow({ kind: "primitive", config, access: "private", owner: { name: "Ana", you: true }, drops } as never));
-    const group = await screen.findByRole("group", { name: "Who has access" });
+    const user = mount(triggerRow({ kind: "primitive", config, access: "private", owner: { name: "Ana", you: true } } as never));
     expect(screen.queryByText(/waiting table change/)).toBeNull();
-    await user.click(within(group).getByRole("radio", { name: "Workspace" }));
-    expect(screen.getByText(said)).toBeTruthy();
+    await choose(user, "Workspace");
+    expect(await screen.findByText(said)).toBeTruthy();
     expect(screen.queryByText(/will be (dropped|cleared)|Everything it collected|The Audit keeps/)).toBeNull();
     cleanup();
   }
 });
-
 test("opening a private poll or webhook to the workspace says that the Audit keeps counts and sizes, whatever goes; opening a button, or taking a poll over, doesn't", async () => {
   fake.tools.list.mockResolvedValue([gmail("private")]);
   fake.tools.pollable.mockResolvedValue([{ name: "list", pollable: true }] as never);
   const keeps = () => screen.queryByText("The Audit keeps how many items it received and their size, never their content.");
   const mine = { access: "private", instructions: "Work.", owner: { name: "Ana", you: true } };
   for (const [trigger, said] of [
-    [pollOf({ ...mine, drops: { waiting: 2, polls: true } }), true],
     [pollOf(mine), true],
     [triggerRow({ ...mine, kind: "webhook", config: { kind: "webhook" }, lastDeliveries: [] } as never), true],
     [triggerRow(mine as never), false],
   ] as const) {
+    checking((c) => triggerNotes(c.access, { opensItems: said }));
     const user = mount(trigger);
-    const group = await screen.findByRole("group", { name: "Who has access" });
+    await screen.findByRole("button", { name: "Change" });
     expect(keeps()).toBeNull();
-    await user.click(within(group).getByRole("radio", { name: "Workspace" }));
+    const dialog = await choose(user, "Workspace");
+    await waitFor(() => expect(within(dialog).getByRole("button", { name: "Save access" }).getAttribute("aria-disabled")).toBe("false"));
     expect(!!keeps()).toBe(said);
     cleanup();
   }
@@ -210,7 +324,6 @@ test("opening a private poll or webhook to the workspace says that the Audit kee
   expect(screen.getByText("1 waiting item will be dropped.")).toBeTruthy();
   expect(keeps()).toBeNull();
 });
-
 test("taking over a poll of a private account says first how many waiting items go, and keeping it theirs takes that back", async () => {
   fake.runners.subscriptions.mockResolvedValue([{ id: "enr_1", runnerId: "r1", harness: "codex", mine: true, createdAt: new Date() }] as never);
   fake.tools.list.mockResolvedValue([gmail("private")]);
@@ -244,8 +357,9 @@ test("a workspace poll its owner points at their private account shows Private, 
   fake.triggers.update.mockResolvedValue(poll("tool_gmail"));
   const user = mount(poll("tool_wiki"));
   const radio = (name: string) => screen.getByRole<HTMLInputElement>("radio", { name });
-  await screen.findByRole("group", { name: "Who has access" });
-  expect(radio("Workspace").checked).toBe(true);
+  // Its access is its dialog's until it starts reading the account: then the form asks, as that save decides it.
+  await screen.findByRole("button", { name: "Change" });
+  expect(screen.queryByRole("radio", { name: "Workspace" })).toBeNull();
   await user.selectOptions(screen.getByLabelText("Tool"), "tool_gmail");
   await waitFor(() => expect(radio("Private").checked).toBe(true));
   await screen.findByRole("option", { name: "list" });
@@ -256,12 +370,23 @@ test("a workspace poll its owner points at their private account shows Private, 
   expect(fake.triggers.update.mock.calls[0]![0].accounts).toEqual([GMAIL]);
 });
 
+test("a trigger open to the workspace that already uses one of its owner's accounts says once who can change what it reads", async () => {
+  fake.tools.list.mockResolvedValue([gmail("private")]);
+  mount(scheduled({ access: "workspace", owner: { name: "Ana", you: true }, information: say("triggers.sharedUse"), withoutAccount: ["tool_gmail"] }));
+  expect(await screen.findByText("This trigger runs without your Gmail account until you allow it.")).toBeTruthy();
+  expect(screen.getByText("Everyone in the workspace will read what its Jobs bring back from your Gmail account.")).toBeTruthy();
+  expect(screen.getAllByText("People in the workspace can change what it reads with your account.")).toHaveLength(1);
+});
+
 test("the owner of a trigger that runs without their account reads so and allows it there, which saves nothing else", async () => {
   fake.tools.list.mockResolvedValue([gmail("private")]);
   const open = { access: "workspace" as const, owner: { name: "Ana", you: true } };
   fake.triggers.allowAccount.mockResolvedValue(scheduled({ ...open, information: say("triggers.sharedUse") }));
   const user = mount(scheduled({ ...open, withoutAccount: ["tool_gmail"] }));
   expect(await screen.findByText("This trigger runs without your Gmail account until you allow it.")).toBeTruthy();
+  // What allowing means, said before the button: who reads what it brings back, and who may change what it reads.
+  expect(screen.getByText("Everyone in the workspace will read what its Jobs bring back from your Gmail account.")).toBeTruthy();
+  expect(screen.getByText("People in the workspace can change what it reads with your account.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Allow it to use my Gmail account" }));
   expect(fake.triggers.allowAccount.mock.calls[0]![0]).toEqual({ id: "trigger_1", accounts: [GMAIL] });
   const now = await screen.findByText("People in the workspace can change what it reads with your account.");
@@ -287,39 +412,37 @@ test("a trigger whose agent was given another private tool since names that acco
 test("the owner of a trigger that runs without an account they haven't connected reads how to connect it; no save sends it, and it is asked for only once it is", async () => {
   const open = { access: "workspace" as const, owner: { name: "Ana", you: true }, withoutAccount: ["tool_gmail"] };
   const none = toolRow({ id: "tool_gmail", name: "Gmail (private)", serverName: "Gmail", signInMode: "private", mine: null });
+  fake.access.get.mockResolvedValue(state({ access: "workspace" }) as never);
   for (const tool of [none, { ...none, ...signedIn("signin_gmail", "reauthorize") }]) {
     fake.tools.list.mockResolvedValue([tool]);
-    fake.triggers.update.mockResolvedValue(scheduled(open));
     const user = mount(scheduled(open));
-    const group = await screen.findByRole("group", { name: "Who has access" });
-    expect(within(group).getByText("Everyone in the workspace sees this trigger and its Jobs.")).toBeTruthy();
-    expect(screen.getAllByText(/your Gmail account/).map((p) => p.textContent)).toEqual([
-      "This trigger runs without your Gmail account: connect it in Tools, then allow it here.",
-    ]);
+    expect(await screen.findByText("This trigger runs without your Gmail account: connect it in Tools, then allow it here.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: /^Allow it to use/ })).toBeNull();
-    await user.click(within(group).getByRole("radio", { name: "Private" }));
-    expect(within(group).getByText("Only you see this trigger and its Jobs.")).toBeTruthy();
-    await user.click(screen.getByRole("button", { name: "Save" }));
-    expect(fake.triggers.update.mock.lastCall![0]).toMatchObject({ access: "private", accounts: [] });
+    checking((c) => triggerNotes(c.access, { accounts: [] }));
+    const dialog = await choose(user, "Private");
+    expect(await within(dialog).findByText("Only you see this trigger and its Jobs.")).toBeTruthy();
+    expect(await saveIn(user, dialog)).toMatchObject({ access: "private", version: "trigger_1-checked" });
     cleanup();
+    fake.access.set.mockClear();
   }
 });
-
 const DROPS = "Saving drops your Gmail account, whose sign-in stopped working. Sign in again, then allow it here.";
 const broken = () => ({ ...gmail("private"), ...signedIn("signin_gmail", "reauthorize") });
 const drops = () => screen.queryByText(DROPS);
 
 test("an account the trigger is allowed, whose sign-in stopped working, is said to be dropped once who has access would be saved, and not by another save", async () => {
   fake.tools.list.mockResolvedValue([broken()]);
-  fake.triggers.update.mockResolvedValue(scheduled());
+  checking((c) => triggerNotes(c.access, { accounts: [], dropped: ["Gmail"] }));
   const mine = { access: "private" as const, owner: { name: "Ana", you: true } };
   const user = mount(scheduled(mine));
-  const group = await screen.findByRole("group", { name: "Who has access" });
+  await screen.findByRole("button", { name: "Change" });
   expect(drops()).toBeNull();
-  await user.click(within(group).getByRole("radio", { name: "Workspace" }));
-  expect(drops()).toBeTruthy();
-  await user.click(screen.getByRole("button", { name: "Save" }));
-  expect(fake.triggers.update.mock.lastCall![0]).toMatchObject({ access: "workspace", accounts: [] });
+  const dialog = await choose(user, "Workspace");
+  expect(await within(dialog).findByText(DROPS)).toBeTruthy();
+  await user.click(within(dialog).getByRole("radio", { name: /^Private/ }));
+  expect(drops()).toBeNull();
+  await user.click(within(dialog).getByRole("radio", { name: /^Workspace/ }));
+  expect(await saveIn(user, dialog)).toMatchObject({ access: "workspace" });
   cleanup();
 
   // A chat made a button, or a new trigger, had none to drop.
@@ -333,7 +456,6 @@ test("an account the trigger is allowed, whose sign-in stopped working, is said 
   await screen.findByRole("group", { name: "Who has access" });
   expect(drops()).toBeNull();
 });
-
 test("Allow of another account says first that it drops the one whose sign-in stopped working; allowed, the form asks to connect that one", async () => {
   const diary = toolRow({ id: "tool_diary", name: "Diary (private)", serverName: "Diary", signInMode: "private", ...signedIn("signin_diary") });
   fake.tools.list.mockResolvedValue([broken(), diary]);

@@ -2,7 +2,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { effectiveTools } from "@dispand/domain/agents/tools";
 import { StorableText } from "@dispand/domain/workflows/model";
 import { revalidateLogic, useForm, useSelector } from "@tanstack/react-form";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { Lock, Pin, Tags, X } from "lucide-react";
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
@@ -231,6 +231,7 @@ export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps)
   const addable = (tools.data ?? []).filter((t) => !agentTools.some((a) => a.toolId === t.id));
   const tables = useQuery(orpc.tables.list.queryOptions());
   const agents = useQuery(orpc.agents.list.queryOptions());
+  const client = useQueryClient();
   // One the workspace opens lists no private agent.
   const consultable = (agents.data ?? []).filter((a) => a.access !== "private" || (agent ?? values).access === "private");
   const people = useQuery(orpc.agents.people.queryOptions());
@@ -254,8 +255,10 @@ export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps)
   }
 
   /** Opened, it no longer lists the private agents it did: neither what was read of it, nor what is typed. */
-  const listNoPrivate = () => {
-    const listed = (entries: ConsultEntry[]) => entries.filter((e) => agents.data?.find((a) => a.id === e.agentId)?.access !== "private");
+  const listNoPrivate = async () => {
+    // As the list is now, read again: an agent opened in the same save is listed still.
+    const now = await client.query({ ...orpc.agents.list.queryOptions(), staleTime: 0 });
+    const listed = (entries: ConsultEntry[]) => entries.filter((e) => now.find((a) => a.id === e.agentId)?.access !== "private");
     setHeld((h) => ({ ...h, consults: listed(h.consults) }));
     form.setFieldValue("consults", listed);
   };

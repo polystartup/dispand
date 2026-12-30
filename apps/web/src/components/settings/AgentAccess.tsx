@@ -1,11 +1,8 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { useId, useRef, useState } from "react";
+import { useId } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { orpc } from "../../lib/api.ts";
-import { refusal } from "../../lib/refusal.ts";
+import { ItemAccess } from "../access/ItemAccess.tsx";
+import { extraOf, Opening } from "../access/KindNotes.tsx";
 import { List } from "../questions/ProposalPermissions.tsx";
 
 const ACCESS = ["private", "workspace"] as const;
@@ -60,117 +57,27 @@ export function AccessChoice({
   );
 }
 
-/** Who has access to an agent there is, set apart from the form's other fields: its owner opens a private one, asked first; nothing closes one of the workspace's. */
-export function AgentAccess({ agent, onOpened }: { agent: { id: string; name: string; access: Access }; onOpened: () => void }) {
+/** Who has access to an agent there is: its line, with the dialog any item has behind Change, and what opening or narrowing it means. */
+export function AgentAccess({ agent, onOpened }: { agent: { id: string; access: string; template?: string | null; plugin?: unknown }; onOpened: () => void }) {
   const { t } = useTranslation("agents");
-  const [asking, setAsking] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const set = useMutation(orpc.access.set.mutationOptions({ onSuccess: (saved) => "version" in saved && onOpened() }));
-  // Refused, as it consults a private agent not everyone can open, or changed meanwhile: said in the dialog, which stays.
-  const said = set.data && ("refused" in set.data ? t("access.open.refused") : "changed" in set.data ? t("access.failed") : null);
   return (
-    <div ref={box} tabIndex={-1} className="space-y-1 outline-none">
-      {agent.access === "private" ? (
-        // The arrow keys choose a radio as they reach it.
-        <AccessChoice value={agent.access} disabled={set.isPending} onChange={() => setAsking(true)} />
-      ) : (
-        <>
-          <p className="text-[13px] font-medium text-muted">{t("access.label")}</p>
-          <p className="text-[14px]">{t("access.workspaceText")}</p>
-        </>
-      )}
-      {asking && (
-        <OpenDialog
-          agent={agent}
-          opening={set.isPending}
-          error={(set.error && refusal(set.error, t("access.failed"))) || said || null}
-          onConfirm={(version) =>
-            set.mutate(
-              { kind: "agent", id: agent.id, access: "workspace", grants: [], version },
-              { onSuccess: (saved) => "version" in saved && setAsking(false) },
-            )
-          }
-          onClose={() => {
-            set.reset();
-            setAsking(false);
-          }}
-          // The option chosen now, or, opened, what says who has access.
-          onClosed={() => (box.current?.querySelector<HTMLInputElement>("input:checked") ?? box.current)?.focus()}
-        />
-      )}
-    </div>
-  );
-}
-
-/** What opening a private agent does, asked before it is: its title focused first, and Escape keeps it private. */
-function OpenDialog({
-  agent,
-  opening,
-  error,
-  onConfirm,
-  onClose,
-  onClosed,
-}: {
-  agent: { id: string; name: string };
-  opening: boolean;
-  error: string | null;
-  onConfirm: (version: string) => void;
-  onClose: () => void;
-  onClosed: () => void;
-}) {
-  const { t } = useTranslation("agents");
-  const title = useRef<HTMLHeadingElement>(null);
-  // Checked at each opening, with the version the save sends: nobody opens it before they are told what the workspace will read,
-  // and a change made since is refused.
-  const read = useQuery({
-    ...orpc.access.preview.queryOptions({ input: { kind: "agent", id: agent.id, access: "workspace", grants: [] } }),
-    gcTime: 0,
-    select: (checked) => checked.items[0]!,
-  });
-  const told = read.data?.notes.opening;
-  return (
-    <Dialog open onOpenChange={(next) => !next && !opening && onClose()}>
-      <DialogContent
-        onOpenAutoFocus={(e) => {
-          e.preventDefault();
-          title.current?.focus();
-        }}
-        onCloseAutoFocus={(e) => {
-          e.preventDefault();
-          onClosed();
-        }}
-      >
-        <DialogTitle ref={title} tabIndex={-1} className="wrap-anywhere outline-none">
-          {t("access.open.title", { agent: agent.name })}
-        </DialogTitle>
-        <DialogDescription>{t("access.open.text")}</DialogDescription>
-        {told?.triggers && <p className="text-[14px] text-muted">{t("access.open.triggers")}</p>}
-        {told?.memory && (
-          <p className="text-[14px] text-muted">
-            <Trans
-              t={t}
-              i18nKey="access.open.memory"
-              components={{
-                look: <Link to="/settings/agents/$id" params={{ id: agent.id }} search={{ tab: "memory" }} onClick={onClose} className="underline" />,
-              }}
-            />
-          </p>
-        )}
-        {(error || read.isError) && (
-          <p role="alert" className="text-[13px] text-danger">
-            {error ?? t("access.failed")}
-          </p>
-        )}
-        <div className="flex flex-wrap justify-end gap-2">
-          <Button type="button" variant="outline" disabled={opening} onClick={onClose}>
-            {t("access.open.keep")}
-          </Button>
-          <Button type="button" disabled={opening || read.isFetching} onClick={() => (read.data ? onConfirm(read.data.version) : void read.refetch())}>
-            {t("access.open.confirm")}
-          </Button>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <ItemAccess
+      item={{ kind: "agent", id: agent.id }}
+      extraOf={extraOf}
+      extra={{
+        notes: (access, state, notes, close) =>
+          state.access === "private" && access === "workspace" ? (
+            <Opening id={agent.id} told={notes?.opening} close={close} />
+          ) : state.access === "workspace" && access === "private" ? (
+            <p>{t("access.narrow")}</p>
+          ) : agent.plugin && !state.settings.includes("private") ? (
+            // Its ways out are on its page: Make a private copy, and the plugin's well with Unlink for a template's.
+            <p>{t(agent.template ? "access.plugin_unlink" : "access.plugin")}</p>
+          ) : null,
+        // Opened only: a private agent may consult private ones, and keeps them listed.
+        ...(agent.access === "private" ? { onSaved: onOpened } : {}),
+      }}
+    />
   );
 }
 

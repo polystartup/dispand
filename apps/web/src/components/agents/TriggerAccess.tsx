@@ -22,12 +22,12 @@ export function usePrivateTools(agentId: string, pollToolId?: string, chat = fal
   };
 }
 
-type PrivateTool = { id: string; serverName: string; mine?: { id?: string; status: string } | null };
+export type PrivateTool = { id: string; serverName: string; mine?: { id?: string; status: string } | null };
 /** The reader's accounts a page names of these tools: those connected. Its yes is for these alone, each by its sign-in: one made since isn't it. */
 const connected = (used: PrivateTool[]) => used.filter((tool) => tool.mine?.id && tool.mine.status === "connected");
 export const accountsShown = (used: PrivateTool[]) => connected(used).map((tool) => ({ tool: tool.id, signIn: tool.mine!.id! }));
 
-const ownerOf = (trigger: Trigger | undefined) => (trigger && "owner" in trigger ? trigger.owner : null);
+export const ownerOf = (trigger: Trigger | undefined) => (trigger && "owner" in trigger ? trigger.owner : null);
 
 /** Whether changing a trigger from `before` to `access` opens a private one to the workspace whose items and deliveries the Audit counted. */
 export const opensItems = (before: { access?: unknown; config?: unknown } | undefined, access: unknown) =>
@@ -76,6 +76,7 @@ export function TriggerAccess({
   used,
   usedBefore = [],
   saves = false,
+  choose = true,
   trigger,
   value,
   onChange,
@@ -86,6 +87,8 @@ export function TriggerAccess({
   usedBefore?: PrivateTool[];
   /** Whether saving sends who has access, with the accounts it names: the trigger keeps no other. */
   saves?: boolean;
+  /** False for one there is, whose access its dialog changes (`TriggerItemAccess`): only what its owner's accounts need is said. */
+  choose?: boolean;
   trigger?: Trigger;
   value: Access;
   onChange: (access: Access) => void;
@@ -122,31 +125,32 @@ export function TriggerAccess({
   ];
   return (
     <fieldset className="space-y-1">
-      <legend className="mb-1.5 text-[13px] font-medium text-muted">{t("own.access.label")}</legend>
-      {options.map((o) => (
-        <label key={o.key} className="flex min-h-11 items-start gap-3 py-1.5 text-[14px]">
-          <input
-            aria-labelledby={`${id}-${o.key}-word`}
-            type="radio"
-            name={`${id}-access`}
-            value={o.key}
-            checked={value === o.key}
-            disabled={!yours}
-            onChange={() => onChange(o.key)}
-            // A disabled option says why, and the one chosen says what it means.
-            aria-describedby={!yours ? `${id}-workspace` : value === o.key ? `${id}-${o.key}` : undefined}
-            className="mt-1 size-4 shrink-0 accent-[var(--color-accent)]"
-          />
-          <span>
-            <span id={`${id}-${o.key}-word`}>{t(`own.access.${o.key}`)}</span>
-            {(!yours ? o.key === "workspace" : value === o.key) && (
-              <span id={`${id}-${o.key}`} className="block text-[12px] text-faint">
-                {o.hint}
-              </span>
-            )}
-          </span>
-        </label>
-      ))}
+      <legend className={choose ? "mb-1.5 text-[13px] font-medium text-muted" : "sr-only"}>{t("own.access.label")}</legend>
+      {choose &&
+        options.map((o) => (
+          <label key={o.key} className="flex min-h-11 items-start gap-3 py-1.5 text-[14px]">
+            <input
+              aria-labelledby={`${id}-${o.key}-word`}
+              type="radio"
+              name={`${id}-access`}
+              value={o.key}
+              checked={value === o.key}
+              disabled={!yours}
+              onChange={() => onChange(o.key)}
+              // A disabled option says why, and the one chosen says what it means.
+              aria-describedby={!yours ? `${id}-workspace` : value === o.key ? `${id}-${o.key}` : undefined}
+              className="mt-1 size-4 shrink-0 accent-[var(--color-accent)]"
+            />
+            <span>
+              <span id={`${id}-${o.key}-word`}>{t(`own.access.${o.key}`)}</span>
+              {(!yours ? o.key === "workspace" : value === o.key) && (
+                <span id={`${id}-${o.key}`} className="block text-[12px] text-faint">
+                  {o.hint}
+                </span>
+              )}
+            </span>
+          </label>
+        ))}
       {/* To its owner: what people here can do with their account when it is open to them, or that its Jobs don't use it yet. */}
       <div ref={line} tabIndex={-1} role="status" className="space-y-2 text-[13px] text-muted outline-none empty:hidden">
         {now?.information && <p>{text(now.information)}</p>}
@@ -154,6 +158,16 @@ export function TriggerAccess({
         {dropped.length > 0 && <p>{t("own.access.dropsAccount", { tool: named(dropped) })}</p>}
         {now && without.length > 0 && (
           <>
+            {/* With no setting shown, what allowing means for who reads it is said here, before the button. */}
+            {!choose && (
+              <>
+                <p>
+                  {/* As saved: allowing saves no setting the form holds. */}
+                  <AccountsLine names={without.map((u) => u.serverName)} access={now.access ?? value} />
+                </p>
+                {(now.access ?? value) === "workspace" && !now.information && <p>{t("own.access.workspaceChanges")}</p>}
+              </>
+            )}
             <p>{t("own.access.without", { tool: named(without) })}</p>
             <Button
               type="button"
