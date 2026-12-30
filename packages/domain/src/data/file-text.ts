@@ -50,8 +50,8 @@ async function extract(bytes: Uint8Array | null, signal?: AbortSignal): Promise<
   if (isOffice(bytes)) {
     const office = await officeRead(bytes, { text: true });
     if ("text" in office) return read(office.kind, office.text);
-    // No fault of the file: a later pass tries it again.
-    if (office.reason === "not-started") throw new Error("office reader not started");
+    // No fault of the file: nothing is kept, and a later pass tries it again.
+    if (office.reason === "not-started" || office.reason === "busy") throw new Error(`office reader ${office.reason}`);
     const states: Partial<Record<typeof office.reason, TextState>> = { "not-office": "none", "old-format": "none", "too-complex": "too-large" };
     return { kind: office.kind ?? "office", state: states[office.reason] ?? "unreadable", text: "" };
   }

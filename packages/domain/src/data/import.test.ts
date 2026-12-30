@@ -1,5 +1,6 @@
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import type { FieldSchema } from "./fields.ts";
+import { readLimits } from "./office.ts";
 import { guessMap, isoDate, MAX_IMPORT_ROWS, mapProblem, plainNumber, readCsv, readXlsx, rowsOf } from "./import.ts";
 import { cellText, docx, ole, wordP, xlsx, zipOf } from "../cloud/test-office.ts";
 
@@ -260,6 +261,12 @@ test("a workbook that can't be imported says why", async () => {
   expect(await problem(ole(true))).toBe("data.import.protected");
   expect(await problem(ole(false))).toBe("data.import.otherFormat");
   expect(await problem(docx(wordP("x")))).toBe("data.import.otherFormat");
+});
+
+test("a workbook the busy server couldn't read in time says to try again", async () => {
+  onTestFinished(() => void (readLimits.wallMs = 60_000));
+  readLimits.wallMs = 1;
+  expect(await readXlsx(xlsx([["S", row(1, cellText("n")) + row(2, num(1))]]))).toEqual({ problem: { key: "data.import.busy" } });
 });
 
 test("an image under a CSV's or a workbook's name isn't read as text", () => {

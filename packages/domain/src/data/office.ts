@@ -7,8 +7,13 @@ import { inSpan, meter, tracer } from "../telemetry/index.ts";
 const traces = tracer("files");
 const counts = meter("files");
 
-/** How long, and with how much memory, the child may read one file, and how much it may answer. */
-const READ_MS = 10_000;
+/**
+ * How much processor time the child may take to read one file, counted by the kernel over all its threads (`ulimit -t`), and how
+ * long it may last on the clock: a busy machine slows a read without making it the file's fault. A 400-page document takes about 4 s
+ * of processor time. Tests lower them.
+ */
+export const readLimits = { cpuSeconds: 20, wallMs: 60_000 };
+/** With how much memory the child may read one file, and how much it may answer. */
 const READ_HEAP_MB = 256;
 /** All of the child's memory, not its heap alone: what a zip inflates to is held outside the heap, and its declared sizes can lie. */
 const READ_RSS_MB = 512;
@@ -19,9 +24,9 @@ const MAX_READS = 2;
 type OfficeKind = "word" | "excel";
 /**
  * Why a file wasn't read: not Word or Excel, encrypted, `.doc` or `.xls`, past the child's limits, broken, or (no fault of the file)
- * its child couldn't start.
+ * its child couldn't start or the machine was too busy to finish it in time: never kept as the file's verdict.
  */
-export type OfficeReason = "not-office" | "protected" | "old-format" | "too-complex" | "unreadable" | "not-started";
+export type OfficeReason = "not-office" | "protected" | "old-format" | "too-complex" | "unreadable" | "not-started" | "busy";
 export type OfficeRefusal = { kind?: OfficeKind; reason: OfficeReason };
 export type OfficeText = { kind: OfficeKind; text: string };
 /** One sheet asked for, by name (none: the first that holds a value), and the most rows and columns it may have. */
@@ -204,15 +209,30 @@ function inChild(bytes: Uint8Array, want: object): Promise<OfficeText | OfficeSh
   const libraries = [import.meta.resolve("fflate"), import.meta.resolve("mammoth"), import.meta.resolve("read-excel-file/node")];
   return new Promise((resolve) => {
     const child = execFile(
-      process.execPath,
-      [...readerFlags(READ_HEAP_MB), "-e", READ_SCRIPT, JSON.stringify(want), ...libraries],
-      { env: {}, timeout: READ_MS, killSignal: "SIGKILL", maxBuffer: READ_OUTPUT_BYTES },
+      "/bin/sh",
+      // Node and its arguments pass as the shell's own (`$0`, `"$@"`), never in its script. Past the limit, Linux kills the child
+      // (SIGKILL: `ulimit -t` sets the hard limit too), macOS sends SIGXCPU, which ends it as well.
+      [
+        "-c",
+        `ulimit -t ${readLimits.cpuSeconds}; exec "$0" "$@"`,
+        process.execPath,
+        ...readerFlags(READ_HEAP_MB),
+        "-e",
+        READ_SCRIPT,
+        JSON.stringify(want),
+        ...libraries,
+      ],
+      { env: {}, timeout: readLimits.wallMs, killSignal: "SIGKILL", maxBuffer: READ_OUTPUT_BYTES },
       (err, stdout) => {
         const end = stdout.indexOf("\n");
         const kind = end > 0 ? { kind: stdout.slice(0, end) as OfficeKind } : {};
         if (!err) return resolve({ ...kind, ...(JSON.parse(stdout.slice(end + 1)) as Awaited<ReturnType<typeof inChild>>) });
-        // Killed at a limit (time, memory, output) or ended by V8 at its heap's.
-        if (err.signal || err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve({ ...kind, reason: "too-complex" });
+        // Killed past its output (which Node does as for its clock, so it is told first).
+        if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve({ ...kind, reason: "too-complex" });
+        // Killed by Node at its clock's limit (`killed`, never set by the kernel or the child itself): the machine was busy.
+        if (err.killed) return resolve({ ...kind, reason: "busy" });
+        // Killed past its processor time or memory, or ended by V8 at its heap's.
+        if (err.signal) return resolve({ ...kind, reason: "too-complex" });
         // Ended before it said what the file is, or never there: the file has no part in it.
         resolve({ ...kind, reason: end > 0 ? "unreadable" : "not-started" });
       },
@@ -241,7 +261,8 @@ async function inTurn<T>(read: () => Promise<T>): Promise<T> {
 /**
  * What a Word or Excel file holds, for a model (`text`: a document's paragraphs and tables, a workbook's sheets one after the other) or
  * as one sheet (the first that holds a value, or the one named), or why it can't be read. Read in a child process with no environment and no network, 256 MB
- * of heap (512 MB of memory in all), 10 seconds and 8 MB of answer: past any of them the child is killed, and the file is `too-complex`. At
+ * of heap (512 MB of memory in all), 20 seconds of processor time and 8 MB of answer: past any of them the child is killed, and the file is
+ * `too-complex`. One still running after 60 seconds on the clock is killed as `busy`: no fault of the file, to try again later. At
  * most `MAX_READS` run at once, the others wait. Macros are never opened, links never followed, and a formula is its saved value.
  */
 export function officeRead(bytes: Uint8Array, want: { text: true }): Promise<OfficeText | OfficeRefusal>;

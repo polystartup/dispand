@@ -154,7 +154,7 @@ See [Tables](../data/tables.md), [Memory](../agents/memory.md) and [Pages](../da
 | Unused files | Checked every hour, and removed once more than an hour old | Fixed |
 | Files of a Job that no table and no message took | Removed one to two hours after the Job ends | Fixed |
 | What a cloud harness reads of a file | Images up to 3.75 MB, PDFs up to 100 pages, text cut at 100,000 characters, that of a Word or Excel file included; per model call, 16 MiB of files and 300,000 characters of text | Fixed |
-| Reading one Word or Excel file, as text for an agent or as rows to import | 10 seconds, 512 MB of memory (256 MB of it for the document itself) and 8 MB of text or rows; two files are read at once, the others wait their turn | Fixed |
+| Reading one Word or Excel file, as text for an agent or as rows to import | 20 seconds of processor time, 512 MB of memory (256 MB of it for the document itself) and 8 MB of text or rows; two files are read at once, the others wait their turn. A read the busy server can't finish within a minute is tried again later | Fixed |
 | Files read for search | 4 every 15 seconds for the whole install, the oldest first | Fixed |
 | What is kept of a file read for search | Its first 200,000 characters; for a PDF, of its first 300 pages | Fixed |
 | Reading the text of one PDF for search | 20 seconds and 512 MB of memory (128 MB of it for the document itself) | Fixed |

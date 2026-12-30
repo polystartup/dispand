@@ -80,6 +80,7 @@ const REFUSED: Record<Exclude<SheetRefusal["reason"], "too-many-rows" | "too-man
   protected: () => say("data.import.protected"),
   "too-complex": () => say("data.import.tooComplex"),
   "not-started": () => say("data.import.notStarted"),
+  busy: () => say("data.import.busy"),
   "no-sheet": (sheet) => say("data.import.noSheet", { sheet }),
 };
 
