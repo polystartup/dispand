@@ -1,6 +1,6 @@
 import { dataBlock, dataRule, dataTag } from "@dispand/runner-protocol";
 import { z } from "zod";
-import type { PULL_UNTIL } from "../db/schema.ts";
+import { PULL_UNTIL } from "../db/schema.ts";
 import type { Condition } from "../engine/conditions.ts";
 import type { Waited } from "../engine/engine.ts";
 import { DAY_MS, WAITING_TEXT } from "../engine/waits.ts";
@@ -13,6 +13,7 @@ import { checksTokenOf } from "./credential.ts";
 import { GithubAccessGone, type GithubMemo, readGithubChecks } from "./github-checks.ts";
 import { readAtMost } from "./host.ts";
 import { repositoryKey } from "./open.ts";
+import { closedWords, type PullSaid, SAID_MAX, saidText } from "./pull-words.ts";
 
 // `wait_for_pull_request` (`git/actions.ts`): a Job's agent waits for a pull request on GitHub, holding nothing, as `jobs_wait`
 // waits (`engine/waits.ts`): a row with a deadline, Change deadline and Go on now. Dispand looks at GitHub on a schedule
@@ -20,12 +21,16 @@ import { repositoryKey } from "./open.ts";
 // alone (`engine/conditions.ts`). It reads as a Done when check's GitHub checks are read (`pullToken`): with the grant of a
 // repository the Job opened with `checkout_repository`, else anonymously.
 
-/** What a look saw: the checks on the pull request's current head passed or failed (`failed`: their names, GitHub's words), not yet, it closed, or it can't be read. */
+/**
+ * What a look saw: the checks on the pull request's current head passed or failed (`failed`: their names, GitHub's words), reviews
+ * or comments arrived since the wait was made (`said`), not yet, it closed (`commit`: its merge commit), or it can't be read.
+ */
 export type PullSeen =
   | { state: "passed" }
   | { state: "failed"; failed: string[] }
+  | { state: "reviewed"; said: PullSaid[] }
   | { state: "waiting" }
-  | { state: "closed"; merged: boolean }
+  | { state: "closed"; merged: boolean; commit?: string }
   | { state: "refused"; error: string };
 
 /** Why a pull request couldn't be read (fixed sentences, said to the agent). */
@@ -42,8 +47,7 @@ const counts = meter("git");
 const WaitArgs = z.strictObject({
   repository: z.string().max(200),
   pull_request: z.number().int().positive().max(2_147_483_647),
-  // shortcut: the tool offers checks alone for now; review and merged (`PULL_UNTIL`) come next.
-  until: z.enum(["checks"]),
+  until: z.enum(PULL_UNTIL),
   deadline: z.iso.datetime({ offset: true }).optional(),
 });
 
@@ -54,7 +58,7 @@ export function pullWaitCall(args: unknown, now = Date.now()): PullWaitCall | st
   const parsed = WaitArgs.safeParse(args);
   const repo = parsed.success && !parsed.data.repository.endsWith(".git") ? repositoryKey(parsed.data.repository) : null;
   if (!parsed.success || !repo)
-    return `Give \`repository\` as owner/name, \`pull_request\` as its number, \`until\` as checks, and \`deadline\` (ISO 8601), if any, between now and ${MAX_WAIT_DAYS} days from now.`;
+    return `Give \`repository\` as owner/name, \`pull_request\` as its number, \`until\` as checks, review or merged, and \`deadline\` (ISO 8601), if any, between now and ${MAX_WAIT_DAYS} days from now.`;
   const dueAt = new Date(parsed.data.deadline ?? now + DEFAULT_WAIT_DAYS * DAY_MS);
   if (dueAt.getTime() <= now || dueAt.getTime() > now + MAX_WAIT_DAYS * DAY_MS) return `Pick a deadline between now and ${MAX_WAIT_DAYS} days from now.`;
   return { repo, pullRequest: parsed.data.pull_request, until: parsed.data.until, dueAt };
@@ -63,23 +67,40 @@ export function pullWaitCall(args: unknown, now = Date.now()): PullWaitCall | st
 const Pull = z.object({
   state: z.enum(["open", "closed"]),
   merged: z.boolean().optional(),
+  merge_commit_sha: z.string().nullish(),
   head: z.object({ sha: z.string(), ref: z.string(), repo: z.object({ full_name: z.string() }).nullable() }),
 });
 
-/** The pull request as GitHub shows it now, its access read for the request (`token`); `lost` when GitHub didn't answer now. */
-async function readPull(
+const Login = z.object({ login: z.string() }).nullable();
+const Said = { user: Login, body: z.string().nullish(), author_association: z.string().nullish() };
+const Reviews = z.array(z.object({ ...Said, state: z.string(), submitted_at: z.string().nullish() }));
+const Comments = z.array(z.object({ ...Said, created_at: z.string(), path: z.string().nullish() }));
+const User = z.object({ login: z.string() });
+
+/** What a wait's last look left for its next: a branch's requirements (`GithubMemo`), and the login of the account it reads with (`self`). */
+export type PullMemo = GithubMemo & { self?: string | null };
+
+/** The most characters of each review or comment told: past it the agent reads the rest on GitHub. */
+const SAID_CHARS = 2_000;
+
+/**
+ * One GET of the repository's API (`path` after its `/repos/owner/name`; after the API's root with no repository), its access read
+ * for the request (`token`), parsed by `shape`; `lost` when GitHub didn't answer now, or not as expected.
+ */
+async function readGithub<T>(
   api: string,
   token: () => Promise<string | null>,
-  repo: { owner: string; name: string },
-  number: number,
+  repo: { owner: string; name: string } | null,
+  path: string,
+  shape: z.ZodType<T>,
   signal: AbortSignal,
-): Promise<z.infer<typeof Pull> | { refused: string } | "lost"> {
+): Promise<T | { refused: string } | "lost"> {
   const bearer = await token();
   let answer: Response;
   try {
     // To GitHub's API (`GITHUB.api`), with a path of encoded parts: a Semgrep SSRF false positive.
     // nosemgrep
-    answer = await fetch(`${api}/repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/pulls/${number}`, {
+    answer = await fetch(`${api}/${repo ? `repos/${encodeURIComponent(repo.owner)}/${encodeURIComponent(repo.name)}/` : ""}${path}`, {
       headers: { accept: "application/vnd.github+json", "user-agent": "dispand", ...(bearer ? { authorization: `Bearer ${bearer}` } : {}) },
       redirect: "error",
       signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
@@ -93,11 +114,60 @@ async function readPull(
   const body = await readAtMost(answer, 1024 * 1024).catch(() => null);
   if (!body) return "lost";
   try {
-    const parsed = Pull.safeParse(JSON.parse(new TextDecoder().decode(body)));
+    const parsed = shape.safeParse(JSON.parse(new TextDecoder().decode(body)));
     return parsed.success ? parsed.data : "lost";
   } catch {
     return "lost";
   }
+}
+
+const REVIEW_KINDS: Record<string, PullSaid["kind"]> = { APPROVED: "approved", CHANGES_REQUESTED: "changes", COMMENTED: "reviewed", DISMISSED: "reviewed" };
+
+const ROLES: Record<string, PullSaid["role"]> = { OWNER: "owner", MEMBER: "member", COLLABORATOR: "collaborator" };
+
+/**
+ * The reviews and comments on a pull request since `since`, oldest first: its reviews (a pending one, not submitted, isn't
+ * one), its review comments on lines and its comments in the conversation, each with its author's role in the repository, but
+ * none the account Dispand reads with wrote (`self`, read once a wait: the agent's own, when the Job opened the repository).
+ * `lost` when GitHub didn't answer one of them now.
+ */
+async function readSaid(
+  api: string,
+  token: () => Promise<string | null>,
+  { repo, number, since, memo }: { repo: { owner: string; name: string }; number: number; since: Date; memo: PullMemo },
+  signal: AbortSignal,
+): Promise<PullSaid[] | { refused: string } | "lost"> {
+  if (memo.self === undefined) {
+    // Anonymous, it is nobody's: GitHub can't say whose comments are the tool's then.
+    const user = (await token()) ? await readGithub(api, token, null, "user", User, signal) : null;
+    if (user === "lost") return user;
+    memo.self = user && !("refused" in user) ? user.login.toLowerCase() : null;
+  }
+  const after = encodeURIComponent(since.toISOString());
+  // shortcut: one page of 100 reviews (GitHub lists them oldest first, without a since), enough for a wait's pull request; read the last page when one has more.
+  const reviews = await readGithub(api, token, repo, `pulls/${number}/reviews?per_page=100`, Reviews, signal);
+  if (reviews === "lost" || "refused" in reviews) return reviews;
+  const lines = await readGithub(api, token, repo, `pulls/${number}/comments?per_page=100&since=${after}`, Comments, signal);
+  if (lines === "lost" || "refused" in lines) return lines;
+  const talk = await readGithub(api, token, repo, `issues/${number}/comments?per_page=100&since=${after}`, Comments, signal);
+  if (talk === "lost" || "refused" in talk) return talk;
+  const said: (PullSaid & { at: number })[] = [];
+  const who = (s: { user: z.infer<typeof Login>; author_association?: string | null | undefined }) => ({
+    by: s.user?.login ?? "ghost",
+    role: ROLES[s.author_association ?? ""] ?? ("none" as const),
+  });
+  const text = (body: string | null | undefined) => (body ?? "").slice(0, SAID_CHARS);
+  for (const r of reviews) {
+    const kind = REVIEW_KINDS[r.state];
+    if (kind && r.submitted_at) said.push({ ...who(r), kind, text: text(r.body), at: Date.parse(r.submitted_at) });
+  }
+  for (const c of lines) said.push({ ...who(c), kind: "comment", text: text(c.body), ...(c.path ? { path: c.path } : {}), at: Date.parse(c.created_at) });
+  for (const c of talk) said.push({ ...who(c), kind: "comment", text: text(c.body), at: Date.parse(c.created_at) });
+  return said
+    .filter((s) => s.at > since.getTime() && s.by.toLowerCase() !== memo.self)
+    .sort((a, b) => a.at - b.at)
+    .slice(0, SAID_MAX)
+    .map(({ at: _, ...s }) => s);
 }
 
 /**
@@ -123,22 +193,38 @@ export function pullToken(
 }
 
 /**
- * One look at a pull request for its wait: closed, or its branch in another repository, says so; else GitHub's checks on its head
- * now (`readGithubChecks`), so a push meanwhile is followed. GitHub not answering now is `waiting`, looked at again.
+ * One look at a pull request for its wait (`until`): closed says so, with its merge commit; for `merged`, nothing more is read. For
+ * `review`, its reviews and comments since the wait was made (`since`). For `checks`, its branch in another repository is refused,
+ * else GitHub's checks on its head now (`readGithubChecks`), so a push meanwhile is followed. GitHub not answering now is
+ * `waiting`, looked at again.
  */
 export async function lookPull(
   api: string,
   /** The token for each request, read again before each; `GithubAccessGone` once the Job may not read with it any more. */
   token: () => Promise<string | null>,
-  /** The pull request, and what this wait's last look left (`GithubMemo`): the requirements, read again only when due. */
-  { repo, number, memo = {} }: { repo: { owner: string; name: string }; number: number; memo?: GithubMemo },
+  /** The pull request, what the wait is for and since when, and what its last look left (`GithubMemo`): the requirements, read again only when due. */
+  {
+    repo,
+    number,
+    until,
+    since,
+    memo = {},
+  }: { repo: { owner: string; name: string }; number: number; until: PullWaitCall["until"]; since: Date; memo?: PullMemo },
   signal: AbortSignal,
 ): Promise<PullSeen> {
   try {
-    const pull = await readPull(api, token, repo, number, signal);
+    const pull = await readGithub(api, token, repo, `pulls/${number}`, Pull, signal);
     if (pull === "lost") return { state: "waiting" };
     if ("refused" in pull) return { state: "refused", error: pull.refused };
-    if (pull.state === "closed") return { state: "closed", merged: pull.merged === true };
+    if (pull.state === "closed")
+      return { state: "closed", merged: pull.merged === true, ...(pull.merged && pull.merge_commit_sha ? { commit: pull.merge_commit_sha } : {}) };
+    if (until === "merged") return { state: "waiting" };
+    if (until === "review") {
+      const said = await readSaid(api, token, { repo, number, since, memo }, signal);
+      if (said === "lost") return { state: "waiting" };
+      if ("refused" in said) return { state: "refused", error: said.refused };
+      return said.length ? { state: "reviewed", said } : { state: "waiting" };
+    }
     if (pull.head.repo?.full_name.toLowerCase() !== `${repo.owner}/${repo.name}`.toLowerCase()) return { state: "refused", error: PULL_REFUSALS.fork };
     const read = await readGithubChecks(api, token, repo, { branch: pull.head.ref, sha: pull.head.sha, memo }, signal);
     switch (read.state) {
@@ -160,7 +246,8 @@ export async function lookPull(
 
 /** What the agent is told when its call needs no wait: what the look at the call saw. */
 function alreadyText(seen: Exclude<PullSeen, { state: "waiting" | "refused" }>, pr: string): string {
-  if (seen.state === "closed") return `P${pr.slice(1)} was ${seen.merged ? "merged" : "closed without merging"} already: nothing to wait for.`;
+  if (seen.state === "closed") return `P${pr.slice(1)} was ${closedWords(seen)} already: nothing to wait for.`;
+  if (seen.state === "reviewed") return `${saidText(seen.said, pr)}`;
   if (seen.state === "passed") return `The checks on ${pr} finished and passed already: nothing to wait for.`;
   const tag = dataTag();
   return `A check on ${pr} failed already, so they can't pass; others may still be running.\nThe checks that failed, as GitHub names them:\n${dataBlock(tag, seen.failed.join("\n"))}\n\n${dataRule(tag)}`;
@@ -189,14 +276,21 @@ export async function waitForPullRequest(
   const call = pullWaitCall(args);
   if (typeof call === "string") return result("invalid", refusal(call));
   if (!checkout) return result("refused", refusal(PULL_REFUSALS.checkout));
-  const seen = await lookPull(deps.api, pullToken(deps.app, work.runId, call.repo), { repo: call.repo, number: call.pullRequest }, signal);
+  // Reviews count from the call on, the wait's own time (`createdAt`): at the call, only whether it is closed is read.
+  const made = new Date();
+  const seen = await lookPull(
+    deps.api,
+    pullToken(deps.app, work.runId, call.repo),
+    { repo: call.repo, number: call.pullRequest, until: call.until === "review" ? "merged" : call.until, since: made },
+    signal,
+  );
   const pr = `pull request #${call.pullRequest} of ${call.repo.key}`;
   if (seen.state === "refused") return result("refused", refusal(seen.error));
   if (seen.state !== "waiting") return result("already", { text: alreadyText(seen, pr), isError: false });
   // Cancelled meanwhile (its read cut short reads as GitHub not answering): no wait is made for a call nobody waits for.
   if (signal.aborted) return result("refused", refusal("The call was cancelled before its wait was made."));
   const { outcome } = await deps.wait(work.runId, {
-    ...{ kind: "pull_request", runIds: null, match: null, dueAt: call.dueAt },
+    ...{ kind: "pull_request", runIds: null, match: null, dueAt: call.dueAt, createdAt: made },
     ...{ repository: call.repo.key, pullRequest: call.pullRequest, until: call.until },
     ...{ seen, lookAt: new Date(Date.now() + 60_000) },
   });

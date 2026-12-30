@@ -677,12 +677,13 @@
   outcome (`dispand.checks.github`), never a repository's words. The checks still running are kept on it as it waits, as GitHub last said them (cleared once it says none, kept while it doesn't answer), so one past its time names them after a restart. An imported workspace's GitHub check is its file's word: kept, marked imported, and never shown as checked by GitHub, nor counted as checked in the Job lists (`imports/values.ts`, `proofWord`). Accepted: a pull request from a fork, listed on the upstream repository, isn't found, so the fork's default branch's requirements are read.
 - **A Job waiting on a pull request reads GitHub as its Done when check does.** `wait_for_pull_request` (`git/pull-wait.ts`)
   makes a Job's wait (a deadline, 7 days by default and 90 at most, ended or moved only by who may stop the Job) that the server, not a runner,
-  ends by reading the pull request and its head's checks (`readGithubChecks`), outside the run's transaction, with the token
+  ends by reading the pull request and, as it waits for them, its head's checks (`readGithubChecks`) or its reviews and comments
+  since the wait was made, but not the tool's own account's (`GET /user` with its token, once a wait), each with its author's role (`author_association`) (at most 20 told, 2,000 characters each), outside the run's transaction, with the token
   `checksTokenOf` gives, asked again at every look: a repository the Job opened is read with its tool's token, one never opened
-  with none, and a pull request from a fork is refused. The call itself needs the tool's `checkout_repository` action on. Looks come
+  with none, and checks on a pull request from a fork are refused. The call itself needs the tool's `checkout_repository` action on. Looks come
   a minute after the call, then as far apart as the wait is old (2 to 10 minutes), each claimed for at least a look's longest length
   under its Job's scope, while the scheduler only selects ids; what a repository requires is read again only when due, as for the check. Access taken back ends the wait unmet; a closed, merged or failed pull request ends it too, its agent told the
-  failed checks' names as data. The repository and what was last seen are content (`repository`, `seen`), removed with run
+  failed checks' names, and the reviewers' logins and words, as data. The repository and what was last seen are content (`repository`, `seen`), removed with run
   content; a look has its span (`git.pull.look`) and counts (`dispand.git.pull_waits`, `dispand.git.pull_looks`), never the
   repository's words.
 - **A Job's note reaches one person, as plain text that names who wrote it.** `notes_leave` (`notes/notes.ts`) stores
