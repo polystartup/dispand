@@ -4,7 +4,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { agentAccessChanged, countAgentAccess, mayBePrivate } from "../agents/access.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
-import type { AuditAction } from "../audit/model.ts";
+import type { AuditAction, AuditResource } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { ACCESS_KINDS, ACCESS_LEVELS, accessGrants, BUILTIN_TEAMS, type AccessLevel, agents, teams as teamsTable, triggers, user, workspaces } from "../db/schema.ts";
 import { lockConsults } from "../engine/consults.ts";
@@ -113,7 +113,13 @@ async function refuseSetting(db: Db | Tx, workspaceId: string, item: Item, acces
 }
 
 /** The Audit action of a change to who has access to an item: a trigger's is written by its one path (`updateIn`). */
-const AUDITED: Record<CheckedKind, AuditAction | null> = { agent: "agent.accessChanged", trigger: null, page: "page.accessChanged", runner: null, harness: null };
+const AUDITED: Record<CheckedKind, AuditAction | null> = {
+  agent: "agent.accessChanged",
+  trigger: null,
+  page: "page.accessChanged",
+  runner: null,
+  harness: null,
+};
 
 type Context = InitialContext & Admitted;
 const callerOf = (context: Context, db: Db | Tx = context.db): Caller => ({ db, ownerId: context.actorId });
@@ -464,7 +470,7 @@ const set = memberProcedure
           const access = save.access as "private" | "workspace";
           const taken = input.takeOver && isMain(item) && ownerId !== context.actorId ? { userId: context.actorId } : {};
           if (action && (from !== access || "userId" in taken))
-            await recordAudit(tx, { ...calledBy(context), action, resource: { type: item.kind, id: item.id }, details: { access, ...taken } });
+            await recordAudit(tx, { ...calledBy(context), action, resource: { type: item.kind as AuditResource, id: item.id }, details: { access, ...taken } });
         }
         return { version: versionOf(row.access, row.ownerId, await grantsOf(tx, workspaceId, main)) };
       });
