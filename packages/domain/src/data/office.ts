@@ -1,4 +1,4 @@
-import { execFile, type ExecFileException } from "node:child_process";
+import { execFile, type ExecException } from "node:child_process";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 
 // The one reader of Word (`.docx`) and Excel (`.xlsx`, `.xlsm`) files. A file may come from anyone, so nothing of it is opened in the
@@ -212,7 +212,7 @@ export const isOffice = (bytes: Uint8Array) => ["504b0304", "d0cf11e0"].includes
  */
 export type ChildFailure = "too-complex" | "busy" | "stopped" | "not-started" | "ended";
 
-function failureOf(err: ExecFileException, signal?: AbortSignal): ChildFailure {
+function failureOf(err: ExecException, signal?: AbortSignal): ChildFailure {
   // Stopped on purpose: Node kills it through the signal, which is neither the file's fault nor a busy machine.
   if (signal?.aborted) return "stopped";
   // Killed past its output (which Node does as for its clock, so it is told first).
