@@ -12,7 +12,6 @@ import { agents, harnesses, messages, questions, type QueueClass, runs, stepRuns
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { stored } from "../messages/index.ts";
-import { servesNow } from "../runners/serves.ts";
 import { issueGrant, type Paused } from "../runners/grants.ts";
 import { budgetHolds } from "../spending/holds.ts";
 import { annotate, inJobTrace, meter, recordError, tracer, withJob } from "../telemetry/index.ts";
@@ -54,6 +53,8 @@ type Host = {
   publish(out: Out[]): void;
   fail(tx: Tx, step: StepRow, error: string, out: Out[]): Promise<void>;
   failNow(step: StepRow, error: string): Promise<void>;
+  /** Whether `harness` and its runner serve the step's run now; not, the step is failed and its session told to end. */
+  stillServed(step: StepRow, harness: { id: string; runnerId?: string } | null): Promise<boolean>;
   runTx(runId: string, work: (tx: Tx) => Promise<void>): Promise<void>;
   pausePersonal(stepId: string, action: PendingAction, reason: Paused): Promise<void>;
   auditPersonal(tx: Tx, stepId: string, action: "job.grantIssued", details: AuditDetails): Promise<void>;
@@ -434,7 +435,7 @@ export class SessionStarts {
     const [now] = await this.db.select({ status: stepRuns.status, placement: stepRuns.placement }).from(stepRuns).where(eq(stepRuns.id, step.id));
     if (!now || !ACTIVE_STEP.includes(now.status)) return;
     // A Private harness or runner serves only its owner's own work, read again at each start and resume (`runners/serves.ts`).
-    if (!(await servesNow(this.db, step.runId, harness))) return await this.host.failNow(step, stored("engine.fail.notServed"));
+    if (!(await this.host.stillServed(step, harness))) return;
     const wait: PendingAction = { kind: step.startDeliveredAt ? "resume" : "start" };
     // The last check before a CLI's turn, whichever path starts it: past the limit on the subscription it runs on, it waits.
     if (!isCloud(harness) && (await budgetHolds(this.db, step.id, undefined, true)) === "planLimit") return await this.host.holdNow(step.id, wait);

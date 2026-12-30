@@ -546,7 +546,7 @@ export class Engine {
         holdNow: (stepId, action) => this.holdNow(stepId, action),
         personalAnswer: (q) => this.personal.personalAnswer(q),
         personalUse: (stepId) => this.personal.personalUse(stepId),
-        served: async (step) => (await servesNow(db, step.runId, step.harness)) || (await this.failNow(step, stored("engine.fail.notServed")), false),
+        served: (step) => this.stillServed(step, step.harness),
         publish: (out) => this.publish(out),
         turn: (tx, step, status, out) => this.turn(tx, step, status, out),
         steerSession: (step) => this.steerSession(step),
@@ -562,6 +562,7 @@ export class Engine {
         publish: (out) => this.publish(out),
         fail: (tx, step, error, out) => this.fail(tx, step, error, out),
         failNow: (step, error) => this.failNow(step, error),
+        stillServed: (step, harness) => this.stillServed(step, harness),
         runTx: (runId, work) => this.runTx(runId, work),
         pausePersonal: (stepId, action, reason) => this.personal.pausePersonal(stepId, action, reason),
         auditPersonal: (tx, stepId, action, details) => this.personal.auditPersonal(tx, stepId, action, details),
@@ -1310,6 +1311,18 @@ export class Engine {
       this.tools.cut(step.id);
       if (ACTIVE_STEP.includes(step.status)) this.stopSessionsOf(step);
     }
+  }
+
+  /**
+   * Whether the harness `harness` a step's session runs on, and its runner, serve its run now (`runners/serves.ts`), read
+   * at each use of the session: the one way a step is refused for it. Refused, the step fails and its session is told to
+   * end, a turn under way included, so nothing more of it runs where it may no longer.
+   */
+  private async stillServed(step: StepRow, harness: { id: string; runnerId?: string } | null): Promise<boolean> {
+    if (await servesNow(this.db, step.runId, harness)) return true;
+    await this.failNow(step, stored("engine.fail.notServed"));
+    this.stopSessionsOf(step);
+    return false;
   }
 
   /**

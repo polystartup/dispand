@@ -27,7 +27,8 @@ async function setup() {
     { agentId: agent.id, name: "Go", instructions: "Sort the mail.", config: { kind: "manual", placement: "button" } },
     { context },
   );
-  const engine = new Engine(context.db, new FakeAdapter(), undefined, undefined, undefined, context.secrets);
+  const adapter = new FakeAdapter();
+  const engine = new Engine(context.db, adapter, undefined, undefined, undefined, context.secrets);
   onTestFinished(() => engine.stop());
   /** A Job the owner started by hand, nobody's own work, and its step once it went as far as it could. */
   const job = async () => {
@@ -47,7 +48,7 @@ async function setup() {
       .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP)));
     return { runId, step: step! };
   };
-  return { context, runnerId, harnessId: harness.id, agentId: agent.id, triggerId: trigger.id, job };
+  return { context, engine, adapter, runnerId, harnessId: harness.id, agentId: agent.id, triggerId: trigger.id, job };
 }
 
 test("a Private harness or runner serves none of the work that isn't its owner's own, and says what to do", async () => {
@@ -183,6 +184,25 @@ test("a session's harness is read again at each use: a conversation shared since
   await db.update(runners).set({ access: "private" }).where(eq(runners.id, runnerId));
   expect(await servesNow(db, runId, on)).toBe(false);
   expect(await servesNow(db, runId, null)).toBe(true);
+});
+
+test("a session refused once its harness no longer serves it fails, and is told to end", async () => {
+  const { context, engine, adapter, harnessId, agentId } = await setup();
+  const { db } = context;
+  await db.update(harnesses).set({ access: "private" }).where(eq(harnesses.id, harnessId));
+  const { triggerId } = await call(router.agents.chat, { agentId }, { context });
+  const { runId } = await call(router.jobs.start, { triggerId }, { context: { ...context, engine } });
+  await engine.continueRun(runId);
+  const [step] = await db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  expect(step).toMatchObject({ status: "running" });
+  // Shared since: its next message is no use of its owner's own work.
+  await db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, runId));
+  await call(router.runs.sendChat, { runId, text: "And then?" }, { context: { ...context, engine } }).catch(() => undefined);
+  await engine.idle();
+  const [now] = await db.select().from(stepRuns).where(eq(stepRuns.id, step!.id));
+  expect(now).toMatchObject({ status: "failed" });
+  expect(now!.error).toContain("engine.fail.notServed");
+  expect(adapter.stops).toContain(step!.sessionId);
 });
 
 test("Stem goes only on a harness and runner that serve everyone's work; a model list only from one the caller may use", async () => {
