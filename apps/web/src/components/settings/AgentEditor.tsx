@@ -445,7 +445,6 @@ export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps)
               ))}
             </ul>
           )}
-          {/* Beside its GitHub tools' actions: whether its pushes may land on a default branch. */}
           {agent && agentTools.some((tool) => tools.data?.find((row) => row.id === tool.toolId)?.catalogId === "github") && (
             <PushDefaultBranch agentId={agent.id} on={agent.pushDefaultBranch} />
           )}

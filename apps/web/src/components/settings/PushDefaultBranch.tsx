@@ -7,6 +7,7 @@ import { refusal } from "../../lib/refusal.ts";
 /**
  * "Can push to the default branch": whether the agent's pushes may land on a repository's default branch, each still through
  * publish_branch's permission and card. Off by default; saved at each change apart from the form (`agents.setPushDefaultBranch`).
+ * Shown below the agent's tools once it has a GitHub tool.
  */
 export function PushDefaultBranch({ agentId, on: saved }: { agentId: string; on: boolean }) {
   const { t } = useTranslation("agents");
