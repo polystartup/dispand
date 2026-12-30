@@ -224,6 +224,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "notifications.get",
     "notifications.update",
     "organization.disableTwoFactor",
+    "pages.closed",
     "plugins.conflicts",
     "plugins.resolveConflict",
     "plugins.setAutoUpdate",

@@ -210,7 +210,7 @@ The section is one table: the ten permissions down the side, each with a line sa
 | **Install plugins** | Add marketplaces, and install, update and remove plugins. |
 | **Manage runners** | Pair, move and revoke runners. |
 | **Manage harnesses and model keys** | Change harnesses, their limits and the workspace's model keys. |
-| **Oversee private items** | See other people's private agents and triggers, with their owner. |
+| **Oversee private items** | See other people's private agents, triggers and pages, with their owner, and delete them. |
 
 The first four columns are built in:
 

@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { usedBy, usesOf } from "../access/missing.ts";
 import { audit, pageVersions, pages, runLimits, triggers, user, widgets } from "../db/schema.ts";
@@ -254,4 +254,31 @@ test("pages access › a Job that reads a page keeps who may open it: its run is
   await call(router.pages.delete, { id }, { context: s.pat });
   await expect(read(s.sam)).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(read(s.pat)).resolves.toBeTruthy();
+});
+
+test("pages access › whoever oversees private items sees that another person's Private page is there, never its title, and deletes it, in the Audit by its id", async () => {
+  const s = await setup();
+  const { id } = await call(router.pages.create, { title: "Desk" }, { context: s.pat });
+  const shared = await s.build("Stock");
+  expect(await call(router.pages.closed, undefined, { context: s.owner })).toEqual([
+    { id, built: false, owner: { name: expect.any(String) }, createdAt: expect.any(Date) },
+  ]);
+  expect(await s.listed(s.owner)).toEqual(["Stock"]);
+  await expect(call(router.pages.get, { id }, { context: s.owner })).rejects.toMatchObject(notFound);
+
+  // Without the permission: nothing listed, nothing deleted.
+  await expect(call(router.pages.closed, undefined, { context: s.sam })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(call(router.pages.delete, { id }, { context: s.sam })).rejects.toMatchObject(notFound);
+  // A Workspace page isn't another person's private one: overseeing deletes no more of it than editing it does.
+  await s.setAccess(s.owner, shared, "workspace");
+
+  await call(router.pages.delete, { id }, { context: s.owner });
+  expect(await s.owner.db.select().from(pages).where(eq(pages.id, id))).toEqual([]);
+  expect(
+    await s.owner.db
+      .select({ action: audit.action, actor: audit.actor, details: audit.details })
+      .from(audit)
+      .where(and(eq(audit.resourceType, "page"), eq(audit.resourceId, id))),
+  ).toEqual([{ action: "page.deleted", actor: { type: "user", userId: s.owner.ownerId }, details: {} }]);
+  expect(await call(router.pages.closed, undefined, { context: s.owner })).toEqual([]);
 });

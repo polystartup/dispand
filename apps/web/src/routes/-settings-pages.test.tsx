@@ -45,6 +45,7 @@ beforeEach(() => {
     { id: "page_2", title: "Orders", access: "private", built: false, builtBy: null, builtById: null, pinnedAt: null },
   ];
   fake.pages.list.mockImplementation(async () => pages);
+  fake.pages.closed.mockResolvedValue([]);
   fake.agents.assistant.mockResolvedValue({ agentId: "agent_stem", triggerId: "trigger_chat" });
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_stem", name: "Stem", bundles: ["configure"] })]);
 });

@@ -36,6 +36,7 @@ const WORD = "orchid";
 /** Those that can neither name an agent, its triggers, its Jobs nor its memory, nor give anything of one: by why. */
 const OTHERS: Record<string, string> = {
   "the Jobs still going that their overseer can't open, by id, status and cost alone, never their agent": "runs.closed",
+  "other people's Private pages, by id, kind, owner and date alone, never the agent that built one": "pages.closed",
   "who signs in, and their own account":
     "auth.setup auth.resetPassword auth.status auth.me profile.get profile.update push.subscribe push.unsubscribe push.refresh push.remove notifications.get notifications.update notes.markRead connectedApps.list connectedApps.disconnect profile.linkProvider accessTokens.create accessTokens.list accessTokens.revoke",
   "the machines and models agents run on, which name none":

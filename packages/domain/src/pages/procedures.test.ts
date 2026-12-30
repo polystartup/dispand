@@ -17,7 +17,7 @@ import {
 } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { checkConfig } from "./procedures.ts";
-import { runnerWithClis, harnessIn, ownerContext, secondWorkspace } from "../runners/test-support.ts";
+import { runnerWithClis, harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
 
 test("widgets: create with the workflow's name, rename, save layouts per breakpoint, delete", async () => {
   const context = await ownerContext();
@@ -77,7 +77,9 @@ test("widget for a non-manual or other owner's workflow is refused", async () =>
   await expect(call(router.widgets.create, { pageId: "page_other", type: "workflow-form", workflowId: mine.id }, { context })).rejects.toMatchObject({
     code: "NOT_FOUND",
   });
-  await expect(call(router.pages.delete, { id: "page_other" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // Deleting it is only for whoever oversees private items, which the owner does (`access.test.ts`): a member gets nothing.
+  const member = await personContext(context, "pat", "member");
+  await expect(call(router.pages.delete, { id: "page_other" }, { context: member })).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(call(router.widgets.update, { id: "widget_nope", title: "x" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(call(router.widgets.saveLayout, { pageId: "page_other", layouts: { lg: [] } }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
@@ -160,14 +162,16 @@ test("pages: a new page is pinned, and pinning again after taking it out puts it
   expect(await pins()).toEqual(["Second", "First"]);
 });
 
-test("another owner's page is NOT_FOUND for get, rename, delete and widgets.create", async () => {
+test("another owner's page is NOT_FOUND for get, rename and widgets.create, and for a member's delete", async () => {
   const context = await ownerContext();
   await context.db.insert(user).values({ id: "user_other", name: "Eve", email: "eve@example.com" });
   await context.db.insert(pages).values({ id: "page_eve", workspaceId: context.workspaceId, ownerId: "user_other", title: "Eve's" });
   const wf = await call(router.workflows.create, { name: "Mine" }, { context });
   await expect(call(router.pages.get, { id: "page_eve" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(call(router.pages.rename, { id: "page_eve", title: "Mine" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
-  await expect(call(router.pages.delete, { id: "page_eve" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  // Only whoever oversees private items, as the owner does, deletes it (`access.test.ts`); a member gets nothing.
+  const member = await personContext(context, "pat", "member");
+  await expect(call(router.pages.delete, { id: "page_eve" }, { context: member })).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(call(router.widgets.create, { pageId: "page_eve", type: "workflow-form", workflowId: wf.id }, { context })).rejects.toMatchObject({
     code: "NOT_FOUND",
   });
