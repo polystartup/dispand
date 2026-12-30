@@ -1,7 +1,8 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { pages, triggers, user, widgets } from "../db/schema.ts";
+import { usedBy, usesOf } from "../access/missing.ts";
+import { pageVersions, pages, triggers, user, widgets } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
@@ -179,4 +180,29 @@ test("pages access › a page opened to the workspace is refused while some of i
     data: { key: "pages.triggerFormClosed" },
   });
   expect(await s.owner.db.select().from(widgets)).toEqual([]);
+});
+
+test("pages access › what a page's latest version presses or switches names the page back; an older version's doesn't", async () => {
+  const s = await setup();
+  const page = await call(router.pages.create, { title: "Desk" }, { context: s.owner });
+  const trigger = { ownerId: s.owner.ownerId, agentId: s.stem.agentId, kind: "manual", instructions: "Go.", enabled: true, access: "private" };
+  await s.owner.db.insert(triggers).values([
+    { ...trigger, id: "trg_old", name: "Old", config: { kind: "manual", placement: "button" } },
+    { ...trigger, id: "trg_new", name: "New", config: { kind: "manual", placement: "button" } },
+  ] as never);
+  await s.owner.db.insert(pageVersions).values([
+    { pageId: page.id, version: 1, code: CODE, powers: { startAgents: ["trg_old"] } },
+    { pageId: page.id, version: 2, code: CODE, powers: { startAgents: ["trg_new"], switchTriggers: { agents: [s.stem.agentId], triggers: [] } } },
+  ] as never);
+  const asPage = { kind: "page" as const, id: page.id };
+  expect(await usedBy(s.owner.db, { kind: "trigger", id: "trg_new" })).toContainEqual(asPage);
+  expect(await usedBy(s.owner.db, { kind: "trigger", id: "trg_old" })).not.toContainEqual(asPage);
+  expect(await usedBy(s.owner.db, { kind: "agent", id: s.stem.agentId })).toContainEqual(asPage);
+  expect(await usedBy(s.owner.db, asPage)).toEqual([]);
+  expect(await usesOf(s.owner.db, asPage)).toEqual(
+    expect.arrayContaining([
+      { kind: "trigger", id: "trg_new" },
+      { kind: "agent", id: s.stem.agentId },
+    ]),
+  );
 });
