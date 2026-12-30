@@ -66,12 +66,17 @@ export function jobView(tables: TableScope | undefined, workspaceId: string): (S
   ];
 }
 
+const COMMA = sql.raw(", ");
+
 /**
  * Whether every id of `ids` that is set meets `open`: written once over them, rather than once for each, as a statement of
  * many such checks took longer to plan than to run.
  */
-const each = (ids: SQL[], open: (id: SQL) => SQL) =>
-  sql`not exists (select 1 from unnest(array[${sql.join(ids, sql`, `)}]) as named(id) where named.id is not null and (${open(sql`named.id`)}) is not true)`;
+const each = (ids: SQL[], open: (id: SQL) => SQL) => {
+  const list = sql.join(ids, COMMA);
+  const check = open(sql.raw("named.id"));
+  return sql`not exists (select 1 from unnest(array[${list}]) as named(id) where named.id is not null and (${check}) is not true)`;
+};
 
 /** The runs a row names, as `readableRows` and `holds` find them: its Job, its Job actor, its resource, and the Jobs in its details. */
 const namedRuns = [
@@ -126,9 +131,12 @@ const openTriggerIds = (reader: TriggerReader, workspaceId: string) =>
  */
 function openTriggers(reader: TriggerReader, workspaceId: string): SQL {
   const opens = openTriggerIds(reader, workspaceId);
+  const theirs = reader.job
+    ? sql`false`
+    : sql`${audit.ownerId} is not distinct from ${reader.ownerId} or ${audit.actor}->>'userId' is not distinct from ${reader.ownerId}`;
   const open = (id: SQL) => sql`(${id} in ${opens} or not exists (select 1 from ${triggers} where ${triggers.id} = ${id}))
       and (exists (select 1 from ${triggers} where ${triggers.id} = ${id}) or ${audit.details}->>'triggerName' is distinct from ${PRIVATE_NAME}
-        or ${reader.job ? sql`false` : sql`${audit.ownerId} is not distinct from ${reader.ownerId} or ${audit.actor}->>'userId' is not distinct from ${reader.ownerId}`})`;
+        or ${theirs})`;
   return each([sql`case when ${audit.resourceType} = 'trigger' then ${audit.resourceId} end`, sql`${audit.details}->>'triggerId'`], open);
 }
 
@@ -174,7 +182,8 @@ function holds(reader: Reader, workspaceId: string): SQL<boolean> {
   if (reader.job) return sql<boolean>`false`;
   const named = alias(runs, "named_run");
   const open = limitsOpen({ db: reader.db, ownerId: reader.ownerId }, named, sql`select ${workspaceId}`);
-  return sql<boolean>`exists (select 1 from unnest(array[${sql.join(namedRuns, sql`, `)}]) as held(id)
+  const ids = sql.join(namedRuns, COMMA);
+  return sql<boolean>`exists (select 1 from unnest(array[${ids}]) as held(id)
     where held.id is not null and not exists (select 1 from ${runs} ${named} where ${named.id} = held.id and ${open}))`;
 }
 
