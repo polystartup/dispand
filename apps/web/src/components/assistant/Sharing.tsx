@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { orpc } from "../../lib/api.ts";
 import { sharedLink } from "../../lib/conversation-link.ts";
 import { useFormat } from "../../lib/format.ts";
+import { refusal } from "../../lib/refusal.ts";
 import { useRun } from "../../lib/run-watch.ts";
 import { useSharing } from "../../lib/sharing.ts";
 import { useWorkspaces } from "../../lib/workspace.tsx";
@@ -48,8 +49,10 @@ export function WhoReads({ runId, agent, beside }: { runId: string; agent: strin
   // Nothing is said before it is known: never "Private" of a conversation that others read.
   if (!conversation && !lost) return sharing.known ? null : <p className={`${line} min-h-11 sm:min-h-8`} />;
   // Once emptied, there is nothing left to share, but one shared before can still be stopped.
-  // A private trigger's Job can't be shared: the server refuses, so no control is offered.
-  if (lost || (conversation?.mine && conversation.canShare !== false && conversation.id === runId && (conversation.shared || !run?.run.contentRemovedAt)))
+  // A private trigger's Job can't be shared: the server refuses, so no control is offered, but to say why a share just
+  // asked was refused, or to wait for its answer.
+  const offered = conversation?.canShare !== false || sharing.pending || sharing.failed;
+  if (lost || (conversation?.mine && offered && conversation.id === runId && (conversation.shared || !run?.run.contentRemovedAt)))
     return <ShareDialog runId={runId} agent={agent} sharing={sharing} beside={beside} />;
   if (!conversation?.shared) return <PrivateLine />;
   const text = conversation.mine ? t("sharedChat") : conversation.person ? t("sharedBy", { name: conversation.person }) : t("sharedByFormer");
@@ -123,7 +126,7 @@ const text = "text-[14px] text-muted";
 function Sharing({
   runId,
   agent,
-  sharing: { conversation, shown, pending, lost, failed, change },
+  sharing: { conversation, shown, pending, lost, failed, error: said, change },
   title,
 }: {
   runId: string;
@@ -146,7 +149,13 @@ function Sharing({
     title.current?.focus();
   }, [shown, title]);
   const error =
-    lost && !pending ? t("share.stateUnknown") : failed || (!shown && read.isError && !read.data) ? t(shown ? "share.stopFailed" : "share.shareFailed") : null;
+    lost && !pending
+      ? t("share.stateUnknown")
+      : failed
+        ? refusal(said, t(shown ? "share.stopFailed" : "share.shareFailed"))
+        : !shown && read.isError && !read.data
+          ? t("share.shareFailed")
+          : null;
 
   return (
     <>
@@ -232,7 +241,10 @@ function Sharing({
             <DialogClose asChild>
               <Button variant="outline">{t("share.keep")}</Button>
             </DialogClose>
-            <Button disabled={pending || (!read.data && read.isFetching)} onClick={() => (read.data ? change() : void read.refetch())}>
+            <Button
+              disabled={pending || (conversation?.canShare === false && !lost) || (!read.data && read.isFetching)}
+              onClick={() => (read.data ? change() : void read.refetch())}
+            >
               {pending ? t("share.sharing") : t("share.share")}
             </Button>
           </>

@@ -172,11 +172,12 @@ test("nobody shares before they saw what it read: the button waits for it, and s
   await waitFor(() => expect(fake.runs.share).toHaveBeenCalledTimes(1));
 });
 
-test("a refusal says which state still holds, and the button works again; offline, nothing is sent", async () => {
+test("a refusal says why, as the server words it, and which state still holds; the button works again; offline, nothing is sent", async () => {
   const { user, dialog } = await open();
-  fake.runs.share.mockRejectedValueOnce(new ORPCError("FORBIDDEN"));
+  const why = "This conversation used Notes, which not everyone in the workspace can open, so it can't be shared.";
+  fake.runs.share.mockRejectedValueOnce(new ORPCError("CONFLICT", { message: why }));
   await user.click(dialog.getByRole("button", { name: "Share with the workspace" }));
-  expect((await dialog.findByRole("alert")).textContent).toBe("Couldn't share this conversation. It is still private.");
+  expect((await dialog.findByRole("alert")).textContent).toBe(why);
   expect(screen.getByText("Private")).toBeTruthy();
 
   const offline = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
@@ -248,10 +249,27 @@ test("a conversation counts as private only while that is known: not while a sha
   expect(told()).toBe("unsaid");
 });
 
+test("a share refused as the conversation became unshareable keeps saying why, with no way to ask again", async () => {
+  const { user, dialog } = await open();
+  const why = "This conversation used a restricted item, so it can't be shared.";
+  fake.runs.share.mockImplementationOnce(async () => {
+    told({ canShare: false });
+    throw new ORPCError("CONFLICT", { message: why });
+  });
+  await user.click(dialog.getByRole("button", { name: "Share with the workspace" }));
+  expect((await dialog.findByRole("alert")).textContent).toBe(why);
+  // The next reading says it can't be shared: the dialog stays, its alert too, and its button is off.
+  const reads = fake.runs.access.mock.calls.length;
+  await waitFor(() => expect(fake.runs.access.mock.calls.length).toBeGreaterThan(reads), { timeout: 5000 });
+  expect(dialog.getByRole("alert").textContent).toBe(why);
+  expect(dialog.getByRole("button", { name: "Share with the workspace" }).hasAttribute("disabled")).toBe(true);
+});
+
 test("a stop whose answer was lost says so too, and one refused leaves it shared", async () => {
   server = { shared: true, version: 5 };
   const { user, dialog } = await open(SHARED);
-  fake.runs.unshare.mockRejectedValueOnce(new ORPCError("FORBIDDEN")).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+  // A refusal the server words for nobody: its own words.
+  fake.runs.unshare.mockRejectedValueOnce(new ORPCError("TOO_MANY_REQUESTS", { status: 429 })).mockRejectedValueOnce(new TypeError("Failed to fetch"));
   await user.click(dialog.getByRole("button", { name: "Stop sharing" }));
   expect((await dialog.findByRole("alert")).textContent).toBe("Couldn't stop sharing. Everyone in the workspace can still read it.");
   await user.click(dialog.getByRole("button", { name: "Stop sharing" }));
