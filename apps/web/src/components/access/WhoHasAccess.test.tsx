@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { createQueryClient } from "../../lib/query-client.ts";
 import type { AccessApi, AccessPreview, AccessRefusal, AccessState, Directory, Item } from "./types.ts";
+import { ItemAccess } from "./ItemAccess.tsx";
 import { AccessLine, WhoHasAccess } from "./WhoHasAccess.tsx";
 
 const page = { kind: "page" as const, id: "p1" };
@@ -409,4 +410,31 @@ test("the header line names the access and the owner, with Change only for those
   render(<AccessLine state={{ ...base, grants: [], you: "ben", manage: false }} onChange={onChange} />);
   expect(screen.getByText("Who has access: Custom (only Ana Diaz)")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+});
+
+function header(api: AccessApi) {
+  render(
+    <QueryClientProvider client={createQueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <ItemAccess item={page} calls={api} />
+    </QueryClientProvider>,
+  );
+}
+
+test("an item's header shows its access line, Change opens the dialog, and a save is said and read again", async () => {
+  const api = fakeApi({ ...base, access: "workspace", grants: [] });
+  header(api);
+  await userEvent.click(await screen.findByRole("button", { name: "Change" }));
+  await userEvent.click(await screen.findByRole("radio", { name: /Private/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Save access" }));
+  expect(await screen.findByRole("status")).toHaveProperty("textContent", expect.stringMatching(/saved/i));
+  await waitFor(() => expect(api.get.mock.calls.length).toBeGreaterThan(2));
+});
+
+test("an item whose access the person can't read shows no access line", async () => {
+  const api = fakeApi();
+  api.get.mockRejectedValue(Object.assign(new Error("not found"), { code: "NOT_FOUND" }));
+  header(api);
+  await waitFor(() => expect(api.get).toHaveBeenCalled());
+  expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
+  expect(screen.queryByText(/Private|Workspace|Custom/)).toBeNull();
 });

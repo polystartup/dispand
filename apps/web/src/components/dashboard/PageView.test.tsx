@@ -3,7 +3,7 @@ import "../../test/jsdom-shims.ts";
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { createQueryClient } from "../../lib/query-client.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -47,6 +47,11 @@ function show() {
   );
   return userEvent.setup();
 }
+
+// The header's access line reads its own query: here, a page the person can't read the access of shows none.
+beforeEach(() => {
+  fake.access.get.mockRejectedValue(Object.assign(new Error("not found"), { code: "NOT_FOUND" }));
+});
 
 test("a deleted widget is said, and focus moves to the next widget, then to Add widget", async () => {
   let widgets = [widget("w1", "Clients"), widget("w2", "Invoices")];
