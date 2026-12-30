@@ -365,6 +365,8 @@ const PluginRecord = oneOf("source", [
       url: SourceUrl.nullable(),
       root: StorableText(SHORT).nullable(),
       files: z.array(only({ path: z.string().refine(isNativePluginPath), fileId: Id("files") })).max(MAX_RUNNER_FILES),
+      /** The manifest files its review read (`PLUGIN_MANIFESTS` then): a pin whose files hold a listed one it doesn't name is approved again. */
+      manifests: z.array(z.string().refine(isNativePluginPath)).max(MAX_RUNNER_FILES),
     })
       .refine((n) => (n.url === null) === n.files.length > 0, { path: ["files"] })
       .refine((n) => n.url !== null || n.root === null, { path: ["root"] })

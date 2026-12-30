@@ -402,6 +402,9 @@ tables, the fields, the files' records and the setup but its items and changes, 
 An archive of an older format is read as the current one, one step per format (`upgrades.ts`), before its records are checked.
 Format 2: a GitHub tool's file writes (`create_or_update_file`, `push_files`, `delete_file`) and its server's
 `merge_pull_request` start off; a format-1 tool comes with them off, as one installed now.
+Format 3: a plugin's native pin names the manifest files its review read (`native.manifests`, `PLUGIN_MANIFESTS` when
+written; a format-2 pin names format 2's list). On loading, a pin whose native files hold a listed manifest it doesn't
+name is approved again by a manager.
 
 It trusts nothing in the archive. In order, each only once the one before found nothing:
 

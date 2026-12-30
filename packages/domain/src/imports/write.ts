@@ -1,5 +1,6 @@
 import { and, eq, getTableName, inArray, not, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
+import { PLUGIN_MANIFESTS } from "@dispand/runner-protocol";
 import { FROZEN_REVISION, schemaPrint, type StrictTargets, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
 import type { EntryReader } from "../archive/entries.ts";
 import { fileEntry, type Kind, textEntry } from "../archive/format.ts";
@@ -348,7 +349,9 @@ export class Writer {
       const pinned = p.source === "git" ? p.native : null;
       const digest = await storePluginFiles(tx, p.id, offered.files);
       // Only what this install read again and found as approved: the file's own native files and digests are its claims, never run.
-      let nativeDigest = pinned && (await storeNativeFiles(tx, p.id, native ?? undefined));
+      // A listed manifest the pin doesn't name: approved again by a manager.
+      const reviewed = native?.every((f) => !PLUGIN_MANIFESTS.includes(f.path) || pinned!.manifests.includes(f.path));
+      let nativeDigest = pinned && (await storeNativeFiles(tx, p.id, (reviewed && native) || undefined));
       if (pinned && nativeDigest !== pinned.digest) {
         await storeNativeFiles(tx, p.id, undefined);
         nativeDigest = null;

@@ -193,6 +193,8 @@ Where your install scans plugins, it follows the latest scanned version instead.
 
 While the installed version can't be followed (its scan isn't finished, or found malware), the switch says why; a manager can still turn it off. If the manager who turned it on no longer manages the workspace, it turns itself off and the workspace's managers get a Notice. Each move and each change of the switch is in [Audit](../workspace/audit.md).
 
+After an update of Dispand, a plugin whose code runs on your runners may wait for a manager to approve its native revision again, and your runners need updating too to keep loading native plugins.
+
 ### Let Stem deal with it
 
 Pick **Let Stem deal with it** on a conflict and Stem decides after the update, with no tool but its decision. Until it does, the value stays yours. Stem must be set up first ("Set Stem up first.").

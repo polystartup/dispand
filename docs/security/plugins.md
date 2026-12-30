@@ -171,6 +171,9 @@
   `plugin.json`), which the screen and every filter of the view use, all of a plugin's manifests at once; a
   `.<name>-plugin/` folder whose manifest isn't on it is left out of the view (only its `plugin.json`
   when a listed manifest names a file in it), so a CLI that reads another manifest later finds none.
+  A workspace copy carries with a native pin the manifest files its review read (`native.manifests`, archive
+  format 3): on loading, a pin whose native files, read again, hold a listed manifest it doesn't name is approved
+  again (`imports/write.ts`, tests "a native pin whose files hold a listed manifest…" in `imports/run.test.ts`).
   A test holds what each pinned CLI reads from a plugin against that table, so a CLI update that
   reads a new part fails until it is classed. A language-server or monitor declaration of a shape
   the screen doesn't read is dropped whole (`withReadableLaunches`). A start names native plugins only to a runner that builds this view (protocol 71, `NATIVE_VIEW_PROTOCOL`): an older one gets none, so its sessions run without them until it is updated. The managed-server filter is a first
