@@ -223,8 +223,6 @@ test("queue_merge merges any open pull request the account may merge, whoever op
     expect(await s.merge(args, true, agentId)).toMatchObject({ ok: true, result: { isError: true, text: expect.stringContaining(words) } });
     expect(s.api.writes).toEqual([]);
   };
-  // A Tool step's call has no agent.
-  await refused(ARGS, "Only an agent's Job", null);
   await refused({ ...ARGS, head: "abc" }, "Give `repository`");
   // The pull request moved since the approval, or was retargeted.
   s.api.pr.headRefOid = OTHER;
@@ -257,9 +255,25 @@ test("queue_merge merges any open pull request the account may merge, whoever op
     { query: expect.stringContaining("enqueuePullRequest"), variables: { id: "PR_7", head: HEAD }, authorization: "Bearer ghp_secret123" },
   ]);
   // Refused calls are recorded failed, before anything is sent.
-  expect((await s.effects()).sort()).toEqual([...Array<string>(9).fill("failed"), "done"].sort());
+  expect((await s.effects()).sort()).toEqual([...Array<string>(8).fill("failed"), "done"].sort());
   // Asked again once queued: nothing is sent twice.
   expect(await s.merge(ARGS)).toMatchObject({ ok: true, result: { isError: false } });
+  expect(s.api.writes).toHaveLength(1);
+});
+
+test("a workflow's Tool step merges with no approval; called again, nothing is sent twice, and a lost answer settles only on proof", async () => {
+  const s = await setup();
+  const step = (approved = false) => s.merge(ARGS, approved, null);
+  // Lost as GitHub took it: settled by GitHub showing it queued at that head.
+  Object.assign(s.api.lose, { next: true, takes: true });
+  expect(await step()).toMatchObject({ ok: true, result: { isError: false, text: expect.stringContaining("Added #7 to main's merge queue") } });
+  // The step retried: already queued at that head, so nothing is sent again.
+  expect(await step()).toMatchObject({ ok: true, result: { isError: false } });
+  expect(s.api.writes).toHaveLength(1);
+  // Every rule still holds at the call: a moved head is refused.
+  s.api.pr.queued = false;
+  s.api.pr.headRefOid = OTHER;
+  expect(await step()).toMatchObject({ result: { isError: true, text: expect.stringContaining(`is at ${OTHER.slice(0, 7)} now`) } });
   expect(s.api.writes).toHaveLength(1);
 });
 

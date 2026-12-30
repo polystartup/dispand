@@ -244,7 +244,8 @@ const refusal = (text: string): ToolResult => ({ text, isError: true });
 
 /** Merges the pull request `args` name with the GitHub tool's token, for the agent of `work`. */
 export async function queueMerge(api: string, token: string | undefined, work: Work, args: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult> {
-  if (!("runId" in work) || !work.agentId) return refusal("Only an agent's Job merges a pull request.");
+  // An agent's call, or a workflow's Tool step that its builder chose; never a poll, which runs outside any Job.
+  if (!("runId" in work)) return refusal("Only a Job merges a pull request.");
   const call = mergeCall(args);
   if (typeof call === "string") return refusal(call);
   if (!token) return refusal("The tool has no token: add one on its page.");
