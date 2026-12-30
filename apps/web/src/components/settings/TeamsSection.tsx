@@ -41,7 +41,7 @@ const cellKey = (column: string, permission: Permission) => `${column}:${permiss
 export function TeamsSection({ scope, manager, viewerId }: { scope: Scope; manager: boolean; viewerId?: string }) {
   const { t } = useTranslation("settings");
   const phone = usePhone();
-  const { teams, builtin, columns, reload, write, mine } = useColumns();
+  const { teams, builtin, columns, reload, write, hold, mine } = useColumns();
   // `null`: a new team.
   const [editing, setEditing] = useState<Team | null>();
   const [deleting, setDeleting] = useState<Team>();
@@ -58,7 +58,7 @@ export function TeamsSection({ scope, manager, viewerId }: { scope: Scope; manag
     setTimeout(() => setSaid(message), 50);
   };
   const halo = useOthersChanges(columns, mine, say);
-  const tick = useTick(scope, write, reload, say, setAlert);
+  const tick = useTick(scope, { write, hold }, reload, say, setAlert);
 
   const closing = (event: Event) => {
     if (!returnTo.current) return;
@@ -212,7 +212,9 @@ function useColumns() {
         (b) => b && { ...b, teams: b.teams.map((x) => (x.builtin === column.key ? { ...x, permissions: next(x.permissions) } : x)) },
       );
   };
-  return { teams, builtin, columns, reload, write, mine };
+  // A read already on its way answers what the server held before a tick: stopped, it can't undo the tick shown.
+  const hold = () => Promise.all([client.cancelQueries({ queryKey: teamsOptions.queryKey }), client.cancelQueries({ queryKey: builtinOptions.queryKey })]);
+  return { teams, builtin, columns, reload, write, hold, mine };
 }
 
 /** A cell that changed without this page changing it was changed by someone else: it is said, and marked until the next change. */
@@ -245,7 +247,7 @@ type Tick = { column: Column; permission: Permission; held: boolean };
 /** Saves one box: shown at once, put back with the reason if the server refuses or fails. */
 function useTick(
   scope: Scope,
-  write: (column: Column, permission: Permission, held: boolean) => void,
+  { write, hold }: { write: (column: Column, permission: Permission, held: boolean) => void; hold: () => Promise<unknown> },
   reload: () => Promise<unknown>,
   say: (message: string) => void,
   setAlert: (alert?: Alert) => void,
@@ -262,8 +264,9 @@ function useTick(
       if (named && named !== scope.workspaceId) throw new Error("The workspace changed");
       return api.workspace.setTeamPermission({ team: column.team!, permission, held });
     },
-    onMutate: ({ column, permission, held }) => {
+    onMutate: async ({ column, permission, held }) => {
       setAlert(undefined);
+      await hold();
       write(column, permission, held);
     },
     onSuccess: (_, { column, permission, held }) =>

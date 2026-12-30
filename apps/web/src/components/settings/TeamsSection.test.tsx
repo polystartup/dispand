@@ -57,6 +57,7 @@ function open(manager = true, { admin = manager, viewerId = "ana" }: { admin?: b
       <TeamsSection scope={scope} manager={manager} viewerId={viewerId} />
     </QueryClientProvider>,
   );
+  return client;
 }
 const everyone = [ana, ben, cleo, dan, eve];
 const candidates = everyone.map(({ userId, name }) => ({ id: userId, name, readOnly: false }));
@@ -154,6 +155,23 @@ test("a page that names no workspace still saves a tick: the server takes the pe
   setWorkspace(null);
   await user.click(await screen.findByRole("checkbox", { name: "Members: Install plugins" }));
   await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saved. Members: Install plugins is now on."));
+});
+
+test("a read already on its way when a box is ticked doesn't put the box back", async () => {
+  const user = userEvent.setup();
+  workspace.teams.mockResolvedValue([finance, support]);
+  workspace.setTeamPermission.mockResolvedValue({ changed: true });
+  const client = open();
+  const box = await screen.findByRole("checkbox", { name: "Members: Install plugins" });
+  // The bell's push reads the teams again, and its answer, from before the tick, comes after it.
+  let answer: (value: ReturnType<typeof builtin>) => void = () => {};
+  workspace.builtinTeams.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+  void client.invalidateQueries();
+  await waitFor(() => expect(workspace.builtinTeams).toHaveBeenCalledTimes(2));
+  await user.click(box);
+  answer(builtin(true));
+  await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saved. Members: Install plugins is now on."));
+  expect(box).toHaveProperty("checked", true);
 });
 
 test("Admins' boxes stay ticked and say why, and Read-only has none", async () => {
