@@ -414,6 +414,7 @@
     "filesLimitMibAfter": "Limite de fichiers après (Mio)",
     "commits": "Commits",
     "replacesCommits": "Commits remplacés",
+    "defaultBranch": "Vers la branche par défaut",
     "item": "Élément",
     "items": "Éléments",
     "uses": "Utilisations de ce qui a changé",

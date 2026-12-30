@@ -414,6 +414,7 @@
     "filesLimitMibAfter": "Files limit after (MiB)",
     "commits": "Commits",
     "replacesCommits": "Commits replaced",
+    "defaultBranch": "To the default branch",
     "item": "Item",
     "items": "Items",
     "uses": "Uses of what changed",
