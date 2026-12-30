@@ -80,21 +80,22 @@
   agent whose Job did, and the pull request it opened. That record outlives the Job; a push that replaces the branch is checked against it.
   In the same transaction the Job's proof keeps each commit it sent, then whether the host, read back once with the same token after the push,
   has the branch at that commit (`confirmed`; an imported one never is, and is marked as the file's word): the commit GitHub's checks and the publish card are about, never one the agent names.
-  `queue_merge` (`git/merge.ts`), served on the same tool, merges a pull request whose head branch that record holds for
-  the calling Job's agent, with that tool, at the commit the call names, in the same repository; a Job without an agent (a
-  workflow's Tool step) can't call it. The call names the head and the base, so its approval covers them; Dispand reads the
+  `queue_merge` (`git/merge.ts`), served on the same tool, merges any open pull request in a repository the tool's account
+  may merge in, whoever opened it, forks included: GitHub's rules on the branch (required reviews and checks, code owners) are
+  what keeps a person in the loop where a team wants one, and Dispand never merges past them. It asks by default and may be
+  set to run without asking, like any action; Dispand doesn't check that a review happened. Every rule below holds at the call
+  itself (`queueMerge`), approved or not, so none depends on an approval. A Job without an agent (a workflow's Tool step) or a
+  poll can't call it. The call names the head and the base; Dispand reads the
   pull request with GitHub's GraphQL API, checks it is open and not a draft, at that head and into that base, mergeable,
   with no unresolved review thread, no failed or unfinished check on that head (the required ones, or all reported) and
   no other open pull request from its base, then enqueues it on the base's merge queue, or merges it with the repository's
   first allowed method only when GitHub reports it clean, both with `expectedHeadOid`, so a pull request that moved
   merges nothing. Without the clean status, a token whose account may bypass the branch's rules would merge past them.
   GitHub's writes can't pin the base. A pull request retargeted in the seconds between the read and the write is not
-  prevented, only caught: the base in GitHub's answer is compared with the approved one, and a mismatch is told to the
-  agent as a failure to report to a person, never as the approved merge. A pull request whose base has more open pull
-  requests of the same branch name than one read shows counts as stacked and isn't merged.
-  It always asks: `ALWAYS_ASKS` (`git/actions.ts`) takes it out of every unasked list and limit's run-when as the tooling
-  is read (`engine/tooling.ts`), its question offers nothing to remember (`agents/remember.ts`), and the call is refused
-  unless a person approved that very call (`approved`, `tools/executor.ts`). Its card reads GitHub with the call's own
+  prevented, only caught: the base in GitHub's answer is compared with the called one, and a mismatch is told to the
+  agent as a failure to report to a person, never as the merge it asked for. A pull request whose base has more open pull
+  requests of the same branch name than one read shows counts as stacked and isn't merged. A pull request's text is anyone's,
+  so its card shows who opened it and whether it comes from a fork. Its card reads GitHub with the call's own
   shared sign-in only, never a person's private account. A lost answer settles only on GitHub showing it merged or queued
   at that head; anything else leaves the call uncertain.
 - **A tool server's confirmation request is answered yes only for the person who approved that exact call, and only with a plain yes.**

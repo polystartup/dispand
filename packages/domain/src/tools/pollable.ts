@@ -3,7 +3,6 @@ import { and, eq, exists, isNull, ne, or, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import { unaskedByAgent } from "../agents/tool-ask.ts";
-import { alwaysAsks } from "../git/actions.ts";
 import { agents, runners, tools } from "../db/schema.ts";
 import { type Message, say, stored } from "../messages/index.ts";
 
@@ -44,20 +43,17 @@ export async function pollableActions(db: Db | Tx, workspaceId: string, toolId: 
     else if ((await skillsAndTools(db, agent.id)).tools.some((t) => t.toolId === toolId)) holders.push({ name: agent.name, unasked: [] });
   }
   const allowed = new Set(pollableNames(tool));
-  // One that asks before every call (`ALWAYS_ASKS`) waits for a person, so a poll is never offered it.
-  return tool.actions
-    .filter((a) => !alwaysAsks(tool.catalogId, a.name))
-    .map((a) => {
-      const askedBy = holders.filter((h) => !h.unasked.includes(a.name)).map((h) => h.name);
-      return {
-        name: a.name,
-        readOnly: a.readOnly === true,
-        allowed: allowed.has(a.name),
-        askedBy,
-        pollable: !tool.disabled.includes(a.name) && allowed.has(a.name) && askedBy.length === 0 && onlyReads(tool, a.name),
-        ...(tool.disabled.includes(a.name) ? { disabled: true as const } : {}),
-      };
-    });
+  return tool.actions.map((a) => {
+    const askedBy = holders.filter((h) => !h.unasked.includes(a.name)).map((h) => h.name);
+    return {
+      name: a.name,
+      readOnly: a.readOnly === true,
+      allowed: allowed.has(a.name),
+      askedBy,
+      pollable: !tool.disabled.includes(a.name) && allowed.has(a.name) && askedBy.length === 0 && onlyReads(tool, a.name),
+      ...(tool.disabled.includes(a.name) ? { disabled: true as const } : {}),
+    };
+  });
 }
 
 /** Whether a poll may call `action` of the tool now (checked at a trigger's creation and at every dispatch). */

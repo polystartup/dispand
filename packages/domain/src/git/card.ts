@@ -7,7 +7,7 @@ import { signInFor } from "../tools/sign-in-for.ts";
 import { connectionTarget, toolMark } from "../tools/store.ts";
 import { isServed, PUBLISH_BRANCH, QUEUE_MERGE } from "./actions.ts";
 import { meter } from "../telemetry/index.ts";
-import { type Checks, type Condition, conditions, mergeCall, type MergeWay, ours, type PullState, readPull } from "./merge.ts";
+import { type Checks, type Condition, conditions, mergeCall, type MergeWay, type PullState, readPull } from "./merge.ts";
 import { githubRepository } from "./check-token.ts";
 import { repositoryKey } from "./open.ts";
 import { GITHUB, publishLayers } from "./publish.ts";
@@ -99,6 +99,9 @@ export type MergeCard = { repository: string; pullRequest: number; head: string;
       title: string;
       url: string;
       branch: string;
+      /** Who opened it, and whether its branch is in a fork: a pull request's text can come from anyone. */
+      author: string | null;
+      fork: boolean;
       way: MergeWay | null;
       checks: Checks | null;
       unresolved: number | null;
@@ -193,10 +196,12 @@ export async function mergeCard(
     title: pull.title,
     url: pull.url,
     branch: pull.branch,
+    author: pull.author,
+    fork: pull.crossRepository,
     way: pull.way,
     checks: pull.checks,
     unresolved: pull.unresolved,
-    conditions: conditions(pull, call, await ours(db, tool.id, call, pull.branch, agentId)),
+    conditions: conditions(pull, call),
     ...(checked && checked !== pull.head ? { outdated: { checked, now: pull.head } } : {}),
   };
 }

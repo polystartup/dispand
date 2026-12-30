@@ -497,6 +497,8 @@ test("a queue_merge Approval names the pull request, its head and base, how it m
     title: "Fix the login",
     url: "https://github.com/acme/api/pull/7",
     branch: "dispand/fix",
+    author: "sam" as string | null,
+    fork: false,
     way: "queue" as const,
     checks,
     unresolved: 0,
@@ -514,6 +516,12 @@ test("a queue_merge Approval names the pull request, its head and base, how it m
   expect(card.textContent).not.toContain("Checks passed");
   expect(screen.getByRole("link", { name: "Fix the login" }).getAttribute("href")).toBe("https://github.com/acme/api/pull/7");
   expect(screen.queryByText(/Check out of date/)).toBeNull();
+  expect(card.textContent).toContain("Opened by sam");
+  // Anyone may open one: from a fork, or by an account since deleted, the card says so.
+  rerender(
+    <QuestionForm question={{ payload, about, merge: { ...read({ passed: 0, failed: 0, pending: 0 }), author: null, fork: true } }} onAnswer={vi.fn()} />,
+  );
+  expect(screen.getByText("Opened by a deleted account, from a fork: its branch is in another repository")).toBeTruthy();
   // The Job's check passed on another commit than the branch is at now: said, with both.
   const outdated = { ...read({ passed: 0, failed: 0, pending: 0 }), outdated: { checked: "a1b2c3d".padEnd(40, "0"), now: "9f8e7d6".padEnd(40, "0") } };
   rerender(<QuestionForm question={{ payload, about, merge: outdated }} onAnswer={vi.fn()} />);

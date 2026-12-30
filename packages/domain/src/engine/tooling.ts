@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { GIT_RELAY_PROTOCOL, JOB_SERVER_NAME, JOB_TOOLS_SERVER, type PluginServer } from "@dispand/runner-protocol";
-import { alwaysAsks, isServed, PUBLISH_BRANCH, servedActions } from "../git/actions.ts";
+import { isServed, PUBLISH_BRANCH, servedActions } from "../git/actions.ts";
 import { runnerTarget } from "../plugins/runner-servers.ts";
 import { and, asc, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { RememberedPermissions } from "../agents/remember.ts";
@@ -212,23 +212,20 @@ async function permittedTooling(
     const refused = (run.remembered?.deny ?? []).filter(matches).map((s) => s.action);
     const denied = [...new Set([...tool.disabled, ...own.denied, ...refused])];
     const unoffered = relays ? [] : servedActions(tool.catalogId).map((a) => a.name);
-    // Dispand's actions that ask every time (`ALWAYS_ASKS`): never unasked, by a permission, a remembered answer or a limit's "run when".
-    const asking = tool.actions.map((a) => a.name).filter((name) => alwaysAsks(tool.catalogId, name));
-    const runUnasked = allowed.filter((name) => !denied.includes(name) && !asking.includes(name));
+    const runUnasked = allowed.filter((name) => !denied.includes(name));
     const limits = asks ? neverOnly(own.limits) : own.limits;
     return {
       ...tool,
       actions: tool.actions.filter((a) => !denied.includes(a.name) && !unoffered.includes(a.name)),
-      unasked: (unanswered
+      unasked: unanswered
         ? tool.actions.map((a) => a.name).filter((name) => !denied.includes(name))
         : asks
           ? []
-          : [...new Set([...own.unasked, ...runUnasked])].filter((name) => !denied.includes(name))
-      ).filter((name) => !asking.includes(name)),
+          : [...new Set([...own.unasked, ...runUnasked])].filter((name) => !denied.includes(name)),
       denied,
       runUnasked,
       chosen: own.chosen && !asks,
-      limits: asking.length ? new Map([...limits].map(([action, l]) => [action, asking.includes(action) ? { ...l, runWhen: [] } : l])) : limits,
+      limits,
       signIn,
     };
   });

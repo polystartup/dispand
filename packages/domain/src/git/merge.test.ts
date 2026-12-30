@@ -3,7 +3,7 @@ import { call } from "@orpc/server";
 import { createServer } from "node:http";
 import { eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agentToolDecisions, publishedBranches, runners, runs, toolEffects, tools } from "../db/schema.ts";
+import { runners, runs, toolEffects, tools } from "../db/schema.ts";
 import { judgeCall, toolingOf } from "../engine/tooling.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, launchedStep, ownerContext, runnerWithClis } from "../runners/test-support.ts";
@@ -29,6 +29,9 @@ async function githubGraphql() {
     below: 0,
     /** Fork pull requests from a branch named as the base, past the first page. */
     forks: 0,
+    /** Who opened it (null: a deleted account), and whether its branch is in a fork. */
+    author: "sam" as string | null,
+    fork: false,
     /** Where GitHub's answer to the write says it went. */
     wentTo: "main",
     methods: { squash: true, merge: true, rebase: false },
@@ -91,10 +94,11 @@ async function githubGraphql() {
                   url: "https://github.com/acme/api/pull/7",
                   state: pr.state,
                   isDraft: pr.isDraft,
+                  author: pr.author === null ? null : { login: pr.author },
                   headRefName: "dispand/fix",
                   headRefOid: pr.headRefOid,
                   baseRefName: pr.baseRefName,
-                  isCrossRepository: false,
+                  isCrossRepository: pr.fork,
                   mergeStateStatus: pr.mergeStateStatus,
                   mergeQueueEntry: pr.queued ? { id: "mqe" } : null,
                   reviewThreads: {
@@ -149,14 +153,8 @@ async function setup() {
     const [now] = await context.db.select().from(tools).where(eq(tools.id, toolId));
     return installed.call(now!, { runId, agentId }, QUEUE_MERGE, args, { signal: AbortSignal.timeout(10_000), approved });
   };
-  /** Records dispand/fix as published by `agentId` at `sha`, as publish_branch does. */
-  const published = (sha = HEAD, agentId: string | null = agent.id) =>
-    context.db
-      .insert(publishedBranches)
-      .values({ id: `pubbr_${sha.slice(0, 6)}`, workspaceId: context.workspaceId, toolId, repository: "acme/api", branch: "dispand/fix", agentId, runId, sha })
-      .onConflictDoUpdate({ target: [publishedBranches.toolId, publishedBranches.repository, publishedBranches.branch], set: { agentId, sha } });
   const effects = async () => (await context.db.select().from(toolEffects).where(eq(toolEffects.runId, runId))).map((e) => e.state);
-  return { context, api, runId, toolId, agentId: agent.id, merge, published, effects };
+  return { context, api, runId, toolId, agentId: agent.id, merge, effects };
 }
 
 const ARGS = { repository: "acme/api", pull_request: 7, head: HEAD, base: "main" };
@@ -179,62 +177,47 @@ test("checks count the required ones, or all reported when none is required; a r
   });
 });
 
-test("queue_merge always asks: never unasked by a permission, a limit's run-when or a remembered answer, and refused unapproved", async () => {
+test("queue_merge asks by default; set to run, it merges with no approval; a moved head is refused either way", async () => {
   const s = await setup();
-  // Nothing offers it Run or "run when": the procedures refuse both, and the agent's tools say it always asks.
-  const set = (permission: "run" | "ask") =>
-    call(router.agents.setToolPermission, { agentId: s.agentId, toolId: s.toolId, action: QUEUE_MERGE, permission }, { context: s.context });
-  await expect(set("run")).rejects.toThrow("asks a person before every call");
-  await set("ask");
-  const listed = await call(router.agents.toolAsk, { id: s.agentId }, { context: s.context });
-  const action = listed.find((t) => t.toolId === s.toolId)!.actions.find((a) => a.name === QUEUE_MERGE)!;
-  expect(action).toMatchObject({ permission: "ask", alwaysAsks: true });
-  const limits = (runWhen: unknown[]) =>
-    call(
-      router.agents.setToolLimits,
-      { agentId: s.agentId, toolId: s.toolId, action: QUEUE_MERGE, schema: action.limits!.schema, runWhen, neverWhen: [] } as never,
-      { context: s.context },
-    );
-  await expect(limits([{ argument: "repository", operator: "oneOf", value: ["acme/api"] }])).rejects.toThrow("asks a person before every call");
-  // Nor a poll.
-  expect((await call(router.tools.pollable, { id: s.toolId }, { context: s.context }))?.map((a) => a.name)).not.toContain(QUEUE_MERGE);
-  await expect(call(router.tools.setPollable, { id: s.toolId, action: QUEUE_MERGE, allowed: true }, { context: s.context })).rejects.toThrow();
-  // A Run written some other way (an older archive, a copy) is still never unasked.
-  await s.context.db
-    .insert(agentToolDecisions)
-    .values({ agentId: s.agentId, toolId: s.toolId, action: QUEUE_MERGE, decision: "run" })
-    .onConflictDoUpdate({ target: [agentToolDecisions.agentId, agentToolDecisions.toolId, agentToolDecisions.action], set: { decision: "run" } });
-  expect(
+  const listed = async () =>
     (await call(router.agents.toolAsk, { id: s.agentId }, { context: s.context }))
       .find((t) => t.toolId === s.toolId)!
-      .actions.find((a) => a.name === QUEUE_MERGE),
-  ).toMatchObject({ permission: "ask" });
+      .actions.find((a) => a.name === QUEUE_MERGE)!;
   const [run] = await s.context.db.select().from(runs).where(eq(runs.id, s.runId));
-  const remembered = { allow: [{ kind: "tool" as const, agentId: s.agentId, toolId: s.toolId, action: QUEUE_MERGE, target: "github" }], deny: [] };
-  const tooling = await toolingOf(s.context.db, { ...run!, remembered }, s.agentId);
-  const tool = tooling.httpTools.find((t) => t.id === s.toolId)!;
-  expect(tool.actions.map((a) => a.name)).toContain(QUEUE_MERGE);
-  expect(tool.unasked).not.toContain(QUEUE_MERGE);
-  expect(judgeCall(tool, QUEUE_MERGE, ARGS).do).toBe("ask");
-  // Unapproved, as a Tool step or a poll would call it: nothing is read or sent.
-  await s.published();
-  expect(await s.merge(ARGS, false)).toMatchObject({ ok: false, error: expect.stringContaining("tools.call.asksEveryTime") });
+  const judged = async () =>
+    judgeCall(
+      (await toolingOf(s.context.db, run!, s.agentId)).httpTools.find((t) => t.id === s.toolId)!,
+      QUEUE_MERGE,
+      ARGS,
+    ).do;
+  expect(await listed()).toMatchObject({ permission: "ask" });
+  expect(await judged()).toBe("ask");
+  // The head moved since the agent looked: refused, approved or not, and nothing is sent.
+  s.api.pr.headRefOid = OTHER;
+  for (const approved of [true, false])
+    expect(await s.merge(ARGS, approved)).toMatchObject({
+      ok: true,
+      result: { isError: true, text: expect.stringContaining(`is at ${OTHER.slice(0, 7)} now`) },
+    });
+  s.api.pr.headRefOid = HEAD;
+  await call(router.agents.setToolPermission, { agentId: s.agentId, toolId: s.toolId, action: QUEUE_MERGE, permission: "run" }, { context: s.context });
+  expect(await listed()).toMatchObject({ permission: "run" });
+  expect(await judged()).not.toBe("ask");
   expect(s.api.writes).toEqual([]);
+  // Unasked, every rule is checked at the call itself.
+  s.api.pr.unresolved = 1;
+  expect(await s.merge(ARGS, false)).toMatchObject({ result: { isError: true, text: expect.stringContaining("1 unresolved review thread") } });
+  s.api.pr.unresolved = 0;
+  expect(await s.merge(ARGS, false)).toMatchObject({ ok: true, result: { isError: false, text: expect.stringContaining("Added #7 to main's merge queue") } });
+  expect(s.api.writes).toHaveLength(1);
 });
 
-test("queue_merge merges only a pull request from a branch its agent published, at the approved head and base, through the queue", async () => {
+test("queue_merge merges any open pull request the account may merge, whoever opened it, forks included, at the head and base named", async () => {
   const s = await setup();
   const refused = async (args: Record<string, unknown>, words: string, agentId?: string | null) => {
     expect(await s.merge(args, true, agentId)).toMatchObject({ ok: true, result: { isError: true, text: expect.stringContaining(words) } });
     expect(s.api.writes).toEqual([]);
   };
-  // Not published by Dispand, by another agent, or at another commit.
-  await refused(ARGS, "isn't from a branch you published");
-  await s.published(HEAD, null);
-  await refused(ARGS, "isn't from a branch you published");
-  await s.published(OTHER);
-  await refused(ARGS, "isn't from a branch you published");
-  await s.published();
   // A Tool step's call has no agent.
   await refused(ARGS, "Only an agent's Job", null);
   await refused({ ...ARGS, head: "abc" }, "Give `repository`");
@@ -260,6 +243,8 @@ test("queue_merge merges only a pull request from a branch its agent published, 
   s.api.pr.forks = 30;
   await refused(ARGS, "merge that one first");
   s.api.pr.forks = 0;
+  // Opened by a person from a fork: nothing in Dispand needs to have published it.
+  s.api.pr.fork = true;
 
   // Queued with the head pinned, by the tool's token; recorded as any call that changes something.
   expect(await s.merge(ARGS)).toMatchObject({ ok: true, result: { isError: false, text: expect.stringContaining("Added #7 to main's merge queue") } });
@@ -267,7 +252,7 @@ test("queue_merge merges only a pull request from a branch its agent published, 
     { query: expect.stringContaining("enqueuePullRequest"), variables: { id: "PR_7", head: HEAD }, authorization: "Bearer ghp_secret123" },
   ]);
   // Refused calls are recorded failed, before anything is sent.
-  expect((await s.effects()).sort()).toEqual([...Array<string>(12).fill("failed"), "done"].sort());
+  expect((await s.effects()).sort()).toEqual([...Array<string>(9).fill("failed"), "done"].sort());
   // Asked again once queued: nothing is sent twice.
   expect(await s.merge(ARGS)).toMatchObject({ ok: true, result: { isError: false } });
   expect(s.api.writes).toHaveLength(1);
@@ -275,7 +260,6 @@ test("queue_merge merges only a pull request from a branch its agent published, 
 
 test("without a queue, queue_merge merges only when GitHub says it may merge now, with the repository's method and the head pinned", async () => {
   const s = await setup();
-  await s.published();
   s.api.pr.queue = false;
   // Blocked by the branch's rules: an account that may bypass them never merges past them here.
   s.api.pr.mergeStateStatus = "BLOCKED";
@@ -293,7 +277,6 @@ test("without a queue, queue_merge merges only when GitHub says it may merge now
 
 test("a lost answer to queue_merge is settled only by GitHub showing it queued at that head; else the call stays uncertain", async () => {
   const s = await setup();
-  await s.published();
   // Taken, answer lost: the look finds it queued at the head.
   Object.assign(s.api.lose, { next: true, takes: true });
   expect(await s.merge(ARGS)).toMatchObject({ result: { isError: false, text: expect.stringContaining("Added #7") } });
@@ -301,12 +284,10 @@ test("a lost answer to queue_merge is settled only by GitHub showing it queued a
 
   // Retargeted between the read and the write: said, never reported as the approved merge.
   const r = await setup();
-  await r.published();
   r.api.pr.wentTo = "release";
   expect(await r.merge(ARGS)).toMatchObject({ result: { isError: true, text: expect.stringContaining("into release, not main") } });
 
   const t = await setup();
-  await t.published();
   // Lost and not shown: whether it went is unknown, and nothing is sent again.
   Object.assign(t.api.lose, { next: true, takes: false });
   expect(await t.merge(ARGS)).toMatchObject({ result: { isError: true, unanswered: true, text: expect.stringContaining("is unknown") } });
@@ -315,13 +296,11 @@ test("a lost answer to queue_merge is settled only by GitHub showing it queued a
 
   // An error deeper in the answer may follow a write that went: looked for as a lost one, never taken as a refusal.
   const u = await setup();
-  await u.published();
   Object.assign(u.api.lose, { next: true, takes: false, nested: true });
   expect(await u.merge(ARGS)).toMatchObject({ result: { isError: true, unanswered: true } });
   expect(await u.effects()).toEqual(["uncertain"]);
   // GitHub's refusal of the write itself fails the call.
   const v = await setup();
-  await v.published();
   v.api.lose.refuses = true;
   expect(await v.merge(ARGS)).toMatchObject({ result: { isError: true, text: "GitHub didn't merge #7: Pull request is not mergeable" } });
   expect(await v.effects()).toEqual(["failed"]);
@@ -344,12 +323,11 @@ test("a queue_merge Approval's card shows the pull request as GitHub has it, che
     title: "Fix the login",
     way: "queue",
     checks: { passed: 0, failed: 0, pending: 0 },
+    author: "sam",
+    fork: false,
   });
-  // Not published by this agent yet: the card says so before anyone allows it.
-  expect(card && "conditions" in card && card.conditions.filter((c) => !c.ok).map((c) => c.key)).toEqual(["ours"]);
-  await s.published();
-  const again = await mergeCard(s.context.db, s.context.secrets, q(ARGS), s.api.url);
-  expect(again && "conditions" in again && again.conditions.every((c) => c.ok)).toBe(true);
+  expect(card && "conditions" in card && card.conditions.every((c) => c.ok)).toBe(true);
+  const again = card;
   // An answered one, or arguments the call would refuse, has none; GitHub unreachable says so.
   expect(await mergeCard(s.context.db, s.context.secrets, q(ARGS, "answered"), s.api.url)).toBeNull();
   expect(await mergeCard(s.context.db, s.context.secrets, q({ ...ARGS, head: "x" }), s.api.url)).toBeNull();
@@ -404,7 +382,7 @@ test("a queue_merge Approval's card shows the pull request as GitHub has it, che
   const fresh = { ...ARGS, base: "release" };
   await Promise.all([1, 2, 3].map(() => mergeCard(s.context.db, s.context.secrets, q(fresh), s.api.url)));
   expect(s.api.pr.reads).toBe(1);
-  // Asked in a step: the step's agent is the one whose published branch counts.
+  // Asked in a step: read with the step's agent's sign-in.
   const step = await launchedStep(s.context.db, s.runId);
   const inStep = await mergeCard(s.context.db, s.context.secrets, { ...q(ARGS), stepRunId: step.id }, s.api.url);
   expect(inStep && "conditions" in inStep && inStep.conditions.every((c) => c.ok)).toBe(true);
@@ -412,7 +390,6 @@ test("a queue_merge Approval's card shows the pull request as GitHub has it, che
 
 test("queue_merge says why for each other state GitHub shows, and merges with the method the repository allows", async () => {
   const s = await setup();
-  await s.published();
   const says = async (words: string) =>
     expect(await s.merge(ARGS)).toMatchObject({ ok: true, result: { isError: true, text: expect.stringContaining(words) } });
   s.api.pr.status = 403;

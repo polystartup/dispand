@@ -36,7 +36,6 @@
     "ownerNeedsPassword": "Le compte de cette personne n’a pas de mot de passe : elle ne peut pas être propriétaire de l’organisation."
   },
   "agent": {
-    "alwaysAsks": "{{action}} demande à une personne avant chaque appel : il ne peut pas s’exécuter sans demander, ni dans une limite.",
     "assistant": {
       "name": "Stem"
     },
@@ -246,7 +245,6 @@
       "disabled": "L’action « {{action}} » de {{name}} est désactivée pour tout l’espace de travail.",
       "noAction": "{{name}} n’a plus l’action « {{action}} ».",
       "githubMerge": "{{name}} ne fusionne pas de pull request par l’action de fusion de son serveur, quelles que soient ses permissions : utilisez queue_merge.",
-      "asksEveryTime": "{{name}} demande à une personne avant chaque {{action}} : seul un appel approuvé l’exécute.",
       "githubApprove": "{{name}} n’approuve pas de pull request : une approbation vient d’une personne sur GitHub. Commentez ou demandez des modifications à la place.",
       "onRunner": "{{name}} tourne sur un runner : seul un agent peut l’utiliser.",
       "headers": "Les en-têtes de {{name}} n’ont pas pu être ouverts.",

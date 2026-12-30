@@ -1,15 +1,13 @@
-import { and, eq } from "drizzle-orm";
 import { z } from "zod";
-import type { Db } from "../db/client.ts";
-import { publishedBranches } from "../db/schema.ts";
 import { meter } from "../telemetry/index.ts";
 import type { ToolResult } from "../tools/mcp.ts";
 import type { Work } from "../tools/sign-in-for.ts";
 import { repositoryKey } from "./open.ts";
 
-// `queue_merge` (`git/actions.ts`): merges a pull request from a branch Dispand published for the calling agent, at the head the
-// person approved, through the base branch's merge queue when it has one. GitHub's own rules decide everything else: each write
-// names the head (`expectedHeadOid`), so a pull request that moved is never merged. It always asks (`engine/tooling.ts`).
+// `queue_merge` (`git/actions.ts`): merges any open pull request the tool's account may merge, whoever opened it (forks included),
+// at the head the agent names (and a person approved, unless it runs without asking), through the base branch's merge queue when
+// it has one. GitHub's own rules decide everything else: each write names the head (`expectedHeadOid`), so a pull request that
+// moved is never merged. A team that wants a person for some branches sets that rule in GitHub.
 
 const MergeArgs = z.strictObject({
   repository: z.string().max(200),
@@ -41,6 +39,8 @@ export type PullState = {
   state: "OPEN" | "CLOSED" | "MERGED";
   draft: boolean;
   branch: string;
+  /** Who opened it (GitHub's login); null for a deleted account. */
+  author: string | null;
   head: string;
   base: string;
   crossRepository: boolean;
@@ -66,7 +66,7 @@ const QUERY = `query($owner: String!, $name: String!, $number: Int!, $head: GitO
     mergeQueue(branch: $base) { id }
     below: pullRequests(headRefName: $base, states: OPEN, first: 20) { totalCount nodes { isCrossRepository } }
     pullRequest(number: $number) {
-      id title url state isDraft headRefName headRefOid baseRefName isCrossRepository mergeStateStatus
+      id title url state isDraft author { login } headRefName headRefOid baseRefName isCrossRepository mergeStateStatus
       mergeQueueEntry { id }
       reviewThreads(first: 100) { totalCount nodes { isResolved } }
     }
@@ -91,6 +91,7 @@ type Answer = {
     url: string;
     state: PullState["state"];
     isDraft: boolean;
+    author: { login: string } | null;
     headRefName: string;
     headRefOid: string;
     baseRefName: string;
@@ -172,6 +173,7 @@ export async function readPull(api: string, token: string, call: MergeCall, sign
     state: pr.state,
     draft: pr.isDraft,
     branch: pr.headRefName,
+    author: pr.author?.login ?? null,
     head: pr.headRefOid,
     base: pr.baseRefName,
     crossRepository: pr.isCrossRepository,
@@ -185,24 +187,13 @@ export async function readPull(api: string, token: string, call: MergeCall, sign
   };
 }
 
-/** Whether the call's agent published the pull request's branch with this tool, at the head the call names (`published_branches`). */
-export async function ours(db: Db, toolId: string, call: MergeCall, branch: string, agentId: string | null): Promise<boolean> {
-  if (!agentId) return false;
-  const [row] = await db
-    .select({ agentId: publishedBranches.agentId, sha: publishedBranches.sha })
-    .from(publishedBranches)
-    .where(and(eq(publishedBranches.toolId, toolId), eq(publishedBranches.repository, call.repo.key), eq(publishedBranches.branch, branch)));
-  return row?.agentId === agentId && row.sha === call.head;
-}
-
 /** What must hold before it merges, in the order a card lists them, each with whether it does. */
-export type Condition = "open" | "head" | "ours" | "mergeable" | "threads" | "checks" | "below";
-export function conditions(pull: PullState, call: MergeCall, isOurs: boolean): { key: Condition; ok: boolean }[] {
+export type Condition = "open" | "head" | "mergeable" | "threads" | "checks" | "below";
+export function conditions(pull: PullState, call: MergeCall): { key: Condition; ok: boolean }[] {
   const clean = pull.mergeState === "CLEAN" || pull.mergeState === "HAS_HOOKS";
   return [
     { key: "open", ok: pull.state === "OPEN" && !pull.draft },
     { key: "head", ok: pull.head === call.head && pull.base === call.base },
-    { key: "ours", ok: isOurs && !pull.crossRepository },
     // Without a queue, GitHub must say it may merge now: an account that may bypass the branch's rules never merges past them here.
     { key: "mergeable", ok: pull.way !== null && (pull.way === "queue" ? pull.mergeState !== "DIRTY" && pull.mergeState !== "UNKNOWN" : clean) },
     { key: "threads", ok: pull.unresolved === 0 },
@@ -218,10 +209,8 @@ function refusedText(key: Condition, c: MergeCall, p: PullState): string {
       return `#${c.pullRequest} is ${p.draft ? "a draft" : p.state.toLowerCase()}: only an open pull request, ready for review, merges.`;
     case "head":
       return p.head !== c.head
-        ? `#${c.pullRequest} is at ${p.head.slice(0, 7)} now, not ${c.head.slice(0, 7)}: what was approved isn't what would merge. Call again with its head.`
+        ? `#${c.pullRequest} is at ${p.head.slice(0, 7)} now, not ${c.head.slice(0, 7)}: what you looked at isn't what would merge. Look at it again, then call with its head.`
         : `#${c.pullRequest} merges into ${p.base} now, not ${c.base}. Call again with its base.`;
-    case "ours":
-      return `#${c.pullRequest} isn't from a branch you published at ${c.head.slice(0, 7)} with this tool: only those merge from here. A person merges the others on GitHub.`;
     case "mergeable":
       return p.way === null
         ? "The repository allows no merge method."
@@ -253,30 +242,24 @@ const done = (call: MergeCall, pull: Pick<PullState, "url" | "base">, way: "queu
 });
 const refusal = (text: string): ToolResult => ({ text, isError: true });
 
-/** Merges the pull request `args` name with the GitHub tool `toolId` and its token, for the agent of `work`. */
-export async function queueMerge(
-  deps: { db: Db; api: string },
-  { toolId, token }: { toolId: string; token: string | undefined },
-  work: Work,
-  args: Record<string, unknown>,
-  signal: AbortSignal,
-): Promise<ToolResult> {
+/** Merges the pull request `args` name with the GitHub tool's token, for the agent of `work`. */
+export async function queueMerge(api: string, token: string | undefined, work: Work, args: Record<string, unknown>, signal: AbortSignal): Promise<ToolResult> {
   if (!("runId" in work) || !work.agentId) return refusal("Only an agent's Job merges a pull request.");
   const call = mergeCall(args);
   if (typeof call === "string") return refusal(call);
   if (!token) return refusal("The tool has no token: add one on its page.");
-  const pull = await readPull(deps.api, token, call, signal);
+  const pull = await readPull(api, token, call, signal);
   if (typeof pull === "string") return (counted("unread"), refusal(pull));
   // Already where the call would put it, at that head: nothing to send again.
   if (pull.head === call.head && pull.base === call.base && (pull.state === "MERGED" || pull.queued))
     return done(call, pull, pull.state === "MERGED" ? "merged" : "queued");
-  const failed = conditions(pull, call, await ours(deps.db, toolId, call, pull.branch, work.agentId)).find((c) => !c.ok);
+  const failed = conditions(pull, call).find((c) => !c.ok);
   if (failed) return (counted("refused"), refusal(refusedText(failed.key, call, pull)));
   const sent =
     pull.way === "queue"
-      ? await graphql<unknown>(deps.api, token, ENQUEUE, { id: pull.id, head: call.head }, AbortSignal.any([signal, AbortSignal.timeout(30_000)]))
+      ? await graphql<unknown>(api, token, ENQUEUE, { id: pull.id, head: call.head }, AbortSignal.any([signal, AbortSignal.timeout(30_000)]))
       : await graphql<unknown>(
-          deps.api,
+          api,
           token,
           MERGE,
           { id: pull.id, head: call.head, method: pull.way!.toUpperCase(), subject: `${pull.title} (#${call.pullRequest})` },
@@ -299,7 +282,7 @@ export async function queueMerge(
     return (counted(way), done(call, pull, way));
   }
   // Lost: only what GitHub shows at that head settles it (`look.ts`); anything else leaves the call uncertain.
-  const seen = await readPull(deps.api, token, call, AbortSignal.timeout(LOOK_MS));
+  const seen = await readPull(api, token, call, AbortSignal.timeout(LOOK_MS));
   const landed = typeof seen !== "string" && seen.head === call.head && seen.base === call.base && (seen.state === "MERGED" || seen.queued);
   counts.counter("dispand.git.looks").add(1, { "dispand.result": landed ? "landed" : "unknown" });
   if (landed) return (counted(way), done(call, seen, seen.state === "MERGED" ? "merged" : "queued"));
