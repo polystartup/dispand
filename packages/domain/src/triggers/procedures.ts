@@ -976,6 +976,9 @@ export async function updateIn(
   const drops = pollTaken || (leaves && takesItems(previous.kind)) || dropsWaiting(previous, config, enabled);
   if (drops) refuseDropOnPersonsHold(context, previous);
   if (input.expected !== undefined) await refuseMoreWaiting(tx, previous, input.expected);
+  // A poll that starts from the present as a change of who has access ends its account's use (a sign-in that stopped working
+  // meanwhile): what waits goes only once the person was told how many, in the dialog (`expected`) or on the card they approved.
+  else if (pollTaken && (managed || context.job) && !context.approvedDropKinds?.includes("waiting")) await refuseMoreWaiting(tx, previous, 0);
   // The run a schedule on hold missed is no item to count: an edit that skips it is refused unless the person was told of it.
   if (input.expected === 0 && drops && enabled && previous.kind === "schedule" && previous.heldAt && previous.nextFireAt && previous.nextFireAt <= now)
     throw new ORPCError("CONFLICT", message("triggers.moreWaiting"));

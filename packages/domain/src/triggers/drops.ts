@@ -3,7 +3,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, eventFires, pollItems, polls, type ProposalItem, triggers } from "../db/schema.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { openTrigger, type TriggerReader } from "./access.ts";
-import { privatePolled } from "./private-use.ts";
+import { openedTo, privatePolled, signInsOn } from "./private-use.ts";
 import { takes, takeWaiting } from "../engine/take-next.ts";
 
 // What opening a private trigger, or taking over a poll of a private account, deletes: said before a person saves the form or approves
@@ -48,6 +48,24 @@ export async function dropsOf(db: Db | Tx, row: typeof triggers.$inferSelect, pe
   return waiting!.n || polled || changes?.n ? { waiting: waiting!.n, polls: polled, ...(changes?.n ? { changes: changes.n } : {}) } : null;
 }
 
+/**
+ * What waits on a poll of its owner's account (`person`) that a change of who has access drops: the sign-in it reads stopped
+ * working, so the change ends that use and it starts from the present (`updateIn`). Null when it doesn't, or nothing waits;
+ * `{ waiting: 0 }` when it does with nothing waiting.
+ */
+export async function pollResetDrops(db: Db | Tx, row: typeof triggers.$inferSelect, person: string | null): Promise<Drops | null> {
+  if (!person || row.ownerId !== person) return null;
+  const polled = await privatePolled(db, row.config);
+  if (!polled) return null;
+  const ended = (await signInsOn(db, row.agentId, row.config, person))?.some((s) => s.tool === polled && s.status === "reauthorize");
+  if (!ended || !(await openedTo(db, row, polled))) return null;
+  const [waiting] = await db
+    .select({ n: count() })
+    .from(pollItems)
+    .where(and(eq(pollItems.triggerId, row.id), eq(pollItems.status, "deferred")));
+  return { waiting: waiting!.n, polls: false };
+}
+
 /** Whether `now` drops a kind of thing the card didn't name, however many: table changes that wait stay, so they are none. */
 export const dropsUnnamed = (now: Drops | null, named: DropKinds = []): boolean =>
   !!now && ((now.waiting > 0 && !named.includes("waiting")) || (now.polls && !named.includes("polls")));
@@ -72,7 +90,10 @@ export async function itemDrops(reader: TriggerReader & { ownerId: string }, wor
       );
     if (!found) continue;
     const { row, owned } = found;
-    const drops = (row.access === "private" ? access === "workspace" : takeOver === true || !owned) ? await dropsOf(db, row, ownerId) : null;
+    const leaves = row.access === "private" ? access === "workspace" : takeOver === true || !owned;
+    // Or its owner's change of who has access, as it ends the use of the account its poll reads.
+    const reset = !leaves && (access === "private" || access === "workspace") && access !== row.access ? await pollResetDrops(db, row, ownerId) : null;
+    const drops = leaves ? await dropsOf(db, row, ownerId) : reset?.waiting ? reset : null;
     if (drops) dropping.set(index, drops);
   }
   return dropping;

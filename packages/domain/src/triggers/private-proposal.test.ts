@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { eventFires } from "../db/schema.ts";
+import { eventFires, toolSignIns } from "../db/schema.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
 import { MINUTE, privateMail, type PrivateMail, proposed } from "./test-support-private.ts";
@@ -130,6 +130,25 @@ test.each<[string, ...Named[]]>([
     output: { items: [{ outcome: "refused", error: expect.stringMatching(/didn't name.*looks at it again/) }] },
   });
   expect([(await s.row(s.id)).access, await s.waiting(), !!(await s.lastPoll(s.id))]).toEqual(["private", 1, true]);
+});
+
+test("a proposal making a poll Private as its owner's sign-in stopped working says what waits goes; approved without it, it is refused", async () => {
+  const s = await setup();
+  await s.update(s.pat, s.id, { access: "workspace" });
+  await s.more();
+  await s.more();
+  const waiting = await s.waiting();
+  expect(waiting).toBeGreaterThan(0);
+  await s.db.update(toolSignIns).set({ oauthStatus: "reauthorize" }).where(eq(toolSignIns.toolId, s.toolIds.mail));
+  const unnamed = await s.propose(s.pat, { id: s.id, access: "private" });
+  expect(await unnamed.card()).toEqual([{ waiting, polls: false }]);
+  await unnamed.answer("allow");
+  expect(await unnamed.apply()).toMatchObject({ ok: true, output: { items: [{ outcome: "refused" }] } });
+  expect([(await s.row(s.id)).access, await s.waiting()]).toEqual(["workspace", waiting]);
+  const named = await s.propose(s.pat, { id: s.id, access: "private" });
+  await named.answer("allow", { item: 0, kinds: ["waiting"] });
+  await named.apply();
+  expect([(await s.row(s.id)).access, await s.waiting()]).toEqual(["private", 0]);
 });
 
 test("a proposal that takes over a poll of a private account says what waits goes, to who approves it", async () => {
