@@ -13,6 +13,7 @@ import { onCloudHarness } from "../engine/steering.ts";
 import { meter, tracer } from "../telemetry/index.ts";
 import type { JobIdentity, PlatformApp, ToolResult } from "./call.ts";
 import { rightsOf, type Rights } from "./rights.ts";
+import { holdsRun } from "../runners/serves.ts";
 
 // `files_read`: a Job reads a file by its attachment id (`att_…`), the id a Files cell holds and a
 // tool's result names. Its right is read at every use, here and again at each model call that
@@ -215,6 +216,8 @@ export async function fileForRunner(db: Db, store: FileStore, runnerId: string, 
   // `allowed(FILES_READ, rights)`, which `tools.ts` can't lend here without an import cycle: a Job without the tool fetches nothing.
   if (!rights || (rights.only ? !rights.only.includes("files_read") : rights.stem)) return null;
   const [file] = await readableFiles(db, identity, rights, [id]);
-  const body = file && (await store.stream(file.ownerId, file.id));
+  // Nor to a runner whose registrant may not open what the run holds now (`runners/serves.ts`).
+  if (!file || !(await holdsRun(db, job.runId, runnerId))) return null;
+  const body = await store.stream(file.ownerId, file.id);
   return body ? { body, size: file.size } : null;
 }

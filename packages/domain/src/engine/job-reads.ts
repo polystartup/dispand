@@ -53,6 +53,7 @@ export async function lostScope(db: Db, runId: string, runnerId: string | null):
       placed: runnerId && runnerId !== CLOUD_SOURCE ? runnerForRun(db, runnerId) : sql<boolean>`true`,
       workspaceId: runs.workspaceId,
       agentId: runs.agentId,
+      triggerId: runs.triggerId,
       trigger: runs.trigger,
       bundles: agents.bundles,
       dataTables: tableScope,
@@ -65,7 +66,10 @@ export async function lostScope(db: Db, runId: string, runnerId: string | null):
   if (row && !row.placed) return RUNNER_REVOKED;
   if (row?.trigger.type === "poll") {
     const { toolId, action } = row.trigger;
-    return row.agentId && !(await pollProblem(db, row.agentId, toolId, action, row.workspaceId)) ? null : stored("engine.fail.scope.poll");
+    return row.agentId &&
+      !(await pollProblem(db, row.agentId, toolId, action, { jobWorkspaceId: row.workspaceId, ...(row.triggerId ? { triggerId: row.triggerId } : {}) }))
+      ? null
+      : stored("engine.fail.scope.poll");
   }
   if (row?.trigger.type !== "event") return null;
   const tableId = row.trigger.outputs.table_id ?? "";

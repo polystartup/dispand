@@ -31,7 +31,7 @@ type Host = {
   holdNow(stepId: string, action: PendingAction): Promise<void>;
   personalAnswer(q: QuestionRow): Promise<boolean>;
   personalUse(stepId: string): Promise<boolean>;
-  /** Whether the session's harness and runner serve its run now (`servesNow`); not, the step is failed and its session told to end. */
+  /** Whether the session's harness and runner serve its run now (`serveProblem`); not, the step is failed and its session told to end. */
   served(step: StepRow): Promise<boolean>;
   publish(out: Out[]): void;
   turn(tx: Tx, step: StepRow, status: TurnStatus, out: Out[]): Promise<void>;

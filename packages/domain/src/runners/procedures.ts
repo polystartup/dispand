@@ -11,6 +11,7 @@ import { isLoopback } from "../harnesses/model.ts";
 import { type RunnerHub, RunnerRequestFailed } from "./hub.ts";
 import { imageUpdate, moveCommand, pairCommand, runnerImage } from "./image.ts";
 import { approvePairing, findPairing, refusePairing, revokeRunner } from "./pairing.ts";
+import { unheldAgents } from "./serves.ts";
 import { moveProcedures } from "./move.ts";
 import { subscriptionProcedures } from "./subscriptions.ts";
 import { message } from "../messages/index.ts";
@@ -122,7 +123,16 @@ export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: 
   );
 }
 
-const list = memberProcedure.handler(async ({ context }) => (await workspaceRunners(context)).map(({ runner }) => runner));
+// Each with the agents on it whose work it can't run, as its registrant may not open them (`unheldAgents`).
+const list = memberProcedure.handler(async ({ context }) => {
+  const unheld = await unheldAgents(context.db, context.access.workspaceId, {
+    db: context.db,
+    ownerId: context.actorId,
+    job: context.job,
+    approvedBy: context.approvedBy,
+  });
+  return (await workspaceRunners(context)).map(({ runner }) => ({ ...runner, unheld: unheld.get(runner.id) ?? [] }));
+});
 
 /** The workspace's live runner, or NOT_FOUND. */
 async function requireRunner(context: { db: Db; access: { workspaceId: string } }, runnerId: string) {

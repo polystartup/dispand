@@ -763,7 +763,7 @@ export class Scheduler {
         .where(eq(triggers.id, t.id));
       const [tool] = await tx.select().from(tools).where(eq(tools.id, config.toolId));
       // A tool waiting for its owner's sign-in is called by nothing, its polls included, until it is signed in.
-      const problem = (await pollProblemText(tx, t.agentId, config.toolId, config.action)) ?? (tool ? await signInProblem(tx, tool, t.id) : null);
+      const problem = (await pollProblemText(tx, t.agentId, config.toolId, config.action, t.id)) ?? (tool ? await signInProblem(tx, tool, t.id) : null);
       const pollId = newId("poll");
       const workspaceId = await workspaceOfAgent(tx, t.agentId);
       await tx.insert(polls).values({ id: pollId, ownerId: t.ownerId, triggerId: t.id, at: now, status: problem ? "skipped" : "calling", message: problem });
@@ -865,7 +865,8 @@ export class Scheduler {
                   ? stored("engine.poll.changed")
                   : tool && (await pollSignIn(this.db, tool, trigger.id)).key !== c.signIn
                     ? stored("engine.poll.signIn")
-                    : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action)) ?? (tool ? await signInProblem(this.db, tool, trigger.id) : null));
+                    : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action, trigger.id)) ??
+                      (tool ? await signInProblem(this.db, tool, trigger.id) : null));
             if (problem || !tool) {
               result = "skipped";
               await this.endPoll(c, { status: "skipped", message: problem ?? stored("tools.poll.gone") });
@@ -1170,7 +1171,7 @@ export class Scheduler {
       return started;
     }
     if (config.kind !== "poll") return [];
-    const problem = await pollProblemText(tx, trigger.agentId, config.toolId, config.action);
+    const problem = await pollProblemText(tx, trigger.agentId, config.toolId, config.action, trigger.id);
     if (problem) {
       await tx.update(pollItems).set({ status: "out-of-scope", message: problem }).where(inArray(pollItems.id, ids));
       await skipped(tx, trigger, "poll", "out-of-scope", { items: ids.length });

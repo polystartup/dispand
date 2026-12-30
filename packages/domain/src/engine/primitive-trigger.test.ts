@@ -579,7 +579,8 @@ test("a tick stops at its time budget, and the next goes on from there, in order
   expect(await s.scheduler.tick()).toHaveLength(150);
   expect(await eventsOf(s, trigger.id)).toEqual(ids);
   expect(await s.unprocessed()).toEqual([]);
-});
+  // 350 Jobs, each checked against what may run it (`servedFor`, `holdsRun`): 25 s here, past the 60 s default on a busy runner.
+}, 180_000);
 
 test("a change whose claim fails is tried again before the batches after its own", async () => {
   const s = await setup();

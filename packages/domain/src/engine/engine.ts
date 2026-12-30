@@ -134,7 +134,7 @@ import { addLimitNote } from "./limit-notes.ts";
 import { checkPlacement, endStepGrants, stepGrant } from "../runners/grants.ts";
 import type { AuditActor } from "../audit/model.ts";
 import { message, plainText, stored } from "../messages/index.ts";
-import { servesNow } from "../runners/serves.ts";
+import { serveProblem } from "../runners/serves.ts";
 import {
   messageView,
   type EffectsEvent,
@@ -1315,13 +1315,14 @@ export class Engine {
   }
 
   /**
-   * Whether the harness `harness` a step's session runs on, and its runner, serve its run now (`runners/serves.ts`), read
+   * Whether the harness `harness` a step's session runs on, and its runner, serve its run now (`serveProblem`), read
    * at each use of the session: the one way a step is refused for it. Refused, the step fails and its session is told to
    * end, a turn under way included, so nothing more of it runs where it may no longer.
    */
   private async stillServed(step: StepRow, harness: { id: string; runnerId?: string } | null): Promise<boolean> {
-    if (await servesNow(this.db, step.runId, harness)) return true;
-    await this.failNow(step, stored("engine.fail.notServed"));
+    const unserved = await serveProblem(this.db, step.runId, harness);
+    if (!unserved) return true;
+    await this.failNow(step, unserved);
     this.stopSessionsOf(step);
     return false;
   }

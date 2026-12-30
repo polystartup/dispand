@@ -1,12 +1,13 @@
 import { call } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { conversationReads, messages, questions, runLimits, runs } from "../db/schema.ts";
+import { conversationReads, messages, questions, runLimits, runners, runs } from "../db/schema.ts";
 import { closedLimit } from "../access/limit-writes.ts";
 import { TRIGGERS } from "../workspace/private-reads.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { router } from "../rpc/router.ts";
+import { ERROR_NOT_HELD } from "../runners/serves.ts";
 import { harnessIn, ownerContext, personContext, recordingHub } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "./call.ts";
@@ -206,6 +207,8 @@ test("private reads › each tool that reads another private conversation with t
 
 test("private reads › a Job read by a tool brings the limits of its conversation: whatever reads it is held back from sharing as it is", async () => {
   const s = await setup();
+  // On Ana's runner: what the read brings, a deleted trigger's limit, holds the answer for her alone (`holdsRun`).
+  await s.db.update(runners).set({ ownerId: "ana" });
   for (const [name, input] of Object.entries(RECORDS)) {
     const reader = await s.start(s.quill, "chat");
     // The conversation read holds a restricted item, and read its person's private triggers.
@@ -277,6 +280,18 @@ test("private reads › a review records the conversation whose refusal leaves a
   await refuse("q_idle", `agent-without-trigger:${id}`);
   expect(JSON.stringify(await s.tool(reader, "workspace_review"))).not.toContain(id);
   expect(await s.recorded()).toEqual([{ conversationId: reader.runId, source: s.other.runId }]);
+});
+
+test("private reads › a failed call's error goes to no runner that can't hold the run either: its reason may name what it read", async () => {
+  const s = await setup();
+  const reader = await s.start(s.quill, "chat");
+  const missing = await s.tool(reader, "jobs_get", { id: "run_none" });
+  expect(missing).toMatchObject({ ok: false });
+  expect(missing).not.toEqual({ ok: false, error: ERROR_NOT_HELD });
+  // It read a table only managers open, and the runner's registrant is gone.
+  await s.db.update(runs).set({ managersOnly: true }).where(eq(runs.id, reader.runId));
+  await s.db.update(runners).set({ ownerId: null });
+  expect(await s.tool(reader, "jobs_get", { id: "run_none" })).toEqual({ ok: false, error: ERROR_NOT_HELD });
 });
 
 test("private reads › a read that can't be recorded fails, and gives nothing", async () => {

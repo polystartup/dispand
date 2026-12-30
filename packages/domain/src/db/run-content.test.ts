@@ -154,6 +154,7 @@ const LISTED: [string, string][] = [
   ["packages/domain/src/runners/hub.ts", RUNNER],
   ["packages/domain/src/runners/move-tools.ts", COUNTS],
   ["packages/domain/src/runners/move.ts", RULE],
+  ["packages/domain/src/runners/serves.ts", COUNTS],
   ["packages/domain/src/secrets-reseal.ts", "seals a token again under the new key and answers no one"],
   ["packages/domain/src/skills/proposed.ts", OWN_JOB],
   ["packages/domain/src/spending/audit.ts", COUNTS],

@@ -75,6 +75,12 @@ Dispand shows `this runner image starts no session, CLI or tool until its sandbo
 
 `The CLI on <runner> runs only its subscriber's own work: …` means a subscription is enrolled there and no model key exists. Set the key for the other work.
 
+## A Job is refused because of the runner's owner
+
+`This agent's model runs on a runner whose owner can't open what this work uses: its agent, its trigger (a chat's included) or another restricted item. It can't run there. Choose another model for the agent, or another runner.` A runner runs only work whose agent, trigger and other restricted items the person who paired it can open: a private agent or a private trigger of someone else's, a chat's own trigger included, doesn't run there, even on a runner open to the workspace. A chat opened while its agent was private keeps a private trigger, even once the agent is shared. Put the agent on a harness of a runner its owner paired, or on a model key. An agent that picks its model by a rule passes over such a runner for the next one it matches.
+
+A poll that calls a tool on a runner says `This tool runs on a runner that can't serve this poll` when the runner is private, or when the person who paired it can't open the poll's agent or trigger. Move the tool to another runner, or poll another tool.
+
 ## A CLI is too old or missing
 
 - `<CLI> on <runner> is too old: update it to <minimum> or later there, then refresh the CLIs in runner settings.` On a bare install, update the CLI and choose **Refresh CLIs**. A container runner needs a newer runner image: see [Update a runner](update.md).

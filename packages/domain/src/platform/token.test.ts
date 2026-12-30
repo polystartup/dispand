@@ -47,6 +47,7 @@ test("a token names its Job while the Job goes on, and nothing after", async () 
     workspaceId: context.workspaceId,
     agentId: agent.id,
     shareVersion: 0,
+    runners: expect.any(Array),
     traceId: null,
     spanId: null,
     scope,

@@ -5,7 +5,7 @@ import { and, eq, sql } from "drizzle-orm";
 import ts from "@typescript/typescript6";
 import { expect, test } from "vitest";
 import { setAccess } from "../access/test-support.ts";
-import { agents, questions, runs, toolSignInAgents, toolSignIns, tools, triggers, workspaceMembers } from "../db/schema.ts";
+import { agents, questions, runners, runs, tools, toolSignInAgents, toolSignIns, triggers, workspaceMembers } from "../db/schema.ts";
 import { exposedTools } from "../platform/exposed.ts";
 import { router } from "../rpc/router.ts";
 import { covers } from "../runners/grants.ts";
@@ -214,6 +214,8 @@ const PATHS: Record<string, Path> = {
     by: "sam",
     begin: card(async (s) => ({ tool: "triggers_update", input: { id: await opened(s), takeOver: true, workspaceKey: true, access: "private" } }), false, {
       by: "sam",
+      // On Sam's runner: its answer names the trigger, private to Sam now, which a runner shows only its registrant (`holdsRun`).
+      between: (s) => s.db.update(runners).set({ ownerId: "sam" }),
     }),
   },
   "a take-over": { mail: false, by: "sam", begin: update(opened, () => ({ takeOver: true }), "sam") },

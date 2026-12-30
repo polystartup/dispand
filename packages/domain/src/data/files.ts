@@ -33,6 +33,7 @@ import type { ToolResult } from "../tools/mcp.ts";
 import { type IMAGE_TYPES, MAX_FILE_NAME } from "./fields.ts";
 import type { FileStore, StoredFile } from "./file-store.ts";
 import { mayOpenTable, opensTable, tableCaller, tableMark } from "./table-access.ts";
+import { holdsRun } from "../runners/serves.ts";
 
 // Files of attachment cells. Each one's bytes are in the file store (`file-store.ts`) under its
 // owner id and its id: both ids are made by the server, so nothing an upload says reaches the key. Whether a file is an image comes
@@ -466,7 +467,9 @@ export async function attachmentForRunner(db: Db, store: FileStore, runnerId: st
     .innerJoin(runners, and(eq(runners.id, stepRuns.runnerId), eq(runners.workspaceId, runs.workspaceId)))
     .where(and(eq(attachments.id, id), inMessage))
     .limit(1);
-  return found ? streamAttachment(store, found.file) : null;
+  // Nor to a runner whose registrant may not open what the run holds now (`runners/serves.ts`).
+  if (!found?.file.jobId || !(await holdsRun(db, found.file.jobId, runnerId))) return null;
+  return streamAttachment(store, found.file);
 }
 
 /** The bytes of these files of the workspace, by id: a file gone (swept, its Job deleted) is missing. */

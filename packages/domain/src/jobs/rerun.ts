@@ -63,7 +63,7 @@ export async function inputRefused(
         (firing.source === undefined || firing.source === pollSource(config))
       : firing.type !== "event" || (config.kind === "primitive" && config.tableId === firing.outputs.table_id);
   if (!same) return "jobs.rerunChanged";
-  if (firing.type === "poll" && (await pollProblemText(tx, agentId, firing.toolId, firing.action))) return "jobs.rerunAccess";
+  if (firing.type === "poll" && (await pollProblemText(tx, agentId, firing.toolId, firing.action, trigger.id))) return "jobs.rerunAccess";
   if (firing.type === "event" && config.kind === "primitive" && config.tableId !== JOB) {
     const [agent] = await tx.select({ bundles: agents.bundles, dataTables: tableScope }).from(agents).where(eq(agents.id, agentId));
     if (!agent?.bundles.includes("data") || (agent.dataTables !== "all" && !agent.dataTables.includes(config.tableId))) return "jobs.rerunAccess";

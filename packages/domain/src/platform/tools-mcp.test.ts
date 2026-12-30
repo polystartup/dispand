@@ -9,7 +9,8 @@ import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { afterEach, expect, onTestFinished, test, vi } from "vitest";
-import { harnesses, audit, pollItems, questions, runs, stepRuns, tools as toolsTable } from "../db/schema.ts";
+import { harnesses, audit, pollItems, questions, runners, runs, stepRuns, tools as toolsTable } from "../db/schema.ts";
+import { ANSWER_NOT_HELD } from "../runners/serves.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, asCli, ownerContext } from "../runners/test-support.ts";
 import { createSecretBox } from "../secrets.ts";
@@ -156,6 +157,18 @@ test("lists the agent's HTTP tools' actions and runs an approved call, with the 
   expect(s.calls).toEqual([["create_issue", { title: "Bug" }]]);
   expect(s.server.requests.some((h) => h.authorization === SECRET)).toBe(true);
   expect(JSON.stringify(tools)).not.toContain("s3cret");
+});
+
+test("a call's answer goes to no runner that can't hold the run: the call happened, its answer is held back", async () => {
+  const s = await setup();
+  const create = await named(s.client, "github_create_issue");
+  await s.approve(`mcp__job_tools__${create}`, { title: "Bug" });
+  // It read a table only managers open, and the runner's registrant is gone.
+  await s.context.db.update(runs).set({ managersOnly: true }).where(eq(runs.id, s.runId));
+  await s.context.db.update(runners).set({ ownerId: null });
+  const result = await s.client.callTool({ name: create, arguments: { title: "Bug" } });
+  expect([result.isError, textOf(result)]).toEqual([true, ANSWER_NOT_HELD]);
+  expect(s.calls).toEqual([["create_issue", { title: "Bug" }]]);
 });
 
 test("refuses a call nobody approved, a denied one, and one whose arguments changed", async () => {

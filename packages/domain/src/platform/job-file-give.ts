@@ -8,6 +8,7 @@ import type { PlatformApp } from "./call.ts";
 import { readableFiles, readFileDetails } from "./files-read.ts";
 import { jobOfRequest } from "./mcp.ts";
 import { rightsOf } from "./rights.ts";
+import { heldWhereItRuns } from "../runners/serves.ts";
 
 // `GET JOB_FILES_PATH/<id>`: a Job file the runner's MCP proxy hands to a plugin tool, for a `file:att_…` the agent gave
 // as one of the call's arguments. The Job's token is the Job: only a file it may read now (`readableFiles`), and only
@@ -36,7 +37,9 @@ export async function handleJobFileGive(request: Request, app: PlatformApp, id: 
           // `allowed(FILES_READ, rights)`, as `fileForRunner` reads it (no import cycle with `tools.ts`).
           const may = rights && (rights.only ? rights.only.includes("files_read") : !rights.stem);
           const [file] = may ? await readableFiles(app.db, job, rights, [id]) : [];
-          const body = file && (await app.files.stream(file.ownerId, file.id));
+          // Nor to a runner the run is on whose registrant may not open what it holds now (`runners/serves.ts`).
+          const held = file && (await heldWhereItRuns(app.db, job.runId, job.runners));
+          const body = held && (await app.files.stream(file.ownerId, file.id));
           if (!file || !body) return Response.json({ error: "Not found" }, { status: 404, headers: { "cache-control": "no-store" } });
           result = "ok";
           await recordAuditAfter(app.db, giveEntry(job, file));

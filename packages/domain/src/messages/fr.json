@@ -155,6 +155,7 @@
     "onRunner": "sur un runner",
     "poll": {
       "gone": "L’outil n’existe plus.",
+      "notServed": "Cet outil tourne sur un runner qui ne peut pas servir ce relevé : un runner privé, ou un runner dont le propriétaire ne peut pas ouvrir cet agent ou son déclencheur. Déplacez l’outil sur un autre runner, ou relevez un autre outil.",
       "disabled": "Cette action est désactivée pour tout l’espace de travail.",
       "agentLacks": "L’agent n’a pas cet outil.",
       "notReadable": "Une interrogation ne peut pas lire cette action : l’outil ne laisse pas les interrogations la lire, ou un agent doit demander avant de l’utiliser.",
@@ -857,6 +858,7 @@
       "codexMissing": "Codex n’est pas installé sur {{runner}}.",
       "cliTooOld": "{{cli}} sur {{runner}} est trop ancien : mettez-le à jour en version {{min}} ou ultérieure là-bas, puis actualisez les CLI dans Harnais › Runners.",
       "notServed": "Le modèle de cet agent tourne sur un runner ou une clé privés, qui ne servent que le travail de leur propriétaire. Choisissez un autre modèle pour l’agent, ou un autre runner.",
+      "notHeld": "Le modèle de cet agent tourne sur un runner dont le propriétaire ne peut pas ouvrir ce que ce travail utilise : son agent, son déclencheur (celui d’une conversation compris) ou un autre élément restreint. Il ne peut pas y tourner. Choisissez un autre modèle pour l’agent, ou un autre runner.",
       "personalOnly": "La CLI de {{runner}} n'exécute que le travail de la personne qui y a inscrit son abonnement : pour le reste, définissez la clé de modèle du runner sur ce runner, avec `dispand-runner model-key anthropic` pour Claude Code ou `dispand-runner model-key openai` pour Codex.",
       "codexSignIn": "Connectez-vous à Codex sur {{runner}} : lancez `codex login` là-bas, puis actualisez les CLI dans Harnais › Runners.",
       "modelKeyRefused": "L’API {{provider}} a refusé la clé de modèle de {{runner}} : sur sa machine, redéfinissez-la avec `sudo docker exec -it dispand-runner dispand-runner model-key {{provider}}`, puis lancez `sudo docker restart dispand-runner`. Si `npx dispand runner` a créé ce runner dans une VM, lancez les deux dans cette VM : la page « Add a runner on a Mac » de la documentation donne les commandes.",

@@ -14,7 +14,7 @@ import { liveCloudStep } from "../engine/discovery.ts";
 import type { AgentAnswerer, CloudHarness, HarnessAdapter, InputRow, InterruptOutcome, StartParams } from "../engine/harness.ts";
 import type { CloudWork, PlaceGate } from "../engine/places.ts";
 import { loadCloudHarness } from "../harnesses/cloud.ts";
-import { servesNow } from "../runners/serves.ts";
+import { serveProblem } from "../runners/serves.ts";
 import { newId } from "../ids.ts";
 import { errorKind, logError } from "../log.ts";
 import { heldRefusal, unlessHeld } from "../workspace/gate.ts";
@@ -864,6 +864,12 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     await sleep(wait, undefined, { signal: execution.controller.signal });
   }
 
+  /** Why the session's key may not serve its run now, read again before each call to its provider: a Private one serves only its owner's own work (`runners/serves.ts`). */
+  private async unserved(row: Row): Promise<string | null> {
+    const [of] = await this.db.select({ runId: stepRuns.runId }).from(stepRuns).where(eq(stepRuns.id, row.stepRunId));
+    return of ? serveProblem(this.db, of.runId, { id: row.harnessId }) : null;
+  }
+
   private async modelCall(row: Row, workspaceId: string | null, execution: Execution): Promise<"held" | undefined> {
     const id = row.id;
     const start = row.start;
@@ -881,10 +887,9 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     const calls = items.slice(-sinceUser || items.length).filter((x) => x.role === "assistant").length;
     if (sinceUser > 0 && calls >= MAX_CALLS_PER_TURN) return this.askToGoOn(row, execution, calls);
 
-    // A Private key serves only its owner's own work, read again before each call to its provider (`runners/serves.ts`).
-    const [of] = await this.db.select({ runId: stepRuns.runId }).from(stepRuns).where(eq(stepRuns.id, row.stepRunId));
-    if (of && !(await servesNow(this.db, of.runId, { id: row.harnessId }))) {
-      await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: stored("engine.fail.notServed") }));
+    const unserved = await this.unserved(row);
+    if (unserved) {
+      await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: unserved }));
       return;
     }
     let harness: ClientHarness & { systemPrompt: string };

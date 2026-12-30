@@ -45,6 +45,7 @@ import { SPENDING_PROPOSALS } from "./spending-proposals.ts";
 import { tellPageMade } from "../pages/build.ts";
 import { caseOf } from "../engine/kept-input.ts";
 import { isSteered, markSteered, onCloudHarness } from "../engine/steering.ts";
+import { ANSWER_NOT_HELD, ERROR_NOT_HELD, answerHeld } from "../runners/serves.ts";
 import { problemsText, setupProposal } from "./setup-propose.ts";
 import { CASE_STOPPED, STEERED_NEEDS_PROPOSAL, STEERED_REFUSED, STEERING_TOOL_ON_CLI, steeredAsks, steeredFree } from "./steered.ts";
 import {
@@ -188,7 +189,8 @@ export async function callPlatformTool(app: PlatformApp, job: JobIdentity, name:
       return { ok: false, error: "Unknown tool" };
     }
     const result = await attempt(app, job, tool, input, at, seen);
-    if (!result.ok) return result;
+    // An error too can name what it read (a table's fields): held back as an answer is; its Audit row keeps the reason (`seen`).
+    if (!result.ok) return (await answerHeld(app.db, job)) ? result : { ok: false, error: ERROR_NOT_HELD };
     // What it used of agents and triggers, kept on its run before the agent reads the answer: whoever reads the run then
     // needs access to each. Not kept, the answer isn't given.
     try {
@@ -197,6 +199,9 @@ export async function callPlatformTool(app: PlatformApp, job: JobIdentity, name:
       logError("platform tool limits not kept", err, { ref: `${job.runId}:${tool.name}` });
       return { ok: false, error: LIMITS_NOT_KEPT };
     }
+    // Nor given to a runner whose registrant may not open what it holds now (`runners/serves.ts`). The call itself
+    // happened: its Audit row says what it did, and only the answer is held back.
+    if (!(await answerHeld(app.db, job))) return { ok: false, error: ANSWER_NOT_HELD };
     return result;
   } finally {
     if (!seen.written) await recordAuditAfter(app.db, auditEntry(job, tool, input, seen));

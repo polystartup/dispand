@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { attachments, audit, runs } from "../db/schema.ts";
+import { attachments, audit, runners, runs, stepRuns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import { handleJobFileGive } from "./job-file-give.ts";
@@ -39,7 +39,7 @@ async function setup() {
   const [file] = await context.db.select().from(attachments).where(eq(attachments.jobId, a.runId));
   const give = (id: string, token: string, method = "GET") =>
     handleJobFileGive(new Request(`https://dispand.test/mcp/job/files/${id}`, { method, headers: { authorization: `Bearer ${token}` } }), context, id);
-  return { context, a, b, file: file!, give };
+  return { context, runnerId, a, b, file: file!, give };
 }
 
 test("a Job's own file is handed over by its token, with the Audit row of a files_read naming only its id and size", async () => {
@@ -56,6 +56,17 @@ test("a Job's own file is handed over by its token, with the Audit row of a file
     { result: "ok", resourceType: "job", resourceId: s.a.runId, details: { tool: "files_read", attachmentId: s.file.id, bytes: PDF.length } },
   ]);
   expect(JSON.stringify(rows[0]!.details)).not.toContain("invoice");
+});
+
+test("no file goes to a runner whose registrant can't hold the run: one that read a managers-only table, its registrant gone", async () => {
+  const s = await setup();
+  const { db } = s.context;
+  const [step] = await db.select({ runnerId: stepRuns.runnerId }).from(stepRuns).where(eq(stepRuns.runId, s.a.runId));
+  expect(step?.runnerId).toBe(s.runnerId);
+  await db.update(runs).set({ managersOnly: true }).where(eq(runs.id, s.a.runId));
+  expect((await s.give(s.file.id, s.a.token)).status).toBe(200);
+  await db.update(runners).set({ ownerId: null }).where(eq(runners.id, s.runnerId));
+  expect((await s.give(s.file.id, s.a.token)).status).toBe(404);
 });
 
 test("another Job's file, an id that names nothing, a malformed id, a bad token or another method get nothing", async () => {

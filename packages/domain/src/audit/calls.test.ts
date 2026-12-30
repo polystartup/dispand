@@ -131,6 +131,8 @@ test("a crash is a failed row, with no words of the error", async () => {
     db: {
       ...context.db,
       select: context.db.select.bind(context.db),
+      // What the runner check reads before a failure goes back (`answerHeld`).
+      selectDistinct: context.db.selectDistinct.bind(context.db),
       insert: context.db.insert.bind(context.db),
       transaction: () => Promise.reject(new Error("secret internals")),
     },

@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { usedBy, usesOf } from "../access/missing.ts";
-import { audit, pageVersions, pages, runLimits, triggers, user, widgets } from "../db/schema.ts";
+import { audit, pageVersions, pages, runLimits, runners, triggers, user, widgets } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { checked } from "../access/test-support.ts";
@@ -237,6 +237,8 @@ test("pages access › a Job that reads a page keeps who may open it: its run is
   const s = await setup();
   const id = await s.build("Ledger", s.pat);
   expect(await s.setAccess(s.pat, id, "private")).toEqual({ version: expect.any(String) });
+  // On Pat's runner: Pat's private page goes only to a runner whose registrant may open it (`holdsRun`).
+  await s.owner.db.update(runners).set({ ownerId: "pat" });
   const job = await s.start(s.pat);
   expect(await callPlatformTool(s.owner, job, "pages_get", { id })).toMatchObject({ ok: true });
   expect((await s.owner.db.select().from(runLimits).where(eq(runLimits.runId, job.runId))).map((l) => `${l.itemType}:${l.itemId}`)).toContain(`page:${id}`);

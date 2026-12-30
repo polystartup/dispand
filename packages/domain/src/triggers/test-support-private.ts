@@ -11,6 +11,7 @@ import {
   polls,
   proposals,
   questions,
+  runners,
   runs,
   tables,
   toolSignIns,
@@ -52,6 +53,8 @@ export async function privateMail(holds: ("mail" | "shared")[] = ["mail", "share
   const as = async (id: string, role: "member" | "manager") => ({ ...(await personContext(owner, id, role)), now: time.now });
   const [pat, sam, mia] = [await as("pat", "member"), await as("sam", "member"), await as("mia", "manager")];
   const { harnessId } = await harnessIn(db, workspaceId, owner.ownerId);
+  // On Pat's runner: a runner runs only work its registrant may open (`holdsRun`), so Pat's private triggers' Jobs run on it.
+  await db.update(runners).set({ ownerId: "pat" }).where(eq(runners.workspaceId, workspaceId));
   const tool = async (name: string, signInMode: "private" | "shared") => {
     const fields = { name, url: `https://${name.toLowerCase()}.example.com/mcp`, transport: "streamable-http" as const, headers: {}, auth: "oauth" as const };
     const { id } = await call(router.tools.create, { ...fields, signInMode }, { context: owner });
