@@ -30,6 +30,7 @@ import { memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
 import { limitsOf } from "../spending/limits.ts";
 import { can } from "./permissions.ts";
 import { auditedEverywhere } from "./organization.ts";
+import { setRole } from "./roles.ts";
 import { builtinTeams, createTeam, deleteTeam, setTeamPermission, teamCandidates, teams, updateAdmins, updateTeam } from "./teams.ts";
 
 /** The workspace's checkpoint. */
@@ -210,6 +211,7 @@ export const workspace = {
   teamCandidates,
   setTeamPermission,
   updateAdmins,
+  setRole,
   checkpoint,
   setCheckpoint,
   filesLimit,

@@ -603,6 +603,7 @@ test("while held, what a person changes is refused with the sentence, whichever 
     ["workspace.rename", router.workspace.rename, { name: "Other" }],
     ["workspace.setTeamPermission", router.workspace.setTeamPermission, { team: "members", permission: "tools", held: true }],
     ["workspace.updateAdmins", router.workspace.updateAdmins, { add: ["user_bo"] }],
+    ["workspace.setRole", router.workspace.setRole, { userId: "user_bo", role: "manager" }],
     ["organization.assign", router.organization.assign, { workspaceId, userId: "user_bo", role: "manager" }],
     ["organization.unassign", router.organization.unassign, { workspaceId, userId: "user_bo" }],
     [

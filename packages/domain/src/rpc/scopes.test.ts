@@ -310,6 +310,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "workspace.removePerson",
     "workspace.revokeInvitation",
     "workspace.setFilesLimit",
+    "workspace.setRole",
     "workspace.setTeamPermission",
     "workspace.teamCandidates",
     "workspace.updateAdmins",
@@ -487,8 +488,9 @@ test("every use of a reader variant and every direct read of workspace_members i
     "workspace/people.ts#workspacePeopleRows workspaceMembers",
     // As the password reset.
     "workspace/profile.ts#auditPerson mine",
+    // The row whose role an Admin replaces: a reader's too.
+    "workspace/roles.ts#setRole workspaceMembers",
     "workspace/teams.ts#add canRead",
-    "workspace/teams.ts#add workspaceMembers",
     "workspace/teams.ts#teamCandidates canRead",
     // Only whether they read only: in a team, never an Admin.
     "workspace/teams.ts#teamCandidates workspaceMembers",

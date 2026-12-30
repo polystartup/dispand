@@ -14,7 +14,7 @@ An organization holds people, and each workspace gives them a role. This page co
 | **Organization owner** | Once per organization | Everything, in every workspace of the organization. Needs no workspace role: the owner "Has every right in every workspace." |
 | **Workspace manager** | Per workspace | Everything a member can, plus: invite people to the workspace and revoke invitations, remove someone's access to it, see who has two-factor sign-in on, see **Audit**, **People** and **System**, hold all automations, and change budgets, limits per Job, prices and the time zone, tools, plugins, runners, harnesses and strict permissions. |
 | **Workspace member** | Per workspace | Use agents and chats, create and edit agents, work with tables, pages, memory and the Inbox, and read **Spending**. Members don't see **Audit** or **System** in the account menu. They see **People**, which shows them [Teams and permissions](#teams-and-permissions) alone, unless a team gives them a permission such as **Invite and remove people**. |
-| **Read-only** | Per workspace | Read **Data** (tables, their rows and their files) and **Pages**, and nothing else. A Read-only person can't change anything, has no agents, conversations, **Inbox** or notifications, and is never asked a question or for an approval: see [Change someone's role](#change-someones-role-owner-only) for what already waits for them. They can't connect AI apps. In **Your profile** they keep their password and two-factor sign-in, and their language and theme. |
+| **Read-only** | Per workspace | Read **Data** (tables, their rows and their files) and **Pages**, and nothing else. A Read-only person can't change anything, has no agents, conversations, **Inbox** or notifications, and is never asked a question or for an approval: see [Change someone's role](#change-someones-role-admins) for what already waits for them. They can't connect AI apps. In **Your profile** they keep their password and two-factor sign-in, and their language and theme. |
 
 Only the organization owner can:
 
@@ -138,9 +138,11 @@ Someone who belongs to another organization too uses the same account there, so 
 Without one, whoever runs the server resets their password with the setup code: see [Your account](account.md#what-an-account-cant-do).
 :::
 
-## Change someone's role (owner only)
+## Change someone's role (Admins)
 
-The organization owner changes the role of a person who already has one in the workspace from their row on **People**, with the selector **Role for ...**: **Manager**, **Member** or **Read-only**. Choose **Change role** to save the role you picked. The owner's own row has no selector.
+Admins can change people's roles. An Admin (the organization owner is always one) changes the role of a person who already has one in the workspace from their row on **People**, with the selector **Role for ...**: **Manager**, **Member** or **Read-only**. Choose **Change role** to save the role you picked. The owner's own row has no selector, and putting someone in a workspace stays the owner's (**Organization members**). Audit records "Workspace access given" with who changed it.
+
+An Admin may change their own role, and stays an Admin as a Manager or a Member. Making yourself **Read-only** asks first, "Make yourself Read-only?": you leave Admins, and only another Admin or the organization owner can give your role back. It also asks who takes what you own. Choose **Make me Read-only**, or **Keep my role**.
 
 Making someone **Read-only** asks first: "Make ... Read-only?" They lose access to agents, conversations and the Inbox, their AI-app connections stop, and the accounts they connected for themselves on its tools end, and Dispand tries to end them at the provider too, as when their workspace access is removed. It asks who takes what they own, as when their access is removed ([What becomes of what they own](#what-becomes-of-what-they-own)). Choose **Make Read-only**, or **Keep ...** to leave the role as it is. Once it is saved, the page says "... is now Read-only.", or "... is now ..." for another role.
 
@@ -152,7 +154,7 @@ What waits for a person made Read-only goes where it would if they left the work
 
 ## When your role changes while you are signed in
 
-If an owner changes your role in a workspace while you have it open, the page stays as it is, with anything you were typing, and a notice stays at the top until you choose **Reload**:
+If an Admin changes your role in a workspace while you have it open, the page stays as it is, with anything you were typing, and a notice stays at the top until you choose **Reload**:
 
 - A change you made was refused because your role became Read-only: "Your role in ... changed to Read-only. Your last change was not saved."
 - In any other case: "Your role in ... changed. Reload to see what you can do now."
@@ -236,7 +238,7 @@ Choose **Change Admins** in the Admins column, tick or untick people, then choos
 
 People with **Manage teams** see **New team** and each custom team's actions menu.
 
-- **Create one:** choose **New team**, give a name (80 characters at most, no other team of the workspace has it, and not Admins, Managers, Members or Read-only, which are kept for built-in teams) and optionally a description (500 at most), tick the people, then choose **Create team**. A new team can do nothing until an Admin ticks its boxes.
+- **Create one:** choose **New team**, give a name (80 characters at most, no other team of the workspace has it, and not Admins, Managers, Members or Read-only, which are kept for built-in teams) and optionally a description (500 at most), tick the people, then choose **Create team**. A new team can do nothing until an Admin ticks its boxes. One change, to a team or to Admins, names at most 500 people.
 - **Change one:** in the team's actions menu, choose **Edit**, change the name, the description or the people, then choose **Save**. The dialog says what being in the team gives ("People in Finance can: …"). Only someone who holds every permission of the team, or an Admin, can add people to it, themselves included. Otherwise you can remove people but not add any: the others read "Can't add", and the dialog says an Admin can add them. Two people who change the same team at once don't undo each other's additions and removals.
 - **Delete one:** in the actions menu, choose **Delete**, then **Delete team**. Its people stay in the workspace, without what the team gave. A page that asks it can no longer ask it.
 - **Who is shown:** every member sees the section, with people by name and never their e-mail addresses. The managers' people list also names each person's teams.

@@ -63,7 +63,7 @@ function open(workspaces: Workspace[] = [{ ...scope, name: "Engineering", role: 
   if (!workspace.teams.getMockImplementation()) workspace.teams.mockResolvedValue([]);
   if (!workspace.builtinTeams.getMockImplementation())
     workspace.builtinTeams.mockResolvedValue({
-      viewerIsAdmin: false,
+      viewerIsAdmin: workspaces[0]?.role === "owner",
       teams: (["admins", "managers", "members"] as const).map((builtin) => ({ builtin, id: null, permissions: [], people: [] })),
     });
   // An owner's page also lists the people the organization deleted: none, unless a test says so.
@@ -494,7 +494,7 @@ test("the owner picks a person's role in their row, and only Change role saves i
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, member]);
   let done!: () => void;
-  organization.assign.mockImplementation(() => new Promise((resolve) => (done = () => resolve({ assigned: true }))));
+  workspace.setRole.mockImplementation(() => new Promise((resolve) => (done = () => resolve({ changed: true }))));
   open();
   const { select, save } = await samsRole();
   expect(screen.getAllByRole("combobox", { name: /^Role for/ })).toHaveLength(1);
@@ -507,10 +507,10 @@ test("the owner picks a person's role in their row, and only Change role saves i
   expect(save.disabled).toBe(true);
   // Every step of the arrow keys is a change of the selector.
   for (const role of ["reader", "member", "manager"]) await user.selectOptions(select, role);
-  expect(organization.assign).not.toHaveBeenCalled();
+  expect(workspace.setRole).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).toBeNull();
   await user.click(save);
-  expect(organization.assign).toHaveBeenCalledWith({ userId: "member", workspaceId: "w", role: "manager" }, expect.anything());
+  expect(workspace.setRole).toHaveBeenCalledWith({ userId: "member", role: "manager" }, expect.anything());
   workspace.people.mockResolvedValue([owner, { ...member, role: "manager" }]);
   await act(async () => done());
   expect(await screen.findByText("Sam is now Workspace manager.")).toBeTruthy();
@@ -522,7 +522,7 @@ test("making someone Read-only asks first; Keep leaves the role, Make Read-only 
   const user = userEvent.setup();
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, member]);
-  organization.assign.mockResolvedValue({ assigned: true });
+  workspace.setRole.mockResolvedValue({ changed: true });
   open();
   const { select, save } = await samsRole();
   await user.selectOptions(select, "reader");
@@ -535,14 +535,14 @@ test("making someone Read-only asks first; Keep leaves the role, Make Read-only 
     ),
   ).toBeTruthy();
   await user.click(within(dialog).getByRole("button", { name: "Keep Workspace member" }));
-  expect(organization.assign).not.toHaveBeenCalled();
+  expect(workspace.setRole).not.toHaveBeenCalled();
   expect(select.value).toBe("member");
   await vi.waitFor(() => expect(document.activeElement).toBe(select));
   await user.selectOptions(select, "reader");
   await user.click(save);
   dialog = screen.getByRole("dialog");
   await user.click(within(dialog).getByRole("button", { name: "Make Read-only" }));
-  expect(organization.assign).toHaveBeenCalledWith({ userId: "member", workspaceId: "w", role: "reader" }, expect.anything());
+  expect(workspace.setRole).toHaveBeenCalledWith({ userId: "member", role: "reader" }, expect.anything());
   expect(await screen.findByText("Sam is now Read-only.")).toBeTruthy();
   await vi.waitFor(() => expect(document.activeElement).toBe(select));
 });
@@ -551,20 +551,20 @@ test("a person already Read-only shows it in their row, and the owner can give t
   const user = userEvent.setup();
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, asReader]);
-  organization.assign.mockResolvedValue({ assigned: true });
+  workspace.setRole.mockResolvedValue({ changed: true });
   open();
   const select = await screen.findByRole("combobox", { name: "Role for Rae" });
   expect((select as HTMLSelectElement).value).toBe("reader");
   await user.selectOptions(select, "member");
   await user.click(screen.getByRole("button", { name: "Change role for Rae" }));
-  expect(organization.assign).toHaveBeenCalledWith({ userId: "reader", workspaceId: "w", role: "member" }, expect.anything());
+  expect(workspace.setRole).toHaveBeenCalledWith({ userId: "reader", role: "member" }, expect.anything());
 });
 
 test("a removal that fails after a role change doesn't say the person it failed for has the role", async () => {
   const user = userEvent.setup();
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, member, { ...member, userId: "tom", name: "Tom", email: "tom@example.com" }]);
-  organization.assign.mockResolvedValue({ assigned: true });
+  workspace.setRole.mockResolvedValue({ changed: true });
   workspace.removePerson.mockRejectedValue(new Error("Offline"));
   open();
   const { select, save } = await samsRole();
@@ -577,7 +577,40 @@ test("a removal that fails after a role change doesn't say the person it failed 
   expect(screen.queryByText(/is now/)).toBeNull();
 });
 
-test("a manager who isn't the owner can't change a role", async () => {
+test("an Admin who isn't the owner changes a role; making themself Read-only asks first and says who gives it back", async () => {
+  const user = userEvent.setup();
+  const me = { ...member, userId: "viewer", name: "Lea", email: "lea@example.com" };
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, member, me]);
+  workspace.builtinTeams.mockResolvedValue({
+    viewerIsAdmin: true,
+    teams: (["admins", "managers", "members"] as const).map((builtin) => ({ builtin, id: null, permissions: [], people: [] })),
+  });
+  workspace.setRole.mockResolvedValue({ changed: true });
+  // An Admin holds every permission, whatever their role.
+  open([{ ...scope, name: "Engineering", role: "member", permissions: permissionsAt("manager") }]);
+  const { select, save } = await samsRole();
+  await user.selectOptions(select, "manager");
+  // Someone else's role reads no roles of the viewer's again; their own does.
+  invalidate.mockClear();
+  await user.click(save);
+  expect(workspace.setRole).toHaveBeenCalledWith({ userId: "member", role: "manager" }, expect.anything());
+  await screen.findByText("Sam is now Workspace manager.");
+  expect(invalidate).not.toHaveBeenCalled();
+  const mine = screen.getByRole<HTMLSelectElement>("combobox", { name: "Role for Lea" });
+  await user.selectOptions(mine, "reader");
+  await user.click(screen.getByRole("button", { name: "Change role for Lea" }));
+  const dialog = screen.getByRole("dialog");
+  expect(within(dialog).getByText("Make yourself Read-only?")).toBeTruthy();
+  expect(within(dialog).getByText(/Only another Admin or the organization's owner can give your role back\./)).toBeTruthy();
+  expect(within(dialog).getByRole("button", { name: "Keep my role" })).toBeTruthy();
+  await user.click(within(dialog).getByRole("button", { name: "Make me Read-only" }));
+  expect(workspace.setRole).toHaveBeenLastCalledWith({ userId: "viewer", role: "reader" }, expect.anything());
+  await vi.waitFor(() => expect(invalidate).toHaveBeenCalled());
+  workspace.builtinTeams.mockReset();
+});
+
+test("a manager who isn't an Admin can't change a role", async () => {
   workspace.managed.mockResolvedValue([managedScope]);
   workspace.people.mockResolvedValue([owner, member]);
   open([{ ...scope, name: "Engineering", role: "manager" }]);
@@ -686,8 +719,8 @@ test("made Read-only, what they own is asked about too: whoever oversees may del
   workspace.people.mockResolvedValue([owner, member]);
   workspace.ownedBy.mockResolvedValue(samOwns(true));
   fake.auth.me.mockResolvedValue({ ownerId: "owner" });
-  organization.assign.mockResolvedValue({
-    assigned: true,
+  workspace.setRole.mockResolvedValue({
+    changed: true,
     left: { private: { agents: 0, triggers: 0 }, restricted: { agents: 0, triggers: 0, schedules: 0 } },
   });
   open();
@@ -702,6 +735,6 @@ test("made Read-only, what they own is asked about too: whoever oversees may del
   // The private trigger that waited goes with them: only the others are told, and the remover takes them.
   expect(dialog.textContent).toContain("2 triggers use Sam’s own accounts. They wait until you connect yours.");
   await user.click(within(dialog).getByRole("button", { name: "Make Read-only" }));
-  expect(organization.assign).toHaveBeenCalledWith({ userId: "member", workspaceId: "w", role: "reader", items: { deletePrivate: true } }, expect.anything());
+  expect(workspace.setRole).toHaveBeenCalledWith({ userId: "member", role: "reader", items: { deletePrivate: true } }, expect.anything());
   expect(await screen.findByText("Sam is now Read-only.")).toBeTruthy();
 });

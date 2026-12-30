@@ -418,7 +418,8 @@ test("every end of a token goes through the one end path, and every end of a mem
   // people.ts: `removeAssignments`, for every removal from a workspace. organization.ts: leaving the organization or being
   // deleted, both through `removeAssignments`, and a former owner after a transfer.
   const ENDS = ["workspace/organization.ts", "workspace/people.ts"];
-  expect(matching(/\.delete\((workspaceMembers|organizationMembers)\)|\.update\(organizationMembers\)/)).toEqual(ENDS);
+  // roles.ts replaces a role's row in one transaction: the membership goes on.
+  expect(matching(/\.delete\((workspaceMembers|organizationMembers)\)|\.update\(organizationMembers\)/)).toEqual([...ENDS, "workspace/roles.ts"]);
   expect(matching(/\bendPersonTokens\(/)).toEqual([...ENDS, "tokens/tokens.ts"].sort());
   // Gone by cascade: with their workspace (`deleteWorkspaceIn`), and a purged person, who belongs to no organization, so has none left.
   expect(matching(/\.delete\((workspaces|organizations|user)\)/)).toEqual(["workspace/deletion.ts"]);

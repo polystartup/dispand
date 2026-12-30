@@ -37,7 +37,8 @@ export const keptTeamName = (name: string): boolean => KEPT_NAMES.has(name.trim(
 const Description = z.string().trim().pipe(StorableText(500));
 /** What a person gives a team, for an archive to hold one to (`archive/setup.ts`). */
 export const TeamFields = z.object({ name: Name, description: Description.nullable() });
-const People = z.array(z.string().min(1));
+/** One change names at most 500 people. */
+const People = z.array(z.string().min(1)).max(500);
 
 type Caller = InitialContext & Admitted;
 
@@ -53,10 +54,28 @@ export function teamPeople(db: Db, workspaceId: string) {
 }
 
 /**
+ * Holds each person, by id, until the commit: adding them to a team shares it (`add`), taking them out of a workspace or
+ * changing their role takes it alone (`removeAssignments`, `leaveTeams`, `assign`, `setRole`), so adding someone to a team
+ * waits for a removal or role change of the same person, and a removal and a role change of one person go one after the
+ * other. An advisory lock: one key for the person, whichever rows of theirs a path writes. Taken in id order, after the
+ * organization's owner and a team's row (Admins' included), and before the person's workspace row, which is only ever
+ * written, never locked by a read (`teams.test.ts` checks each path's order).
+ */
+export async function holdPeople(tx: Tx, userIds: string[], mode: "share" | "alone"): Promise<void> {
+  for (const id of [...userIds].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)))
+    await tx.execute(
+      mode === "share"
+        ? sql`select pg_advisory_xact_lock_shared(hashtext(${`dispand:person:${id}`}))`
+        : sql`select pg_advisory_xact_lock(hashtext(${`dispand:person:${id}`}))`,
+    );
+}
+
+/**
  * Ends the person's team memberships in these workspaces: every path that ends their access to one calls it, in the same
  * transaction, so being added back later restores none (`teams.test.ts` checks the files that do).
  */
 export async function leaveTeams(tx: Tx, workspaceIds: SQLWrapper | string[], userId: string, by: string): Promise<void> {
+  await holdPeople(tx, [userId], "alone");
   const theirs = tx.select({ id: teamsTable.id }).from(teamsTable).where(inArray(teamsTable.workspaceId, workspaceIds));
   await tx.delete(teamMembers).where(and(eq(teamMembers.userId, userId), inArray(teamMembers.teamId, theirs)));
   await leaveTeamRequests(tx, theirs, [userId], { ownerId: by, actor: { type: "user", userId: by } });
@@ -171,24 +190,24 @@ const audited = (tx: Tx, context: Caller, action: AuditAction, id: string, detai
  * transfer of theirs waits and then takes them out. Taken before the team row is written or locked, as a workspace's deletion
  * locks the workspace and then the owner.
  */
-const lockOwner = (tx: Tx, workspaceId: string) =>
-  tx
+async function lockOwner(tx: Tx, workspaceId: string) {
+  const held = await tx
     .select({ userId: organizationMembers.userId })
     .from(organizationMembers)
     .innerJoin(workspaces, eq(workspaces.organizationId, organizationMembers.organizationId))
     .where(and(eq(workspaces.id, workspaceId), eq(organizationMembers.role, "owner")))
     .for("share", { of: organizationMembers });
+  // An organization always has an owner: a lock that holds none refuses rather than go on unheld.
+  if (!held.length) throw new ORPCError("NOT_FOUND", message("workspace.membershipNotFound"));
+  return held;
+}
 
 /** Adds `people`, once each can open the workspace now: another refuses the write. Returns those who weren't in it. */
 async function add(tx: Tx, workspaceId: string, teamId: string, people: string[]): Promise<string[]> {
   if (!people.length) return [];
   const ids = [...new Set(people)];
-  // Held until the commit: a removal under way ends first and is read below, a later one finds the rows added here.
-  await tx
-    .select({ userId: workspaceMembers.userId })
-    .from(workspaceMembers)
-    .where(and(eq(workspaceMembers.workspaceId, workspaceId), inArray(workspaceMembers.userId, ids)))
-    .for("share");
+  // Held until the commit: a removal or a role change under way ends first and is read below, a later one finds the rows added here.
+  await holdPeople(tx, ids, "share");
   const here = await tx
     .select({ id: user.id })
     .from(user)
@@ -279,7 +298,7 @@ export const deleteTeam = permittedTo("teams")
   });
 
 /** The workspace's organization's owner, by id and name. */
-const ownerOf = (db: Db | Tx, workspaceId: string) =>
+export const ownerOf = (db: Db | Tx, workspaceId: string) =>
   db
     .select({ userId: user.id, name: user.name })
     .from(organizationMembers)
@@ -287,10 +306,10 @@ const ownerOf = (db: Db | Tx, workspaceId: string) =>
     .innerJoin(user, eq(user.id, organizationMembers.userId))
     .where(and(eq(workspaces.id, workspaceId), eq(organizationMembers.role, "owner")));
 
-const adminOnly = () => new ORPCError("FORBIDDEN", message("workspace.adminOnly"));
+export const adminOnly = () => new ORPCError("FORBIDDEN", message("workspace.adminOnly"));
 
 /** The workspace's built-in team row, once `ensureBuiltinTeams` made it, locked as `setTeamPermission` and `updateAdmins` change it. */
-const builtinRow = (tx: Tx, workspaceId: string, builtin: BuiltinTeam) =>
+export const builtinRow = (tx: Tx, workspaceId: string, builtin: BuiltinTeam) =>
   tx
     .select({ id: teamsTable.id, name: teamsTable.name, builtin: teamsTable.builtin })
     .from(teamsTable)
@@ -400,7 +419,7 @@ export const updateAdmins = memberProcedure
       if (!(await isAdmin(tx, workspaceId, context.actorId))) throw adminOnly();
       const adding = [...new Set(input.add ?? [])].filter((userId) => userId !== owner?.userId);
       const added = await add(tx, workspaceId, team!.id, adding);
-      // Read under the rows `add` holds, so a role made Read-only meanwhile is seen.
+      // Read under the hold `add` takes, so a role made Read-only meanwhile is seen.
       const readers = adding.length
         ? await tx
             .select({ userId: workspaceMembers.userId })

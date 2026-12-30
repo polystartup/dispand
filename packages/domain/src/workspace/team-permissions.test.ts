@@ -1,9 +1,9 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { call } from "@orpc/server";
-import { asc, eq, like } from "drizzle-orm";
+import { and, asc, eq, like } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, PERMISSIONS, teamPermissions, teams } from "../db/schema.ts";
+import { audit, organizationMembers, PERMISSIONS, teamPermissions, teams } from "../db/schema.ts";
 import { ALL_TOOLS } from "../platform/call.ts";
 import { NOT_TOOLS } from "../platform/tools.ts";
 import { router } from "../rpc/router.ts";
@@ -159,16 +159,16 @@ test("team permissions › the workspace always has someone who manages it: its 
   ]);
 });
 
-test("team permissions › no tool, page act or proposal names the procedures that change permissions or Admins", () => {
+test("team permissions › no tool, page act or proposal names the procedures that change permissions, Admins or roles", () => {
   const src = join(import.meta.dirname, "..");
   const naming = readdirSync(src, { recursive: true, encoding: "utf8" })
     .filter((file) => /\.ts$/.test(file) && !/(\.test|test-support|test-fixture)[^/]*\.ts$/.test(file))
-    .filter((file) => /\b(setTeamPermission|updateAdmins)\b/.test(readFileSync(join(src, file), "utf8")))
+    .filter((file) => /\b(setTeamPermission|updateAdmins|setRole)\b/.test(readFileSync(join(src, file), "utf8")))
     .sort();
   // `platform/tools.ts` names them only as no tool (`NOT_TOOLS`), and a procedure is never both (`platform/tools.test.ts`).
-  expect(naming).toEqual(["platform/tools.ts", "workspace/procedures.ts", "workspace/teams.ts"]);
-  expect(NOT_TOOLS).toEqual(expect.arrayContaining(["workspace.setTeamPermission", "workspace.updateAdmins"]));
-  expect(ALL_TOOLS.filter((t) => "path" in t && /^workspace\.(setTeamPermission|updateAdmins)$/.test(String(t.path)))).toEqual([]);
+  expect(naming).toEqual(["platform/tools.ts", "workspace/procedures.ts", "workspace/roles.ts", "workspace/teams.ts"]);
+  expect(NOT_TOOLS).toEqual(expect.arrayContaining(["workspace.setTeamPermission", "workspace.updateAdmins", "workspace.setRole"]));
+  expect(ALL_TOOLS.filter((t) => "path" in t && /^workspace\.(setTeamPermission|updateAdmins|setRole)$/.test(String(t.path)))).toEqual([]);
 });
 
 test("team permissions › a Job, an approved item or what Dispand does by itself changes neither, whoever stands behind it (no page reaches them: above)", async () => {
@@ -207,4 +207,17 @@ test("team permissions › whoever may manage teams reads whom a team may take, 
   expect(JSON.stringify(read)).not.toContain("@");
   const job = await jobIdentity(s.owner);
   await expect(candidates({ ...s.owner, job } as never)).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
+test("team permissions › the owner lock refuses when it finds no owner: no one is added to a team or to Admins", async () => {
+  const s = await setup();
+  const { id } = await call(router.workspace.createTeam, { name: "Finance", people: [] }, { context: s.mia });
+  await s.db
+    .update(organizationMembers)
+    .set({ role: "member" })
+    .where(and(eq(organizationMembers.organizationId, s.owner.organizationId), eq(organizationMembers.userId, s.owner.ownerId)));
+  await expect(call(router.workspace.createTeam, { name: "Support", people: ["lea"] }, { context: s.mia })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(router.workspace.updateTeam, { id, add: ["lea"] }, { context: s.mia })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(s.admins({ add: ["lea"] }, s.mia)).rejects.toMatchObject({ code: expect.any(String) });
+  expect(await isAdmin(s.db, s.workspaceId, "lea")).toBe(false);
 });
