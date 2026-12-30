@@ -34,7 +34,32 @@ const directory: Directory = {
   ],
   teams: [{ teamId: "fin", name: "Finance", people: ["ana", "ben", "cleo", "dan"] }],
 };
-const quiet: AccessPreview = { losing: { names: [], others: 0 }, using: { names: [], restricted: 0 }, stopChanging: 0, selfLosesManage: false };
+type Said = Omit<AccessPreview, "kind" | "id" | "version">;
+const quiet: Said = {
+  losing: { names: [], others: 0 },
+  using: { names: [], restricted: 0 },
+  stopChanging: 0,
+  selfLosesManage: false,
+  privateTo: null,
+  refused: null,
+  notes: {},
+};
+/** The server's check, as it answers: one item per change, the first saying `said`, each its own version, new at each check. */
+let checks = 0;
+const answer =
+  (said: Partial<Said> = {}): AccessApi["preview"] =>
+  async (change) => {
+    const n = ++checks;
+    return {
+      items: [change, ...(change.with ? [change.with] : [])].map((c, i) => ({
+        ...quiet,
+        ...(i === 0 ? said : {}),
+        kind: c.kind,
+        id: c.id,
+        version: `${c.id}-check${n}`,
+      })),
+    };
+  };
 const refusal: AccessRefusal = {
   people: { names: ["Ben Okafor", "Cleo Ng"], others: 10 },
   missing: [{ userId: "ben" }, { userId: "cleo" }],
@@ -47,7 +72,7 @@ function fakeApi(state: AccessState = base): { [K in keyof AccessApi]: ReturnTyp
   return {
     get: vi.fn<AccessApi["get"]>().mockResolvedValue(state),
     directory: vi.fn<AccessApi["directory"]>().mockResolvedValue(directory),
-    preview: vi.fn<AccessApi["preview"]>().mockResolvedValue(quiet),
+    preview: vi.fn<AccessApi["preview"]>().mockImplementation(answer()),
     set: vi.fn<AccessApi["set"]>().mockResolvedValue({ version: "v2" }),
   };
 }
@@ -61,7 +86,7 @@ function open(api: AccessApi, item: Item = page) {
       <WhoHasAccess item={item} api={api} onClose={onClose} onSaved={onSaved} />
     </QueryClientProvider>,
   );
-  return { onClose, onSaved };
+  return { onClose, onSaved, client };
 }
 
 const list = () => screen.findByRole("list", { name: "Who has access" });
@@ -139,12 +164,9 @@ test("Custom with only the owner says so, and Remove takes a line off", async ()
 
 test("narrowing says who loses access and what stops for them, naming only what the reader can open", async () => {
   const api = fakeApi();
-  api.preview.mockResolvedValue({
-    losing: { names: ["Ben Okafor", "Cleo Ng"], others: 9 },
-    using: { names: ["Month-end assistant"], restricted: 1 },
-    stopChanging: 2,
-    selfLosesManage: false,
-  });
+  api.preview.mockImplementation(
+    answer({ losing: { names: ["Ben Okafor", "Cleo Ng"], others: 9 }, using: { names: ["Month-end assistant"], restricted: 1 }, stopChanging: 2 }),
+  );
   open(api);
   await userEvent.click(await screen.findByRole("button", { name: "Remove Ben Okafor" }));
   expect(await screen.findByText("Ben Okafor, Cleo Ng and 9 others will lose access.")).toBeTruthy();
@@ -159,7 +181,7 @@ test("narrowing says who loses access and what stops for them, naming only what 
 
 test("taking away one's own manage right is said before saving", async () => {
   const api = fakeApi({ ...base, you: "ben", grants: [{ subject: { userId: "ben" }, level: "manage" }] });
-  api.preview.mockResolvedValue({ ...quiet, selfLosesManage: true });
+  api.preview.mockImplementation(answer({ selfLosesManage: true }));
   open(api);
   await userEvent.click(await screen.findByRole("radio", { name: /Workspace/ }));
   expect(await screen.findByText("You won’t be able to change this again.")).toBeTruthy();
@@ -243,7 +265,16 @@ test("Give them access opens the other item with the people it lacks, and one sa
   await userEvent.click(screen.getByRole("button", { name: "Save access and the page" }));
   await waitFor(() => expect(api.set).toHaveBeenCalledTimes(2));
   const sent = api.set.mock.calls[1]![0];
-  expect(sent).toMatchObject({ kind: "page", id: "p1", access: "workspace", with: { kind: "table", id: "t1", version: "t-v1" } });
+  // Both checked together, and each sent with the version that check gave.
+  expect(api.preview).toHaveBeenLastCalledWith(expect.objectContaining({ kind: "page", with: expect.objectContaining({ kind: "table", id: "t1" }) }));
+  const both = await api.preview.mock.results.at(-1)!.value;
+  expect(sent).toMatchObject({
+    kind: "page",
+    id: "p1",
+    access: "workspace",
+    version: both.items[0].version,
+    with: { kind: "table", id: "t1", version: both.items[1].version },
+  });
   expect(sent.with!.grants).toContainEqual({ subject: { userId: "ben" }, level: "view" });
   expect(onSaved).toHaveBeenCalledWith("Access to Month-end report saved.");
 });
@@ -462,4 +493,100 @@ test("an item whose access the person can't read shows no access line", async ()
   await waitFor(() => expect(api.get).toHaveBeenCalled());
   expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
   expect(screen.queryByText(/Private|Workspace|Custom/)).toBeNull();
+});
+
+/** A check that answers only when told: `settle` answers the oldest one asked. */
+function held(api: ReturnType<typeof fakeApi>) {
+  const waiting: (() => void)[] = [];
+  api.preview.mockImplementation((change) => new Promise((resolve) => waiting.push(() => void answer()(change).then(resolve))));
+  return { settle: async () => waitFor(() => expect(waiting.length).toBeGreaterThan(0)).then(() => waiting.shift()!()) };
+}
+const saveButton = () => screen.getByRole("button", { name: "Save access" });
+const offered = () => saveButton().getAttribute("aria-disabled") === "false";
+
+// Save is offered on a complete check alone, and sends exactly the versions it gave; whatever else, nothing is sent.
+test.each([
+  {
+    state: "loading",
+    run: async () => {
+      const api = fakeApi();
+      held(api);
+      open(api);
+      await userEvent.click(await screen.findByRole("radio", { name: /Workspace/ }));
+      return { api, expected: null, sent: 0 };
+    },
+  },
+  {
+    state: "failed",
+    run: async () => {
+      const api = fakeApi();
+      api.preview.mockRejectedValue(new Error("offline"));
+      open(api);
+      await userEvent.click(await screen.findByRole("radio", { name: /Workspace/ }));
+      expect(await screen.findByText("Couldn’t check what this change does.")).toBeTruthy();
+      return { api, expected: null, sent: 0 };
+    },
+  },
+  {
+    state: "refreshing",
+    run: async () => {
+      const api = fakeApi();
+      const check = held(api);
+      const { client } = open(api);
+      await userEvent.click(await screen.findByRole("radio", { name: /Workspace/ }));
+      await check.settle();
+      await waitFor(() => expect(offered()).toBe(true));
+      // Read again (a save elsewhere, a refusal said back): what was read before no longer counts.
+      void client.invalidateQueries({ queryKey: ["access", "check"] });
+      await waitFor(() => expect(offered()).toBe(false));
+      return { api, expected: null, sent: 0 };
+    },
+  },
+  {
+    state: "changed since",
+    run: async () => {
+      const api = fakeApi();
+      api.set.mockResolvedValueOnce({ changed: true });
+      open(api);
+      await userEvent.click(await screen.findByRole("radio", { name: /Workspace/ }));
+      await waitFor(() => expect(offered()).toBe(true));
+      await userEvent.click(saveButton());
+      expect(await screen.findByText("Access was changed by someone else. Check it and save again.")).toBeTruthy();
+      // The state and its check read again as a whole: the same change, checked anew.
+      await userEvent.click(screen.getByRole("radio", { name: /Workspace/ }));
+      await waitFor(() => expect(offered()).toBe(true));
+      return { api, expected: `p1-check${checks}`, sent: 2 };
+    },
+  },
+  {
+    state: "complete",
+    run: async () => {
+      const api = fakeApi();
+      open(api);
+      await userEvent.click(await screen.findByRole("radio", { name: /Workspace/ }));
+      await waitFor(() => expect(offered()).toBe(true));
+      return { api, expected: `p1-check${checks}`, sent: 1 };
+    },
+  },
+])("a check $state: Save is offered only on a complete one, with its versions", async ({ run }) => {
+  const { api, expected, sent = 0 } = await run();
+  await userEvent.click(saveButton());
+  await waitFor(() => expect(api.set).toHaveBeenCalledTimes(sent));
+  if (expected) expect(api.set.mock.calls.at(-1)![0]).toMatchObject({ access: "workspace", version: expected });
+  else expect(offered()).toBe(false);
+});
+
+test("a save the server refuses for a rule of its kind reads the dialog's state and its check again before anything is saved", async () => {
+  const api = fakeApi();
+  api.set.mockRejectedValueOnce(Object.assign(new Error("More arrived."), { code: "CONFLICT" }));
+  open(api);
+  await userEvent.click(await screen.findByRole("radio", { name: /Workspace/ }));
+  await waitFor(() => expect(offered()).toBe(true));
+  const [gets, asked] = [api.get.mock.calls.length, api.preview.mock.calls.length];
+  await userEvent.click(saveButton());
+  expect(await screen.findByText("More arrived.")).toBeTruthy();
+  await waitFor(() => expect([api.get.mock.calls.length > gets, api.preview.mock.calls.length > asked]).toEqual([true, true]));
+  await waitFor(() => expect(offered()).toBe(true));
+  await userEvent.click(saveButton());
+  await waitFor(() => expect(api.set.mock.calls.at(-1)![0]).toMatchObject({ version: `p1-check${checks}` }));
 });

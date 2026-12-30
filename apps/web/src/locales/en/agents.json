@@ -1019,15 +1019,13 @@
     "workspace": "Workspace",
     "privateText": "Only you see, change and use this agent, its triggers and its Jobs.",
     "workspaceText": "Everyone in the workspace can see, change and use this agent.",
-    "failed": "Could not change who has access. Try again.",
+    "narrow": "What uses it keeps it: for anyone else, its triggers, workflows and the agents that consult it stop at their next use, saying why.",
+    "plugin": "An agent from a plugin stays the workspace's: make a private copy of it instead.",
+    "plugin_unlink": "An agent from a plugin stays the workspace's: make a private copy of it, or unlink it from its plugin first.",
     "open": {
-      "title": "Open {{agent}} to the workspace?",
       "text": "Everyone in the workspace will see its instructions, skills and tools, can change them, and can use it. Its triggers and past Jobs stay private, but managers will see in Audit what it did while it was private, and a chat of yours that consulted it shows those consults to whoever you share it with.",
       "triggers": "Colleagues' changes to it will apply to your private triggers too, with your accounts.",
-      "memory": "The workspace will also read what it has learned. <look>Look through and clear it first</look>",
-      "refused": "It consults a private agent that not everyone can open: open that agent too, or keep this one private.",
-      "confirm": "Open to the workspace",
-      "keep": "Keep it private"
+      "memory": "The workspace will also read what it has learned. <look>Look through and clear it first</look>"
     },
     "follows": {
       "skills": "It keeps using the workspace's shared skills (<skills></skills>): colleagues' changes to them still apply.",
