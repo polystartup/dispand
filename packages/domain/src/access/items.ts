@@ -14,13 +14,6 @@ export type Setting = "private" | "workspace" | "custom";
 export type Subject = { userId: string } | { teamId: string } | { everyone: true };
 export type Grant = { subject: Subject; level: AccessLevel };
 
-/**
- * What a kind lets the dialog change: nothing yet for any kind (`set` refuses it), the settings it may take, and how one is
- * written in the transaction that checked it. A kind's own PR registers it, with its refused saves and its tests.
- */
-type Writes = { settings: readonly Setting[]; write: (tx: Tx, id: string, setting: Setting) => Promise<void> };
-export const WRITES: Partial<Record<CheckedKind, Writes>> = {};
-
 /** The item as the dialog reads it, in its workspace: undefined when there is none of that id there. */
 export async function itemRow(db: Db | Tx, workspaceId: string, item: Item) {
   const { table, workspaceId: of } = KINDS[item.kind];
