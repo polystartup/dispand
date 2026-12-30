@@ -2,7 +2,7 @@ import { accessible, type Caller as CheckCaller } from "../access/check.ts";
 import { ORPCError } from "@orpc/server";
 import { canonicalHash } from "../platform/approvals.ts";
 import { MAX_CLI_RULE_LENGTH, McpAction } from "@dispand/runner-protocol";
-import { and, asc, eq, exists, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNull, not, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ModelRule } from "../models/match.ts";
 import { boundTools, missingOn, previewRule as preview } from "../models/resolve.ts";
@@ -20,6 +20,7 @@ import {
   plugins,
   runners,
   skillPackages,
+  skillPackageTools,
   skills as skillsTable,
   tables as tablesTable,
   tools as toolsTable,
@@ -467,6 +468,23 @@ async function attach(
   if (targets && found.some((tool) => targets.find((t) => t.toolId === tool.id)?.target !== toolPermissionTarget(tool)))
     throw new ORPCError("CONFLICT", message("agent.toolChanged"));
   const effective = effectiveTools(toolIds, pkgs).map((t) => t.toolId);
+  // A skill's required tool counts as named: newly the agent's, it takes its use too; one the agent had, by itself or a skill, stays.
+  const brought = effective.filter((id) => !toolIds.includes(id));
+  const closed = brought.length
+    ? await tx
+        .select({ id: toolsTable.id })
+        .from(toolsTable)
+        .where(
+          and(
+            inArray(toolsTable.id, brought),
+            not(openAccount(reader)),
+            sql`not exists (select 1 from ${agentTools} where ${agentTools.agentId} = ${agentId} and ${agentTools.toolId} = ${toolsTable.id})`,
+            sql`not exists (select 1 from ${agentSkills} join ${skillPackageTools} on ${skillPackageTools.packageId} = ${agentSkills.packageId}
+              where ${agentSkills.agentId} = ${agentId} and ${skillPackageTools.toolId} = ${toolsTable.id})`,
+          ),
+        )
+    : [];
+  if (closed.length) throw new ORPCError("NOT_FOUND", message("agent.toolNotFound"));
   const runnerTools = (await boundTools(tx, workspaceId, effective)).sort((a, b) => a.name.localeCompare(b.name));
   // Matched, a Job runs on a runner with a copy of each of its runner tools (`missingOn`): at least one runner must have them all.
   const runnersOf = [...new Set(runnerTools.map((t) => t.runnerId))];

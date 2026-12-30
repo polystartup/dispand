@@ -143,7 +143,8 @@ test("account access › one who can't use an account doesn't find it: not in th
   await call(router.tools.update, { id: listed, name: "Support" }, { context: s.pat });
   // Its owner renames it too, but where its calls go stays with who sets up tools.
   const owned = await s.tool({ ownerId: "pat" });
-  await call(router.tools.update, { id: owned, name: "Pat's" }, { context: s.pat });
+  // As the page sends it, with an empty header map.
+  await call(router.tools.update, { id: owned, name: "Pat's", headers: {} }, { context: s.pat });
   await expect(call(router.tools.update, { id: owned, url: "https://elsewhere.example.com/mcp" }, { context: s.pat })).rejects.toMatchObject({
     code: "FORBIDDEN",
     data: { key: "workspace.managerOnly" },
@@ -167,7 +168,14 @@ test("account access › one who can't use an account doesn't find it: not in th
   const skill = (context: typeof s.pat) =>
     call(router.skills.create, { name: `tidy-${context.ownerId}`, description: "Tidy", instructions: "Tidy", requiredToolIds: [listed] }, { context });
   await expect(skill(s.sam)).rejects.toMatchObject(missing);
-  await skill(s.pat);
+  const { packageId } = await skill(s.pat);
+  // Nor brings one through a skill onto an agent that hadn't it.
+  const other = await s.agent("Other");
+  const give = (skillPackageIds: string[]) =>
+    call(router.agents.update, { id: other, name: "Other", harnessId: s.harnessId, systemPrompt: "", skillPackageIds, toolIds: [] }, { context: s.sam });
+  await expect(give([packageId])).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "agent.toolNotFound" } });
+  await db.insert(agentTools).values({ agentId: other, toolId: listed });
+  await give([packageId]);
 });
 
 test("account access › who sets up tools sees each account they can't use, unnamed, with its owner and date, and may remove it", async () => {

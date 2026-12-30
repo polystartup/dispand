@@ -485,11 +485,9 @@ const update = memberProcedure
         // Locked: what the change keeps (the address, headers, the sign-in) is what is stored now, never what another save just replaced.
         const current = await find(tx, context.access.workspaceId, input.id, true, seen(context, tx));
         const { id: _id, name: _name, reviewed: _reviewed, ...changes } = input;
-        await refuseEdit(
-          { ...context, db: tx },
-          current.id,
-          Object.values(changes).every((v) => v === undefined),
-        );
+        // An empty header map changes no header (the page always sends one).
+        const renameOnly = Object.entries(changes).every(([key, v]) => v === undefined || (key === "headers" && Object.keys(v as object).length === 0));
+        await refuseEdit({ ...context, db: tx }, current.id, renameOnly);
         unchangedSince(current, input.reviewed);
         if (current.kind === "runner") {
           if (input.url !== undefined || input.transport !== undefined || input.headers !== undefined || input.auth !== undefined) {
