@@ -134,6 +134,7 @@ import { addLimitNote } from "./limit-notes.ts";
 import { checkPlacement, endStepGrants, stepGrant } from "../runners/grants.ts";
 import type { AuditActor } from "../audit/model.ts";
 import { message, plainText, stored } from "../messages/index.ts";
+import { servesNow } from "../runners/serves.ts";
 import {
   messageView,
   type EffectsEvent,
@@ -545,6 +546,7 @@ export class Engine {
         holdNow: (stepId, action) => this.holdNow(stepId, action),
         personalAnswer: (q) => this.personal.personalAnswer(q),
         personalUse: (stepId) => this.personal.personalUse(stepId),
+        served: async (step) => (await servesNow(db, step.runId, step.harness)) || (await this.failNow(step, stored("engine.fail.notServed")), false),
         publish: (out) => this.publish(out),
         turn: (tx, step, status, out) => this.turn(tx, step, status, out),
         steerSession: (step) => this.steerSession(step),

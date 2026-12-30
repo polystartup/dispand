@@ -2,7 +2,7 @@ import { accessible, type Caller as CheckCaller } from "../access/check.ts";
 import { ORPCError } from "@orpc/server";
 import { canonicalHash } from "../platform/approvals.ts";
 import { MAX_CLI_RULE_LENGTH, McpAction } from "@dispand/runner-protocol";
-import { and, asc, eq, inArray, notInArray, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ModelRule } from "../models/match.ts";
 import { boundTools, missingOn, previewRule as preview } from "../models/resolve.ts";
@@ -319,7 +319,20 @@ async function requireHarness(
         eq(harnesses.id, harnessId),
         eq(harnesses.workspaceId, workspaceId),
         accessible("harness", viewer, "view"),
-        shared ? eq(harnesses.access, "workspace") : undefined,
+        shared
+          ? and(
+              eq(harnesses.access, "workspace"),
+              or(
+                isNull(harnesses.runnerId),
+                exists(
+                  db
+                    .select({ one: sql`1` })
+                    .from(runners)
+                    .where(and(eq(runners.id, harnesses.runnerId), eq(runners.access, "workspace"))),
+                ),
+              ),
+            )
+          : undefined,
       ),
     );
   if (!row) throw new ORPCError("NOT_FOUND", message("agent.harnessNotFound"));
@@ -648,7 +661,11 @@ const update = memberProcedure
     const { id, read, skillPackageIds, toolIds, toolPermissions, bundles, selfLearning, consults: entries, escalations: people, ...fields } = input;
     const current = await find(context, id);
     const ofWorkspace = eq(agentsTable.workspaceId, context.access.workspaceId);
-    const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, checkCaller(context), { effort: fields.effort });
+    // Stem works for everyone: only on a harness that serves everyone's work.
+    const harness = await requireHarness(context.db, context.access.workspaceId, fields.harnessId, checkCaller(context), {
+      effort: fields.effort,
+      shared: current.builtIn === "assistant",
+    });
     await guard(context.db, context.access.workspaceId, id, { name: fields.name });
     const { row, ended, closed } = await context.db.transaction(async (tx) => {
       // First: a consult opened meanwhile is either seen by `endConsults` or sees this change.
@@ -1099,7 +1116,7 @@ async function firstHarness(db: Db, hub: Pick<InitialContext["hub"], "isOnline">
     .select({ id: harnesses.id, type: harnesses.type, runnerId: harnesses.runnerId, revokedAt: runners.revokedAt })
     .from(harnesses)
     .leftJoin(runners, eq(runners.id, harnesses.runnerId))
-    .where(and(eq(harnesses.workspaceId, workspaceId), eq(harnesses.access, "workspace")))
+    .where(and(eq(harnesses.workspaceId, workspaceId), eq(harnesses.access, "workspace"), or(isNull(runners.id), eq(runners.access, "workspace"))))
     .orderBy(asc(harnesses.createdAt), asc(harnesses.id));
   const connected = (r: (typeof rows)[number]) => !!r.runnerId && r.revokedAt === null && hub.isOnline(r.runnerId);
   const pick = rows.find((r) => r.type === "cloud") ?? rows.find(connected) ?? rows[0];

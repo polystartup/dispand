@@ -1,3 +1,4 @@
+import { hasLevel } from "../access/items.ts";
 import { ORPCError } from "@orpc/server";
 import { ClaudePermissionMode, CodexPermissionMode } from "@dispand/runner-protocol";
 import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -257,12 +258,20 @@ const models = memberProcedure
       }
     };
     if (!("harnessId" in input) && !(await allowed(context, "harnesses"))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+    // Only on a harness and a runner the caller may have work run on: a Private one asks its owner's key or machine.
+    const mayUse = async (kind: "harness" | "runner", id: string) => {
+      if (!(await hasLevel({ db: context.db, ownerId: context.actorId }, context.access.workspaceId, { kind, id }, "view")))
+        throw new ORPCError("NOT_FOUND", message(kind === "harness" ? "agent.harnessNotFound" : "tools.runnerNotFound"));
+    };
     if ("runnerId" in input) {
       await requireRunner(context.db, context.access.workspaceId, input.runnerId);
+      await mayUse("runner", input.runnerId);
       return cliModels(input.runnerId, input.kind);
     }
     if ("harnessId" in input) {
       const row = await find(context.db, context.access.workspaceId, input.harnessId);
+      await mayUse("harness", row.id);
+      if (row.runnerId) await mayUse("runner", row.runnerId);
       if (row.type !== "cloud") {
         return cliModels(row.runnerId!, row.kind as "codex" | "claude-code");
       }

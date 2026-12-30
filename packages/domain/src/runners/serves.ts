@@ -13,6 +13,23 @@ export const servedFor = async (db: Db | Tx, runId: string | undefined): Promise
 export const serves = (item: { access: string; ownerId: string | null }, person: string | null): boolean =>
   item.access === "workspace" || (person !== null && item.ownerId === person);
 
+/**
+ * Whether the harness a session runs on, and its runner, serve the run `runId` now: read at each use of the session (a
+ * start, a resume, a message, an answer), as a conversation shared since is no longer its person's own work. One since
+ * deleted is no harness's to refuse here.
+ */
+export async function servesNow(db: Db | Tx, runId: string, harness: { id: string; runnerId?: string } | null): Promise<boolean> {
+  if (!harness) return true;
+  const of = { access: harnesses.access, ownerId: harnesses.ownerId };
+  const items = [
+    ...(await db.select(of).from(harnesses).where(eq(harnesses.id, harness.id))),
+    ...(harness.runnerId ? await db.select({ access: runners.access, ownerId: runners.ownerId }).from(runners).where(eq(runners.id, harness.runnerId)) : []),
+  ].filter((item) => item.access !== "workspace");
+  if (!items.length) return true;
+  const person = await servedFor(db, runId);
+  return items.every((item) => serves(item, person));
+}
+
 /** `serves`, as a condition on a harness's row and its runner's (left joined, none for a model key), for a statement that lists them. */
 export const servesRow = (person: string | null): SQL =>
   and(
