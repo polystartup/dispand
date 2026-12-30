@@ -29,6 +29,7 @@ import { harnessIn, ownerContext, personContext, recordingHub, runnerWithClis, s
 import { JOB } from "../triggers/model.ts";
 import { defaultWorkflowDef } from "../workflows/model.ts";
 import { router } from "./router.ts";
+import { agentStep } from "../engine/test-support.ts";
 
 // A run in a conversation is read by its conversation's person alone, and by the Jobs of the same agent in
 // their conversations; one in none, by the whole workspace (`readableRun`). Reading one opens no control. Each procedure that takes the id of something of a run is listed
@@ -163,12 +164,12 @@ async function conversation() {
     { context: bo },
   );
   const { runId } = await call(router.jobs.start, { triggerId: chat.id }, { context: ana });
-  const [step] = await db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  const step = await agentStep(db, runId);
   // Clerk asks Expert, as its session would: the engine opens the consulted Job.
   await engine.onHarnessEvent(
-    step!.sessionId!,
+    step.sessionId!,
     { type: "question", questionId: "rq_consult", payload: { kind: "consult", agentId: expert.id, question: "Which plan?" } },
-    { runnerId: step!.runnerId!, seq: 1 },
+    { runnerId: step.runnerId!, seq: 1 },
   );
   const consultedId = await vi.waitFor(async () => {
     const [q] = await db.select({ consultRunId: questions.consultRunId }).from(questions).where(eq(questions.runnerQuestionId, "rq_consult"));
@@ -177,8 +178,8 @@ async function conversation() {
   });
   // Its start has gone: nothing writes to it on its own after that.
   await engine.idle();
-  const of = { ownerId: "ana", runId, stepRunId: step!.id };
-  await db.update(stepRuns).set({ status: "running", turnId: "turn", turnStatus: "running", interruptible: true }).where(eq(stepRuns.id, step!.id));
+  const of = { ownerId: "ana", runId, stepRunId: step.id };
+  await db.update(stepRuns).set({ status: "running", turnId: "turn", turnStatus: "running", interruptible: true }).where(eq(stepRuns.id, step.id));
   const hold = async (name: string) => (await call(router.files.hold, { file: new File([name], name) }, { context: ana })).id;
   const files = { sent: await hold("sent.txt"), queued: await hold("queued.txt"), held: await hold("held.txt") };
   for (const id of [files.sent, files.queued]) await db.update(attachments).set({ jobId: runId }).where(eq(attachments.id, id));
@@ -188,7 +189,7 @@ async function conversation() {
   ]);
   await db
     .insert(artifacts)
-    .values({ id: "art", runId, stepRunId: step!.id, messageId: "msg_shown", title: "Chart", format: "html", code: "<p>Chart</p>" } as never);
+    .values({ id: "art", runId, stepRunId: step.id, messageId: "msg_shown", title: "Chart", format: "html", code: "<p>Chart</p>" } as never);
   await db.insert(chatQueue).values({ ...of, id: "queued", text: "An unsent draft", files: [{ id: files.queued, name: "queued.txt" }] });
   await db.insert(proposals).values({
     id: "prop",

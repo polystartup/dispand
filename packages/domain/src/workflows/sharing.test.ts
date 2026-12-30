@@ -1,12 +1,13 @@
 import { call } from "@orpc/server";
 import { and, eq, like } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, audit, conversationReads, questions, runs, stepRuns, workspaceMembers } from "../db/schema.ts";
+import { agents, audit, conversationReads, questions, runs, workspaceMembers } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, recordingHub } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
+import { agentStep } from "../engine/test-support.ts";
 
 // A conversation's person shares it, and stops (`workflows/sharing.ts`). What each reader then gets of it is in
 // `rpc/conversation-readers.test.ts`; what its sessions read and write, in `engine/shared-chat.test.ts`.
@@ -72,10 +73,10 @@ test("sharing › its person shares a conversation and stops: what they and a co
 
 test("sharing › a colleague reads whom a question waits for, who answered it and which Job a consult made", async () => {
   const s = await setup();
-  const [step] = await s.db.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, s.runId));
+  const step = await agentStep(s.db, s.runId);
   const common = {
     runId: s.runId,
-    stepRunId: step!.id,
+    stepRunId: step.id,
     placement: "chat" as const,
     status: "pending" as const,
     payload: { kind: "choice" as const, questions: [] },

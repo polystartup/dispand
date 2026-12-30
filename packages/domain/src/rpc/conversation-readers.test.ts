@@ -11,6 +11,7 @@ import { PLATFORM_TOOLS, procedureOf, procedurePaths } from "../platform/tools.t
 import { launchedStep, ownerContext, personContext, recordingHub, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { router } from "./router.ts";
 import { type Ids, readBy, readByJob, READERS, telling, TOOL_READERS } from "./test-support.ts";
+import { agentStep } from "../engine/test-support.ts";
 
 // No reader shows a colleague anything of a private conversation, and sharing one opens that one alone: not its
 // person's others, with the same agent or another, nor their private memory, nor what others of them consulted. Every
@@ -503,8 +504,8 @@ test(
     for (const [name, inputs] of Object.entries(tools))
       for (const input of inputs(s.given)) readers[`a Job's ${name} ${JSON.stringify(input)}`] = async () => () => s.tool(job, name, input ?? {});
     // An open page: each kind of row, read again as it changes.
-    const [step] = await db.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, runId));
-    const rows = { run: runId, step: step!.id, message: "asked_lantern", question: lantern.questions[0]! };
+    const step = await agentStep(db, runId);
+    const rows = { run: runId, step: step.id, message: "asked_lantern", question: lantern.questions[0]! };
     for (const [kind, id] of Object.entries(rows) as [keyof typeof rows, string][])
       readers[`an open page, ${kind}`] = async () => {
         const events = streamed(await call(router.runs.stream, { runId }, { context: bo }));

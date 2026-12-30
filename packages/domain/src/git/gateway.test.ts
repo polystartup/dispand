@@ -34,6 +34,7 @@ import { toolingOf } from "../engine/tooling.ts";
 import { removeRunContent } from "../retention/runs.ts";
 import { router } from "../rpc/router.ts";
 import { type RunnerHub, RunnerRequestFailed } from "../runners/hub.ts";
+import { agentStep } from "../engine/test-support.ts";
 import { asCli, launchedStep, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import { signInFor } from "../tools/sign-in-for.ts";
@@ -540,11 +541,11 @@ test("checkout_repository checks what it opens, at most ten a Job, and isn't sen
 
 test("a repository that isn't public narrows its Job before a byte is served, stays so for the Job, and isn't served if the runner can't", async () => {
   const s = await setup();
-  const [step] = await s.context.db.select({ sessionId: stepRuns.sessionId }).from(stepRuns).where(eq(stepRuns.runId, s.runId));
+  const step = await agentStep(s.context.db, s.runId);
   // Open internet before: a public repository opens without narrowing anything.
   expect(await s.checkout({ repository: "acme/other" })).toMatchObject({ result: { isError: false, text: expect.not.stringContaining(NARROWED_NOTE) } });
   expect(s.narrowing.asked).toBe(0);
-  expect(await narrowedHosts(s.context.db, step!.sessionId!)).toBeNull();
+  expect(await narrowedHosts(s.context.db, step.sessionId!)).toBeNull();
   const narrowedPage = async () => (await call(router.runs.access, { runId: s.runId }, { context: s.context })).narrowed;
   expect(await narrowedPage()).toBeUndefined();
 
@@ -554,7 +555,7 @@ test("a repository that isn't public narrows its Job before a byte is served, st
   expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: true, text: s.narrowing.answer } });
   expect((await s.clone("acme/api")).out).toContain("acme/api isn't ready");
   expect(s.upstream.seen).toEqual([]);
-  expect(await narrowedHosts(s.context.db, step!.sessionId!)).toEqual(REGISTRY_HOSTS);
+  expect(await narrowedHosts(s.context.db, step.sessionId!)).toEqual(REGISTRY_HOSTS);
   // Its page doesn't claim a narrowing the runner refused.
   expect(await narrowedPage()).toBeUndefined();
 
@@ -580,7 +581,7 @@ test("a repository that isn't public narrows its Job before a byte is served, st
   expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false, text: expect.stringContaining(NARROWED_NOTE) } });
   expect(s.narrowing.asked).toBe(3);
   // Every later start of the Job, a resume's too, carries the narrowing.
-  expect(await narrowedHosts(s.context.db, step!.sessionId!)).toEqual(REGISTRY_HOSTS);
+  expect(await narrowedHosts(s.context.db, step.sessionId!)).toEqual(REGISTRY_HOSTS);
   // Where nothing can narrow a session, a repository that isn't public isn't opened at all.
   s.api.hidden.add("acme/third");
   const bare = new InstalledTools(s.context.db, s.context.secrets, s.context.tools, undefined, {
@@ -634,7 +635,7 @@ test("a repository once private stays so for its Job: opened again where nothing
 
 test("a repository private since it was opened isn't served again until its Job is narrowed, which outlives the tool", async () => {
   const s = await setup();
-  const [step] = await s.context.db.select({ sessionId: stepRuns.sessionId }).from(stepRuns).where(eq(stepRuns.runId, s.runId));
+  const step = await agentStep(s.context.db, s.runId);
   expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
   expect((await s.clone("acme/api")).ok).toBe(true);
   // GitHub calls it private now: the next request narrows the Job first, and serves nothing.
@@ -642,7 +643,7 @@ test("a repository private since it was opened isn't served again until its Job 
   const seen = s.upstream.seen.length;
   expect((await s.clone("acme/api")).out).toContain("acme/api isn't public any more: call checkout_repository again, then clone.");
   expect(s.upstream.seen).toHaveLength(seen);
-  expect(await narrowedHosts(s.context.db, step!.sessionId!)).toEqual(REGISTRY_HOSTS);
+  expect(await narrowedHosts(s.context.db, step.sessionId!)).toEqual(REGISTRY_HOSTS);
   expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false, text: expect.stringContaining(NARROWED_NOTE) } });
   expect((await s.clone("acme/api")).ok).toBe(true);
   // Its tool deleted, with the repositories it opened: the Job stays narrowed.
@@ -652,12 +653,12 @@ test("a repository private since it was opened isn't served again until its Job 
   expect(await s.context.db.select({ runId: jobNarrowings.runId, confirmed: jobNarrowings.confirmed }).from(jobNarrowings)).toEqual([
     { runId: s.runId, confirmed: true },
   ]);
-  expect(await narrowedHosts(s.context.db, step!.sessionId!)).toEqual(REGISTRY_HOSTS);
+  expect(await narrowedHosts(s.context.db, step.sessionId!)).toEqual(REGISTRY_HOSTS);
 });
 
 test("a Job's session is narrowed on the runner it runs on, which must say so: an older runner, one that fails to answer, or one that refuses leaves it unserved", async () => {
   const s = await setup();
-  const [step] = await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, s.runId));
+  const step = await agentStep(s.context.db, s.runId);
   const asked: unknown[] = [];
   let reply: () => Promise<{ error?: string }> = async () => ({});
   const hub = {
@@ -667,7 +668,7 @@ test("a Job's session is narrowed on the runner it runs on, which must say so: a
     },
   } as unknown as RunnerHub;
   expect(await narrowJob(s.context.db, hub, s.runId)).toBeNull();
-  expect(asked).toEqual([[step!.runnerId, { type: "session.narrow", requestId: expect.any(String), sessionId: step!.sessionId, hosts: REGISTRY_HOSTS }]]);
+  expect(asked).toEqual([[step.runnerId, { type: "session.narrow", requestId: expect.any(String), sessionId: step.sessionId, hosts: REGISTRY_HOSTS }]]);
   reply = async () => ({ error: "This runner can't limit this session's internet access, so it can't take private code." });
   expect(await narrowJob(s.context.db, hub, s.runId)).toContain("can't take private code");
   reply = () => Promise.reject(new RunnerRequestFailed("offline"));

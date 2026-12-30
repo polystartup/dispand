@@ -1,13 +1,14 @@
 import { call } from "@orpc/server";
 import { eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { conversationReads, messages, questions, runs, stepRuns } from "../db/schema.ts";
+import { conversationReads, messages, questions, runs } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, recordingHub } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { ALL_TOOLS, callPlatformTool, type JobIdentity } from "./call.ts";
+import { agentStep } from "../engine/test-support.ts";
 
 // What a private conversation read of its person's others with the same agent is recorded as it reads it
 // (`workspace/private-reads.ts`). Every tool is listed: one that tells what a run says records it, and the others give
@@ -166,8 +167,8 @@ async function setup() {
       .values({ id, ownerId: "ana", runId, placement: "chat", status: "pending", createdAt: new Date(Date.now() - 4 * 86_400_000), ...more } as never);
     return id;
   };
-  const [step] = await db.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, chat.runId));
-  await db.insert(messages).values({ id: "msg_secret", ownerId: "ana", runId: chat.runId, stepRunId: step!.id, role: "user", text: SECRET });
+  const step = await agentStep(db, chat.runId);
+  await db.insert(messages).values({ id: "msg_secret", ownerId: "ana", runId: chat.runId, stepRunId: step.id, role: "user", text: SECRET });
   const questionId = await ask("q_consult", consulted.runId, {
     kind: "consult",
     payload: { kind: "consult", agentId: quill.id, question: SECRET },

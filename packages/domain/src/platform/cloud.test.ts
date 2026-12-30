@@ -4,7 +4,7 @@ import { expect, test, vi } from "vitest";
 import type { ChatItem } from "../cloud/model-client.ts";
 import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, use, type Script } from "../cloud/test-model.ts";
-import { audit, messages, questions, runs, stepRuns } from "../db/schema.ts";
+import { audit, messages, questions, runs } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, pendingQuestion, runEnded, stopsBeforeEmptied, whenRun } from "../runners/test-support.ts";
@@ -12,6 +12,7 @@ import type { MemoryTarget } from "../memory/model.ts";
 import { listMemory } from "../memory/store.ts";
 import type { Bundle } from "./bundles.ts";
 import { platformToolCaller } from "./cloud.ts";
+import { agentStep } from "../engine/test-support.ts";
 
 /** A cloud agent with `bundles` on the table "Clients", and an engine whose cloud sessions get Dispand's tools (or `tools`). */
 async function setup(bundles: Bundle[], script: Script[], tools?: ToolCaller, selfLearning: MemoryTarget[] = []) {
@@ -158,8 +159,8 @@ test("an authorized rows_get finishing after interruption cannot attach a card t
   );
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: s.context });
   await read;
-  const [step] = await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
-  expect(await s.engine.interruptChat(runId, step!.turnId!)).toEqual({ outcome: "requested" });
+  const step = await agentStep(s.context.db, runId);
+  expect(await s.engine.interruptChat(runId, step.turnId!)).toEqual({ outcome: "requested" });
   await s.engine.sendChat(runId, "Continue differently");
   await whenRun(s.engine, runId, async () => s.model.inputs.length >= 2 || undefined);
   expect(s.model.inputs).toHaveLength(2);

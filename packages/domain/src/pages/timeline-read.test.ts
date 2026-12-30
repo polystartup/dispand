@@ -1,10 +1,10 @@
 import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { eventFires, events, harnesses, questions, runs, stepRuns, takeRows, triggers, waits, workspaceMembers } from "../db/schema.ts";
+import { eventFires, events, harnesses, questions, runs, takeRows, triggers, waits, workspaceMembers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { Scheduler } from "../engine/scheduler.ts";
-import { FakeAdapter } from "../engine/test-support.ts";
+import { FakeAdapter, agentStep } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { buildPage } from "./build.ts";
@@ -219,13 +219,13 @@ test("a Job's waits: what it waited for and how it ended, never what it watched 
   const s = await setup();
   await s.scheduler.tick();
   const [job] = await s.owner.db.select({ id: runs.id, workspaceId: runs.workspaceId }).from(runs);
-  const [step] = await s.owner.db.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, job!.id));
+  const step = await agentStep(s.owner.db, job!.id);
   const now = Date.now();
   const later = (minutes: number) => new Date(now + minutes * 60_000);
   await s.owner.db.insert(waits).values([
     {
       id: "w_row",
-      stepRunId: step!.id,
+      stepRunId: step.id,
       runId: job!.id,
       workspaceId: job!.workspaceId,
       kind: "row",
@@ -237,7 +237,7 @@ test("a Job's waits: what it waited for and how it ended, never what it watched 
       createdAt: later(1),
       settledAt: later(2),
     },
-    { id: "w_time", stepRunId: step!.id, runId: job!.id, workspaceId: job!.workspaceId, kind: "time", dueAt: later(90), createdAt: later(3) },
+    { id: "w_time", stepRunId: step.id, runId: job!.id, workspaceId: job!.workspaceId, kind: "time", dueAt: later(90), createdAt: later(3) },
   ]);
   const id = await s.page({ seeTimeline: [s.tickets.id] });
   const steps = await s.timeline(id, s.pat);

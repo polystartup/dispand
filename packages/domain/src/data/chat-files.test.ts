@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { fakeModel, say } from "../cloud/test-model.ts";
 import { fileInput } from "../cloud/model-client.ts";
-import { attachments, agents, messages, modelPrices, organizations, runners, runs, stepRuns, user, workspaces } from "../db/schema.ts";
+import { attachments, agents, messages, modelPrices, organizations, runners, runs, user, workspaces } from "../db/schema.ts";
 import { chatFiles } from "../engine/answers.ts";
 import { CliHarnessAdapter, createEngine } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
@@ -16,6 +16,7 @@ import { handleRunnerAttachment } from "../runners/attachments.ts";
 import { ownerContext, personContext, recordingHub, recordScopes, refusing, runnerWithClis, stemOf } from "../runners/test-support.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { MAX_FILE_BYTES, MAX_JOB_BYTES, openAttachment, sweepAttachments } from "./files.ts";
+import { agentStep } from "../engine/test-support.ts";
 
 // The smallest valid PNG header: signature, then the IHDR chunk's start.
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
@@ -198,7 +199,7 @@ test("a cloud chat message with an image reaches the model as image input, at ev
   await vi.waitFor(() => expect(model.inputs).toHaveLength(2));
   const first = model.inputs[1]!.items.find((i) => i.role === "user" && i.files?.length);
   expect(first && first.role === "user" && fileInput(first.files![0]!).kind).toBe("image");
-  const [step] = await s.context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  const step = await agentStep(s.context.db, runId);
   expect(JSON.stringify(step)).not.toContain(PNG.toString("base64"));
 });
 

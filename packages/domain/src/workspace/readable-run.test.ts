@@ -1,13 +1,14 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { messages, questions, runs, stepRuns } from "../db/schema.ts";
+import { messages, questions, runs } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, recordingHub, stemOf } from "../runners/test-support.ts";
 import { readableRun } from "./access.ts";
+import { agentStep } from "../engine/test-support.ts";
 
 const SECRET = "Should the merger with the other firm go ahead?";
 
@@ -57,8 +58,8 @@ async function edited() {
     return { runId, ownerId: "ana", workspaceId, agentId };
   };
   const told = async (runId: string) => {
-    const [step] = await db.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, runId));
-    await db.insert(messages).values({ id: `msg_${runId}`, ownerId: "ana", runId, stepRunId: step!.id, role: "user", text: SECRET });
+    const step = await agentStep(db, runId);
+    await db.insert(messages).values({ id: `msg_${runId}`, ownerId: "ana", runId, stepRunId: step.id, role: "user", text: SECRET });
   };
   const stemChat = await start(stem.agentId, stem.triggerId);
   await told(stemChat.runId);

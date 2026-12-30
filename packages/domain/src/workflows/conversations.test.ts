@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { expect, test, vi, onTestFinished } from "vitest";
 import { Engine } from "../engine/engine.ts";
 import * as routing from "../engine/routing.ts";
-import { FakeAdapter } from "../engine/test-support.ts";
+import { FakeAdapter, agentStep } from "../engine/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import {
   agentEscalations,
@@ -263,8 +263,8 @@ test("one decision outranks another, meaningful activity outranks creation, and 
 test("an open idle chat with a delivered reply is complete until another turn or downstream work", async () => {
   const { owner, db, trigger, feed } = await setup();
   const { runId } = await call(router.jobs.start, { triggerId: trigger.id }, { context: owner });
-  const [chat] = await db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
-  const step = chat!;
+  const chat = await agentStep(db, runId);
+  const step = chat;
   const turn = { ownerId: owner.ownerId, runId, stepRunId: step.id };
   await db
     .update(stepRuns)
@@ -533,9 +533,9 @@ test("a person's conversation stays in every list, whatever state it is left in:
   };
   // The chat's Stop button, before the first answer.
   const interrupted = await start("Sort the receipts");
-  const [step] = await db.select().from(stepRuns).where(eq(stepRuns.runId, interrupted));
+  const step = await agentStep(db, interrupted);
   const emit = (event: Parameters<Engine["onHarnessEvent"]>[1], seq: number) =>
-    engine.onHarnessEvent(step!.sessionId!, event, { runnerId: step!.runnerId!, seq });
+    engine.onHarnessEvent(step.sessionId!, event, { runnerId: step.runnerId!, seq });
   await emit({ type: "turn-start", turnId: "first", interruptible: true }, 1);
   expect(await call(router.runs.interruptChat, { runId: interrupted, turnId: "first" }, { context: owner })).toEqual({ outcome: "requested" });
   await emit({ type: "turn-end", turnId: "first" }, 2);

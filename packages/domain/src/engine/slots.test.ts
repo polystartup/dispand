@@ -14,7 +14,7 @@ import type { WorkflowDef } from "../workflows/model.ts";
 import { Engine } from "./engine.ts";
 import { RUN_ENDED } from "./errors.ts";
 import { REFUSES_NONE, take } from "./slots.ts";
-import { FakeAdapter } from "./test-support.ts";
+import { FakeAdapter, agentStep } from "./test-support.ts";
 import { JOB_STEP } from "./job-def.ts";
 
 async function setup(limit: number) {
@@ -380,7 +380,7 @@ test("a chat Job queued on a full harness keeps its first message and sends it a
     { context },
   );
   const { runId } = await call(router.jobs.start, { triggerId: chat.id }, { context: { ...context, engine } });
-  const [chatStep] = await context.db.select().from(stepRuns).where(eq(stepRuns.runId, runId));
+  const chatStep = await agentStep(context.db, runId);
   expect(chatStep).toMatchObject({ status: "pending", harnessId: harness.id, queueClass: "person" });
   expect(adapter.sent).toEqual([]);
   await call(router.runs.sendChat, { runId, text: "Hello" }, { context: { ...context, engine } });
