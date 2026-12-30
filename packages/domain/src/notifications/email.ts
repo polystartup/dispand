@@ -25,6 +25,7 @@ import { asked, itemText, ofItem, toldKinds } from "../push/items.ts";
 import { waitingTotal } from "../questions/waiting.ts";
 import { isFor, mayBeFor } from "../spending/items.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
+import { readableRun } from "../workspace/access.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { notHeld, unlessHeld } from "../workspace/gate.ts";
 import type { NoticeEmail } from "./settings.ts";
@@ -287,7 +288,16 @@ export async function sendEmails(
           .where(and(inArray(questions.id, ids), isFor(db, ownerId, workspaceId)));
         for (const row of rows) stillFor.add(row.id);
       }
-      // A note: still theirs, of a run in that workspace, unread, and notes still on for them.
+      // A failed Job's: one whose run they may read now (`readableRun`, its limits included).
+      const failedIds = settled.filter((i) => i.failed && i.workspaceId === workspaceId).map((i) => i.itemId);
+      if (failedIds.length > 0) {
+        const readable = await db
+          .select({ id: runs.id })
+          .from(runs)
+          .where(and(inArray(runs.id, failedIds), eq(runs.workspaceId, workspaceId), readableRun({ db, ownerId })));
+        for (const row of readable) stillFor.add(row.id);
+      }
+      // A note: still theirs, of a run in that workspace they may read now, unread, and notes still on for them.
       const noteIds = settled.filter((i) => i.note && i.workspaceId === workspaceId).map((i) => i.itemId);
       if (noteIds.length === 0) continue;
       const unread = await db
@@ -295,10 +305,18 @@ export async function sendEmails(
         .from(notes)
         .innerJoin(runs, eq(runs.id, notes.runId))
         .innerJoin(notificationSettings, and(eq(notificationSettings.userId, notes.addresseeId), eq(notificationSettings.note, true)))
-        .where(and(inArray(notes.id, noteIds), eq(notes.addresseeId, ownerId), eq(runs.workspaceId, workspaceId), isNull(notes.readAt)));
+        .where(
+          and(
+            inArray(notes.id, noteIds),
+            eq(notes.addresseeId, ownerId),
+            eq(runs.workspaceId, workspaceId),
+            isNull(notes.readAt),
+            readableRun({ db, ownerId }),
+          ),
+        );
       for (const row of unread) stillFor.add(row.id);
     }
-    const items = settled.filter((i) => allowed.has(i.workspaceId) && (i.failed || stillFor.has(i.itemId)));
+    const items = settled.filter((i) => allowed.has(i.workspaceId) && stillFor.has(i.itemId));
     if (items.length > 0 && !(await emailOne(db, send, appUrl, items))) failed = true;
   };
   // A few people at a time: a mail service slow to answer holds each one's e-mail up to its timeout, not everyone's in a row.
