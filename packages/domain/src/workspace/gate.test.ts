@@ -327,6 +327,7 @@ test("every procedure called into a refused organization answers its refusal, bu
     "workspace.invitations": scope,
     "workspace.invite": { ...scope, email: "grace@example.com", role: "member" },
     "workspace.removePerson": { ...scope, userId: "user_nobody" },
+    "workspace.ownedBy": { ...scope, userId: "user_nobody" },
     "workspace.revokeInvitation": { ...scope, id: "inv_nobody" },
     "workspace.invitation": { token: own },
     "workspace.acceptInvitation": { token: own },
