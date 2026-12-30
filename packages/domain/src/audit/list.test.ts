@@ -1,7 +1,7 @@
 import { call, ORPCError } from "@orpc/server";
 import { expect, test } from "vitest";
 import { eq } from "drizzle-orm";
-import { runs, user, workspaces } from "../db/schema.ts";
+import { runners, runs, user, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, emptyContext, jobIdentity, ownerContext, personContext, stemOf } from "../runners/test-support.ts";
 import { AUDIT_PAGE, listAudit } from "./list.ts";
@@ -266,4 +266,55 @@ test("a Job's list has every agent's budgets, its triggers' and what it did unat
     expect((await read(context)).filter((cents) => cents === 4242)).toHaveLength(3);
     expect(await skips(context)).toEqual(["trg_gone", stem.reviewId]);
   }
+});
+
+test("rows about another person's Private runner or harness stay with them and who oversees, deleted or not", async () => {
+  const context = await ownerContext();
+  const pat = await personContext(context, "pat", "member");
+  await personContext(context, "sam", "member");
+  const { runnerId } = await runnerWithClis(context);
+  await context.db.update(runners).set({ access: "private", ownerId: "pat" }).where(eq(runners.id, runnerId));
+  const fields = { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default", access: "private" } as const;
+  const harness = await call(router.harnesses.create, fields, { context: pat });
+  const about = async (viewer: string) =>
+    (await listAudit(context.db, viewer, context.workspaceId, {})).rows.filter(
+      (r) => r.resourceId === harness.id || (r.details as { runnerId?: string }).runnerId === runnerId,
+    ).length;
+  expect(await about("sam")).toBe(0);
+  // Not who registered the runner here: its row's actor reads it.
+  expect(await about("pat")).toBe(1);
+  expect(await about(context.ownerId)).toBe(2);
+  // A manager deletes it: still its owner's to read, and never sam's.
+  await call(router.harnesses.delete, { id: harness.id }, { context });
+  expect(await about("sam")).toBe(0);
+  expect(await about("pat")).toBe(2);
+  // Who registered a Workspace runner shows to them alone, as its dialog names them; one deleted before deletions said their access, to no one.
+  const shared = await runnerWithClis(context, "Shared");
+  const registered = async (viewer: string) =>
+    (await listAudit(context.db, viewer, context.workspaceId, { action: "workspace.runnerRegistered" })).rows.filter(
+      (r) => (r.details as { runnerId?: string }).runnerId === shared.runnerId,
+    ).length;
+  expect([await registered("sam"), await registered(context.ownerId)]).toEqual([0, 1]);
+  // Nor who made one the workspace's: only its registrant does while it is Private.
+  await recordAudit(context.db, {
+    workspaceId: context.workspaceId,
+    ownerId: "pat",
+    actor: { type: "user", userId: "pat" },
+    action: "workspace.runnerAccessChanged",
+    resource: { type: "workspace", id: context.workspaceId },
+    details: { runnerId: shared.runnerId, access: "workspace" },
+  });
+  const changed = async (viewer: string) => (await listAudit(context.db, viewer, context.workspaceId, { action: "workspace.runnerAccessChanged" })).rows.length;
+  expect([await changed("sam"), await changed("pat"), await changed(context.ownerId)]).toEqual([0, 1, 1]);
+  await recordAudit(context.db, {
+    workspaceId: context.workspaceId,
+    ownerId: context.ownerId,
+    actor: { type: "user", userId: context.ownerId },
+    action: "harness.updated",
+    resource: { type: "harness", id: "harness_gone" },
+    details: { harnessKind: "anthropic" },
+  });
+  const gone = async (viewer: string) =>
+    (await listAudit(context.db, viewer, context.workspaceId, {})).rows.filter((r) => r.resourceId === "harness_gone").length;
+  expect(await gone("sam")).toBe(0);
 });

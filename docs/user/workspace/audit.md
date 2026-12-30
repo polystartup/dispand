@@ -88,4 +88,6 @@ A manager who can't open a Job's private conversation sees its id without a link
 
 Rows about someone else's [private trigger](../automate/triggers.md#private-triggers) or [private agent](../agents/agents.md#private-agents) aren't listed, even to a manager.
 
+Rows about someone else's Private runner or harness are listed only to them and to whoever has **Oversee private items**, as the Runners and Harnesses pages show them. So is who registered a runner or harness: the row that registered it shows only to that person and to whoever has **Oversee private items**.
+
 Reading the names in a Job's rows takes access to each restricted item the Job used. Without it, the rows are still listed, and each name in them shows as "A restricted item".
