@@ -62,7 +62,8 @@
     "loadMore": "Charger plus",
     "contentRemoved": "Contenu effacé",
     "pausedCheckpoint": "En pause à un point de contrôle",
-    "unchanged": "N'a rien changé"
+    "unchanged": "N'a rien changé",
+    "closed": "Un Job que vous ne pouvez pas ouvrir"
   },
   "trigger": {
     "consult": "Consulté par un autre agent",

@@ -62,7 +62,8 @@
     "loadMore": "Load more",
     "contentRemoved": "Content removed",
     "pausedCheckpoint": "Paused at a checkpoint",
-    "unchanged": "Changed nothing"
+    "unchanged": "Changed nothing",
+    "closed": "A Job you can't open"
   },
   "trigger": {
     "consult": "Consulted by another agent",

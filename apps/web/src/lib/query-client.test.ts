@@ -100,8 +100,8 @@ test("a mutation that fails, or one that reads again by itself, reads nothing", 
   expect(fake.pages.list).not.toHaveBeenCalled();
 });
 
-test.each([
-  ["runs", "stop", "list"],
+test.each<[string, string, string]>([
+  ["runs", "stop", "list closed"],
   ["workspace", "revokeInvitation", "invitations"],
 ])("a failed %s.%s reads %s again, and nothing else, without waiting for it", async (namespace, procedure, list) => {
   const { client } = setup();
@@ -111,7 +111,7 @@ test.each([
     mutationFn: () => Promise.reject(new Error("no")),
   });
   await expect(mutation.mutate()).rejects.toThrow("no");
-  expect(invalidate.mock.calls).toEqual([[{ queryKey: [[namespace, list]] }]]);
+  expect(invalidate.mock.calls).toEqual(list.split(" ").map((l) => [{ queryKey: [[namespace, l]] }]));
 });
 
 test("a dry run reads nothing again", async () => {

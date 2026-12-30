@@ -79,6 +79,7 @@ const GATES: Record<string, Gate> = {
   "tools/procedures.ts#remove": "tools",
   "tools/procedures.ts#update": "tools",
   "triggers/procedures.ts#closed": "oversee",
+  "workflows/procedures.ts#closed": "oversee",
   "workspace/automations.ts#setAutomationsHeld": "budgets",
   "workspace/invitations.ts#inviteToWorkspaces": "owner",
   "workspace/lifecycle.ts#create": "owner",

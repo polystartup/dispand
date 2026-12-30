@@ -1768,6 +1768,8 @@ export const NOT_TOOLS: string[] = [
   // That other people have private triggers: a manager's to know, never a Job's.
   "triggers.closed",
   "agents.closed",
+  // That Jobs still going are there that nobody may open: their overseer's to know and stop, never a Job's.
+  "runs.closed",
   // Whether an agent's Jobs may wait: a manager's switch, never an agent's (a proposal may only turn it off, as it makes one: `agents.create`).
   "agents.setCanWait",
   // Who may open an agent: its owner's own act, on its form, never an agent's.

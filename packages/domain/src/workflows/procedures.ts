@@ -4,7 +4,7 @@ import { correcting } from "../jobs/check-proof.ts";
 import { ChatSelection } from "../harnesses/model.ts";
 import { canonicalHash } from "../platform/approvals.ts";
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, gte, inArray, isNull, lt, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gte, inArray, isNull, lt, ne, not, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { MAX_RESULT_FILES } from "@dispand/runner-protocol";
 import { type Db, inSnapshot, type Tx } from "../db/client.ts";
@@ -60,10 +60,11 @@ import { acknowledgeFailure, failureOf, failuresOf, mayAcknowledge } from "../jo
 import { rerunLinks } from "../jobs/rerun.ts";
 import { awaitedRunner } from "../questions/stuck.ts";
 import { browser } from "./browser.ts";
-import { type InitialContext, inStreamScope, untilRefused, memberProcedure, signedInProcedure, notJob } from "../rpc/context.ts";
+import { allowed, type InitialContext, inStreamScope, untilRefused, memberProcedure, permittedTo, signedInProcedure, notJob } from "../rpc/context.ts";
 import { prepared } from "../db/prepared.ts";
 import { inScope } from "../db/scope.ts";
-import { authorize, hasRole, placeOfRun, type Role } from "../workspace/authorize.ts";
+import { authorize, hasRole, isManager, placeOfRun, type Role } from "../workspace/authorize.ts";
+import { limitsOpen } from "../access/limits.ts";
 import { refuseOrganization } from "../workspace/gate.ts";
 import { can } from "../workspace/permissions.ts";
 import { refuseNaming, refuseWorkflow, shownDef } from "../data/managers-only.ts";
@@ -785,22 +786,72 @@ const stopsOthers = async (context: Pick<InitialContext, "db" | "job">, workspac
 /**
  * Stops a run or a Job still going: its open steps fail with "Stopped" and its sessions end. Its person's, or, for a
  * person who manages the run's workspace, any Job but another person's conversation, what it consulted or, while
- * they may open the workspace, their workflow run (`mayStopRun`).
+ * they may open the workspace, their workflow run (`mayStopRun`); to who oversees private items, a Job they can't open too (`closedJobs`).
  */
 const stop = memberProcedure.input(z.object({ runId: z.string() })).handler(async ({ input, context }) => {
-  await requireStoppable(context, input.runId);
+  await requireStoppable(context, input.runId, true);
   await context.engine.stopRun(input.runId).catch(engineError);
 });
 
-/** Who may stop the run (`stop`): anyone else is told it doesn't exist. */
-async function requireStoppable(
-  context: Pick<InitialContext, "db" | "job"> & { actorId: string; access: { workspaceId: string; role: Role | null } },
-  runId: string,
-): Promise<void> {
+type StopContext = Pick<InitialContext, "db" | "job"> & { actorId: string; access: { workspaceId: string; userId: string | null; role: Role | null } };
+
+/**
+ * The Jobs still going in the reader's workspace, in no conversation, that they can't open for a restricted item each used (`limitsOpen`):
+ * what they may stop unseen while they oversee private items (`runs.closed`), as nobody who can open such a Job may be left to answer or stop it.
+ */
+const closedJobs = (context: StopContext) => {
+  const workspace = sql`${runsTable.workspaceId}`;
+  const open = limitsOpen({ db: context.db, ownerId: context.actorId }, runsTable, workspace);
+  return and(
+    eq(runsTable.workspaceId, context.access.workspaceId),
+    eq(runsTable.source, "agent"),
+    isNull(runsTable.conversationId),
+    inArray(runsTable.status, ACTIVE_RUN),
+    // Closed by what it used alone: a managers' record stays its managers', as `readableRun` keeps it.
+    or(not(runsTable.managersOnly), isManager(context.db, context.actorId, runsTable.workspaceId)),
+    sql`(${open}) is not true`,
+  );
+};
+
+/**
+ * To who oversees private items, the Jobs still going they can't open (`closedJobs`): that each is there, when it started, its status, what it cost and
+ * whether it is paused, nothing else; they may stop it (`stop`). Never a Job's read.
+ */
+const closed = permittedTo("oversee")
+  .use(notJob)
+  .handler(async ({ context }) => {
+    // Under one snapshot: a Job marked for managers meanwhile tells nothing since.
+    const { rows, marks } = await inSnapshot(context.db, async (tx) => {
+      const rows = await tx
+        .select({ id: runsTable.id, status: runsTable.status, createdAt: runsTable.createdAt })
+        .from(runsTable)
+        .where(closedJobs({ ...context, db: tx }))
+        // Every one, unpaged: each is a Job still going, so as many as the workspace runs at once.
+        .orderBy(desc(runsTable.createdAt), desc(runsTable.id));
+      return {
+        rows,
+        marks: await runMarks(
+          tx,
+          rows.map((r) => r.id),
+        ),
+      };
+    });
+    return rows.map((r) => ({ ...r, ...marks.get(r.id)! }));
+  });
+
+/** Who may stop the run (`stop`): anyone else is told it doesn't exist. `closed`: one of `closedJobs` too, to who oversees private items. */
+async function requireStoppable(context: StopContext, runId: string, closed = false): Promise<void> {
   const [run] = await context.db
     .select({ workspaceId: runsTable.workspaceId })
     .from(runsTable)
     .where(and(eq(runsTable.id, runId), readableRun(asReader(context))));
+  if (!run && closed && !context.job && (await allowed(context, "oversee"))) {
+    const [unseen] = await context.db
+      .select({ id: runsTable.id })
+      .from(runsTable)
+      .where(and(eq(runsTable.id, runId), closedJobs(context)));
+    if (unseen && (await mayStopRun(context.db, { id: context.actorId, manages: true }, runId))) return;
+  }
   // The role the request holds counts in its own workspace only: a manager here manages no other workspace's Jobs.
   const role = run?.workspaceId === context.access.workspaceId ? context.access.role : null;
   if (!run || !(await mayStopRun(context.db, { id: context.actorId, manages: await stopsOthers(context, run.workspaceId, context.actorId, role) }, runId)))
@@ -814,10 +865,7 @@ const stopHelper = memberProcedure.input(z.object({ runId: z.string(), helperId:
 });
 
 /** Who may end the run's wait or move its deadline: who may stop it, but only its subscriber on a personal subscription (`mayContinueWait`). */
-async function requireContinuable(
-  context: Pick<InitialContext, "db" | "job"> & { actorId: string; access: { workspaceId: string; role: Role | null } },
-  { runId, waitId }: { runId: string; waitId: string },
-): Promise<void> {
+async function requireContinuable(context: StopContext, { runId, waitId }: { runId: string; waitId: string }): Promise<void> {
   const [run] = await context.db
     .select({ workspaceId: runsTable.workspaceId })
     .from(runsTable)
@@ -1290,6 +1338,7 @@ export const runs = {
   removeQueued,
   interruptChat,
   stop,
+  closed,
   stopHelper,
   goOn,
   changeDeadline,
