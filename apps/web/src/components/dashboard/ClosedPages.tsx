@@ -34,10 +34,15 @@ export function ClosedPages() {
                 <FileText size={24} className="text-faint" aria-hidden />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block">{t("closed.row", { person: personOf(r) })}</span>
+                <span className="block">{t(r.access === "custom" ? "closed.rowRestricted" : "closed.row", { person: personOf(r) })}</span>
                 <span className="block text-[13px] text-muted">{t(r.built ? "closed.built" : "closed.widgets", { date: format.date(r.createdAt) })}</span>
               </span>
-              <Button variant="outline" size="sm" aria-label={t("closed.deleteNamed", { person: personOf(r) })} onClick={() => setDeleting(r)}>
+              <Button
+                variant="outline"
+                size="sm"
+                aria-label={t(r.access === "custom" ? "closed.deleteNamedRestricted" : "closed.deleteNamed", { person: personOf(r) })}
+                onClick={() => setDeleting(r)}
+              >
                 {t("closed.delete")}
               </Button>
             </li>
@@ -52,7 +57,7 @@ export function ClosedPages() {
           }}
         >
           <DialogContent>
-            <DialogTitle>{t("closed.deleteTitle", { person: personOf(deleting) })}</DialogTitle>
+            <DialogTitle>{t(deleting.access === "custom" ? "closed.deleteTitleRestricted" : "closed.deleteTitle", { person: personOf(deleting) })}</DialogTitle>
             <DialogDescription>{t("closed.deleteText", { person: personOf(deleting) })}</DialogDescription>
             {remove.error && (
               <p role="alert" className="text-[13px] text-danger">

@@ -131,7 +131,7 @@ You are the owner of what you load. What happens to everyone else depends on the
 Someone invited this way joins when they accept, with the e-mail address the copy has for them. If they have an account already, they sign in with it: their password and profile don't change. Until then:
 
 - Their private conversations, pages and memory are kept apart. You see how many there are, never what they say.
-- What they made for everyone is under your name.
+- What they made for everyone is under your name. Until its owner accepts the invitation, a Custom item belongs to the person who loaded the copy. It keeps its list, and you open and manage it as its owner.
 - They are in none of the workspace's teams.
 - Their schedules, and their triggers that start by themselves (table changes, polls and webhooks), stay off, and say "Off until Bob accepts their invitation." To use one without waiting, open it and choose **Make it mine**: it stays yours.
 - Their private agents and triggers stay theirs alone: nobody sees them, you included, and nothing runs them.

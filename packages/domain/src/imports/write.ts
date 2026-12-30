@@ -279,8 +279,8 @@ export class Writer {
     return (to.length > 0 ? { ...rest, askApproval: { ...asks, to } } : rest) as P;
   }
   #owner = (kind: Kind, r: { id: string; ownerId: string | null }) => this.#by(kind, r.id, "ownerId", r.ownerId);
-  /** A private one's owner: until someone the file names accepts, nobody's, so that nobody else opens it (`openAgent`). */
-  #privateOwner = (kind: "agents" | "triggers" | "pages" | "ownPages", r: { id: string; ownerId: string | null; access: "private" | "workspace" }) =>
+  /** A private one's owner: until someone the file names accepts, nobody's, so that nobody else opens it (`openAgent`); any other's, the loader's meanwhile. */
+  #privateOwner = (kind: "agents" | "triggers" | "pages" | "ownPages", r: { id: string; ownerId: string | null; access: "private" | "workspace" | "custom" }) =>
     this.#by(kind, r.id, "ownerId", r.ownerId, r.access === "private" ? null : this.#at.into.ownerId);
 
   async #sources() {

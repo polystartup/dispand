@@ -62,11 +62,11 @@ type ChangeInput = z.infer<typeof Change>;
  * The settings `set` accepts for each kind, which `get` tells the dialog: none, while a kind can't be changed. A kind's own
  * PR fills its list, with its refused saves, its Audit row and its tests. The one list both read.
  */
-// Private or Workspace; Custom comes later.
+// Private or Workspace; pages Custom too.
 export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = {
   agent: ["private", "workspace"],
   trigger: ["private", "workspace"],
-  page: ["private", "workspace"],
+  page: ["private", "workspace", "custom"],
   runner: [],
   harness: [],
   // A tool's shared account: Workspace, and Custom once it opens, never Private.
@@ -499,19 +499,32 @@ const set = memberProcedure
           if (refused) throw new Tried<Saved>({ refused });
         }
         const row = (await itemRow(tx, workspaceId, main))!;
-        // Each change, as who made it, once nothing refused it; a save that changed nothing writes none.
-        for (const { item, from, ownerId } of items) {
+        // Each change, as who made it, once nothing refused it; a save that changed nothing writes none, but a Custom one, whose list
+        // may have (names are read when shown).
+        for (const { item, before, from, ownerId } of items) {
           const action = AUDITED[item.kind];
-          const save = saves.find((s) => s.kind === item.kind && s.id === item.id)!;
-          const access = save.access as "private" | "workspace";
+          const access = saves.find((s) => s.kind === item.kind && s.id === item.id)!.access;
           const taken = input.takeOver && isMain(item) && ownerId !== context.actorId ? { userId: context.actorId } : {};
-          if (action && (from !== access || "userId" in taken))
-            await recordAudit(tx, {
-              ...calledBy(context),
-              action,
-              resource: { type: item.kind === "account" ? "tool" : (item.kind as AuditResource), id: item.id },
-              details: { access, ...taken },
-            });
+          if (!action || (from === access && access !== "custom" && !("userId" in taken))) continue;
+          // Who a list let in and took out; Private and Workspace say who already.
+          const after = access === "custom" || from === "custom" ? await holders(tx, workspaceId, item, "view") : before;
+          const added = after.filter((id) => !before.includes(id));
+          const removed = before.filter((id) => !after.includes(id));
+          const people =
+            after === before
+              ? {}
+              : {
+                  peopleAdded: added.length,
+                  peopleRemoved: removed.length,
+                  ...(added.length ? { addedUserIds: added } : {}),
+                  ...(removed.length ? { removedUserIds: removed } : {}),
+                };
+          await recordAudit(tx, {
+            ...calledBy(context),
+            action,
+            resource: { type: item.kind === "account" ? "tool" : (item.kind as AuditResource), id: item.id },
+            details: { access, ...taken, ...people },
+          });
         }
         return { version: versionOf(row.access, row.ownerId, await grantsOf(tx, workspaceId, main)) };
       });

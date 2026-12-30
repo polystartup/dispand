@@ -1,10 +1,11 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import { accessible } from "../access/check.ts";
 import { limitAccount } from "../access/limit-writes.ts";
 import { limitsOpen } from "../access/limits.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, audit, runs, tools, triggers, user } from "../db/schema.ts";
+import { agents, audit, pages, runs, tools, triggers, user } from "../db/schema.ts";
 import { openAccount } from "../tools/access.ts";
 import { orKept } from "../jobs/agent-name.ts";
 import { idInScope } from "../data/table-access.ts";
@@ -172,6 +173,14 @@ function openAgents(reader: TriggerReader, workspaceId: string): SQL {
   )!;
 }
 
+/** For a Job, no row about a page there that it may not open: a person reads them all, a row naming a page by its id only. */
+function openPages(reader: TriggerReader, workspaceId: string): SQL | undefined {
+  if (!reader.job) return undefined;
+  const opens = sql`(select ${pages.id} from ${pages} where ${pages.workspaceId} = ${workspaceId} and ${accessible("page", reader, "view")})`;
+  const id = sql`case when ${audit.resourceType} = 'page' then ${audit.resourceId} end`;
+  return sql`(${id} is null or ${id} in ${opens} or not exists (select 1 from ${pages} where ${pages.id} = ${id}))`;
+}
+
 /** What a row shows, to someone who can't open it, where a restricted item a run used would be named. */
 export const RESTRICTED_ITEM = "A restricted item";
 
@@ -231,6 +240,7 @@ function matching(reader: Reader, workspaceId: string, filter: AuditFilter, tabl
     ownRows(reader.ownerId, !!reader.job),
     openTriggers(reader, workspaceId),
     openAgents(reader, workspaceId),
+    openPages(reader, workspaceId),
     reader.job ? readableRows(readableRun(reader)!) : undefined,
     reader.job || reader.noAccounts ? notInArray(audit.action, [...ACCOUNT_ACTIONS]) : undefined,
   ];

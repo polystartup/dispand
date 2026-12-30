@@ -5,7 +5,7 @@ import { agents, fields, harnesses, memories, pages, plugins, runners, skillPack
 import { hiddenTables, openTables, tableCaller } from "../data/table-access.ts";
 import { allowed, notJob, readerProcedure } from "../rpc/context.ts";
 import { readableMemory } from "../memory/store.ts";
-import { isBuilt } from "../pages/built.ts";
+import { readerOwnsNot } from "../pages/built.ts";
 import { openAgent, triggerReader } from "../triggers/access.ts";
 import { openAccount } from "../tools/access.ts";
 import { StorableText } from "../text.ts";
@@ -33,7 +33,6 @@ export const searchResources = readerProcedure
             .where(and(eq(table.workspaceId, workspaceId), matches(table.name, ...extra)))
             .orderBy(asc(table.name), asc(table.id))
             .limit(LIMIT);
-        // All a reader finds: the pages agents built, and the tables.
         const reads = access.role === "reader";
         const caller = tableCaller(context);
         const open = await openTables(db, caller);
@@ -42,7 +41,12 @@ export const searchResources = readerProcedure
             .select({ id: pages.id, name: pages.title })
             .from(pages)
             .where(
-              and(eq(pages.workspaceId, workspaceId), accessible("page", { db, ownerId: actorId }, "view"), reads ? isBuilt : undefined, matches(pages.title)),
+              and(
+                eq(pages.workspaceId, workspaceId),
+                accessible("page", { db, ownerId: actorId }, "view"),
+                reads ? readerOwnsNot(actorId) : undefined,
+                matches(pages.title),
+              ),
             )
             .orderBy(asc(pages.title), asc(pages.id))
             .limit(LIMIT),

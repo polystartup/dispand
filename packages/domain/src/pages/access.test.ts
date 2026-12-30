@@ -84,7 +84,7 @@ test("pages access › a person's own page opened to the workspace is everyone's
   expect(await call(router.pages.get, { id }, { context: s.sam })).toMatchObject({ id, title: "Desk", built: null, widgets: [] });
 });
 
-test("pages access › the dialog reads a page by its title, and a page is never Custom", async () => {
+test("pages access › the dialog reads a page by its title, and a page may be Private, Workspace or Custom", async () => {
   const s = await setup();
   const { id } = await call(router.pages.create, { title: "Desk" }, { context: s.pat });
   expect(await call(router.access.get, { kind: "page", id }, { context: s.pat })).toMatchObject({
@@ -92,22 +92,30 @@ test("pages access › the dialog reads a page by its title, and a page is never
     owner: { userId: "pat" },
     access: "private",
     manage: true,
+    settings: ["private", "workspace", "custom"],
   });
-  await expect(s.setAccess(s.pat, id, "custom")).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "access.fixed" } });
-  expect((await s.owner.db.select({ access: pages.access }).from(pages).where(eq(pages.id, id)))[0]!.access).toBe("private");
+  await s.setAccess(s.pat, id, "custom");
+  expect((await s.owner.db.select({ access: pages.access }).from(pages).where(eq(pages.id, id)))[0]!.access).toBe("custom");
+  // One save changes a page once: the same page again as its second item is refused.
+  const { version } = await call(router.access.get, { kind: "page", id }, { context: s.pat });
+  const save = { kind: "page" as const, id, grants: [], version };
+  await expect(call(router.access.set, { ...save, access: "workspace", with: { ...save, access: "private" } }, { context: s.pat })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+  });
 });
 
-test("pages access › a reader sees only the built pages open to the workspace", async () => {
+test("pages access › a reader sees the pages open to the workspace", async () => {
   const s = await setup();
   await s.build("Stock");
   const closed = await s.build("Payroll");
   await s.setAccess(s.owner, closed, "private");
   const { id: desk } = await call(router.pages.create, { title: "Desk" }, { context: s.pat });
   await s.setAccess(s.pat, desk, "workspace");
-  expect(await s.listed(s.rae)).toEqual(["Stock"]);
+  expect(await s.listed(s.rae)).toEqual(["Stock", "Desk"]);
   expect(await s.found(s.rae, "o")).toEqual(["Stock"]);
-  expect(await s.found(s.rae, "Desk")).toEqual([]);
-  await expect(call(router.pages.get, { id: desk }, { context: s.rae })).rejects.toMatchObject(notFound);
+  expect(await s.found(s.rae, "Desk")).toEqual(["Desk"]);
+  expect(await call(router.pages.get, { id: desk }, { context: s.rae })).toMatchObject({ id: desk, title: "Desk" });
+  expect(await s.found(s.rae, "Payroll")).toEqual([]);
 });
 
 test("pages access › a purged person's Private pages go with them; their Workspace pages stay with no owner, and a Private one with none opens for nobody", async () => {
@@ -258,12 +266,30 @@ test("pages access › a Job that reads a page keeps who may open it: its run is
   await expect(read(s.pat)).resolves.toBeTruthy();
 });
 
+test("pages access › a Job that reads a Custom page open to everyone keeps it: once its list narrows, its run is read by the list alone", async () => {
+  const s = await setup();
+  const id = await s.build("Ledger", s.pat);
+  const list = async (grants: { subject: { userId: string } | { everyone: true }; level: "view" }[]) =>
+    call(router.access.set, await checked(s.pat, { kind: "page", id, access: "custom", grants }), { context: s.pat });
+  await list([{ subject: { everyone: true }, level: "view" }]);
+  const job = await s.start(s.pat);
+  expect(await callPlatformTool(s.owner, job, "pages_get", { id })).toMatchObject({ ok: true });
+  // Open to everyone, the page holds nobody back: its person shares the run.
+  await call(router.runs.share, { runId: job.runId, version: 0 }, { context: s.pat });
+  const read = (context: typeof s.owner) => call(router.runs.get, { runId: job.runId }, { context });
+  await expect(read(s.sam)).resolves.toBeTruthy();
+  await list([{ subject: { userId: "sam" }, level: "view" }]);
+  await expect(read(s.sam)).resolves.toBeTruthy();
+  const mia = await personContext(s.owner, "mia", "member");
+  await expect(read(mia)).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
 test("pages access › whoever oversees private items sees that another person's Private page is there, never its title, and deletes it, in the Audit by its id", async () => {
   const s = await setup();
   const { id } = await call(router.pages.create, { title: "Desk" }, { context: s.pat });
   const shared = await s.build("Stock");
   expect(await call(router.pages.closed, undefined, { context: s.owner })).toEqual([
-    { id, built: false, owner: { name: expect.any(String) }, createdAt: expect.any(Date) },
+    { id, access: "private", built: false, owner: { name: expect.any(String) }, createdAt: expect.any(Date) },
   ]);
   expect(await s.listed(s.owner)).toEqual(["Stock"]);
   await expect(call(router.pages.get, { id }, { context: s.owner })).rejects.toMatchObject(notFound);
@@ -283,4 +309,68 @@ test("pages access › whoever oversees private items sees that another person's
       .where(and(eq(audit.resourceType, "page"), eq(audit.resourceId, id))),
   ).toEqual([{ action: "page.deleted", actor: { type: "user", userId: s.owner.ownerId }, details: {} }]);
   expect(await call(router.pages.closed, undefined, { context: s.owner })).toEqual([]);
+});
+
+test("pages access › a Custom page opens to whom its list names, at the level it gives, and the Audit says whom it let in and took out", async () => {
+  const s = await setup();
+  const { id } = await call(router.pages.create, { title: "Desk" }, { context: s.pat });
+  const custom = async (grants: { subject: { userId: string }; level: "view" | "edit" }[]) => {
+    return call(router.access.set, await checked(s.pat, { kind: "page", id, access: "custom", grants }), { context: s.pat });
+  };
+  await custom([
+    { subject: { userId: "sam" }, level: "view" },
+    { subject: { userId: "rae" }, level: "view" },
+  ]);
+  expect(await s.listed(s.sam)).toContain("Desk");
+  expect(await s.listed(s.rae)).toContain("Desk");
+  expect(await s.listed(s.owner)).not.toContain("Desk");
+  await expect(call(router.pages.get, { id }, { context: s.owner })).rejects.toMatchObject(notFound);
+  // View opens it, never changes it.
+  await expect(call(router.pages.rename, { id, title: "Mine" }, { context: s.sam })).rejects.toMatchObject(notFound);
+  await custom([{ subject: { userId: "sam" }, level: "edit" }]);
+  await call(router.pages.rename, { id, title: "Board" }, { context: s.sam });
+  expect(await s.listed(s.rae)).not.toContain("Board");
+
+  const rows = await s.owner.db
+    .select({ details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.action, "page.accessChanged"), eq(audit.resourceId, id)));
+  expect(rows.map((r) => r.details)).toEqual(
+    expect.arrayContaining([
+      { access: "custom", peopleAdded: 2, peopleRemoved: 0, addedUserIds: expect.arrayContaining(["sam", "rae"]) },
+      { access: "custom", peopleAdded: 0, peopleRemoved: 1, removedUserIds: ["rae"] },
+    ]),
+  );
+});
+
+test("pages access › whoever oversees private items sees another person's Custom page too; a Job reads no Audit row about a page it can't open", async () => {
+  const s = await setup();
+  const { id } = await call(router.pages.create, { title: "Desk" }, { context: s.pat });
+  await call(router.access.set, await checked(s.pat, { kind: "page", id, access: "custom", grants: [{ subject: { userId: "sam" }, level: "view" }] }), {
+    context: s.pat,
+  });
+  expect(await call(router.pages.closed, undefined, { context: s.owner })).toEqual([
+    { id, access: "custom", built: false, owner: { name: expect.any(String) }, createdAt: expect.any(Date) },
+  ]);
+
+  const job = await s.start(s.owner);
+  const jobRead = () => callPlatformTool(s.owner, job, "audit_list", { resourceId: id });
+  // A person reads the row, which names the page by its id; their Job doesn't: its runner's owner can't open the page, so no answer goes to it.
+  expect((await call(router.audit.list, { resourceId: id }, { context: s.owner })).rows).toHaveLength(1);
+  expect(await jobRead()).toMatchObject({ ok: false });
+  await s.setAccess(s.pat, id, "workspace");
+  expect(((await jobRead()) as { output: { rows: unknown[] } }).output.rows).toHaveLength(2);
+
+  await s.setAccess(s.pat, id, "custom");
+  await call(router.pages.delete, { id }, { context: s.owner });
+  expect(await s.owner.db.select().from(pages).where(eq(pages.id, id))).toEqual([]);
+});
+
+test("pages access › a reader views a widget page open to the workspace, and changes nothing on it", async () => {
+  const s = await setup();
+  const { id } = await call(router.pages.create, { title: "Desk" }, { context: s.pat });
+  await s.setAccess(s.pat, id, "workspace");
+  expect(await s.listed(s.rae)).toEqual(["Desk"]);
+  expect(await call(router.pages.get, { id }, { context: s.rae })).toMatchObject({ id, title: "Desk", widgets: [] });
+  await expect(call(router.pages.rename, { id, title: "Mine" }, { context: s.rae })).rejects.toMatchObject({ code: "FORBIDDEN" });
 });

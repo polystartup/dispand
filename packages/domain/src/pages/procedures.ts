@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, inArray, isNull, not, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, ne, not, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -34,7 +34,7 @@ import { hasRole } from "../workspace/authorize.ts";
 import { StorableText } from "../text.ts";
 import { ChartConfig, GridConfig, NumberConfig, TableConfig, type WidgetConfig } from "./config.ts";
 import { BREAKPOINTS, fits, GridPos, placeBelow } from "./layout.ts";
-import { isBuilt } from "./built.ts";
+import { isBuilt, readerOwnsNot } from "./built.ts";
 import { use } from "./use.ts";
 import { closesExits, managerPage, pagePermissions, tableIdsOf } from "./powers.ts";
 import { missingTable, restore, versions } from "./versions.ts";
@@ -69,12 +69,15 @@ function toWidget(w: typeof widgetsTable.$inferSelect, hidden: Set<string> = new
 /** Who calls a page procedure. */
 type PageCaller = Parameters<typeof triggerReader>[0] & Admitted<ReadingRole>;
 
-/** The pages of the workspace the caller has `level` on (`accessible`): a reader opens only those agents built. */
+/**
+ * The pages of the workspace the caller has `level` on (`accessible`): a reader views them, each widget reading with their own rights,
+ * but never one they still own, a member made Read-only keeping their Private and Custom pages closed (`readerOwnsNot`).
+ */
 const visible = (context: PageCaller, level: AccessLevel) =>
   and(
     eq(pagesTable.workspaceId, context.access.workspaceId),
     accessible("page", triggerReader(context), level),
-    context.access.role === "reader" ? isBuilt : undefined,
+    context.access.role === "reader" ? readerOwnsNot(context.actorId) : undefined,
   );
 
 /** The page, with whether an agent built it, while the caller has `level` on it. */
@@ -111,14 +114,14 @@ async function lockedPage(tx: Tx, context: PageCaller, id: string) {
   return requirePage({ ...context, db: tx }, id, "edit");
 }
 
-/** Another person's Private page of the workspace, locked, which whoever oversees private items may delete without opening it; null otherwise. */
+/** Another person's Private or Custom page of the workspace, locked, which whoever oversees private items may delete without opening it; null otherwise. */
 async function overseenPage(tx: Tx, context: PageCaller & { job?: unknown }, id: string) {
   const { access } = context;
   if (access.role === "reader" || !(await managing({ db: tx, access: { ...access, role: access.role }, job: context.job }, "oversee"))) return null;
   const [row] = await tx
     .select({ id: pagesTable.id })
     .from(pagesTable)
-    .where(and(eq(pagesTable.id, id), eq(pagesTable.workspaceId, context.access.workspaceId), eq(pagesTable.access, "private")))
+    .where(and(eq(pagesTable.id, id), eq(pagesTable.workspaceId, context.access.workspaceId), ne(pagesTable.access, "workspace")))
     .for("update");
   return row ?? null;
 }
@@ -255,8 +258,8 @@ const removePage = memberProcedure.input(z.object({ id: z.string() })).handler(a
 });
 
 /**
- * To whoever oversees private items, the pages they can't open, other people's Private ones: that each is there, whether an
- * agent built it, whose (`owner` null once they may no longer open the workspace) and when it was made. Never its title or
+ * To whoever oversees private items, the pages they can't open, other people's Private and Custom ones: that each is there, whether an
+ * agent built it, its access (Private or Custom), whose (`owner` null once they may no longer open the workspace) and when it was made. Never its title or
  * what is in it; they may delete it. Never a Job's read.
  */
 const closed = permittedTo("oversee")
@@ -264,9 +267,9 @@ const closed = permittedTo("oversee")
   .handler(async ({ context }) => {
     const { db, access } = context;
     const rows = await db
-      .select({ id: pagesTable.id, built: isBuilt, ownerId: pagesTable.ownerId, createdAt: pagesTable.createdAt })
+      .select({ id: pagesTable.id, access: pagesTable.access, built: isBuilt, ownerId: pagesTable.ownerId, createdAt: pagesTable.createdAt })
       .from(pagesTable)
-      .where(and(eq(pagesTable.workspaceId, access.workspaceId), eq(pagesTable.access, "private"), not(accessible("page", triggerReader(context), "view"))))
+      .where(and(eq(pagesTable.workspaceId, access.workspaceId), ne(pagesTable.access, "workspace"), not(accessible("page", triggerReader(context), "view"))))
       .orderBy(asc(pagesTable.createdAt), asc(pagesTable.id));
     const ids = rows.flatMap((r) => r.ownerId ?? []);
     const owners = ids.length
@@ -275,9 +278,9 @@ const closed = permittedTo("oversee")
           .from(user)
           .where(and(inArray(user.id, ids), hasRole(db, user.id, access.workspaceId)))
       : [];
-    return rows.map(({ id, built, ownerId, createdAt }) => {
+    return rows.map(({ id, access: setting, built, ownerId, createdAt }) => {
       const owner = owners.find((o) => o.id === ownerId);
-      return { id, built, owner: owner ? { name: owner.name } : null, createdAt };
+      return { id, access: setting, built, owner: owner ? { name: owner.name } : null, createdAt };
     });
   });
 

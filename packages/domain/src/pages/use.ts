@@ -7,6 +7,7 @@ import { type AuditEntry, calledBy, recordAudit, recordAuditAfter } from "../aud
 import { auditResource } from "../audit/resource.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { pages, pageVersions } from "../db/schema.ts";
+import { readerOwnsNot } from "./built.ts";
 import { hiddenTables, reachOf, tableCaller } from "../data/table-access.ts";
 import { message } from "../messages/index.ts";
 import type { PlatformTool } from "../platform/tools.ts";
@@ -59,7 +60,7 @@ export const use = readerProcedure
       import("./reads.ts"),
       import("./acts.ts"),
     ]);
-    const [latest] = await latestOf(db, input.id, access.workspaceId, triggerReader(context));
+    const [latest] = await latestOf(db, input.id, access.workspaceId, triggerReader(context), access.role === "reader");
     // One that names a table the person may not open answers them as if it weren't there.
     if (!latest || (await hiddenTables(db, tableCaller(context), tableIdsOf(latest.powers))).size > 0)
       throw new ORPCError("NOT_FOUND", message("pages.notFound"));
@@ -111,7 +112,7 @@ export const use = readerProcedure
         const hold = async (tx: Tx) => {
           const page = and(eq(pages.id, input.id), eq(pages.workspaceId, access.workspaceId));
           const [held] = await tx.select({ id: pages.id }).from(pages).where(page).for("share");
-          const [now] = held ? await latestOf(tx, input.id, access.workspaceId, triggerReader(context)) : [];
+          const [now] = held ? await latestOf(tx, input.id, access.workspaceId, triggerReader(context), access.role === "reader") : [];
           if (!now) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
           if (now.version !== input.version) throw new ORPCError("CONFLICT", message("pages.newVersion"));
         };
@@ -193,13 +194,20 @@ export function changedBy(tool: PlatformTool, input: unknown, made: string | und
   };
 }
 
-/** A page's latest version, which is the page, with what it was approved for: none when `caller` may not open the page. */
-const latestOf = (db: Db | Tx, id: string, workspaceId: string, caller: Caller) =>
+/** A page's latest version, which is the page, with what it was approved for: none when `caller` may not open the page (a reader, as `pages.get` decides). */
+const latestOf = (db: Db | Tx, id: string, workspaceId: string, caller: Caller, reader: boolean) =>
   db
     .select({ version: pageVersions.version, powers: pageVersions.powers })
     .from(pageVersions)
     .innerJoin(pages, eq(pages.id, pageVersions.pageId))
-    .where(and(eq(pages.id, id), eq(pages.workspaceId, workspaceId), accessible("page", { ...caller, db }, "view")))
+    .where(
+      and(
+        eq(pages.id, id),
+        eq(pages.workspaceId, workspaceId),
+        accessible("page", { ...caller, db }, "view"),
+        reader ? readerOwnsNot(caller.ownerId) : undefined,
+      ),
+    )
     .orderBy(desc(pageVersions.version))
     .limit(1);
 

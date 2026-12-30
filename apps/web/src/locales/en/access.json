@@ -22,7 +22,7 @@
     "workspace_use": "Everyone in {{workspace}} can use it.",
     "workspace_edit": "Everyone in {{workspace}} can edit it.",
     "workspace_read": "Everyone in {{workspace}} can read it.",
-    "workspace_page": "Everyone in {{workspace}} can edit it. Read-only people open it only when an agent built it.",
+    "workspace_page": "Everyone in {{workspace}} can edit it. Read-only people can only view it.",
     "custom": "You choose who can view it, edit it and manage its access.",
     "privateNoOwner": "Nobody: it has no owner. People who oversee the workspace see that it exists and its cost, and may delete it, but not its name or what’s in it."
   },
