@@ -519,6 +519,9 @@ export const oauthClientAssertion = pgTable("oauth_client_assertion", {
 });
 
 // Runners: machines that run CLI harnesses and dial out to the hub.
+/** Who may have work run on a runner (`access/kinds.ts`): whoever registered it alone, or everyone who may open its workspace. */
+export const RUNNER_ACCESS = ["private", "workspace"] as const;
+
 export const runners = pgTable(
   "runners",
   {
@@ -526,6 +529,7 @@ export const runners = pgTable(
     // An already revoked legacy runner can have no identifiable workspace.
     workspaceId: text("workspace_id").references(() => workspaces.id),
     ownerId: text("owner_id").references(() => user.id, { onDelete: "set null" }),
+    access: text("access", { enum: RUNNER_ACCESS }).notNull().default("workspace"),
     name: text("name").notNull(),
     // SHA-256 (hex) of the runner's token; null until paired and after revocation.
     tokenHash: text("token_hash").unique(),
@@ -555,7 +559,10 @@ export const runners = pgTable(
     revokedAt: timestamp("revoked_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [check("runners_live_workspace", sql`${t.workspaceId} IS NOT NULL OR (${t.revokedAt} IS NOT NULL AND ${t.tokenHash} IS NULL)`)],
+  (t) => [
+    check("runners_live_workspace", sql`${t.workspaceId} IS NOT NULL OR (${t.revokedAt} IS NOT NULL AND ${t.tokenHash} IS NULL)`),
+    oneOf(t.access, RUNNER_ACCESS),
+  ],
 );
 
 // A machine's request to be paired (`runners/pairing.ts`): found by its short code, collected only with
@@ -696,6 +703,9 @@ export const subscriptionChallenges = pgTable("subscription_challenges", {
 const HARNESS_TYPES = ["cli", "cloud"] as const;
 const HARNESS_KINDS = ["claude-code", "codex", ...CLOUD_KINDS] as const;
 const PERMISSION_MODES = ["default", "acceptEdits", "plan", "bypassPermissions"] as const;
+/** Who may have work run on a harness, a model key's included (`access/kinds.ts`): its owner alone, or everyone who may open its workspace. */
+export const HARNESS_ACCESS = ["private", "workspace"] as const;
+
 // Harnesses: a CLI on a runner (`cli`), or a provider's API with a key (`cloud`).
 export const harnesses = pgTable(
   "harnesses",
@@ -705,6 +715,7 @@ export const harnesses = pgTable(
       .notNull()
       .references(() => workspaces.id, { onDelete: "cascade" }),
     ownerId: text("owner_id").references(() => user.id, { onDelete: "set null" }),
+    access: text("access", { enum: HARNESS_ACCESS }).notNull().default("workspace"),
     name: text("name").notNull(),
     type: text("type", { enum: HARNESS_TYPES }).notNull().default("cli"),
     // CLI only.
@@ -728,6 +739,7 @@ export const harnesses = pgTable(
   },
   (t) => [
     check("harnesses_max_working_range", sql`${t.maxWorking} between 1 and 100`),
+    oneOf(t.access, HARNESS_ACCESS),
     oneOf(t.type, HARNESS_TYPES),
     oneOf(t.kind, HARNESS_KINDS),
     oneOf(t.permissionMode, PERMISSION_MODES),

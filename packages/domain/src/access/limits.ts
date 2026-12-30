@@ -56,7 +56,7 @@ function heldBy(db: Db | Tx, run: { id: Column; conversationId: Column }, worksp
       .where(
         and(
           sql`${runLimits.runId} in (${run.id}, ${run.conversationId})`,
-          inArray(runLimits.itemType, CHECKED),
+          inArray(runLimits.itemType, LIMITED),
           or(and(isNull(agents.id), isNull(triggers.id), gone), inArray(agents.id, closed("agent")), inArray(triggers.id, closed("trigger"))),
         ),
       ),

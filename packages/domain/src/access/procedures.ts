@@ -35,7 +35,7 @@ const Save = Change.extend({ version: z.string().max(64) });
  * PR fills its list, with its refused saves, its Audit row and its tests. The one list both read.
  */
 // Pages: Private or Workspace; Custom comes later.
-export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = { agent: [], trigger: [], page: ["private", "workspace"] };
+export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = { agent: [], trigger: [], page: ["private", "workspace"], runner: [], harness: [] };
 
 const settingsOf = (kind: CheckedKind): readonly Setting[] => SETTINGS_OF[kind];
 
