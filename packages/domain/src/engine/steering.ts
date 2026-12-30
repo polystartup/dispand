@@ -97,14 +97,29 @@ export async function markSteered(
 
 /**
  * Whether the steered Job's tools ask before every action: steered, unless only consults steered it and its agent, as it
- * is now and while it has `configure`, keeps its own settings then. Read at each use (`toolingOf`). What a steered Job
- * changes through Dispand, whom it may consult and how its session starts read `steeredAt` alone.
+ * is now and while it has `configure`, keeps its own settings then. Read at each use (`toolingOf`). How its runner session
+ * starts reads the same (`STEERED_SESSION_OWED`); what a steered Job changes through Dispand and whom it may consult read
+ * `steeredAt` alone.
  */
 export async function toolsAskAlways(db: Db | Tx, run: { steeredAt?: Date | null; steeredByConsult?: boolean }, agentId: string): Promise<boolean> {
   if (!run.steeredAt) return false;
   if (!run.steeredByConsult) return true;
   const [agent] = await db.select({ keeps: agents.keepsOwnSettings, bundles: agents.bundles }).from(agents).where(eq(agents.id, agentId));
   return !(agent?.keeps && agent.bundles.includes("configure"));
+}
+
+/**
+ * Whether the run, steered, must have its runner session started steered: unless only consults steered it and its agent, as it
+ * is now and while it has `configure`, keeps its own settings, its tools and its CLI's own permission mode included. As SQL,
+ * read at each use: every start (`steersSession`), every write to a session (`owesSteeredStart`) and the Job endpoint
+ * (`jobOfToken`). An agent the reader can't see counts as keeping nothing.
+ */
+export const STEERED_SESSION_OWED = sql<boolean>`(${runs.steeredAt} is not null and not (${runs.steeredByConsult} and exists (select 1 from ${agents} where ${agents.id} = ${runs.agentId} and ${agents.keepsOwnSettings} and ${agents.bundles} ? 'configure')))`;
+
+/** Whether a runner session of the run starts steered now (`SessionStarts.launchHere`): `STEERED_SESSION_OWED`, read at the start. */
+export async function steersSession(db: Db | Tx, runId: string): Promise<boolean> {
+  const [run] = await db.select({ owed: STEERED_SESSION_OWED }).from(runs).where(eq(runs.id, runId));
+  return !!run?.owed;
 }
 
 /** Whether `runnerId` takes a steered start: its protocol, as it last said, knows them (`STEERED_START_PROTOCOL`). */
@@ -173,8 +188,9 @@ export async function sessionTakesSteering(db: Db | Tx, harness: Harness): Promi
 export const UNSTEERED_SESSION = sql<boolean>`(${stepRuns.runnerId} <> ${CLOUD_SOURCE} and coalesce((${stepRuns.start}->>'steered')::boolean, false) = false)`;
 
 /**
- * Whether the step's session must not receive anything now: its Job is steered, and its session runs on a runner without
- * having been started steered. Read at each write to a session (`Delivery`): the engine then ends that session and
+ * Whether the step's session must not receive anything now: its Job is steered (`STEERED_SESSION_OWED`), and its session runs
+ * on a runner without having been started steered. A session started while its agent kept its own settings after a consult
+ * goes on receiving until that ends: switched off, or other outside text. Read at each write to a session (`Delivery`): the engine then ends that session and
  * resumes the conversation in a steered start, which carries what it was owed (`Engine.steerSession`).
  */
 export async function owesSteeredStart(db: Db | Tx, step: Pick<StepRow, "id" | "runId">): Promise<boolean> {
@@ -182,6 +198,6 @@ export async function owesSteeredStart(db: Db | Tx, step: Pick<StepRow, "id" | "
     .select({ id: stepRuns.id })
     .from(stepRuns)
     .innerJoin(runs, eq(runs.id, stepRuns.runId))
-    .where(and(eq(stepRuns.id, step.id), isNotNull(runs.steeredAt), UNSTEERED_SESSION));
+    .where(and(eq(stepRuns.id, step.id), STEERED_SESSION_OWED, UNSTEERED_SESSION));
   return !!owed;
 }

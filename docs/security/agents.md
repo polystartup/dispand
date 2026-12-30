@@ -375,17 +375,19 @@
   (`agents.keeps_own_settings`) a person chose on its page: while only consults' answers steered the Job
   (`runs.steered_by_consult`, cleared by any other outside text, and passed on by an answer only when the answering Job was
   itself steered by consults alone), its tools keep their saved permissions and limits (`toolsAskAlways`, reading the
-  agent's setting and `configure` at each use), never an Allow the Job remembered. Other outside text then clears the flag
-  and marks the Job's runner steps as started unsteered in the same transaction, so a runner session holding those grants
-  receives nothing more and resumes in a steered start that asks (`owesSteeredStart`). Everything else above still holds for it: changes through Dispand need an
-  approved item, it consults nobody, nothing is remembered, and its runner sessions start steered. Only a person sets it
+  agent's setting and `configure` at each use), never an Allow the Job remembered, and its runner sessions start and go on
+  unsteered, in the harness's own permission mode (`STEERED_SESSION_OWED`, read at every start, every write to a session and
+  the Job endpoint). Switched off, or once other outside text clears the flag (which also marks the Job's runner steps as
+  started unsteered, in the same transaction), such a session receives nothing more and resumes in a steered start that
+  asks (`owesSteeredStart`). Everything else above still holds for it: changes through Dispand need an
+  approved item, it consults nobody, and nothing is remembered. Only a person sets it
   (`agents.setConsultSteering`: a member, a manager for an agent that names a Managers only table, never a Job, a
   proposal or a page; never a tool); `agents.create` and `agents.update` don't take it, so no draft, template or import
   carries it, and losing `configure` turns it off. Consults: `consultProblem` refuses every ask, and
   only at the ask, so the answer that steered it is never taken back. On a runner, steering text
   reaches only a session started steered, the strictest the runner has, so nothing granted before
   outlives the switch ([sessions.md](sessions.md)): every start of a steered Job's runner session is
-  steered (`launchHere`), a session started before receives nothing more, neither answers, messages
+  steered but under the consult exception above (`launchHere`), a session started before receives nothing more, neither answers, messages
   nor the Job endpoint's replies, and its conversation resumes in a steered start carrying what it
   was owed (`owesSteeredStart`, `steerSession`, `jobOfToken`). Only a runner whose protocol, as it
   last said, takes steered starts gets steering text (`runnerTakesSteering`). A personal

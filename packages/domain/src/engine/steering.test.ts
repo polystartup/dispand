@@ -29,7 +29,7 @@ import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { createEngine } from "./cli-harness.ts";
 import { CONSULTED_FAILED, consultProblem, deliveryProblem, NOT_LISTED, STEERED } from "./consults.ts";
-import { markSteered, owesSteeredStart, toolsAskAlways } from "./steering.ts";
+import { markSteered, owesSteeredStart, steersSession, toolsAskAlways } from "./steering.ts";
 import { NOT_TOOLS, PLATFORM_TOOLS } from "../platform/tools.ts";
 
 // Steered Jobs (SECURITY.md): an agent with `configure`, Stem or another, consults agents on both sides of it; an
@@ -690,17 +690,22 @@ test("consult steering › kept, its tools keep their own settings after the con
   expect(await mailUnasked(s, runId)).toEqual([]);
   await call(router.agents.setConsultSteering, { agentId: s.stem.agentId, keepsOwnSettings: true }, { context: s.context });
   expect(await mailUnasked(s, runId)).toEqual(["read"]);
-  // Its session, had it run on a runner started steered with the tools' grants, receives nothing more once that ends: it is
-  // resumed in a steered start that asks (`owesSteeredStart`).
+  // On a runner, its session starts and goes on as an ordinary one, its CLI's own permission mode included: nothing makes it
+  // start steered, and a session started unsteered keeps receiving. Switched off, it owes a steered start at its next write.
   const step = (await sessionStep(s.context.db, runId))!;
   const { runnerId } = await runnerWithClis(s.context);
-  await s.context.db
-    .update(stepRuns)
-    .set({ runnerId, start: { ...step.start!, steered: true } })
-    .where(eq(stepRuns.id, step.id));
+  const { steered: _steered, ...unsteered } = step.start!;
+  await s.context.db.update(stepRuns).set({ runnerId, start: unsteered }).where(eq(stepRuns.id, step.id));
+  expect(await steersSession(s.context.db, runId)).toBe(false);
+  expect(await owesSteeredStart(s.context.db, step)).toBe(false);
+  await call(router.agents.setConsultSteering, { agentId: s.stem.agentId, keepsOwnSettings: false }, { context: s.context });
+  expect(await steersSession(s.context.db, runId)).toBe(true);
+  expect(await owesSteeredStart(s.context.db, step)).toBe(true);
+  await call(router.agents.setConsultSteering, { agentId: s.stem.agentId, keepsOwnSettings: true }, { context: s.context });
   expect(await owesSteeredStart(s.context.db, step)).toBe(false);
   // Text read from a skill directory or a marketplace steers as before: every tool asks again, with a row that says why.
   await s.context.db.transaction((tx) => markSteered(tx, runId, "plugins-discover"));
+  expect(await steersSession(s.context.db, runId)).toBe(true);
   expect(await owesSteeredStart(s.context.db, step)).toBe(true);
   expect(await mailUnasked(s, runId)).toEqual([]);
   const [after] = await s.context.db.select({ byConsult: runs.steeredByConsult }).from(runs).where(eq(runs.id, runId));

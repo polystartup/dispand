@@ -125,10 +125,10 @@ A Job becomes **steered** when it receives text from outside the workspace: a sk
 
 An agent that can change the workspace (**Change tables and fields**) has one more choice on its page, on the **Settings** tab: **After consulting an agent that can't change the workspace**.
 
-- **Keep asking** (the default): after such a consult, its tools ask before every action, as above.
-- **Keep its own settings**: after such a consult, its tools go on as their permissions and limits say. An action set to run without asking still runs, so a Job nobody watches doesn't stop to wait.
+- **Keep asking** (the default): after such a consult, its tools ask before every action, as above, and on a runner each command of Claude Code or Codex asks too.
+- **Keep its own settings**: after such a consult, its tools go on as their permissions and limits say, and on a runner Claude Code or Codex goes on in its harness's permission mode (for example **Bypass permissions**). What runs without asking still runs, so a Job nobody watches doesn't stop to wait.
 
-Choosing **Keep its own settings** changes only that. The Job is still steered: every change through Dispand (tables, fields, rows, agents, triggers, memory) waits for a person's approval, it consults no other agent, and nothing is remembered. Commands of Claude Code or Codex itself (shell, files) still ask. And if the Job also gets text from the skill directory, a marketplace or a community skill, or the consulted agent's own Job did, its tools ask before every action again.
+Choosing **Keep its own settings** changes only that. The Job is still steered: every change through Dispand (tables, fields, rows, agents, triggers, memory) waits for a person's approval, it consults no other agent, and nothing is remembered. And if the Job also gets text from the skill directory, a marketplace or a community skill, or the consulted agent's own Job did, its tools ask before every action again: on a runner, its session stops and goes on in a new session where every command asks.
 
 Any member can change it, unless the agent names a **Managers only** table: then only a manager can. Agents, Stem included, can't: not on their own, and not through a proposal you approve. A new agent, a copy, an agent made from a plugin's template or one brought in with a workspace import starts at **Keep asking**, and so does an agent that loses **Change tables and fields**. Changing it applies at once to its Jobs already steered.
 

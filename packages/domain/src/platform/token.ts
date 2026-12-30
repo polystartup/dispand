@@ -1,9 +1,9 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { and, eq, inArray, isNull, min, notExists, or, sql } from "drizzle-orm";
+import { and, eq, inArray, min, not, notExists, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import { runs, stepRuns, workspaces } from "../db/schema.ts";
-import { UNSTEERED_SESSION } from "../engine/steering.ts";
+import { STEERED_SESSION_OWED, UNSTEERED_SESSION } from "../engine/steering.ts";
 import { ACTIVE_STEP } from "../engine/step-status.ts";
 import { secretAad, SecretError, type SecretBox } from "../secrets.ts";
 import type { JobIdentity } from "./call.ts";
@@ -80,7 +80,7 @@ export async function jobOfToken(db: Db, token: string): Promise<(JobIdentity & 
           eq(runs.tokenHash, hash),
           inArray(runs.status, ["running", "waiting"]),
           or(
-            isNull(runs.steeredAt),
+            not(STEERED_SESSION_OWED),
             notExists(
               db
                 .select({ id: stepRuns.id })

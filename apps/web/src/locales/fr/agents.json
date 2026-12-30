@@ -1098,11 +1098,11 @@
     "text": "Sa réponse vient d’en dehors de ce que cet agent peut modifier : par défaut, chaque action d’un outil demande d’abord à partir de là. Dans les deux cas, ses modifications suivantes des tables, champs, lignes, agents et déclencheurs attendent l’approbation d’une personne.",
     "ask": {
       "label": "Continuer à demander",
-      "text": "Chaque action d’un outil demande avant de s’exécuter, quelle que soit sa permission."
+      "text": "Chaque action d’un outil, et sur un runner chaque commande, demande avant de s’exécuter, quelle que soit sa permission."
     },
     "own": {
       "label": "Garder ses propres réglages",
-      "text": "Ses outils suivent leurs permissions : les actions réglées pour s’exécuter sans demander le font toujours. Un texte venu d’l’annuaire de compétences ou d’une marketplace les fait encore demander."
+      "text": "Ses outils suivent leurs permissions, et sur un runner ses commandes suivent le mode de permission de son harnais : ce qui s’exécute sans demander le fait toujours. Un texte venu de l’annuaire de compétences ou d’une marketplace les fait encore demander."
     },
     "failed": "Impossible d’enregistrer ce réglage."
   }
