@@ -1690,6 +1690,7 @@ test("a generated artifact becomes a page that stops Jobs only on a click in it:
   await page.mouse.down();
   await approve.evaluate(landsBelow, box.height * 2);
   await page.mouse.up();
+  await expect(page).toHaveURL(/run=run_/);
   // Opened by a click on the app's own link: the calls on load come right after it.
   await chat.getByRole("link", { name: "Open page", exact: true }).click();
   await expect(page).toHaveURL(/\/p\/page_/);
@@ -1755,6 +1756,7 @@ test("a page's request waits in its addressee's Inbox, says what their yes chang
   const card = chat.getByRole("region", { name: "Proposal" }).last();
   await expect(card).toContainText("Whoever approves makes the change with their own rights");
   await card.getByRole("button", { name: "Approve", exact: true }).click();
+  await expect(page).toHaveURL(/run=run_/);
   await chat.getByRole("link", { name: "Open page", exact: true }).click();
   await expect(page).toHaveURL(/\/p\/page_/);
   // A click in the page, once the app's own click is old.
