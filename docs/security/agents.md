@@ -450,9 +450,9 @@
   first (`rootGoing`). A declined root makes no Job and none of its sessions works again, after a
   reconnect or a restart included. Changing the checkpoint is a grant: an agent does it only
   through a proposal a person approved.
-- **A member's setup goes ahead without what only a manager may approve.** When a conversation's
-  proposal would be asked of someone who doesn't manage the workspace, `createProposal` leaves out
-  every item only a manager may make (`PlatformTool.manager`), turns the agents that need one into
+- **A member's setup goes ahead without what needs a permission they don't hold.** When a conversation's
+  proposal would be asked of someone who doesn't hold every permission, `createProposal` leaves out
+  every item that needs one they don't hold (`PlatformTool.permission`), turns the agents that need one into
   drafts (a draft is a definition of the setup's plugin: it holds no right, so `agents.draft` is a
   member's write, as `agents.create` is), and drops what names a draft or a dropped item; any other
   item naming a left-out one (an `agents_update` giving the agent the proposed tool) goes to the step
@@ -460,29 +460,32 @@
   made, the agent told the names of those who can approve it. A draft replaces one of the same name in the same setup's plugin, whoever's proposal made
   that one: drafts run nothing, and making an agent of one is a proposal of its own. The left-out
   items go to a manager's step on the conversation's setup card (`platform/manager-steps.ts`), which
-  no tick completes. Its person sends it to a manager they pick (`tools.sendSetupStep`, or the agent's
+  no tick completes. Its person sends it to someone of the workspace they pick who holds every permission its items need (`tools.sendSetupStep`, or the agent's
   `setup_steps` for them): the items, references to what the member's proposal made resolved, are
   proposed again as Dispand's and checked against the workspace then (a workflow's save against the version the member's
-  proposal was made over: once a colleague changed it, the step is refused until the agent proposes again), and asked of that manager as an
+  proposal was made over: once a colleague changed it, the step is refused until the agent proposes again), and asked of that person as an
   Approval no session waits on, which lists the items and nothing of the conversation. Only that
-  manager's approval through the one answer path (below) makes them, each through `callPlatformTool`
-  as an item they approved (the write checks the role again as it would for any approved item: a
-  spending change its approver's, another manager procedure its Job's person's or approver's); the step is then done and the
-  conversation woken.
+  person's approval through the one answer path (below) makes them, each through `callPlatformTool`
+  as an item they approved (the write checks again as it would for any approved item: a
+  spending change its approver's role, another procedure's permission its Job's person's or approver's); the step is then done and the
+  conversation woken. After an apply cut short, the step asks only the permissions of the items it has left to make
+  (`stepPermissions`). A step waiting on someone who has left the workspace, or who no longer holds those permissions, counts
+  as not sent, so its person may send it again.
 - **An Approval is answered through one path, its checks read at use.** The Inbox's answer, from the Inbox or a chat,
   goes through one function (`answerItem`, `questions/answer.ts`); what answers in a person's place later calls it too.
   In the transaction that records the answer, with the question locked, it checks that the answerer is the Approval's
   addressee and that it still waits: the first answer settles it, and a later one is refused (CONFLICT). A page's request to a
   team is a question for each of its people, answered only by one still in the team, whose answer settles the others. Every item tool
-  says whether only a manager may make it (`PlatformTool.manager`, the tool's procedure's `manager` middleware, or a
-  spending change), and a test enumerates the marks against the procedures. An approval of a proposal holding such an
-  item passes only while its answerer manages the workspace: one who stopped since it was asked is refused, told the
-  names of those who do, and nothing is recorded, so the Approval still waits and nothing is made. A decline makes
+  says which permission making it needs (`PlatformTool.permission`: the tool's procedure's gate, or what a
+  spending change checks of its approver), a page's build the permissions its powers use (`pagePermissions`), and a test
+  enumerates the marks against the procedures. An approval of a proposal holding such items passes only while its answerer
+  holds every permission they need (`approvalPermissions`): one who lost one since it was asked is refused, told the
+  names of those who hold them, and nothing is recorded, so the Approval still waits and nothing is made. A decline makes
   nothing and needs no role. Several Approvals answered in one go (`answerTogether`) are several answers, each through
   that function: at most 10, all of one agent for one action of an installed tool, or the whole go is refused. One that
   isn't the answerer's is told as not found, whatever it is about, and their Audit rows share an id. At the write, a
-  spending change reads its approver's role again; another manager-only procedure passes for a Job whose person manages
-  the workspace, or whose approver does (`manager`, `approvedBy`).
+  spending change reads its approver's role again; another procedure that takes a permission passes for a Job whose person holds
+  it, or whose approver does (`permitted`, `approvedBy`).
 - **An agent changes what the workspace may spend only as a person who manages it approved.** Its monthly budget, its limit per Job, each
   agent's (Stem's included) and trigger's budget and limit per Job, the budget time zone, its models' prices and the limit on a runner's own plan login are written by a person who manages the
   workspace, from their own session: every procedure of `spending/procedures.ts`, and `runners.setPlanLimit`, refuses a Job
