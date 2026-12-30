@@ -370,6 +370,14 @@ test("a workspace poll its owner points at their private account shows Private, 
   expect(fake.triggers.update.mock.calls[0]![0].accounts).toEqual([GMAIL]);
 });
 
+test("a trigger open to the workspace that already uses one of its owner's accounts says once who can change what it reads", async () => {
+  fake.tools.list.mockResolvedValue([gmail("private")]);
+  mount(scheduled({ access: "workspace", owner: { name: "Ana", you: true }, information: say("triggers.sharedUse"), withoutAccount: ["tool_gmail"] }));
+  expect(await screen.findByText("This trigger runs without your Gmail account until you allow it.")).toBeTruthy();
+  expect(screen.getByText("Everyone in the workspace will read what its Jobs bring back from your Gmail account.")).toBeTruthy();
+  expect(screen.getAllByText("People in the workspace can change what it reads with your account.")).toHaveLength(1);
+});
+
 test("the owner of a trigger that runs without their account reads so and allows it there, which saves nothing else", async () => {
   fake.tools.list.mockResolvedValue([gmail("private")]);
   const open = { access: "workspace" as const, owner: { name: "Ana", you: true } };

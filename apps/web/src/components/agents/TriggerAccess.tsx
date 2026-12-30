@@ -162,9 +162,10 @@ export function TriggerAccess({
             {!choose && (
               <>
                 <p>
-                  <AccountsLine names={without.map((u) => u.serverName)} access={value} />
+                  {/* As saved: allowing saves no setting the form holds. */}
+                  <AccountsLine names={without.map((u) => u.serverName)} access={now.access ?? value} />
                 </p>
-                {value === "workspace" && <p>{t("own.access.workspaceChanges")}</p>}
+                {(now.access ?? value) === "workspace" && !now.information && <p>{t("own.access.workspaceChanges")}</p>}
               </>
             )}
             <p>{t("own.access.without", { tool: named(without) })}</p>
