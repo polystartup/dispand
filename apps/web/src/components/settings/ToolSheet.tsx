@@ -19,8 +19,7 @@ import { Accounts, ConnectDialog, neverConnected, RefreshDialog, type TypedClien
 import { Overridden } from "./Overridden.tsx";
 import { StemMarks } from "./StemMarks.tsx";
 import { useStored, useText } from "@/lib/message";
-import { managesWorkspace } from "../../lib/roles.ts";
-import { useWorkspaces } from "../../lib/workspace.tsx";
+import { useCan } from "../../lib/can.ts";
 
 export type Tool = Awaited<ReturnType<typeof api.tools.list>>[number];
 type Action = Tool["actions"][number];
@@ -121,7 +120,7 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
   const [current, setCurrent] = useState(tool);
   const [opened, setOpened] = useState(tool);
   const [askClient, setAskClient] = useState(false);
-  const { current: workspace } = useWorkspaces();
+  const setsUpTools = useCan("tools");
   const accounts = current?.signInMode === "private";
 
   const create = useMutation(orpc.tools.create.mutationOptions());
@@ -394,8 +393,8 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
               tool={current}
               busy={busy}
               onReload={() => void reload()}
-              askFirst={accounts && managesWorkspace(workspace?.role)}
-              note={refresh.isSuccess && accounts && workspace?.role === "member" ? t("own.refresh.works") : null} // a member's Refresh only checked their own account
+              askFirst={accounts && setsUpTools}
+              note={refresh.isSuccess && accounts && !refresh.data.storedFromMine ? t("own.refresh.works") : null} // a Refresh that stored nothing only checked their own account
               onToggle={(action, enabled) => actionEnabled.mutate({ toolId: current.id, action, enabled })}
             />
           )}
@@ -432,8 +431,7 @@ function SignInSection({
 }) {
   const { t } = useTranslation("tools");
   const text = useText();
-  const { current } = useWorkspaces();
-  const manages = managesWorkspace(current?.role);
+  const manages = useCan("tools");
   const asking = useRef<HTMLButtonElement>(null);
   // The question asked before a first sign-in, with the client typed for it, if any.
   const [connecting, setConnecting] = useState<{ client: TypedClient } | null>(null);

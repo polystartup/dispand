@@ -35,6 +35,7 @@ import {
   TAKE_STATES,
   pushSubscriptions,
   SIGN_IN_MODES,
+  TOOL_ACCESS,
   TRANSPORTS,
   TRIGGER_ACCESS,
   WEBHOOK_SIGNATURES,
@@ -412,6 +413,8 @@ const tool = {
   id: Id("tools"),
   ownerId: Person,
   name: ToolName,
+  /** Who may use its shared account (`access/kinds.ts`); Workspace for an archive made before it was kept. */
+  access: z.enum(TOOL_ACCESS).default("workspace"),
   /** As last listed: a poll and a step need them before the tool is listed again. */
   actions: z
     .array(

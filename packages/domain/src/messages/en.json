@@ -245,6 +245,7 @@
       "mailNoMessageId": "The message it replies to has no Message-ID, so a reply can't join its conversation. Nothing was sent or saved: write a new message instead, without `replyToMessageId`."
     },
     "call": {
+      "closedAccount": "The person this work runs for can't use one of its tool accounts.",
       "gone": "The tool no longer exists.",
       "stepGone": "The step's tool no longer exists.",
       "disabled": "{{name}}'s action “{{action}}” is disabled workspace-wide.",

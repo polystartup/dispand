@@ -116,7 +116,20 @@
   new tool (`toolLike`) has the first one's address, transport and entered client, and its catalog entry's actions and defaults, or no action until
   one is listed. The entry, the actions turned off and those polls may read are the first one's. A sign-in that can't start leaves no tool made for it. The callback finishes either as below.
   A shared account its person began and never finished (theirs by `owner_id`, `authorize`, no `signed_in_at`) is taken up again by `tools.connect` with the
-  same name on the same server, and is theirs to delete (`tools.deleteMine`; any other tool is a manager's, `tools.delete`).
+  same name on the same server, and is theirs to delete (`tools.deleteMine`; any other tool is for who sets up tools, `tools.delete`).
+  Who may use a shared account goes through the one access check, kind `account` (`tools.access`, `tools/access.ts`): Workspace, everyone's
+  use, or Custom, its list's (not offered yet: the column's check allows Workspace alone). Never Private: one's own account is a sign-in on the
+  server's tool of private accounts, whose access, as a runner's or a plugin's tool, never changes (`fixedAccount`). Every list and lookup of a
+  tool reads only accounts the caller can use (`openAccount`), and so do search, the Stuck group, setup cards, proposals, drafts, the review and
+  pages; the Audit holds back the name of one they can't use, deleted since too when its `tool.deleted` says `custom`. Putting one newly on an
+  agent or a skill takes its use; one it has already stays. Changing it takes its use and Set up tools; renaming a shared one alone, also
+  having connected it or owning it (`editsAccount`): where its calls go and with which credentials stays with Set up tools. Deleting it takes
+  Set up tools, as `tools.closed` lists for them the accounts they can't use, unnamed.
+  Signing in again takes its use too, and stays as below: stricter than the use alone, as a new sign-in replaces the account everyone uses.
+  At each use, the person the work is for must use it (`usableFor`): a run's person (`runs.owner_id`, with its limits), a poll's trigger's
+  owner; Stem only one open to everyone, until it acts for the person chatting. A session isn't offered one they can't use, a call of one
+  (a Tool step's, one from an earlier list) is refused with "The person this work runs for can't use one of its tool accounts.", and a poll
+  is skipped with it, read in its workspace, never under SYSTEM, until they may again.
   Who signs in on a shared tool (`maySignIn`): a manager, or the member who connected its account, connected still or disconnected since, and only a manager where none is recorded (they were deleted, or it was connected before this was kept).
   Where nobody ever connected one, the member who made the tool, or any member where a manager made it, but while another member's sign-in is under way (`tools.notYourSignIn`). Anyone else is refused, told whom to
   ask: who connected it, by name while they are in the workspace, or a manager (`tools.askToReconnect`, `tools.askManagerToReconnect`). The callback asks again

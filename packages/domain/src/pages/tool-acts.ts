@@ -8,6 +8,8 @@ import { Permission, savedPermissions, type StrictTargets, strictTargets } from 
 import { message } from "../messages/index.ts";
 import { can } from "../workspace/permissions.ts";
 import { enabledActions } from "../tools/catalog.ts";
+import { openAccount } from "../tools/access.ts";
+import { triggerReader } from "../triggers/access.ts";
 import type { PageAct } from "./acts.ts";
 import { inReach, manageable } from "./agent-acts.ts";
 import type { PageRead } from "./reads.ts";
@@ -64,7 +66,10 @@ export const toolPermissions: PageRead = {
           ? await context.db
               .select()
               .from(tools)
-              .where(and(inArray(tools.id, ids), eq(tools.workspaceId, workspaceId), inArray(tools.kind, ["http", "runner"])))
+              // An account its person can't use isn't shown: the page acts with their rights.
+              .where(
+                and(inArray(tools.id, ids), eq(tools.workspaceId, workspaceId), inArray(tools.kind, ["http", "runner"]), openAccount(triggerReader(context))),
+              )
           : [];
         const saved = await savedPermissions(context.db, { workspaceId, agentId: agent.id, toolRows });
         const strict = await strictTargets(context.db, workspaceId, agent.id, toolRows);

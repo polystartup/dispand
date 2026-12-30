@@ -17,7 +17,8 @@ type ToolRow = typeof tools.$inferSelect;
  * Whose work a call is: a run's, made by its agent `agentId` (null for a workflow's Tool step, which no agent makes), or a
  * poll's own call for its trigger, before any Job, which its owner set and no agent makes.
  */
-export type Work = { runId: string; agentId: string | null } | { triggerId: string };
+/** `previewer`: who reads an unsaved poll (or another's) before it is saved: its account is checked for them (`usableFor`). */
+export type Work = { runId: string; agentId: string | null } | { triggerId: string; previewer?: string };
 
 /**
  * The credential chosen: the tool's own, or `mine`, a person's sign-in, for a call of the agent `agentId`: `asks` while that

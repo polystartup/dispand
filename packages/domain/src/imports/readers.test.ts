@@ -78,6 +78,7 @@ const READERS: Record<string, (at: Reader) => Promise<string[]>> = {
     return found.sort();
   },
   "questions.apart": async (at) => made(at, db.questions, await call(router.questions.list, { status: "all" }, { context: at })),
+  "tools.access": async (at) => (await call(router.tools.list, undefined, { context: at })).map((t) => t.name).sort(),
   "tools.sign_in_mode": async (at) => (await call(router.tools.list, undefined, { context: at })).map((t) => `${t.name} ${t.signInMode}`).sort(),
 };
 

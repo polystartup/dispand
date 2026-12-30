@@ -1,12 +1,12 @@
 import { type Column, not, type SQL, sql } from "drizzle-orm";
-import { accessGrants, type AccessKind, type AccessLevel, agents, harnesses, pages, runners, triggers } from "../db/schema.ts";
+import { accessGrants, type AccessKind, type AccessLevel, agents, harnesses, pages, runners, tools, triggers } from "../db/schema.ts";
 
 // The kinds the shared check covers, and whether everyone may see an item of one. It imports the schema alone: modules
 // build SQL with it as they load (record names, `triggers/access.ts`), before the check's own imports could be ready.
 
 /** Where a kind keeps its access, owner and name, which workspace an item is in, and what Workspace gives everyone of it. */
 type Kind = {
-  table: typeof agents | typeof triggers | typeof pages | typeof runners | typeof harnesses;
+  table: typeof agents | typeof triggers | typeof pages | typeof runners | typeof harnesses | typeof tools;
   name: Column;
   workspaceId: Column | SQL;
   gives: AccessLevel;
@@ -33,6 +33,8 @@ export const KINDS = {
     named: sql`'runner'`,
   },
   harness: { table: harnesses, name: harnesses.name, workspaceId: harnesses.workspaceId, gives: "view", named: sql`'harness'` },
+  // A tool's shared account: Workspace gives everyone the use of it; editing it takes more (`tools/access.ts`).
+  account: { table: tools, name: tools.name, workspaceId: tools.workspaceId, gives: "view", named: sql`'account'` },
 } satisfies Partial<Record<AccessKind, Kind>>;
 
 /** The kinds this check covers so far: the others still keep their own (`access/readers.test.ts`). */

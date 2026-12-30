@@ -105,7 +105,9 @@ function Skills() {
                       </li>
                     ))}
                     {p.requiredTools.length > 0 && (
-                      <li className="text-[13px] text-muted">{t("list.requires", { tools: list(p.requiredTools.map((tool) => tool.name)) })}</li>
+                      <li className="text-[13px] text-muted">
+                        {t("list.requires", { tools: list(p.requiredTools.map((tool) => tool.name ?? t("closedTool"))) })}
+                      </li>
                     )}
                   </ul>
                 )}

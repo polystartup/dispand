@@ -7,6 +7,7 @@ import { allowed, notJob, readerProcedure } from "../rpc/context.ts";
 import { readableMemory } from "../memory/store.ts";
 import { isBuilt } from "../pages/built.ts";
 import { openAgent, triggerReader } from "../triggers/access.ts";
+import { openAccount } from "../tools/access.ts";
 import { StorableText } from "../text.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 
@@ -25,7 +26,7 @@ export const searchResources = readerProcedure
         // A literal substring, including SQL wildcard characters typed by the user.
         const matches = (...columns: SQLWrapper[]) => or(...columns.map((column) => sql`strpos(lower(${column}), lower(${input.query})) > 0`));
         const agentLabel = sql<string>`concat_ws('/', ${plugins.name}, ${agents.name})`;
-        const catalog = (table: typeof plugins | typeof harnesses | typeof tools | typeof skillPackages, ...extra: SQLWrapper[]) =>
+        const catalog = (table: typeof plugins | typeof harnesses | typeof skillPackages, ...extra: SQLWrapper[]) =>
           db
             .select({ id: table.id, name: table.name })
             .from(table)
@@ -95,7 +96,12 @@ export const searchResources = readerProcedure
             .where(and(eq(runners.workspaceId, workspaceId), isNull(runners.revokedAt), matches(runners.name)))
             .orderBy(asc(runners.name), asc(runners.id))
             .limit(LIMIT),
-          tools: await catalog(tools),
+          tools: await db
+            .select({ id: tools.id, name: tools.name })
+            .from(tools)
+            .where(and(eq(tools.workspaceId, workspaceId), matches(tools.name), openAccount({ ...triggerReader(context), db })))
+            .orderBy(asc(tools.name), asc(tools.id))
+            .limit(LIMIT),
           skills: await catalog(skillPackages, skillPackages.description),
           people: (await allowed({ ...context, db }, "people"))
             ? (await workspacePeopleRows(db, access, matches(user.name, user.email)).limit(LIMIT)).map(({ userId: id, name }) => ({ id, name }))

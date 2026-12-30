@@ -3,7 +3,8 @@ import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
 import { limitsOpen } from "../access/limits.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, audit, runs, triggers, user } from "../db/schema.ts";
+import { agents, audit, runs, tools, triggers, user } from "../db/schema.ts";
+import { openAccount } from "../tools/access.ts";
 import { orKept } from "../jobs/agent-name.ts";
 import { idInScope } from "../data/table-access.ts";
 import type { TableScope } from "../platform/bundles.ts";
@@ -194,6 +195,20 @@ function holds(reader: Reader, workspaceId: string): SQL<boolean> {
 export const heldBack = <T extends object>(details: T): T =>
   Object.fromEntries(Object.entries(details).map(([key, value]) => [key, key.endsWith("Name") || key === "action" ? RESTRICTED_ITEM : value])) as T;
 
+/**
+ * Whether a row names a tool account (its resource, or `details.toolId`) the person reading can't use: they still see the row,
+ * but `heldBack` its details. One deleted since holds when its deletion says it was restricted (`recordToolLife`).
+ */
+function closedAccount(reader: Reader, workspaceId: string): SQL<boolean> {
+  const its = alias(audit, "its_tool_deletion");
+  // Two sets, each read once for the page: the accounts closed to them, and the restricted ones deleted since.
+  const closedIds = sql`(select ${tools.id} from ${tools} where ${tools.workspaceId} = ${workspaceId} and not (${openAccount(reader)})
+    union all select ${its.resourceId} from ${audit} ${its} where ${its.workspaceId} = ${workspaceId} and ${its.action} = 'tool.deleted'
+      and ${its.details}->>'access' = 'custom')`;
+  return sql<boolean>`(coalesce(case when ${audit.resourceType} = 'tool' then ${audit.resourceId} end in ${closedIds}, false)
+    or coalesce(${audit.details}->>'toolId' in ${closedIds}, false))`;
+}
+
 /** A cursor that isn't one of ours. */
 export class AuditCursorError extends Error {}
 
@@ -245,7 +260,7 @@ const newest = (reader: Reader, db: Db | Tx, workspaceId: string, where: (SQL | 
         sql`(select ${runs.agentName} from ${runs} where ${runs.id} = ${audit.actor}->>'runId' and ${runs.workspaceId} = ${workspaceId})`,
       ),
       actorName: user.name,
-      held: holds(reader, workspaceId),
+      held: sql<boolean>`(${holds(reader, workspaceId)} or ${closedAccount(reader, workspaceId)})`,
     })
     .from(audit)
     .leftJoin(agents, and(eq(agents.id, audit.actorAgentId), eq(agents.workspaceId, workspaceId)))

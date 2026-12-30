@@ -163,6 +163,7 @@ const OTHERS: Record<string, string[]> = {
     "triggers.closed",
     "pages.closed",
   ],
+  "which tool accounts the reader can't use: ids, owners and dates": ["tools.closed"],
   "the Jobs still going their overseer can't open, a managers' record only to who manages: ids, status and cost": ["runs.closed"],
   "a table of its own that it makes, which every member opens": ["tables.create", "rows.importNew"],
   "an agent, with its tables by id alone": paths("agents", "list get toolAsk nativePlugins cliRules people assistant ensureAssistant chat draft opening"),

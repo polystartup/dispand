@@ -15,7 +15,9 @@ import {
   plugins,
   skillPackages,
   tables,
+  tools as toolsTable,
 } from "../db/schema.ts";
+import { openAccount } from "../tools/access.ts";
 import { lockConsults } from "../engine/consults.ts";
 import { lockTables } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
@@ -173,6 +175,15 @@ export function copyAgent(
         packages.map((p) => p.id),
       );
       const targets = await toolTargets(tx, [...new Set([...chosen.map((t) => t.id), ...required])]);
+      // A copy is a new agent: each account it gets, given or a skill's, takes the copier's use (`attach`).
+      const effective = [...new Set([...chosen.map((t) => t.id), ...required])];
+      if (effective.length) {
+        const usable = await tx
+          .select({ id: toolsTable.id })
+          .from(toolsTable)
+          .where(and(inArray(toolsTable.id, effective), openAccount(triggerReader({ ...context, db: tx }))));
+        if (usable.length !== effective.length) throw new ORPCError("NOT_FOUND", message("agent.toolNotFound"));
+      }
       // A Run given, or a table joined, while a proposed copy waited is never copied unseen (`copiedAgentNow`): all of it is undone.
       if (
         context.job &&

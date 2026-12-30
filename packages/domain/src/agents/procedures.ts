@@ -2,7 +2,7 @@ import { accessible, type Caller as CheckCaller } from "../access/check.ts";
 import { ORPCError } from "@orpc/server";
 import { canonicalHash } from "../platform/approvals.ts";
 import { MAX_CLI_RULE_LENGTH, McpAction } from "@dispand/runner-protocol";
-import { and, asc, eq, exists, inArray, isNull, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNull, not, notInArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ModelRule } from "../models/match.ts";
 import { boundTools, missingOn, previewRule as preview } from "../models/resolve.ts";
@@ -20,6 +20,7 @@ import {
   plugins,
   runners,
   skillPackages,
+  skillPackageTools,
   skills as skillsTable,
   tables as tablesTable,
   tools as toolsTable,
@@ -67,6 +68,9 @@ import { openAgent, privateAgents, triggerReader } from "../triggers/access.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { AGENTS, recordingReads } from "../workspace/private-reads.ts";
 import { openingOf } from "./access.ts";
+import type { Caller as Reader } from "../access/check.ts";
+import { openAccount } from "../tools/access.ts";
+import { RESTRICTED_ITEM } from "../audit/list.ts";
 import { copyAgent } from "./copy.ts";
 import { unlinkAgent, withAdditional } from "./template.ts";
 
@@ -415,7 +419,10 @@ async function attach(
     harnessRunnerId,
     permissions = [],
     targets,
+    reader,
   }: {
+    /** Who saves: a tool newly named must be one whose shared account they can use (`openAccount`); one it has already stays. */
+    reader: Reader;
     workspaceId: string;
     agentId: string;
     packageIds: string[];
@@ -450,15 +457,36 @@ async function attach(
           pluginId: toolsTable.pluginId,
           actionsError: toolsTable.actionsError,
           refreshedAt: toolsTable.refreshedAt,
+          open: sql<boolean>`${openAccount(reader)}`,
+          had: sql<boolean>`exists (select 1 from ${agentTools} where ${agentTools.agentId} = ${agentId} and ${agentTools.toolId} = ${toolsTable.id})`,
         })
         .from(toolsTable)
         .where(and(inArray(toolsTable.id, toolIds), eq(toolsTable.workspaceId, workspaceId)))
         .for("share")
     : [];
-  if (found.length !== toolIds.length) throw new ORPCError("NOT_FOUND", message("agent.toolNotFound"));
+  // One they can't use reads as missing; one it has stays, its decisions as they are: a save names none of them.
+  if (found.length !== toolIds.length || found.some((t) => !t.open && (!t.had || permissions.some((p) => p.toolId === t.id))))
+    throw new ORPCError("NOT_FOUND", message("agent.toolNotFound"));
   if (targets && found.some((tool) => targets.find((t) => t.toolId === tool.id)?.target !== toolPermissionTarget(tool)))
     throw new ORPCError("CONFLICT", message("agent.toolChanged"));
   const effective = effectiveTools(toolIds, pkgs).map((t) => t.toolId);
+  // A skill's required tool counts as named: newly the agent's, it takes its use too; one the agent had, by itself or a skill, stays.
+  const brought = effective.filter((id) => !toolIds.includes(id));
+  const closed = brought.length
+    ? await tx
+        .select({ id: toolsTable.id })
+        .from(toolsTable)
+        .where(
+          and(
+            inArray(toolsTable.id, brought),
+            not(openAccount(reader)),
+            sql`not exists (select 1 from ${agentTools} where ${agentTools.agentId} = ${agentId} and ${agentTools.toolId} = ${toolsTable.id})`,
+            sql`not exists (select 1 from ${agentSkills} join ${skillPackageTools} on ${skillPackageTools.packageId} = ${agentSkills.packageId}
+              where ${agentSkills.agentId} = ${agentId} and ${skillPackageTools.toolId} = ${toolsTable.id})`,
+          ),
+        )
+    : [];
+  if (closed.length) throw new ORPCError("NOT_FOUND", message("agent.toolNotFound"));
   const runnerTools = (await boundTools(tx, workspaceId, effective)).sort((a, b) => a.name.localeCompare(b.name));
   // Matched, a Job runs on a runner with a copy of each of its runner tools (`missingOn`): at least one runner must have them all.
   const runnersOf = [...new Set(runnerTools.map((t) => t.runnerId))];
@@ -525,13 +553,30 @@ async function escalations(tx: Tx, workspaceId: string, agentId: string, entries
  * require, locked) and the agents it may consult, each with why it is inactive when a bundle
  * change put the pair on two sides of `configure` since it was made.
  */
-async function withSkillsAndTools(db: Db, row: AgentRow) {
+/** The agent's skills and tools, an account `reader` can't use kept by its id, unnamed: a save keeps it. */
+async function namedFor(db: Db, agentId: string, reader: Reader) {
+  const held = await skillsAndTools(db, agentId);
+  const ids = held.tools.map((t) => t.toolId);
+  const open = ids.length
+    ? new Set(
+        (
+          await db
+            .select({ id: toolsTable.id })
+            .from(toolsTable)
+            .where(and(inArray(toolsTable.id, ids), openAccount(reader)))
+        ).map((t) => t.id),
+      )
+    : new Set<string>();
+  return { ...held, tools: held.tools.map((t) => (open.has(t.toolId) ? t : { ...t, name: RESTRICTED_ITEM })) };
+}
+
+async function withSkillsAndTools(db: Db, row: AgentRow, reader: Reader) {
   const [agent] = await withPlugins(db, [row]);
   const entries = await consultsOf(db, row.id);
   const [harness] = await db.select({ runnerId: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, row.harnessId));
   return {
     ...agent!,
-    ...(await skillsAndTools(db, row.id)),
+    ...(await namedFor(db, row.id, reader)),
     ...(await sessionLeftOut(db, row.id, harness?.runnerId ?? null)),
     consults: await Promise.all(entries.map(async (e) => ({ ...e, inactive: await pairProblem(db, row.workspaceId, row.id, e.agentId) }))),
     escalations: await escalationsOf(db, row.id),
@@ -603,6 +648,7 @@ const create = memberProcedure.input(NewAgent).handler(async ({ input, context }
       harnessRunnerId: row!.modelRule ? undefined : harness.runnerId,
       permissions: toolPermissions,
       targets: context.approvedToolTargets,
+      reader: triggerReader({ ...context, db: tx }),
     });
     await consults(tx, row!.workspaceId, row!.id, entries);
     await escalations(tx, row!.workspaceId, row!.id, people);
@@ -768,6 +814,7 @@ const update = memberProcedure
         harnessRunnerId: row.modelRule ? undefined : harness.runnerId,
         permissions: toolPermissions,
         targets: context.approvedToolTargets,
+        reader: triggerReader({ ...context, db: tx }),
       });
       // Its first tool of private accounts: the triggers of who gave it become private, and wait for them to allow theirs.
       const person = personOfCall(context);
@@ -890,7 +937,7 @@ const opening = memberProcedure
 
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await find(context, input.id);
-  return told(context, [row], await withSkillsAndTools(context.db, row));
+  return told(context, [row], await withSkillsAndTools(context.db, row, triggerReader(context)));
 });
 
 /**
@@ -938,7 +985,15 @@ const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
     ? await context.db
         .select()
         .from(toolsTable)
-        .where(and(inArray(toolsTable.id, ids), eq(toolsTable.workspaceId, context.access.workspaceId), inArray(toolsTable.kind, ["http", "runner"])))
+        // An account the reader can't use isn't shown, as on the page (`pages/tool-acts.ts`).
+        .where(
+          and(
+            inArray(toolsTable.id, ids),
+            eq(toolsTable.workspaceId, context.access.workspaceId),
+            inArray(toolsTable.kind, ["http", "runner"]),
+            openAccount(triggerReader(context)),
+          ),
+        )
     : [];
   // Shown as sessions get them: under strict permissions, a stale Run asks.
   const saved = await savedPermissions(context.db, { workspaceId: agent.workspaceId, agentId: agent.id, toolRows });
@@ -970,6 +1025,15 @@ const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
   return told(context, [agent], actions);
 });
 
+/** Refuses a change to what an agent may do with an account the caller can't use: it reads as missing. */
+async function refuseClosedAccount(context: Parameters<typeof triggerReader>[0], workspaceId: string, toolId: string) {
+  const [open] = await context.db
+    .select({ id: toolsTable.id })
+    .from(toolsTable)
+    .where(and(eq(toolsTable.id, toolId), eq(toolsTable.workspaceId, workspaceId), openAccount(triggerReader(context))));
+  if (!open) throw new ORPCError("NOT_FOUND", message("agent.toolNotFound"));
+}
+
 /**
  * Sets one action to Run, Ask or Off. A Job reaches this write only through an approved proposal;
  * the owner changes it directly on the agent page.
@@ -981,6 +1045,7 @@ const setToolPermission = memberProcedure
     const agent = await find(context, input.agentId);
     await context.db.transaction(async (tx) => {
       await refuseChange(tx, context, { agentIds: [agent.id] });
+      await refuseClosedAccount({ ...context, db: tx }, agent.workspaceId, input.toolId);
       const written = await setPermission(tx, agent.workspaceId, { ...input, seenAs: context.permissionSeen });
       if (!written) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       await recordAgentUpdated(tx, calledBy(context), agent.id, written.changed ? { permissions: "changed", toolId: input.toolId } : {});
@@ -1002,6 +1067,7 @@ const setToolLimits = memberProcedure
     const agent = await find(context, input.agentId);
     await context.db.transaction(async (tx) => {
       await refuseChange(tx, context, { agentIds: [agent.id] });
+      await refuseClosedAccount({ ...context, db: tx }, agent.workspaceId, input.toolId);
       if (!(await setLimits(tx, agent.workspaceId, input))) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       await recordAgentUpdated(tx, calledBy(context), agent.id, { permissions: "changed", toolId: input.toolId });
     });

@@ -33,6 +33,7 @@ export type ToolCalled = ({ ok: true; result: ToolResult } | { ok: false; error:
 import { enabledActions } from "./catalog.ts";
 import { askLater } from "./ask-later.ts";
 import { type NoSignIn, signInFor, type Work } from "./sign-in-for.ts";
+import { usableFor } from "./access.ts";
 import { connectionTarget, sameTool, serverName, targetMark, toolMark } from "./store.ts";
 import { recordAccount } from "../workspace/private-reads.ts";
 import { type Effect, settleEffect, startEffect } from "./effects.ts";
@@ -254,6 +255,8 @@ export class InstalledTools {
     try {
       const current = await this.find(tool.workspaceId, tool.id);
       if (!current) return { ok: false, error: stored("tools.call.gone") };
+      // Its account, for the person this work is for, read at each call: a Tool step, a poll, a session's list from before.
+      if (!(await usableFor(this.db, current.id, work))) return { ok: false, error: stored("tools.call.closedAccount") };
       if (current.disabled.includes(action)) return { ok: false, error: stored("tools.call.disabled", { name: tool.name, action }) };
       if (!current.actions.some((a) => a.name === action)) return { ok: false, error: stored("tools.call.noAction", { name: tool.name, action }) };
       const floor = githubFloor(current.catalogId, action, args);

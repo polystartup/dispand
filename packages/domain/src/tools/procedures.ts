@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, exists, inArray, isNull, ne, or, sql, type SQLWrapper } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNull, ne, not, or, sql, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
 import { beforeRemoval } from "../agents/audit.ts";
 import { askAgain } from "../agents/tool-ask.ts";
@@ -27,11 +27,31 @@ import { lockAgents, lockTriggers } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
 import { logError } from "../log.ts";
 import { external, message, type MessageKey, SayError } from "../messages/index.ts";
-import { allowed, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
+import { allowed, holds, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
+import { hasLevel, ownerNow } from "../access/items.ts";
+import { editsAccount, fixedAccount, openAccount } from "./access.ts";
 import { blocksSetup, setupReadiness } from "../platform/readiness.ts";
 import { postponeSetup } from "../platform/setup-inbox.ts";
 import { tickStep } from "../platform/setup-steps.ts";
 import { openAgent, triggerReader } from "../triggers/access.ts";
+import type { Db } from "../db/client.ts";
+
+/** Who asks, for a tool lookup: a tool whose shared account they can't use reads as missing. */
+const seen = (context: Parameters<typeof triggerReader>[0] extends infer C ? Omit<C, "db"> : never, db: Db | Tx) => triggerReader({ ...context, db });
+
+/**
+ * Refuses a change to the tool to whoever may not make it, on an account they can use (one they can't reads as missing): Set up
+ * tools, as `holds` reads it. A rename alone, of a shared account, also to a person who connected it or owns it (`editsAccount`):
+ * where its calls go and with which credentials stays with who sets up tools.
+ */
+async function refuseEdit(context: Pick<InitialContext, "job" | "approvedBy"> & Admitted & { db: Db | Tx }, toolId: string, renameOnly = false) {
+  const { workspaceId } = context.access;
+  if (!(await hasLevel(seen(context, context.db), workspaceId, { kind: "account", id: toolId }, "view")))
+    throw new ORPCError("NOT_FOUND", message("tools.notFound"));
+  if (await holds(context, "tools")) return;
+  const renames = renameOnly && !context.jobPlace && !(await fixedAccount(context.db, toolId));
+  if (!renames || !(await editsAccount(context.db, workspaceId, context.actorId, toolId))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+}
 import { readableRun, runNotFound, stillReadable } from "../workspace/access.ts";
 import { can } from "../workspace/permissions.ts";
 import { CATALOG, catalogEntry, declaredActions, defaultDisabled, fillHeaders, MissingSetting, runnerSnippet, searchCatalog } from "./catalog.ts";
@@ -306,7 +326,7 @@ const addFromCatalog = permittedTo("tools")
  * Fills a catalog tool's settings (its key), sealed in its headers as its entry says, then
  * lists its actions: the first listing that succeeds replaces the ones it was added with.
  */
-const fillSettings = permittedTo("tools")
+const fillSettings = memberProcedure
   .input(
     z.object({
       id: z.string(),
@@ -319,7 +339,8 @@ const fillSettings = permittedTo("tools")
   )
   .handler(async ({ input, context }) => {
     if (input.runId !== undefined) await ownRun(context, input.runId);
-    const current = await find(context.db, context.access.workspaceId, input.id);
+    await refuseEdit(context, input.id);
+    const current = await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db));
     const entry = catalogEntry(current.catalogId);
     if (current.kind !== "http" || entry?.kind !== "http" || entry.settings.length === 0 || current.auth === "oauth") bad("tools.noSettings");
     const { url, headers } = entryTarget(entry, input.settings);
@@ -330,7 +351,7 @@ const fillSettings = permittedTo("tools")
       Object.entries(headers).map(([name, value]) => [name, context.secrets.seal(value, headerAad(current.id, name, url))]),
     );
     const row = await context.db.transaction(async (tx) => {
-      unchangedSince(await find(tx, context.access.workspaceId, current.id, true), input.reviewed);
+      unchangedSince(await find(tx, context.access.workspaceId, current.id, true, seen(context, tx)), input.reviewed);
       const [row] = await tx
         .update(toolsTable)
         .set({ headersSealed, auth: authOf(false, headersSealed) })
@@ -438,7 +459,7 @@ async function updateRunnerTool(
   return { row: row!, moved };
 }
 
-const update = permittedTo("tools")
+const update = memberProcedure
   .input(
     z.object({
       id: z.string(),
@@ -458,9 +479,15 @@ const update = permittedTo("tools")
       .transaction(async (tx) => {
         // The server's private tool follows its address: every tool of the server locked before this one, in one order (`toolsOfServer`).
         const alike =
-          input.url !== undefined || input.transport !== undefined ? await toolsOfServer(tx, await find(tx, context.access.workspaceId, input.id)) : [];
+          input.url !== undefined || input.transport !== undefined
+            ? await toolsOfServer(tx, await find(tx, context.access.workspaceId, input.id, false, seen(context, tx)))
+            : [];
         // Locked: what the change keeps (the address, headers, the sign-in) is what is stored now, never what another save just replaced.
-        const current = await find(tx, context.access.workspaceId, input.id, true);
+        const current = await find(tx, context.access.workspaceId, input.id, true, seen(context, tx));
+        const { id: _id, name: _name, reviewed: _reviewed, ...changes } = input;
+        // An empty header map changes no header (the page always sends one).
+        const renameOnly = Object.entries(changes).every(([key, v]) => v === undefined || (key === "headers" && Object.keys(v as object).length === 0));
+        await refuseEdit({ ...context, db: tx }, current.id, renameOnly);
         unchangedSince(current, input.reviewed);
         if (current.kind === "runner") {
           if (input.url !== undefined || input.transport !== undefined || input.headers !== undefined || input.auth !== undefined) {
@@ -616,7 +643,7 @@ async function requireSetsUpTools(context: Pick<InitialContext, "db"> & Admitted
 async function saveClient(context: Pick<InitialContext, "db" | "secrets" | "job"> & Admitted, row: Row, client: Client, reviewed?: string): Promise<Row> {
   const { now, own } = await context.db.transaction(async (tx) => {
     const own = privateBeside(await toolsOfServer(tx, row), row);
-    const was = await find(tx, context.access.workspaceId, row.id, true);
+    const was = await find(tx, context.access.workspaceId, row.id, true, seen(context, tx));
     unchangedSince(was, reviewed);
     const now = await setClient(tx, context, { ...row, oauthStatus: was.oauthStatus, oauthSealed: was.oauthSealed }, client);
     if (!now) throw new ORPCError("CONFLICT", message("tools.changed"));
@@ -656,7 +683,7 @@ const authorize = memberProcedure
   .handler(async ({ input, context }) => {
     if (input.runId !== undefined) await ownRun(context, input.runId);
     if (input.client !== undefined) await requireSetsUpTools(context);
-    const row = await find(context.db, context.access.workspaceId, input.id);
+    const row = await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db));
     requireOauth(row);
     if (row.signInMode === "shared") await requireOwnShared(context, row);
     const saved = input.client === undefined ? undefined : await saveClient(context, row, input.client, input.reviewed);
@@ -788,7 +815,7 @@ const connect = memberProcedure
   .handler(async ({ input, context }) => {
     if (input.runId !== undefined) await ownRun(context, input.runId);
     if (input.client !== undefined) await requireSetsUpTools(context);
-    const at = await find(context.db, context.access.workspaceId, input.id);
+    const at = await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db));
     requireOauth(at);
     const saved = input.client === undefined ? undefined : await saveClient(context, at, input.client, input.reviewed);
     return connectAccount(context, input).catch((error: unknown) => {
@@ -802,7 +829,7 @@ async function connectAccount(
   input: { id: string; runId?: string | undefined } & ({ account: "private" } | { account: "shared"; name: string }),
 ) {
   const { row, made } = await context.db.transaction(async (tx) => {
-    const from = await find(tx, context.access.workspaceId, input.id, input.account === "shared");
+    const from = await find(tx, context.access.workspaceId, input.id, input.account === "shared", seen(context, tx));
     requireOauth(from);
     if (input.account === "private") return privateToolLike(tx, context, from);
     const [begun] = await tx
@@ -825,7 +852,7 @@ async function connectAccount(
 
 /** Removes a tool `connect` just made, but for one someone else started to sign in on. */
 async function deleteUnused(tx: Tx, context: Pick<InitialContext, "job"> & Admitted, id: string) {
-  await find(tx, context.access.workspaceId, id, true);
+  await find(tx, context.access.workspaceId, id, true, seen(context, tx));
   const [other] = await tx
     .select({ id: toolSignIns.id })
     .from(toolSignIns)
@@ -879,7 +906,7 @@ async function disconnectShared(tx: Tx, context: Pick<InitialContext, "secrets" 
 const disconnectMine = memberProcedure.input(z.object({ id: z.string() })).handler(({ input, context }) =>
   signInChange("disconnect", input.id, async () => {
     const row = await context.db.transaction(async (tx) => {
-      const row = await find(tx, context.access.workspaceId, input.id, true);
+      const row = await find(tx, context.access.workspaceId, input.id, true, seen(context, tx));
       if (row.signInMode === "shared") return disconnectShared(tx, context, row);
       const [ended] = await endOwn(tx, and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, context.actorId)));
       if (ended && ended.oauthStatus !== "authorize") await recordToolUpdated(tx, context, row.id, { operation: "signed-out", userId: context.actorId });
@@ -914,7 +941,7 @@ const allowedAgents = memberProcedure
   .use(notJob)
   .input(z.object({ id: z.string() }))
   .handler(async ({ input, context }) => {
-    const row = await find(context.db, context.access.workspaceId, input.id);
+    const row = await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db));
     const polling = context.db
       .select({ id: triggers.agentId })
       .from(triggers)
@@ -948,7 +975,7 @@ const removeAllowedAgent = memberProcedure
   .handler(({ input, context }) =>
     signInChange("remove-agent", input.id, async () => {
       const removed = await context.db.transaction(async (tx) => {
-        const row = await find(tx, context.access.workspaceId, input.id);
+        const row = await find(tx, context.access.workspaceId, input.id, false, seen(context, tx));
         // The agent before what names it, as its deletion takes them.
         await lockAgents(tx, eq(agents.id, input.agentId), "share");
         // Then its polls of theirs, before their sign-in, as they leave the workspace (`endPersonSignIns`). One that records meanwhile holds its
@@ -1041,7 +1068,7 @@ const shareMine = memberProcedure.input(z.object({ id: z.string(), name: Name })
 );
 
 async function shareSignIn(tx: Tx, context: Pick<InitialContext, "secrets" | "job"> & Admitted, { id, name }: { id: string; name: string }): Promise<Row> {
-  const from = await find(tx, context.access.workspaceId, id, true);
+  const from = await find(tx, context.access.workspaceId, id, true, seen(context, tx));
   if (from.signInMode !== "private") bad("tools.notPrivate");
   const [mine] = await endOwn(tx, and(eq(toolSignIns.toolId, from.id), eq(toolSignIns.userId, context.actorId)));
   if (mine?.oauthStatus === "reauthorize") bad("tools.fail.reauthorize");
@@ -1141,7 +1168,9 @@ const postponeSetupOf = memberProcedure
 
 const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   // On a tool of private accounts, why the caller's own listing failed is said to them.
-  const { row, stored } = await refreshAny(context, await find(context.db, context.access.workspaceId, input.id)).catch(refused);
+  const { row, stored } = await refreshAny(context, await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db))).catch(
+    refused,
+  );
   // A new listing ends the grants of what it no longer lists and, under strict permissions, a failed one ends them all: running sessions lose them too.
   await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
   // `storedFromMine`: a manager's, on a tool of private accounts, made their own account's actions the tool's. A page knows it
@@ -1152,7 +1181,7 @@ const refresh = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
 // Agents, skill packages and Tool steps hold a tool: `toolHolder`. `openOnly`: a private agent the caller can't open loses it instead, and they aren't told.
 async function deleteTool(tx: Tx, context: Pick<InitialContext, "job"> & Admitted, id: string, openOnly = false) {
   const [row] = await tx
-    .select({ id: toolsTable.id, name: toolsTable.name, pluginId: toolsTable.pluginId })
+    .select({ id: toolsTable.id, name: toolsTable.name, pluginId: toolsTable.pluginId, access: toolsTable.access })
     .from(toolsTable)
     .where(and(eq(toolsTable.id, id), eq(toolsTable.workspaceId, context.access.workspaceId)))
     .for("update");
@@ -1167,6 +1196,7 @@ async function deleteTool(tx: Tx, context: Pick<InitialContext, "job"> & Admitte
   await recordToolLife(tx, context, "tool.deleted", row);
 }
 
+// Set up tools, whether or not they can use it: who sets up tools sees each account there (`closed`), and may remove one.
 const remove = permittedTo("tools")
   .input(z.object({ id: z.string() }))
   .handler(({ input, context }) => context.db.transaction((tx) => deleteTool(tx, context, input.id)));
@@ -1188,18 +1218,32 @@ const list = memberProcedure.handler(async ({ context }) => {
   const rows = await context.db
     .select()
     .from(toolsTable)
-    .where(eq(toolsTable.workspaceId, context.access.workspaceId))
+    .where(and(eq(toolsTable.workspaceId, context.access.workspaceId), openAccount(seen(context, context.db))))
     .orderBy(asc(toolsTable.createdAt), asc(toolsTable.id));
   return views(context, rows);
 });
 
+/**
+ * The shared accounts the caller can't use, to who sets up tools: that each is there, whose it is (its owner, or the organization's
+ * owner once they left) and since when; never its name, address or actions.
+ */
+const closed = permittedTo("tools").handler(async ({ context }) => {
+  const { workspaceId } = context.access;
+  const rows = await context.db
+    .select({ id: toolsTable.id, ownerId: toolsTable.ownerId, createdAt: toolsTable.createdAt })
+    .from(toolsTable)
+    .where(and(eq(toolsTable.workspaceId, workspaceId), not(openAccount(seen(context, context.db)))))
+    .orderBy(asc(toolsTable.createdAt), asc(toolsTable.id));
+  return Promise.all(rows.map(async (r) => ({ id: r.id, owner: (await ownerNow(context.db, workspaceId, r.ownerId))?.name ?? null, createdAt: r.createdAt })));
+});
+
 const get = memberProcedure
   .input(z.object({ id: z.string() }))
-  .handler(async ({ input, context }) => view(context, await find(context.db, context.access.workspaceId, input.id)));
+  .handler(async ({ input, context }) => view(context, await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db))));
 
 /** Each action of a tool with whether a poll may read it, and why not. */
 const pollable = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  const row = await find(context.db, context.access.workspaceId, input.id);
+  const row = await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db));
   return (await pollableActions(context.db, row.workspaceId, row.id))!;
 });
 
@@ -1211,7 +1255,7 @@ const setPollable = memberProcedure
   .input(z.object({ id: z.string(), action: z.string().max(200), allowed: z.boolean() }))
   .handler(async ({ input, context }) => {
     const row = await context.db.transaction(async (tx) => {
-      const row = await find(tx, context.access.workspaceId, input.id, true);
+      const row = await find(tx, context.access.workspaceId, input.id, true, seen(context, tx));
       // Dispand's own actions work for an agent's Job only: as if the tool hadn't them.
       if (!row.actions.some((a) => a.name === input.action) || isServed(row.catalogId, input.action))
         bad("tools.noAction", { action: input.action.slice(0, 100) });
@@ -1238,7 +1282,7 @@ const setActionEnabled = memberProcedure
       const [tool] = await tx
         .select()
         .from(toolsTable)
-        .where(and(eq(toolsTable.id, input.toolId), eq(toolsTable.workspaceId, context.access.workspaceId)))
+        .where(and(eq(toolsTable.id, input.toolId), eq(toolsTable.workspaceId, context.access.workspaceId), openAccount(seen(context, tx))))
         .for("update");
       if (!tool?.actions.some((a) => a.name === input.action)) throw new ORPCError("NOT_FOUND", message("tools.notFound"));
       if (tool.disabled.includes(input.action) === !input.enabled) return tool;
@@ -1264,6 +1308,7 @@ export const tools = {
   update,
   delete: remove,
   list,
+  closed,
   get,
   refresh,
   authorize,

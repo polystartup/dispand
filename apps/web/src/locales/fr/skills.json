@@ -1,4 +1,5 @@
 {
+  "closedTool": "un compte d'outil que vous ne pouvez pas ouvrir",
   "list": {
     "create": "Créer une compétence",
     "title": "Compétences",

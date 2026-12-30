@@ -1,3 +1,4 @@
+import { everyone } from "../access/kinds.ts";
 import { CHECK_REFUSALS } from "@dispand/runner-protocol";
 import { ORPCError } from "@orpc/server";
 import { and, eq, exists, gt, inArray, isNotNull, isNull, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
@@ -222,8 +223,9 @@ export async function atWork(db: Db | Tx, workspaceId: string, now: Date): Promi
       ),
     )
     .orderBy(runs.id);
+  // An account not everyone may use is told without its name, as a Job of a private agent is.
   const calls = await db
-    .select({ name: tools.name })
+    .select({ name: sql<string | null>`case when ${everyone("account")} then ${tools.name} end` })
     .from(tools)
     .where(
       and(
@@ -256,7 +258,7 @@ export async function atWork(db: Db | Tx, workspaceId: string, now: Date): Promi
     })),
     ...(await liveSessions(db, workspaceId)),
     ...(await silentRunners(db, workspaceId)),
-    ...calls.map(({ name }) => ({ kind: "tool" as const, name })),
+    ...calls.map(({ name }) => ({ kind: "tool" as const, name: name ?? "" })),
     ...polling.map(({ name }) => ({ kind: "poll" as const, name })),
     ...reading.map(({ name }) => ({ kind: "plugin" as const, name })),
     ...(deliveries > 0 ? [{ kind: "delivery" as const, count: deliveries }] : []),

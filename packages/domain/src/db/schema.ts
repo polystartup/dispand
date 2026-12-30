@@ -3269,6 +3269,11 @@ export type ToolTransport = (typeof TRANSPORTS)[number];
 export const AUTHS = ["none", "headers", "oauth"] as const;
 export type ToolAuth = (typeof AUTHS)[number];
 export const OAUTH_STATUSES = ["authorize", "connected", "reauthorize"] as const;
+/**
+ * Who may use a tool's shared account, as for any item (`access/check.ts`): the workspace, or a Custom list once Custom opens.
+ * Never Private: an account for oneself alone is one's own sign-in on a tool of private accounts (`sign_in_mode`).
+ */
+export const TOOL_ACCESS = ["workspace"] as const;
 /** Whose account a tool signs in with, as it was made: one for everyone, or each person's private one (`tool_sign_ins`). */
 export const SIGN_IN_MODES = ["shared", "private"] as const;
 export type SignInMode = (typeof SIGN_IN_MODES)[number];
@@ -3328,6 +3333,8 @@ export const tools = pgTable(
     // `private`, an OAuth tool's only: each person connects their own account (`tool_sign_ins`), and the
     // columns below hold only the client a manager entered.
     signInMode: text("sign_in_mode", { enum: SIGN_IN_MODES }).notNull().default("shared"),
+    // Who may use its shared account (`TOOL_ACCESS`). A tool of private accounts, a runner's tool and a plugin's stay Workspace (`access/procedures.ts`).
+    access: text("access", { enum: TOOL_ACCESS }).notNull().default("workspace"),
     // OAuth only. The sealed state (`oauthAad(id)`): client information and tokens per issuer,
     // discovery, the owner's entered client, and a flow under way with its verifier. Never leaves the server.
     oauthSealed: text("oauth_sealed"),
@@ -3363,6 +3370,7 @@ export const tools = pgTable(
     oneOf(t.auth, AUTHS),
     oneOf(t.signInMode, SIGN_IN_MODES),
     oneOf(t.oauthStatus, OAUTH_STATUSES),
+    oneOf(t.access, TOOL_ACCESS),
   ],
 );
 

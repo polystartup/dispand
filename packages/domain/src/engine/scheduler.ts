@@ -1,3 +1,4 @@
+import { usableFor } from "../tools/access.ts";
 import { hourRoom, notTrial, pollSource } from "./kept-input.ts";
 import { and, asc, type Column, count, desc, eq, inArray, isNull, max, ne, notInArray, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
@@ -866,7 +867,11 @@ export class Scheduler {
                   : tool && (await pollSignIn(this.db, tool, trigger.id)).key !== c.signIn
                     ? stored("engine.poll.signIn")
                     : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action, trigger.id)) ??
-                      (tool ? await signInProblem(this.db, tool, trigger.id) : null));
+                      (tool ? await signInProblem(this.db, tool, trigger.id) : null) ??
+                      // Its owner's use of the account, read in the workspace (never under SYSTEM): refused, the trigger waits for it.
+                      ((await inScope({ workspaceId: c.workspaceId }, () => usableFor(this.db, toolId, { triggerId: trigger.id })))
+                        ? null
+                        : stored("tools.call.closedAccount")));
             if (problem || !tool) {
               result = "skipped";
               await this.endPoll(c, { status: "skipped", message: problem ?? stored("tools.poll.gone") });

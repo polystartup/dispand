@@ -1,6 +1,6 @@
 import { and, type Column, eq, exists, getTableName, inArray, not, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import type { Db, Tx } from "../db/client.ts";
 import {
   ACCESS_LEVELS,
@@ -15,6 +15,7 @@ import {
   runs,
   teamMembers,
   teams,
+  tools,
   triggers,
   user,
   workspaceMembers,
@@ -162,6 +163,12 @@ async function fixture() {
     const name = getTableName(table);
     await db.execute(sql.raw(`alter table ${name} drop constraint if exists ${name}_access_check`));
   }
+  // Put back as 0385 has it, for the tests after this one: its rows Workspace first, since every check must hold for every row.
+  onTestFinished(async () => {
+    await db.execute(sql`update tools set access = 'workspace' where access <> 'workspace'`);
+    await db.execute(sql`alter table tools drop constraint if exists tools_access_check`);
+    await db.execute(sql`alter table tools add constraint tools_access_check check ("tools"."access" in ('workspace'))`);
+  });
   const base = await harnessIn(db, workspaceId, owner.ownerId);
   await db.insert(agents).values({ id: "agent_base", workspaceId, ownerId: owner.ownerId, name: "base", harnessId: base.harnessId, systemPrompt: "" });
 
@@ -210,6 +217,8 @@ async function fixture() {
             .values({ ...common, name: id, openSessions: {}, ...(n % 5 ? { workspaceId } : { workspaceId: null, revokedAt: new Date(), tokenHash: null }) }),
         harness: () =>
           db.insert(harnesses).values({ ...common, workspaceId, name: id, runnerId: base.runnerId, kind: "claude-code", permissionMode: "default" }),
+        account: () =>
+          db.insert(tools).values({ ...common, workspaceId, name: id, kind: "http", url: `https://${id}.example.com/mcp`, transport: "streamable-http" }),
       };
       await insert[kind]();
       for (const { subject, level } of list)

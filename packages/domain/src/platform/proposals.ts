@@ -1,5 +1,6 @@
 import { accessible } from "../access/check.ts";
 import { everyone } from "../access/kinds.ts";
+import { openAccount } from "../tools/access.ts";
 import { ORPCError } from "@orpc/server";
 import { JOB_SERVER_NAME, storable } from "@dispand/runner-protocol";
 import { randomBytes } from "node:crypto";
@@ -2255,7 +2256,8 @@ export async function itemsView(
       db
         .select({ id: toolsTable.id, name: toolsTable.name, kind: toolsTable.kind, url: toolsTable.url })
         .from(toolsTable)
-        .where(and(inArray(toolsTable.id, w), eq(toolsTable.workspaceId, workspaceId))),
+        // An account the reader can't use isn't named, nor where its calls go.
+        .where(and(inArray(toolsTable.id, w), eq(toolsTable.workspaceId, workspaceId), triggersOf ? openAccount(triggersOf) : everyone("account"))),
     (r) => ({ name: r.name, detail: r.kind === "http" ? { text: splitSecretUrl(r.url ?? "").url } : say("tools.onRunner") }),
   );
   await found(

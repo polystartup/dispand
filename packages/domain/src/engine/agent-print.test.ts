@@ -44,6 +44,7 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
     ...{ refreshedAt: LISTED, pollable: WORK, openCalls: WORK, actionsLeftOut: "actions too large to be called: those that can be are in" },
     ...{ oauthSealed: SIGN_IN, oauthStatus: SIGN_IN, oauthStateHash: SIGN_IN, oauthGrant: SIGN_IN, signedInBy: SIGN_IN, connectedBy: SIGN_IN },
     signInMode: "whose account it signs in with: fixed as the tool is made",
+    access: "who may use its account, not what it is",
   },
   triggers: {
     ...{

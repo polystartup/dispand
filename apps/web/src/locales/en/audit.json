@@ -113,7 +113,8 @@
       "created": "Tool created",
       "updated": "Tool changed",
       "deleted": "Tool deleted",
-      "signedIn": "Tool signed in to an account"
+      "signedIn": "Tool signed in to an account",
+      "accessChanged": "Who uses a tool's account changed"
     },
     "poll": {
       "run": "Tool polled",

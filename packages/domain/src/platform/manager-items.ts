@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNotNull } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { inScope, tableMark } from "../data/table-access.ts";
+import { everyone } from "../access/kinds.ts";
 import { heldInHost } from "../engine/steering.ts";
 import { harnesses, stepRuns, tables, tools as toolsTable, type ManagerStep, type ProposalGroup, type ProposalItem } from "../db/schema.ts";
 import type { z } from "zod";
@@ -229,7 +230,8 @@ async function draftOf(
     ? await db
         .select({ id: toolsTable.id, name: toolsTable.name, catalogId: toolsTable.catalogId })
         .from(toolsTable)
-        .where(and(inArray(toolsTable.id, ids(toolIds)), eq(toolsTable.workspaceId, workspaceId)))
+        // Every member reads a draft: an account not everyone may use isn't named in it.
+        .where(and(inArray(toolsTable.id, ids(toolIds)), eq(toolsTable.workspaceId, workspaceId), everyone("account")))
     : [];
   const toolName = (t: unknown) => {
     if (isRef(t)) {

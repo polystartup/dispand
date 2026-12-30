@@ -21,7 +21,6 @@ const LEFT: Record<string, [count: number, reason: string]> = {
   "components/settings/JobRights.tsx": [1, "tables only managers open: the manager role until tables take access lists"],
   "components/settings/OrganizationPeople.tsx": [5, "someone's role shown, the owner's own row, and who may take what a person owns"],
   "components/settings/TeamDialog.tsx": [1, "the organization's owner is in Admins by their role"],
-  "components/settings/ToolSheet.tsx": [3, "a tool's accounts and its refresh, as the server shows them: the procedure is being changed in another PR"],
   "components/shell/HeldNotice.tsx": [1, "releasing a held workspace is the organization's owner's"],
   "lib/roles.ts": [2, "the role helper itself"],
   "lib/workspace.tsx": [1, "a table only managers open is refused to a former manager: only their role says why"],
@@ -29,7 +28,6 @@ const LEFT: Record<string, [count: number, reason: string]> = {
   "routes/_app.settings.harnesses.index.tsx": [1, "the files limit is the organization's owner's"],
   "routes/_app.settings.people.tsx": [5, "the owner's sections, someone's role shown, and the names workspace.managed lists by the role"],
   "routes/_app.settings.people_.load.tsx": [1, "loading a copy is the organization's owner's"],
-  "routes/_app.settings.tools.tsx": [1, "a tool's private accounts, as the server lists them: the procedure is being changed in another PR"],
   "routes/_app.settings.workflows.runs.$runId.tsx": [1, "a Job's steps: Take over's procedure is being changed in another PR"],
 };
 

@@ -21,7 +21,7 @@ A runner tool works only for agents on a CLI harness of that runner. A cloud har
 A tool belongs to the workspace, not to a person. Its headers, key or OAuth sign-in act as one account for every agent and workflow of the workspace that uses it. Connect a tool with an account you are happy to share that way. A tool that signs in with OAuth can also hold [private accounts](#private-and-shared-accounts), each person's own.
 
 :::note[Who can do what]
-Any member sees the tools and the catalog, connects a private or a shared account on an OAuth tool a manager already added, refreshes a tool's actions, turns actions on or off and chooses what polls may read. Adding, editing and deleting tools, installing from the catalog, saving a catalog tool's settings and entering an OAuth client are for managers and the organization owner. The buttons stay visible to members, but the server refuses them, and the page then shows only a general failure such as "Could not save the tool. Check the details and try again."
+Any member sees the tools and the catalog, connects a private or a shared account on an OAuth tool a manager already added, refreshes a tool's actions, turns actions on or off and chooses what polls may read. Adding, editing and deleting tools, installing from the catalog, saving a catalog tool's settings and entering an OAuth client take the **Set up tools** permission; whoever connected a shared account, or added it, may also rename it. The buttons stay visible to members, but the server refuses them, and the page then shows only a general failure such as "Could not save the tool. Check the details and try again."
 :::
 
 :::self-hosted
@@ -135,7 +135,7 @@ Signing in from a conversation's setup card asks the same question, then comes b
 
 Any member may add either kind, but only on a tool a manager already added: a new kind of tool stays a manager's to add. A shared account reaches no agent until someone gives it to one, on the agent's page under **Tools**.
 
-Whoever connected or shared an account can disconnect it. A manager can rename a shared account, from its own page, or remove it. Sharing, disconnecting and removing each write a row in the [Audit](../workspace/audit.md).
+Whoever connected or shared an account can disconnect it. Whoever connected a shared account, or someone with **Set up tools**, can rename it from its own page; only someone with **Set up tools** removes it. Sharing, disconnecting and removing each write a row in the [Audit](../workspace/audit.md).
 
 Mail connected with a password (IMAP) stays one shared account for now.
 
@@ -152,7 +152,7 @@ Under **Your account**, the state reads **Not connected**, **Connecting…**, **
 
 A person's private account serves only their own work: their own chats, their triggers that they allowed to use it, open to the workspace or [private](../automate/triggers.md#private-triggers), and the agents those consult. A workflow never uses a private account, whoever starts it, and neither does a shared conversation. In a shared conversation, others aren't told whether your account is connected.
 
-A manager's **Refresh** on a tool of private accounts lists the actions with their own account, and everyone in the workspace sees their names and descriptions. It first asks "Refresh the actions with your account?": **Refresh with my account** goes ahead, **Keep the current list** (the default; Escape does the same) changes nothing. A member's **Refresh** asks nothing and only checks their own account: the page says "Your account works.", or says why it doesn't, and the list stays as it is.
+A **Refresh** by someone with the **Set up tools** permission, on a tool of private accounts, lists the actions with their own account, and everyone in the workspace sees their names and descriptions. It first asks "Refresh the actions with your account?": **Refresh with my account** goes ahead, **Keep the current list** (the default; Escape does the same) changes nothing. Anyone else's **Refresh** asks nothing and only checks their own account: the page says "Your account works.", or says why it doesn't, and the list stays as it is.
 
 ### Share this account
 

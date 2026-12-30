@@ -255,7 +255,7 @@ function RequiredTools({ tools }: { tools: Details["requiredTools"] }) {
       <h3 id="skill-tools" className="text-[13px] font-medium text-muted">
         {t("editor.tools")}
       </h3>
-      <p className="text-[13px] text-faint">{tools.length > 0 ? tools.map((tool) => tool.name).join(", ") : t("editor.noTools")}</p>
+      <p className="text-[13px] text-faint">{tools.length > 0 ? tools.map((tool) => tool.name ?? t("closedTool")).join(", ") : t("editor.noTools")}</p>
     </section>
   );
 }
