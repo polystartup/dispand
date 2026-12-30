@@ -87,3 +87,20 @@ test("unattended, outputs accepted while background work runs are handed back wi
     { type: "result", text: "Done" },
   ]);
 });
+
+test("unattended, outputs submitted again once background work has ended replace those that waited", async () => {
+  const events: HarnessEvent[] = [];
+  let working = true;
+  const outcome = sessionOutcome(
+    { expectedOutputs: [{ name: "summary", type: "string" }], interactive: false },
+    { emit: (e) => events.push(e), ask: async () => null, finish: (e) => events.push(e), say: () => {}, working: () => working },
+  );
+  await outcome.submit({ summary: "First" }, new AbortController().signal);
+  working = false;
+  await outcome.submit({ summary: "Second" }, new AbortController().signal);
+  outcome.turnEnded({ interrupted: false, text: "Done", queued: false });
+  expect(events).toEqual([
+    { type: "outputs-accepted", values: { summary: "Second" } },
+    { type: "result", text: "Done" },
+  ]);
+});

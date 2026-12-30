@@ -214,7 +214,11 @@ export function sessionOutcome(
       }
       accepted = true;
       if (!start.interactive && io.working?.()) pending = values;
-      else io.emit({ type: "outputs-accepted", values });
+      else {
+        // A later submission replaces one that waited.
+        pending = undefined;
+        io.emit({ type: "outputs-accepted", values });
+      }
       return TOOL_TEXTS.confirmed;
     },
 
