@@ -111,11 +111,7 @@ function opens(
         .from(table)
         .where(and(eq(table.id, id), sql`(${accessible(kind, caller, "view")}) is not true`)),
     );
-  return and(
-    closed(agents, "agent", run.agentId),
-    closed(triggers, "trigger", run.triggerId),
-    limitsOpen(caller, run, sql`${run.workspaceId}`),
-  )!;
+  return and(closed(agents, "agent", run.agentId), closed(triggers, "trigger", run.triggerId), limitsOpen(caller, run, sql`${run.workspaceId}`))!;
 }
 
 /**
