@@ -10,7 +10,7 @@ import { endPersonSubscriptions } from "../runners/subscriptions.ts";
 import { type EndedSignIn, revokeEnded } from "../tools/grants.ts";
 import type { Out } from "../engine/views.ts";
 import { authorize } from "./authorize.ts";
-import { type HandedOver, HandOver, handOver, handOverPeople, leftOf } from "./hand-over.ts";
+import { HandOver, handOver, handOverPeople, leftOf } from "./hand-over.ts";
 import { endPersonSignIns } from "./people.ts";
 import { ensureBuiltinTeams, isAdmin } from "./permissions.ts";
 import { adminOnly, builtinRow, holdPeople, ownerOf } from "./teams.ts";
@@ -70,23 +70,25 @@ export const setRole = memberProcedure
       const [owner] = await ownerOf(tx, workspaceId);
       if (!owner || owner.userId === input.userId) throw missing();
       await holdPeople(tx, handOverPeople(input.userId, input.items, context.actorId), "alone");
-      const [was] = await tx
-        .delete(workspaceMembers)
-        .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, input.userId)))
-        .returning({ role: workspaceMembers.role });
+      const here = and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, input.userId));
+      const [was] = await tx.select({ role: workspaceMembers.role }).from(workspaceMembers).where(here);
       if (!was) throw missing();
-      await tx.insert(workspaceMembers).values({ workspaceId, userId: input.userId, role: input.role });
       if (was.role === input.role) return { changed: false };
-      let handed: HandedOver | undefined;
-      if (input.items && !(await authorize(tx, input.userId, organizationId, workspaceId)))
-        handed = (
-          await handOver(
-            tx,
-            { engine: context.engine, actorId: context.actorId },
-            { organizationId, workspaceIds: [workspaceId], from: input.userId, choice: input.items },
-            out,
-          )
-        ).get(workspaceId);
+      // What they own is handed over while both still have their role, as a removal does: an Admin making themself Read-only
+      // still oversees their private items.
+      const handed =
+        input.items && input.role === "reader"
+          ? (
+              await handOver(
+                tx,
+                { engine: context.engine, actorId: context.actorId },
+                { organizationId, workspaceIds: [workspaceId], from: input.userId, choice: input.items },
+                out,
+              )
+            ).get(workspaceId)
+          : undefined;
+      await tx.delete(workspaceMembers).where(here);
+      await tx.insert(workspaceMembers).values({ workspaceId, userId: input.userId, role: input.role });
       ended.push(...(await roleChanged(tx, { organizationId, workspaceId, userId: input.userId, role: input.role }, context.actorId)));
       await recordAudit(tx, {
         ...calledBy(context),

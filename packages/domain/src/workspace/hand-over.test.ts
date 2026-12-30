@@ -83,6 +83,26 @@ test("an Admin making someone Read-only hands over what they own as chosen, as a
   expect(row?.details).toMatchObject({ userId: "pat", role: "reader", handOver: "to", to: "sam", agents: 2, triggers: 3 });
 });
 
+test("an Admin making themself Read-only hands over their private items too: they still oversee them as they choose", async () => {
+  const s = await setup();
+  await call(router.workspace.updateAdmins, { add: ["pat"] }, { context: s.owner });
+  await call(router.workspace.setRole, { userId: "pat", role: "reader", items: { to: "sam" } }, { context: s.pat });
+  expect(Object.values(await s.owners())).toEqual(["sam", "sam", "sam", "sam", "sam"]);
+});
+
+test("made Read-only, what they own goes only to someone who keeps a role other than Read-only: otherwise nothing changes", async () => {
+  const s = await setup();
+  await expect(call(router.workspace.setRole, { userId: "pat", role: "reader", items: { to: "rea" } }, { context: s.owner })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+  });
+  const [pat] = await s.owner.db
+    .select({ role: workspaceMembers.role })
+    .from(workspaceMembers)
+    .where(and(eq(workspaceMembers.workspaceId, s.owner.workspaceId), eq(workspaceMembers.userId, "pat")));
+  expect(pat?.role).toBe("member");
+  expect(Object.values(await s.owners())).toEqual(["pat", "pat", "pat", "pat", "pat"]);
+});
+
 test("a manager who removes themselves names someone else to take what they own", async () => {
   const s = await setup();
   const mia = await personContext(s.owner, "mia", "manager");
