@@ -35,6 +35,7 @@ import { grantsOf, hasLevel, holders, type Item, itemRow, ownerNow, type Setting
 import { type CheckedKind, everyone, KINDS } from "./kinds.ts";
 import { missingAccess, usedBy } from "./missing.ts";
 import { type Notes, notesOf } from "./notes.ts";
+import { fixedAccount } from "../tools/access.ts";
 
 // "Who has access" on an item: what it is, who may do what with it, what a change would do, and the change itself. A person's
 // own acts: no Job reaches them (`notJob`), and an agent changes access only through a proposal, once a kind takes one.
@@ -68,6 +69,8 @@ export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = {
   page: ["private", "workspace"],
   runner: [],
   harness: [],
+  // A tool's shared account: Workspace, and Custom once it opens, never Private.
+  account: ["workspace"],
 };
 
 /**
@@ -77,6 +80,8 @@ export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = {
 async function settingsOf(db: Db | Tx, workspaceId: string, item: Item): Promise<readonly Setting[]> {
   const all = SETTINGS_OF[item.kind];
   const open = all.filter((s) => s !== "private");
+  // A tool of private accounts, a runner's or a plugin's never changes.
+  if (item.kind === "account") return (await fixedAccount(db, item.id)) ? [] : all;
   if (item.kind === "agent") {
     const [agent] = await db.select({ builtIn: agents.builtIn, pluginId: agents.pluginId }).from(agents).where(eq(agents.id, item.id));
     return agent && !mayBePrivate(agent) ? open : all;
@@ -131,6 +136,7 @@ const AUDITED: Record<CheckedKind, AuditAction | null> = {
   page: "page.accessChanged",
   runner: null,
   harness: null,
+  account: "tool.accessChanged",
 };
 
 type Context = InitialContext & Admitted;
@@ -496,7 +502,7 @@ const set = memberProcedure
           const access = save.access as "private" | "workspace";
           const taken = input.takeOver && isMain(item) && ownerId !== context.actorId ? { userId: context.actorId } : {};
           if (action && (from !== access || "userId" in taken))
-            await recordAudit(tx, { ...calledBy(context), action, resource: { type: item.kind as AuditResource, id: item.id }, details: { access, ...taken } });
+            await recordAudit(tx, { ...calledBy(context), action, resource: { type: item.kind === "account" ? "tool" : (item.kind as AuditResource), id: item.id }, details: { access, ...taken } });
         }
         return { version: versionOf(row.access, row.ownerId, await grantsOf(tx, workspaceId, main)) };
       });

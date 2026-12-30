@@ -94,6 +94,7 @@ export const AUDIT_ACTIONS = [
   "tool.updated",
   "tool.deleted",
   "tool.signedIn",
+  "tool.accessChanged",
   "trigger.created",
   "trigger.updated",
   "trigger.accessChanged",

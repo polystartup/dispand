@@ -113,7 +113,8 @@
       "created": "Outil créé",
       "updated": "Outil modifié",
       "deleted": "Outil supprimé",
-      "signedIn": "Outil connecté à un compte"
+      "signedIn": "Outil connecté à un compte",
+      "accessChanged": "Accès au compte d'un outil modifié"
     },
     "poll": {
       "run": "Outil interrogé",

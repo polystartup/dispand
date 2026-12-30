@@ -407,6 +407,7 @@ export class Writer {
           workspaceId,
           ownerId: await this.#owner("tools", t),
           name,
+          access: t.access,
           kind,
           actions,
           actionsLeftOut,

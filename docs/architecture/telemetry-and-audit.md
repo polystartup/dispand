@@ -142,6 +142,7 @@
   `tool.signedIn`, with its id and nothing of the account. One whose OAuth sign-in ends without another (a client entered or removed, OAuth left
   for no sign-in, or its account disconnected by who connected it): `tool.updated` with `operation` `signed-out`, written with that change, as the next sign-in may never be made.
   For a private account, both name whose it is (`userId`), but for a change of the tool that ends everyone's, which leaves one `signed-out` with none.
+  `tool.accessChanged` (`access.set`): who may use a tool's shared account changed, by the person, with its setting (`access`) and, when they took it over, its new owner (`userId`).
   A private account made shared: `tool.updated` on the private tool with `operation` `shared`, whose it was (`userId`) and the new tool (`toolId`), beside that tool's own `tool.created` and `tool.signedIn`. A native plugin's grant, its end with the plugin included, says whether the agent's set changed (`access`), and its
   approved version, by itself or with the plugin's update, whether it is another one (`content`). A native plugin's preference per runner and CLI
   (`runners/workspace-plugin.ts`): `plugin.nativeDeclined` when a person removes it there, so later

@@ -125,6 +125,7 @@ export const poll: Extract<SetupRecord<"triggers">["config"], { kind: "poll" }> 
 };
 const tool = {
   ownerId: "p1",
+  access: "workspace" as const,
   actions: [
     {
       name: "search",

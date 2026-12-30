@@ -1,6 +1,6 @@
 import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agentConsults, agents, harnesses, pageVersions, triggers, widgets } from "../db/schema.ts";
+import { agentConsults, agents, agentSkills, agentTools, harnesses, pageVersions, skillPackages, skillPackageTools, triggers, widgets } from "../db/schema.ts";
 import { holders, type Item } from "./items.ts";
 import type { CheckedKind } from "./kinds.ts";
 
@@ -13,9 +13,26 @@ const latest = sql`${pageVersions.version} = (select max(v.version) from ${pageV
 const pressed = sql`coalesce(${pageVersions.powers}->'startAgents', '[]'::jsonb) || coalesce(${pageVersions.powers}->'switchTriggers'->'triggers', '[]'::jsonb)`;
 const switched = sql`coalesce(${pageVersions.powers}->'switchTriggers'->'agents', '[]'::jsonb)`;
 
+/** The tool accounts an agent uses: its own, and those its skill packages of its workspace require (`agents/skills-and-tools.ts`). */
+async function accountsOf(db: Db | Tx, agentId: string): Promise<Item[]> {
+  const own = await db.select({ id: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, agentId));
+  const brought = await db
+    .select({ id: skillPackageTools.toolId })
+    .from(agentSkills)
+    .innerJoin(agents, eq(agents.id, agentSkills.agentId))
+    .innerJoin(skillPackages, and(eq(skillPackages.id, agentSkills.packageId), eq(skillPackages.workspaceId, agents.workspaceId)))
+    .innerJoin(skillPackageTools, eq(skillPackageTools.packageId, skillPackages.id))
+    .where(eq(agentSkills.agentId, agentId));
+  return [...new Set([...own, ...brought].map((r) => r.id))].map((id) => ({ kind: "account" as const, id }));
+}
+
+/** The tool account a poll trigger reads. */
+const polledBy = sql<string | null>`case when ${triggers.kind} = 'poll' then ${triggers.config}->>'toolId' end`;
+
 /**
- * What an item of each kind names: a trigger its agent; an agent its harness and the agents it consults by name; a page the
- * triggers and agents its powers and forms start or switch; a CLI harness its runner. Only kinds the check covers.
+ * What an item of each kind names: a trigger its agent and the account it polls; an agent its harness, the agents it consults
+ * by name and its tool accounts; a page the triggers and agents its powers and forms start or switch; a CLI harness its
+ * runner. Only kinds the check covers.
  */
 const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = {
   agent: async (db, id) => [
@@ -27,9 +44,13 @@ const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = 
         .innerJoin(agents, eq(agents.id, agentConsults.agentId))
         .where(and(eq(agentConsults.agentId, id), eq(agents.consultMode, "whitelist")))
     ).map((r) => ({ kind: "agent" as const, id: r.id })),
+    ...(await accountsOf(db, id)),
   ],
   trigger: async (db, id) =>
-    (await db.select({ id: triggers.agentId }).from(triggers).where(eq(triggers.id, id))).map((r) => ({ kind: "agent" as const, id: r.id })),
+    (await db.select({ agentId: triggers.agentId, toolId: polledBy }).from(triggers).where(eq(triggers.id, id))).flatMap((r) => [
+      { kind: "agent" as const, id: r.agentId },
+      ...(r.toolId ? [{ kind: "account" as const, id: r.toolId }] : []),
+    ]),
   page: async (db, id) => {
     const [version] = await db
       .select({ triggers: sql<string[]>`${pressed}`, agents: sql<string[]>`${switched}` })
@@ -50,6 +71,8 @@ const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = 
       r.id ? [{ kind: "runner" as const, id: r.id }] : [],
     ),
   runner: async () => [],
+  // An account names nothing.
+  account: async () => [],
 };
 
 /** The pages whose latest version names it (`condition` on its powers). */
