@@ -244,7 +244,11 @@ export type ClaudeState = {
   tasks: Set<string>;
   /** When its last background task ended, unheld: the CLI starts the turn that reads that task's result right after (`working`). */
   tasksEndedAt: number | undefined;
-  /** A non-interactive turn's end while background tasks ran: the end of the turn reading their results decides instead. */
+  /** Of `tasks`, the helpers and workflows: an unattended session waits for them, not for a shell left running. */
+  awaited: Set<string>;
+  /** Bumped as the last awaited task ends: a wake timer from an earlier one is stale. */
+  drains: number;
+  /** A non-interactive turn's end while awaited tasks ran: the end of the turn reading their results decides instead. */
   deferredEnd: TurnEnd | undefined;
   /** The CLI runs a turn of its own (its `init` or `running`, until its result), not only a helper's question. */
   cliTurn: boolean;
@@ -967,7 +971,7 @@ function claudeMessages(ctx: {
   usage: ReturnType<typeof claudeUsage>;
   helpers: ReturnType<typeof claudeHelpers>;
   /** The CLI's live background tasks, as they change. */
-  tasks: (taskIds: string[]) => void;
+  tasks: (taskIds: string[], awaited: string[]) => void;
   /** The init message's word on how the CLI reaches its models. */
   keySource: (apiKeySource: string | undefined) => void;
   /** The plan's word on the turn's requests (its limits are read then), and the turn's end. */
@@ -997,7 +1001,11 @@ function claudeMessages(ctx: {
       if (failure) finish({ type: "error", message: failure });
       else turnStarted(true);
     } else if (msg.type === "system" && msg.subtype === "background_tasks_changed") {
-      ctx.tasks(msg.tasks.filter((t) => !t.ambient).map((t) => t.task_id));
+      const live = msg.tasks.filter((t) => !t.ambient);
+      ctx.tasks(
+        live.map((t) => t.task_id),
+        live.filter((t) => AWAITED_TASK.test(t.task_type)).map((t) => t.task_id),
+      );
     } else if (msg.type === "system" && msg.subtype === "session_state_changed" && (msg.state === "running" || msg.state === "requires_action")) {
       turnStarted(msg.state === "running");
     }
@@ -1097,7 +1105,7 @@ export function turnEnded(
     ...(state.held ? { held: true } : {}),
   };
   // Its helpers or a workflow still work: the CLI starts a turn with their results, as an interactive session's does.
-  if (ctx.waitsForTasks && state.tasks.size > 0 && !end.held && !end.interrupted && end.error === undefined) state.deferredEnd = end;
+  if (ctx.waitsForTasks && state.awaited.size > 0 && !end.held && !end.interrupted && end.error === undefined) state.deferredEnd = end;
   else outcome.turnEnded(end);
   state.reportedTurnId = undefined;
 }
@@ -1135,6 +1143,9 @@ export async function readToEnd(ctx: {
  * The CLI's background tasks are stopped, not waited for: what they used comes with the CLI's next
  * result, or with its totals on the resume, as a stop lets it exit cleanly.
  */
+/** The background tasks an unattended session waits for: helpers (local or remote) and workflows, never a shell or a monitor. */
+const AWAITED_TASK = /agent|workflow/;
+
 /** How long a session whose last background task just ended still counts as working, until the CLI starts the turn that reads its result. */
 export const TASK_WAKE_MS = 5_000;
 
@@ -1179,18 +1190,19 @@ function claudeHold(ctx: {
       await cut();
     },
     /** The CLI's live background tasks, as they change: held, one that starts is stopped too. */
-    tasks: (taskIds: string[]) => {
-      if (state.tasks.size > 0 && taskIds.length === 0 && !state.held) {
-        state.tasksEndedAt = Date.now();
-        // A CLI that starts no turn with their results: the deferred end is the session's.
+    tasks: (taskIds: string[], awaited: string[]) => {
+      if (state.tasks.size > 0 && taskIds.length === 0 && !state.held) state.tasksEndedAt = Date.now();
+      if (state.awaited.size > 0 && awaited.length === 0 && !state.held && state.deferredEnd) {
+        // A CLI that starts no turn with their results: the deferred end is the session's. Only the end that was waiting,
+        // and only if no awaited task ran since: a later turn, task or drain makes this one stale.
         const waited = state.deferredEnd;
-        // Only the end that was waiting, and only while no task runs: a later turn or task makes it stale.
-        if (waited)
-          void setTimeout(TASK_WAKE_MS, null, { ref: false }).then(() => {
-            if (state.deferredEnd === waited && state.tasks.size === 0) settleDeferred(false);
-          });
+        const drain = ++state.drains;
+        void setTimeout(TASK_WAKE_MS, null, { ref: false }).then(() => {
+          if (state.deferredEnd === waited && state.drains === drain && state.awaited.size === 0) settleDeferred(false);
+        });
       }
       state.tasks = new Set(taskIds);
+      state.awaited = new Set(awaited);
       if (state.held) stopAll();
     },
   };
@@ -1304,6 +1316,8 @@ function initialClaudeState(): ClaudeState {
     held: false,
     tasks: new Set(),
     tasksEndedAt: undefined,
+    awaited: new Set(),
+    drains: 0,
     deferredEnd: undefined,
     cliTurn: false,
     askedWhileSteering: false,
@@ -1359,7 +1373,7 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
   const questions = ownerQuestions(emit);
   const ask = questions.ask;
   const answeredInputs = turnInputs(emit);
-  const outcome = sessionOutcome(start, { emit, ask, finish, say: input.say, working: () => state.tasks.size > 0 });
+  const outcome = sessionOutcome(start, { emit, ask, finish, say: input.say, working: () => state.awaited.size > 0 });
   const metering = claudeMetering(start, deps, emit);
   const { submitOutputs, expectApproval, turnApproved, requestApprovalTool, asks, askingTool } = dispandTools({ start, state, outcome, ask });
   // Restricted (a Stem Job): its answer only, no approval request or ask of its own.

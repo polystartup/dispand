@@ -137,6 +137,8 @@ function ending(over: { state?: Partial<ClaudeState>; waiting?: number; steering
     held: false,
     tasks: new Set(),
     tasksEndedAt: undefined,
+    awaited: new Set(),
+    drains: 0,
     deferredEnd: undefined,
     cliTurn: false,
     askedWhileSteering: false,

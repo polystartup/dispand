@@ -3304,3 +3304,46 @@ test(
     expect(events.filter((e) => e.type === "result")).toEqual([{ type: "result", text: "Both finished" }]);
   },
 );
+
+test("claude › an unattended session ends at its turn's end with only a background shell running", async () => {
+  const shell = {
+    type: "system",
+    subtype: "background_tasks_changed",
+    tasks: [{ task_id: "shell_1", task_type: "local_bash", description: "" }],
+    session_id: "cli-1",
+  } as unknown as SDKMessage;
+  const fake = fakeQuery(async function* ({ next }) {
+    await next();
+    yield init;
+    yield shell;
+    yield result("Started a server");
+    await next();
+  });
+  const { events, session } = run(unattended, fake.query);
+  await session.done;
+  expect(events.filter((e) => e.type === "result")).toEqual([{ type: "result", text: "Started a server" }]);
+});
+
+test(
+  "claude › an unattended session's wake counts from its last background agent's end, not an earlier one's",
+  { timeout: TASK_WAKE_MS * 3 + 5000 },
+  async () => {
+    const fake = fakeQuery(async function* ({ next }) {
+      await next();
+      yield init;
+      yield tasks("agent_1");
+      yield result("Started");
+      yield tasks();
+      // Another agent starts before the first one's wake, without a turn, and ends later.
+      yield tasks("agent_2");
+      await new Promise((r) => setTimeout(r, TASK_WAKE_MS / 2));
+      yield tasks();
+      await next();
+    });
+    const startedAt = Date.now();
+    const { events, session } = run(unattended, fake.query);
+    await session.done;
+    expect(events.filter((e) => e.type === "result")).toEqual([{ type: "result", text: "Started" }]);
+    expect(Date.now() - startedAt).toBeGreaterThanOrEqual(TASK_WAKE_MS * 1.5 - 100);
+  },
+);
