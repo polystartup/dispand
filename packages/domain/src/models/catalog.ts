@@ -10,14 +10,14 @@ export type CatalogEntry = { model: string; provider: "anthropic" | "openai"; cl
 
 /** The classes Dispand maintains, shipped with each release: nothing is fetched. */
 export const CATALOG = {
-  version: "2026-12-22",
+  version: "2026-12-29",
   entries: [
     { model: "gpt-6.3-astra", provider: "openai", class: "frontier" },
     { model: "claude-fable-5-2", provider: "anthropic", class: "frontier" },
     { model: "claude-mythos-5-2", provider: "anthropic", class: "frontier" },
-    { model: "claude-opus-5-5", provider: "anthropic", class: "premium" },
+    { model: "claude-opus-5-6", provider: "anthropic", class: "premium" },
     { model: "gpt-6.2-sol", provider: "openai", class: "standard" },
-    { model: "claude-sonnet-5-5", provider: "anthropic", class: "standard" },
+    { model: "claude-sonnet-5-6", provider: "anthropic", class: "standard" },
     { model: "gpt-6.1-terra", provider: "openai", class: "economy" },
     { model: "gpt-6-luna", provider: "openai", class: "lightweight" },
     { model: "claude-haiku-5-5", provider: "anthropic", class: "lightweight" },

@@ -10,7 +10,7 @@ import { INERT_MANIFEST_KEYS, isRefusedPluginPath, PLUGIN_MANIFESTS, REFUSED_MAN
  */
 const READ = {
   "claude-code": {
-    version: "2.1.337",
+    version: "2.1.358",
     keys: [
       ...["$schema", "name", "displayName", "version", "description", "author", "homepage", "repository", "license", "keywords"],
       ...["defaultEnabled", "dependencies", "optionalDependencies", "metadata", "engines", "network"],
@@ -23,7 +23,7 @@ const READ = {
     ],
   },
   codex: {
-    version: "0.174.0",
+    version: "0.180.0",
     keys: [
       ...["$schema", "name", "version", "description", "author", "homepage", "repository", "license", "keywords"],
       ...["skills", "mcpServers", "apps", "hooks", "interface", "extensions", "commands"],

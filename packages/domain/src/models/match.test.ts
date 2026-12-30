@@ -33,7 +33,7 @@ test("Frontier · Anthropic, and Frontier or Premium · Anthropic", () => {
     "claude-mythos-5-2",
   ]);
   expect(new Set(rows({ class: ["frontier", "premium"], provider: ["anthropic"] }).map((r) => r[1]))).toEqual(
-    new Set(["claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-5"]),
+    new Set(["claude-fable-5-2", "claude-mythos-5-2", "claude-opus-5-6"]),
   );
 });
 
