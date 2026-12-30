@@ -16,14 +16,14 @@
     "custom": "Personnalisé"
   },
   "help": {
-    "private": "Seulement vous. Les personnes qui supervisent l’espace voient qu’il existe, son propriétaire et son coût, pas son nom ni son contenu.",
+    "private": "Seulement vous. Les personnes qui supervisent l’espace voient qu’il existe, son propriétaire et son coût, et peuvent le supprimer, mais pas son nom ni son contenu.",
     "privateOther": "Seulement {{name}}, son propriétaire.",
     "workspace_view": "Tout le monde dans {{workspace}} peut le consulter.",
     "workspace_use": "Tout le monde dans {{workspace}} peut l’utiliser.",
     "workspace_edit": "Tout le monde dans {{workspace}} peut le modifier.",
     "workspace_read": "Tout le monde dans {{workspace}} peut le lire.",
     "custom": "Vous choisissez qui peut le consulter, le modifier et gérer son accès.",
-    "privateNoOwner": "Personne : il n’a pas de propriétaire. Les personnes qui supervisent l’espace voient qu’il existe et son coût, pas son nom ni son contenu."
+    "privateNoOwner": "Personne : il n’a pas de propriétaire. Les personnes qui supervisent l’espace voient qu’il existe et son coût, et peuvent le supprimer, mais pas son nom ni son contenu."
   },
   "level": {
     "view": "Peut consulter",
