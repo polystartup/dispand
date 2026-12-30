@@ -3,7 +3,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { agentAccessChanged, countAgentAccess, mayBePrivate } from "../agents/access.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
-import type { AuditAction, AuditResource } from "../audit/model.ts";
+import type { AuditAction } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { ACCESS_KINDS, ACCESS_LEVELS, accessGrants, BUILTIN_TEAMS, type AccessLevel, agents, teams as teamsTable, triggers, user, workspaces } from "../db/schema.ts";
 import { lockConsults } from "../engine/consults.ts";
@@ -398,7 +398,7 @@ const set = memberProcedure
           const access = save.access as "private" | "workspace";
           const taken = input.takeOver && isMain(item) && ownerId !== context.actorId ? { userId: context.actorId } : {};
           if (action && (from !== access || "userId" in taken))
-            await recordAudit(tx, { ...calledBy(context), action, resource: { type: item.kind as AuditResource, id: item.id }, details: { access, ...taken } });
+            await recordAudit(tx, { ...calledBy(context), action, resource: { type: item.kind, id: item.id }, details: { access, ...taken } });
         }
         return { version: versionOf(row.access, row.ownerId, await grantsOf(tx, workspaceId, main)) };
       });
