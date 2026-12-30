@@ -27,7 +27,7 @@ In the sidebar, the menu above the conversations shows **Yours** by default: you
 
 A conversation in which a [private agent](agents.md#private-agents) worked can't be shared: "A private agent worked in this conversation, so it can't be shared."
 
-Nor can one that used something not everyone in the workspace can open, such as your private triggers or agents: its header shows **Private**, with no way to share it. If you try as it happens, sharing says why: "This conversation used {name}, which not everyone in the workspace can open, so it can't be shared." It names the item only if you can open it, and otherwise says "a restricted item".
+Nor can one that used something not everyone in the workspace can open, such as your private triggers or agents: its header shows **Private**, with no way to share it. The same goes for a conversation that read another of your private conversations that can't be shared for that reason, since it may quote it. If you try as it happens, sharing says why: "This conversation used {name}, which not everyone in the workspace can open, so it can't be shared." It names the item only if you can open it, and otherwise says "a restricted item".
 
 If sharing fails, the conversation is still private ("Couldn't share this conversation. It is still private.").
 

@@ -1659,9 +1659,9 @@ export class Scheduler {
           firing: { type: "event", eventId: event.id, outputs },
           rootId: root.id,
           ...(writerId ? { startedBy: writerId } : {}),
+          // Its definition holds the row (`eventOutputs`): marked as it is made.
+          ...(managersOnly ? { carry: (t: Tx, runId: string) => markManagersOnly(t, runId, { tableId: event.tableId }) } : {}),
         });
-        // Its definition holds the row (`eventOutputs`): marked as it is made.
-        if (managersOnly) await markManagersOnly(sp, id, { tableId: event.tableId });
         return id;
       });
       return record("started", { runId });
