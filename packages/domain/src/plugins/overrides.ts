@@ -33,6 +33,8 @@ export const ELEMENT_FIELDS = {
       "oauthGrant",
       "oauthClientId",
       "connectedBy",
+      // Who may use its account is the workspace's to say.
+      "access",
       "runnerId",
       "runnerTool",
     ],

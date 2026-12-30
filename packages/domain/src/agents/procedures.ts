@@ -1043,9 +1043,9 @@ const setToolPermission = memberProcedure
   .handler(async ({ input, context }) => {
     // The caller's agent, as the other agent procedures find it; the write then checks its workspace.
     const agent = await find(context, input.agentId);
-    await refuseClosedAccount(context, agent.workspaceId, input.toolId);
     await context.db.transaction(async (tx) => {
       await refuseChange(tx, context, { agentIds: [agent.id] });
+      await refuseClosedAccount({ ...context, db: tx }, agent.workspaceId, input.toolId);
       const written = await setPermission(tx, agent.workspaceId, { ...input, seenAs: context.permissionSeen });
       if (!written) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       await recordAgentUpdated(tx, calledBy(context), agent.id, written.changed ? { permissions: "changed", toolId: input.toolId } : {});
@@ -1065,9 +1065,9 @@ const setToolLimits = memberProcedure
   .input(z.object({ agentId: z.string(), toolId: z.string(), action: z.string(), schema: z.string(), runWhen: LimitRules, neverWhen: LimitRules }))
   .handler(async ({ input, context }) => {
     const agent = await find(context, input.agentId);
-    await refuseClosedAccount(context, agent.workspaceId, input.toolId);
     await context.db.transaction(async (tx) => {
       await refuseChange(tx, context, { agentIds: [agent.id] });
+      await refuseClosedAccount({ ...context, db: tx }, agent.workspaceId, input.toolId);
       if (!(await setLimits(tx, agent.workspaceId, input))) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       await recordAgentUpdated(tx, calledBy(context), agent.id, { permissions: "changed", toolId: input.toolId });
     });
