@@ -7,7 +7,7 @@ import { JOB_STEP } from "../engine/job-def.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { ownWork, type RunFacts } from "./grants.ts";
-import { holdsRun, servedFor, serveProblem, serves } from "./serves.ts";
+import { heldWhereItRuns, holdsRun, servedFor, serveProblem, serves } from "./serves.ts";
 import { asCli, harnessIn, ownerContext, personContext, runnerWithClis } from "./test-support.ts";
 
 // A Private runner or harness serves only its owner's own work (`ownWork`); a Workspace one anyone's.
@@ -212,6 +212,35 @@ test("a runner serves only work whose agent, trigger and restricted items its re
   const unheld = async (as: typeof context) => (await call(router.runners.list, undefined, { context: as })).find((r) => r.id === runnerId)!.unheld;
   expect(await unheld(context)).toEqual([{ id: closed.id, name: "Closed" }]);
   expect(await unheld(await personContext(context, "bo", "member"))).toEqual([]);
+});
+
+test("a Take next list's next Job is held as it will be, and an answer a Job now keeps a limit of goes to no runner that can't hold it", async () => {
+  const { context, runnerId, agentId, triggerId, job } = await setup();
+  const { db } = context;
+  const next: RunFacts = {
+    ...{ source: "agent", cause: null, trigger: { type: "event", eventId: "", outputs: {} } },
+    ...{ ownerId: context.ownerId, workspaceId: context.workspaceId, triggerId, workflowId: null },
+  };
+  await db.update(runners).set({ ownerId: "mia" }).where(eq(runners.id, runnerId));
+  expect(await holdsRun(db, next, runnerId)).toBe(true);
+  await db.update(triggers).set({ access: "private" }).where(eq(triggers.id, triggerId));
+  expect(await holdsRun(db, next, runnerId)).toBe(false);
+  await db.update(triggers).set({ access: "workspace" }).where(eq(triggers.id, triggerId));
+  await db.update(agents).set({ access: "private" }).where(eq(agents.id, agentId));
+  expect(await holdsRun(db, next, runnerId)).toBe(false);
+  await db.update(agents).set({ access: "workspace" }).where(eq(agents.id, agentId));
+  // A Job running there reads a private agent: its runner no longer holds it, before the answer goes.
+  const { runId, step } = await job();
+  expect(step.status).toBe("running");
+  expect(await heldWhereItRuns(db, runId)).toBe(true);
+  const closed = await call(
+    router.agents.create,
+    { name: "Closed", harnessId: (await db.select().from(agents))[0]!.harnessId, systemPrompt: "Hi." },
+    { context },
+  );
+  await db.update(agents).set({ access: "private" }).where(eq(agents.id, closed.id));
+  await db.insert(runLimits).values({ runId, itemType: "agent", itemId: closed.id });
+  expect(await heldWhereItRuns(db, runId)).toBe(false);
 });
 
 test("a session's harness is read again at each use: a conversation shared since is nobody's own work", async () => {

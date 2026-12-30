@@ -244,8 +244,8 @@ async function factsOf(
         servesRow(await servedFor(db, run)),
       ),
     );
-  // A runner only for work its registrant may open (`holdsRun`), so a rule passes over one for the next; a Job not made yet has none to read.
-  const holding = await Promise.all(listed.map(async ({ runner }) => !runner || !run.id || holdsRun(db, run.id, runner.id)));
+  // A runner only for work its registrant may open (`holdsRun`), a Job not made yet's as it will be, so a rule passes over one for the next.
+  const holding = await Promise.all(listed.map(async ({ runner }) => !runner || holdsRun(db, run, runner.id)));
   const rows = listed.filter((_, i) => holding[i]);
   // Its runner-bound tools run only on their own runner: only a CLI on a runner with a copy of each can take it.
   const bound = await boundTools(db, run.workspaceId, toolIds);

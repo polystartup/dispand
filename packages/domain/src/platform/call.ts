@@ -45,6 +45,7 @@ import { SPENDING_PROPOSALS } from "./spending-proposals.ts";
 import { tellPageMade } from "../pages/build.ts";
 import { caseOf } from "../engine/kept-input.ts";
 import { isSteered, markSteered, onCloudHarness } from "../engine/steering.ts";
+import { heldWhereItRuns } from "../runners/serves.ts";
 import { problemsText, setupProposal } from "./setup-propose.ts";
 import { CASE_STOPPED, STEERED_NEEDS_PROPOSAL, STEERED_REFUSED, STEERING_TOOL_ON_CLI, steeredAsks, steeredFree } from "./steered.ts";
 import {
@@ -129,6 +130,8 @@ const ITEM_USED = "This item was made already";
 const NOT_FOUND = "Not found";
 /** A call whose limits couldn't be kept (`limitUsed`): it ran, its Audit row says so, and only its answer isn't given. */
 const LIMITS_NOT_KEPT = "This call ran, and anything it changed is done, but its answer couldn't be given: check what it did before trying again.";
+const NOT_HELD =
+  "This call ran, and anything it changed is done, but its answer can't go to the runner this Job runs on: its owner can't open what the answer holds. Run the agent on another runner or model.";
 const traces = tracer("platform");
 const counts = meter("platform");
 
@@ -196,6 +199,11 @@ export async function callPlatformTool(app: PlatformApp, job: JobIdentity, name:
     } catch (err) {
       logError("platform tool limits not kept", err, { ref: `${job.runId}:${tool.name}` });
       return { ok: false, error: LIMITS_NOT_KEPT };
+    }
+    // Nor given to a runner whose registrant may not open what it holds now (`runners/serves.ts`).
+    if (!(await heldWhereItRuns(app.db, job.runId))) {
+      seen.reason = "not-held";
+      return { ok: false, error: NOT_HELD };
     }
     return result;
   } finally {

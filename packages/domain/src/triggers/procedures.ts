@@ -1440,7 +1440,7 @@ export async function readPoll(
     .select()
     .from(tools)
     .where(and(eq(tools.id, toolId), eq(tools.workspaceId, agent.workspaceId)));
-  const problem = await pollProblem(db, agent.id, toolId, action);
+  const problem = await pollProblem(db, agent.id, toolId, action, trigger ? { triggerId: trigger.id } : {});
   // No trigger has an empty id.
   const work = { triggerId: trigger?.ownerId === context.actorId ? trigger.id : "" };
   const chosen = tool && (await signInFor(db, tool, work));

@@ -1,9 +1,10 @@
-import { and, type Column, eq, isNull, notExists, or, type SQL, sql } from "drizzle-orm";
+import { and, type Column, eq, inArray, isNotNull, isNull, notExists, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { accessible, type Caller } from "../access/check.ts";
 import { limitsOpen } from "../access/limits.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, harnesses, runners, runs, triggers } from "../db/schema.ts";
+import { agents, harnesses, runners, runs, stepRuns, triggers } from "../db/schema.ts";
+import { ACTIVE_STEP } from "../engine/step-status.ts";
 import { stored } from "../messages/index.ts";
 import { ownWork, type RunFacts } from "./grants.ts";
 
@@ -53,12 +54,25 @@ export const serves = (item: { access: string; ownerId: string | null }, person:
  * Whether whoever registered the runner `runnerId` may open the run `runId`'s agent and trigger, and each restricted item it
  * used (`limitsOpen`), and the same of its conversation: they hold the machine, which reads all the work it runs. A Workspace
  * runner too. One whose person is gone holds only work with no restricted item. A runner since deleted is no runner's to refuse here.
+ * `run` is a run made, by its id, or the facts of a Job not made yet (a Take next list's next one), read as it will be: its
+ * trigger and that trigger's agent.
  */
-export async function holdsRun(db: Db | Tx, runId: string, runnerId: string): Promise<boolean> {
+export async function holdsRun(db: Db | Tx, run: string | RunFacts, runnerId: string): Promise<boolean> {
   const [runner] = await db.select({ ownerId: runners.ownerId }).from(runners).where(eq(runners.id, runnerId));
   if (!runner) return true;
   // No user has the empty id: a gone person is nobody's yes.
   const caller = { db, ownerId: runner.ownerId ?? "" };
+  const runId = typeof run === "string" ? run : run.id;
+  if (!runId) {
+    if (typeof run === "string" || !run.triggerId) return true;
+    const shut = (kind: "agent" | "trigger") => sql`(${accessible(kind, caller, "view")}) is not true`;
+    const [closed] = await db
+      .select({ id: triggers.id })
+      .from(triggers)
+      .innerJoin(agents, eq(agents.id, triggers.agentId))
+      .where(and(eq(triggers.id, run.triggerId), or(and(NOT_CHAT, shut("trigger")), shut("agent"))));
+    return !closed;
+  }
   const conversation = alias(runs, "holder_conversation");
   const [held] = await db
     .select({ id: runs.id })
@@ -67,6 +81,22 @@ export async function holdsRun(db: Db | Tx, runId: string, runnerId: string): Pr
     .where(and(eq(runs.id, runId), opens(caller, runs), or(isNull(conversation.id), opens(caller, conversation))));
   return !!held;
 }
+
+/**
+ * Whether every runner the run's live steps run on holds it now (`holdsRun`): read after a call kept a new limit on the run,
+ * before its answer goes to the session, as the answer may hold what the runner's registrant may not open.
+ */
+export async function heldWhereItRuns(db: Db | Tx, runId: string): Promise<boolean> {
+  const on = await db
+    .selectDistinct({ runnerId: stepRuns.runnerId })
+    .from(stepRuns)
+    .where(and(eq(stepRuns.runId, runId), inArray(stepRuns.status, ACTIVE_STEP), isNotNull(stepRuns.runnerId)));
+  for (const { runnerId } of on) if (runnerId && !(await holdsRun(db, runId, runnerId))) return false;
+  return true;
+}
+
+// A chat's own trigger (`isChat`) is its person's alone by its kind, not a restricted item: what their chat may run on is a matter of its agent.
+const NOT_CHAT = sql`not (${triggers.config}->>'kind' = 'manual' and ${triggers.config}->>'placement' = 'chat')`;
 
 /** Of `run`'s row, whether `caller` may open its agent and trigger (a deleted one holds nothing) and its limits (`limitsOpen`). */
 function opens(
@@ -81,11 +111,9 @@ function opens(
         .from(table)
         .where(and(eq(table.id, id), also, sql`(${accessible(kind, caller, "view")}) is not true`)),
     );
-  // A chat's own trigger (`isChat`) is its person's alone by its kind, not a restricted item: what their chat may run on is a matter of its agent.
-  const notChat = sql`not (${triggers.config}->>'kind' = 'manual' and ${triggers.config}->>'placement' = 'chat')`;
   return and(
     closed(agents, "agent", run.agentId),
-    closed(triggers, "trigger", run.triggerId, notChat),
+    closed(triggers, "trigger", run.triggerId, NOT_CHAT),
     limitsOpen(caller, run, sql`${run.workspaceId}`, { exceptChats: true }),
   )!;
 }

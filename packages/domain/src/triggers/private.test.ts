@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, polls, runs, spendingCalls, triggers } from "../db/schema.ts";
+import { audit, polls, runners, runs, spendingCalls, triggers } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { CONSEQUENCES, itemsView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
@@ -158,6 +158,8 @@ test("what a private trigger costs is told to its owner by its name, to a manage
 
 test("a Job reads its person's private triggers only in their own unshared conversation, and changes one only as they approve", async () => {
   const s = await people();
+  // On Pat's runner: what lists Pat's private trigger goes to no runner whose registrant can't open it (`holdsRun`).
+  await s.owner.db.update(runners).set({ ownerId: "pat" });
   const stem = await stemOf(s.pat, s.harnessId);
   const { id } = await s.make(s.pat, SCHEDULE, "private");
   const start = async (context: typeof s.owner, triggerId: string, agentId: string): Promise<JobIdentity> => {

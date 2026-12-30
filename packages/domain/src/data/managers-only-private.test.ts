@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, runs, workspaceMembers } from "../db/schema.ts";
+import { audit, runners, runs, workspaceMembers } from "../db/schema.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { type Ids, readBy, telling } from "../rpc/test-support.ts";
 import { router } from "../rpc/router.ts";
@@ -30,6 +30,8 @@ test("managers only › what names a table is told to a manager without anyone e
 async function privateOnTable() {
   const s = await privateMail(["shared"]);
   await call(router.tables.setManagersOnly, { id: s.table.id, managersOnly: true }, { context: s.owner });
+  // On Mia's runner: her private agent's work runs only where its registrant may open it (`holdsRun`).
+  await s.db.update(runners).set({ ownerId: "mia" });
   const fields = { harnessId: s.harnessId, systemPrompt: "", bundles: ["data" as const], dataTables: [s.table.id], access: "private" as const };
   const { id: agentId } = await call(router.agents.create, { ...fields, name: "Payroll" }, { context: s.mia });
   const { id } = await call(router.triggers.create, { agentId, name: "Go", instructions: "Go.", config: s.CONFIGS.button }, { context: s.mia });
