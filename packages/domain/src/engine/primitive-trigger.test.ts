@@ -807,6 +807,30 @@ test("run limits › a Job a row change starts keeps what each Job whose values 
   expect(last.managersOnly).toBe(false);
 });
 
+test("run limits › a Job a row's deletion starts keeps what each Job whose values the row last held used, and its mark", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id, { operations: ["deleted"] });
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  const writer = await s.agent("Writer");
+  const button = await call(
+    router.triggers.create,
+    { agentId: writer.id, name: "Go", instructions: "Go.", config: { kind: "manual", placement: "button" } },
+    { context: s.context },
+  );
+  const { ownerId, workspaceId } = s.context;
+  const runId = await s.engine.startJob(button.id, ownerId);
+  await s.context.db.insert(runLimits).values({ runId, itemType: "agent", itemId: "agent_gone" });
+  await markManagersOnly(s.context.db, runId, { tableId: "tbl_pay" });
+  const values = { [s.city.id]: "Paris" };
+  await s.context.db.transaction((tx) => writeRow(tx, { ownerId, workspaceId, tableId: s.clients.id, rowId: ada.id, values, actor: { type: "job", runId } }));
+  // A person deletes the row: the deletion's Job is given its last values, the Job's city among them.
+  await call(router.rows.delete, { ids: [ada.id] }, { context: s.context });
+  await s.scheduler.tick();
+  const [job] = await s.jobsOf(trigger.id);
+  expect((await s.context.db.select().from(runLimits).where(eq(runLimits.runId, job!.id))).map((l) => l.itemId)).toContain("agent_gone");
+  expect(job!.managersOnly).toBe(true);
+});
+
 test("managers only › a change still waiting when its table is deleted starts a managers' record, and only for a trigger's owner who manages the workspace", async () => {
   const s = await setup();
   const trigger = await s.watch(s.clerk.id);

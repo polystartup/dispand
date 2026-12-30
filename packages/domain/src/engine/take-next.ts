@@ -37,7 +37,7 @@ import { recordedName, standing, stands } from "../triggers/access.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import { EngineError, STOPPED } from "./errors.ts";
 import { eventOutputs } from "./job-def.ts";
-import { stillIn, writersOf } from "./row-writers.ts";
+import { anyMarked, rowWriters, stillIn } from "./row-writers.ts";
 import { automationsHeld, triggerOnHold } from "./discovery.ts";
 import { hourRoom } from "./kept-input.ts";
 import { newRoot } from "./roots.ts";
@@ -287,15 +287,17 @@ function carriesChain(tableId: string, rowId: SQL, state: "paused" | "stopped"):
     where d.table_id = ${tableId} and d.row_id = ${rowId} and d.actor_run_id is not null and r.state = ${state} and ${stillIn})`;
 }
 
-/** Whether the row holds a value a managers-only Job wrote, or one since deleted (its mark gone with it), no later change replacing it. */
-function carriesMark(tableId: string, rowId: string): SQL {
-  // The writer's mark by its column: a deleted writer's counts (fail-closed).
-  return sql`exists (select 1 from ${events} d left join ${runs} on ${runs.id} = d.actor_run_id
-    where d.table_id = ${tableId} and d.row_id = ${rowId} and d.actor_run_id is not null and coalesce(${runs.managersOnly}, true) and ${stillIn})`;
-}
-
 /** The row's latest change, by version: the one whose chain its Job goes on. */
 const latestFirst = [sql`${events.rowVersion} desc nulls last`, desc(events.createdAt), desc(events.id)];
+
+/** Of the row as it is now, read with its values: whether a Job whose values it holds is a managers' record, and those Jobs. */
+function heldBy(tableId: string, rowId: string) {
+  const now = rowWriters({ now: { tableId, rowId } });
+  return {
+    marked: sql<boolean>`${anyMarked(now)}`,
+    writers: sql<string[]>`coalesce((select jsonb_agg(w) from ${now} as x(w)), '[]'::jsonb)`,
+  };
+}
 
 /** A waiting row of a list, in the pick's order. */
 export type Waiting = { rowId: string; waitingSince: Date; rank: number | null };
@@ -829,9 +831,9 @@ async function takeOne(
   // Chosen elsewhere or nowhere now, this harness takes nothing of it.
   const connection = agent.modelRule ? (await placeByRule(tx, current, agent.modelRule, agent.workspaceId, { online, free, now })).chosen : undefined;
   if (agent.modelRule && connection?.harnessId !== harnessId) return "trigger";
-  const writers = sql<string[]>`coalesce((select jsonb_agg(w) from ${writersOf(of.tableId, task.rowId)} as x(w)), '[]'::jsonb)`;
+  const { marked, writers } = heldBy(of.tableId, task.rowId);
   const [entry] = await tx
-    .select({ values: rowsTable.values, version: rowsTable.version, table: tableMark, marked: sql<boolean>`${carriesMark(of.tableId, task.rowId)}`, writers })
+    .select({ values: rowsTable.values, version: rowsTable.version, table: tableMark, marked, writers })
     .from(rowsTable)
     .leftJoin(takeRows, entryOn(current.id))
     .innerJoin(tables, eq(tables.id, rowsTable.tableId))
@@ -875,6 +877,7 @@ async function takeOne(
         cause,
         firing: { type: "event", eventId: event.id, outputs },
         ...(rootId ? { rootId } : {}),
+        rowNow: true,
       });
       if (connection && agent.modelRule) await pinStep(sp, id, connection, agent.modelRule);
       if (table.managersOnly) await markManagersOnly(sp, id, { tableId: of.tableId });

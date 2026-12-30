@@ -10,6 +10,7 @@ const SRC = join(import.meta.dirname, "..");
 
 /** Files that read the mark and not yet the limits: each with what it decides. */
 const PENDING: Record<string, string> = {
+  "engine/row-writers.ts": "the writers' mark (`anyMarked`) beside `rowWriters`, which its callers pass to `inheritLimits` with it",
   "jobs/case-runs.ts": "passes a case's mark and its source Job to `startCases`, which copies its limits (`inheritLimits`)",
   "engine/addressee.ts": "who a marked run's question goes to",
   "engine/discovery.ts": "who finds a marked run's question",

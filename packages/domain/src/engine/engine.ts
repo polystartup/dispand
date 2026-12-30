@@ -267,10 +267,10 @@ async function conversationOf(
  * What a Job a consult or a change starts carries from its start: its starter's mark and limits (`inheritMark`), and, given a
  * change's row, the mark and limits of each Job whose values it held then, whoever made the change (`inheritFromRow`).
  */
-async function inheritAtStart(tx: Tx, runId: string, startedBy: string | undefined, cause: JobCause): Promise<void> {
+async function inheritAtStart(tx: Tx, runId: string, { startedBy, cause, rowNow }: JobInput): Promise<void> {
   if (startedBy && (cause.kind === "consult" || cause.kind === "event"))
     await inheritMark(tx, runId, startedBy, cause.kind === "consult" ? { questionId: cause.questionId } : { eventId: cause.eventId });
-  if (cause.kind === "event") await inheritFromRow(tx, runId, cause.eventId);
+  if (cause.kind === "event" && !rowNow) await inheritFromRow(tx, runId, cause.eventId);
 }
 
 function creatorOf(ownerId: string | null, agentId: string, cause: JobCause, firing: RunTrigger): AuditActor {
@@ -365,6 +365,8 @@ export type JobInput = {
   chatSelection?: ChatSelection;
   /** The run that started it, by a consult or a write: the Job is a managers' record if that one is (`inheritMark`). */
   startedBy?: string;
+  /** Given the row as it is now (a Take next pick), not as it was at its change: its picker carries what that holds. */
+  rowNow?: true;
 };
 
 /**
@@ -1052,7 +1054,7 @@ export class Engine {
       }),
     );
     await limitStart(tx, runId, agentId, trigger ? trigger.id : null);
-    await inheritAtStart(tx, runId, input.startedBy, cause);
+    await inheritAtStart(tx, runId, input);
     // A connector conversation has no step: no session ever starts for it.
     if (firing.type !== "connector")
       await tx.insert(stepRuns).values(
