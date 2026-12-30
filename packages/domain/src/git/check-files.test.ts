@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { commandPaths, isCheckFile, scriptsChanged } from "./check-files.ts";
+import { commandPaths, isCheckFile, scriptsChanged, scriptsOf } from "./check-files.ts";
 
 test("a check's command names its paths, never options, variables or addresses", () => {
   expect(commandPaths(undefined)).toEqual([]);
@@ -30,8 +30,8 @@ test("a check file looks like a test, decides what runs, or is named by the comm
 });
 
 test("a package.json counts only when its scripts change, or can't be read", () => {
-  expect(scriptsChanged('{"scripts":{"t":"a"},"v":1}', '{"v":2,"scripts":{"t":"a"}}')).toBe(false);
-  expect(scriptsChanged('{"v":1}', '{"scripts":{"t":"a"}}')).toBe(true);
-  expect(scriptsChanged(null, '{"v":1}')).toBe(false);
-  expect(scriptsChanged('{"scripts":{}}', "not json")).toBe(true);
+  expect(scriptsChanged(scriptsOf('{"scripts":{"t":"a"},"v":1}'), scriptsOf('{"v":2,"scripts":{"t":"a"}}'))).toBe(false);
+  expect(scriptsChanged(scriptsOf('{"v":1}'), scriptsOf('{"scripts":{"t":"a"}}'))).toBe(true);
+  expect(scriptsChanged(scriptsOf(null), scriptsOf('{"v":1}'))).toBe(false);
+  expect(scriptsChanged(scriptsOf('{"scripts":{}}'), scriptsOf("not json"))).toBe(true);
 });

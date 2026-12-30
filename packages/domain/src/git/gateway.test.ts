@@ -878,6 +878,7 @@ test("a push is staged on the server, not sent to the host: one branch from its 
       check(rows[0]!.newSha, true, T(4), { repository: "https://github.com/acme/other" }),
       check(rows[0]!.newSha, true, T(5), { runnerId: null, github: { until: T(9) } }),
       check(rows[0]!.newSha, true, T(6), { passed: null, at: null }),
+      check(rows[0]!.newSha, true, T(8), { imported: true }),
     ]),
   );
   expect(await asking({ repository: "acme/api", branch: "dispand/hello", staged: rows[0]!.id })).toMatchObject({ checkedAt: T(1) });

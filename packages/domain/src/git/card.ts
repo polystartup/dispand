@@ -48,13 +48,14 @@ export async function publishCard(
   const layers: PublishLayerCard[] = [];
   const [run] = await db.select({ proof: runs.proof }).from(runs).where(eq(runs.id, q.runId));
   // The last runner's check that ended on this commit of this branch, if it passed: GitHub's never stands for one not on GitHub
-  // yet, and a later failure on the same commit takes the pass back.
+  // yet, nor an imported file's, and a later failure on the same commit takes the pass back.
   const checkedAt = (branch: string, sha: string) => {
     const last = (run?.proof ?? []).findLast(
       (p): p is JobCheckProof =>
         p.kind === "check" &&
         p.runnerId !== null &&
         !p.github &&
+        !p.imported &&
         p.sha === sha &&
         p.passed !== null &&
         p.branch === branch &&

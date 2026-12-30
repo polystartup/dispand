@@ -228,6 +228,7 @@ export const proofOf = (p: HistoryRecord<"jobs">["proof"], contentRemoved: boole
           ...flag("corrected", corrected),
           ...flag("retried", retried),
           ...flag("early", early),
+          imported: true as const,
           // What another install says GitHub said, which this one never read: kept, never shown as checked by GitHub.
           ...(github ? { github: { ...github, imported: true as const } } : {}),
           ...(more ? { more } : {}),

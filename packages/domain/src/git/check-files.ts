@@ -28,18 +28,16 @@ export function isCheckFile(path: string, named: string[]): boolean {
   return TEST_PATH.test(path) || RUNNER_FILES.has(name) || RUNNER_CONFIG.test(name) || named.some((n) => path === n || path.startsWith(`${n}/`));
 }
 
-/** Whether a package.json's `scripts` differ between two versions: unreadable or not JSON counts as changed. */
-export function scriptsChanged(before: string | null, after: string | null): boolean {
-  const scripts = (text: string | null) => {
-    if (text === null) return "{}";
-    try {
-      const parsed: unknown = JSON.parse(text);
-      return JSON.stringify((parsed as { scripts?: unknown } | null)?.scripts ?? {});
-    } catch {
-      return null;
-    }
-  };
-  const a = scripts(before);
-  const b = scripts(after);
-  return a === null || b === null || a !== b;
+/** A package.json's `scripts`, as one string to compare: `{}` for no file, null for one that isn't JSON. */
+export function scriptsOf(text: string | null): string | null {
+  if (text === null) return "{}";
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return JSON.stringify((parsed as { scripts?: unknown } | null)?.scripts ?? {});
+  } catch {
+    return null;
+  }
 }
+
+/** Whether two `scriptsOf` differ: one unreadable counts as changed. */
+export const scriptsChanged = (before: string | null, after: string | null) => before === null || after === null || before !== after;

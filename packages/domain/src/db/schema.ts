@@ -948,6 +948,8 @@ export type JobCheckProof = {
   decided?: { outcome: "accepted" | "failed"; by: string; at: string };
   /** Its agent's own check while it works (`check_now`): it only tells it, and its end goes by none (`jobs/check-proof.ts`). */
   early?: true;
+  /** From an imported workspace: what its file says a runner found, which this install never saw (never "checked by Dispand"). */
+  imported?: true;
   /**
    * GitHub's checks on the commit the command passed on (`passes.github`), read by the server, not a runner (`runnerId` null):
    * waited for until `until`. `output` names the checks that failed, or that were still running: the repository's words.

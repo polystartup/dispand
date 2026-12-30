@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { pipeline } from "node:stream/promises";
-import { isCheckFile, scriptsChanged } from "./check-files.ts";
+import { isCheckFile, scriptsChanged, scriptsOf } from "./check-files.ts";
 import { logError } from "../log.ts";
 import { sizeOf } from "../plugins/git.ts";
 
@@ -450,8 +450,11 @@ async function summarize(
     manifests.flatMap((e) => [e.oldBlob, e.newBlob]),
   );
   // No blob is no file, so no scripts; one not read (too big, past the total, or not a blob) counts as changed.
-  const text = (blob: string) => (!blob || /^0+$/.test(blob) ? null : (texts.get(blob) ?? ""));
-  for (const e of manifests) if (scriptsChanged(text(e.oldBlob), text(e.newBlob))) flag("check", e.path);
+  const textOf = (blob: string) => (!blob || /^0+$/.test(blob) ? null : (texts.get(blob) ?? ""));
+  // Each blob's scripts read once, however often it appears.
+  const scripts = new Map<string, string | null>();
+  const scriptsAt = (blob: string) => (scripts.has(blob) ? scripts.get(blob)! : (scripts.set(blob, scriptsOf(textOf(blob))), scripts.get(blob)!));
+  for (const e of manifests) if (scriptsChanged(scriptsAt(e.oldBlob), scriptsAt(e.newBlob))) flag("check", e.path);
   // Every flag is on the card, or the push is refused: none is cut.
   if (flagged.size > PUSH_LIMITS.summaryFiles)
     throw new Refusal(`The push has more than ${PUSH_LIMITS.summaryFiles} files to look at twice: split the work into smaller pushes.`);
