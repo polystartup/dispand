@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull, notInArray } from "drizzle-orm";
+import { limitJobsOf } from "../access/limit-writes.ts";
 import type { Tx } from "../db/client.ts";
 import { eventFires, pollItems, runs, spendingLimits, type TriggerAccess, triggers } from "../db/schema.ts";
 import { lockFires, lockRuns, lockTriggers } from "../engine/step-rows.ts";
@@ -21,6 +22,7 @@ export async function deleteTriggers(tx: Tx, workspaceId: string, ids: string[])
   await lockTriggers(tx, inArray(triggers.id, ids));
   await lockRuns(tx, [], inArray(runs.triggerId, ids));
   await lockFires(tx, { items: inArray(pollItems.triggerId, ids), fires: inArray(eventFires.triggerId, ids) }, "update");
+  await limitJobsOf(tx, { trigger: ids });
   const gone = await tx.delete(triggers).where(inArray(triggers.id, ids)).returning({ id: triggers.id, name: recordedNameSql, access: triggers.access });
   await keepTriggerLimits(tx, workspaceId, gone);
   return gone;

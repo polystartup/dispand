@@ -14,6 +14,7 @@ import {
   memories,
   memoryRevisions,
   questions,
+  runLimits,
   runs,
   skillPackages,
   skillPackageTools,
@@ -22,6 +23,7 @@ import {
   workspaceMembers,
 } from "../db/schema.ts";
 import { forced, settled, waitingSessions } from "../db/test-support.ts";
+import { limitUsed } from "../access/limit-writes.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { stemOf } from "../runners/test-support.ts";
@@ -201,6 +203,142 @@ test("agent access › its owner's own private conversation alone consults it, a
   expect(await callPlatformTool(s.owner, job, "agents_get", { id: s.made.id })).toMatchObject({ ok: true, output: { name: "Notes" } });
   expect(await s.db.select().from(conversationReads).where(eq(conversationReads.conversationId, reading))).toMatchObject([{ source: "agents" }]);
   expect(await call(router.runs.get, { runId: reading }, { context: s.pat })).toMatchObject({ privateReads: { agents: true, conversations: 0 } });
+});
+
+test("agent access › a Job keeps the private agent it reads on its run, and a conversation holding it is shared by nobody, whichever comes first", async () => {
+  const s = await setup();
+  await s.db
+    .update(agents)
+    .set({ bundles: ["configure"] })
+    .where(eq(agents.id, s.made.id));
+  const stem = await stemOf(s.pat, s.harnessId);
+  const job = async () => {
+    const runId = await s.start(s.pat, stem.triggerId);
+    return { runId, ownerId: "pat", workspaceId: s.owner.workspaceId, agentId: stem.agentId } satisfies JobIdentity;
+  };
+  const limits = async (runId: string) => (await s.db.select().from(runLimits).where(eq(runLimits.runId, runId))).map((l) => `${l.itemType}:${l.itemId}`);
+  const share = (runId: string) => call(router.runs.share, { runId, version: 0 }, { context: s.pat });
+
+  // Read, then shared: kept on its run, and named to its person, who may open it.
+  const reading = await job();
+  expect(await callPlatformTool(s.owner, reading, "agents_get", { id: s.made.id })).toMatchObject({ ok: true });
+  expect(await limits(reading.runId)).toEqual([`agent:${s.made.id}`]);
+  await expect(share(reading.runId)).rejects.toMatchObject({ code: "CONFLICT", data: { key: "agent.limitedChat" }, message: expect.stringContaining("Notes") });
+  expect((await call(router.runs.access, { runId: reading.runId }, { context: s.pat })).conversation).toMatchObject({ canShare: false });
+  // Listing gives every one it may open: each is kept too.
+  const listing = await job();
+  expect(await callPlatformTool(s.owner, listing, "agents_list", {})).toMatchObject({ ok: true });
+  expect(await limits(listing.runId)).toEqual([`agent:${s.made.id}`]);
+  // However many strings an answer holds: one parameter.
+  const big = await job();
+  const strings = [...Array.from({ length: 70_000 }, (_, i) => `cell ${i}`), s.made.id];
+  await limitUsed(s.db, big, { input: [], answer: strings });
+  expect(await limits(big.runId)).toEqual([`agent:${s.made.id}`]);
+  // One its person can't open is not named to them.
+  const sams = await call(router.agents.create, { name: "Diary", harnessId: s.harnessId, systemPrompt: "", access: "private" }, { context: s.sam });
+  const other = await job();
+  await s.db.insert(runLimits).values({ runId: other.runId, itemType: "agent", itemId: sams.id });
+  await expect(share(other.runId)).rejects.toMatchObject({ data: { key: "agent.limitedChatUnnamed" }, message: expect.not.stringContaining("Diary") });
+  // One it may not open is kept too, as an approved item makes one of its approver's.
+  const making = await job();
+  await limitUsed(s.db, making, { input: [], answer: [sams.id] });
+  expect(await limits(making.runId)).toEqual([`agent:${sams.id}`]);
+
+  // Shared, then read: refused, nothing kept, and the Job goes on.
+  const shared = await job();
+  await share(shared.runId);
+  expect(await callPlatformTool(s.owner, shared, "agents_get", { id: s.made.id })).toMatchObject({ ok: false });
+  expect(await limits(shared.runId)).toEqual([]);
+  expect((await s.db.select().from(runs).where(eq(runs.id, shared.runId)))[0]!.status).toBe("running");
+  // Shared, a call naming one it may not open keeps it on the conversation, each of its Jobs, a later one included: from
+  // then on, only who may open it reads them. Its person still does.
+  const later = await job();
+  await s.db.update(runs).set({ conversationId: shared.runId }).where(eq(runs.id, later.runId));
+  await expect(call(router.runs.get, { runId: shared.runId }, { context: s.mia })).resolves.toBeTruthy();
+  await limitUsed(s.db, shared, { input: [], answer: [s.made.id] });
+  expect(await limits(shared.runId)).toEqual([`agent:${s.made.id}`]);
+  for (const runId of [shared.runId, later.runId]) {
+    await expect(call(router.runs.get, { runId }, { context: s.mia })).rejects.toMatchObject(NOT_FOUND);
+    await expect(call(router.runs.get, { runId }, { context: s.pat })).resolves.toBeTruthy();
+  }
+  // A limit holds back the share, never its stop.
+  expect((await call(router.runs.access, { runId: shared.runId }, { context: s.pat })).conversation).not.toHaveProperty("canShare");
+  // One that read its person's private agents, kept before limits were with no item, isn't shared, naming nothing.
+  const before = await job();
+  await s.db.insert(conversationReads).values({ conversationId: before.runId, source: "agents" });
+  await expect(share(before.runId)).rejects.toMatchObject({ data: { key: "agent.limitedChatUnnamed" } });
+});
+
+// A PostgreSQL server runs them at once: PGlite, one statement at a time, would show neither wait.
+test.skipIf(!onPostgres)(
+  "agent access › sharing a conversation while its Job keeps a limit: whichever holds the conversation first, the other sees it",
+  async () => {
+    const s = await setup();
+    const stem = await stemOf(s.pat, s.harnessId);
+    const job = async () => {
+      const runId = await s.start(s.pat, stem.triggerId);
+      return { runId, ownerId: "pat", workspaceId: s.owner.workspaceId, agentId: stem.agentId } satisfies JobIdentity;
+    };
+    const limits = async (runId: string) => (await s.db.select().from(runLimits).where(eq(runLimits.runId, runId))).map((l) => `${l.itemType}:${l.itemId}`);
+    const share = (runId: string) => call(router.runs.share, { runId, version: 0 }, { context: s.pat });
+
+    // At the same moment, the call keeping its limit first: the share waits for it, then refuses.
+    const racing = await job();
+    let release!: () => void;
+    const held = new Promise<void>((r) => (release = r));
+    let inserted!: () => void;
+    const keeping = new Promise<void>((r) => (inserted = r));
+    const using = s.db.transaction(async (tx) => {
+      await tx.select({ id: runs.id }).from(runs).where(eq(runs.id, racing.runId)).for("share");
+      await tx.insert(runLimits).values({ runId: racing.runId, itemType: "agent", itemId: s.made.id });
+      inserted();
+      await held;
+    });
+    await keeping;
+    const sharing = share(racing.runId).then(
+      () => "shared",
+      (e: { data?: { key?: string } }) => e.data?.key,
+    );
+    await new Promise((r) => setTimeout(r, 100));
+    release();
+    await using;
+    expect(await sharing).toBe("agent.limitedChat");
+
+    // The share first, during the call: keeping its limits waits for it, then keeps them, and only who may open them reads it.
+    const late = await job();
+    let shareRelease!: () => void;
+    const shareHeld = new Promise<void>((r) => (shareRelease = r));
+    let locked!: () => void;
+    const lockedNow = new Promise<void>((r) => (locked = r));
+    const sharingTx = s.db.transaction(async (tx) => {
+      await tx.select({ id: runs.id }).from(runs).where(eq(runs.id, late.runId)).for("update");
+      await tx.update(runs).set({ sharedAt: new Date(), shareVersion: 1 }).where(eq(runs.id, late.runId));
+      locked();
+      await shareHeld;
+    });
+    await lockedNow;
+    const use = limitUsed(s.db, late, { input: [s.made.id], answer: ["Notes"] });
+    await new Promise((r) => setTimeout(r, 100));
+    shareRelease();
+    await Promise.all([sharingTx, use]);
+    expect(await limits(late.runId)).toEqual([`agent:${s.made.id}`]);
+    await expect(call(router.runs.get, { runId: late.runId }, { context: s.mia })).rejects.toMatchObject(NOT_FOUND);
+  },
+);
+
+test("agent access › a private agent's Jobs keep it and its trigger as they start, and every one of its Jobs keeps it as it is deleted", async () => {
+  const s = await setup();
+  const chatTrigger = await s.chat(s.pat, s.made.id);
+  const started = await s.start(s.pat, chatTrigger);
+  const of = async (runId: string) => (await s.db.select().from(runLimits).where(eq(runLimits.runId, runId))).map((l) => l.itemType).sort();
+  expect(await of(started)).toEqual(["agent", "trigger"]);
+  // One that has none yet (made before limits were kept) gets both on its deletion.
+  await s.db.delete(runLimits).where(eq(runLimits.runId, started));
+  await call(router.agents.delete, { id: s.made.id }, { context: s.pat });
+  expect(await of(started)).toEqual(["agent", "trigger"]);
+  // Gone, the run is its own person's alone.
+  await expect(call(router.runs.get, { runId: started }, { context: s.mia })).rejects.toMatchObject(NOT_FOUND);
+  await expect(call(router.runs.get, { runId: started }, { context: s.pat })).resolves.toBeTruthy();
 });
 
 test("agent access › what it uses of a plugin is told to who manages the workspace without saying whose, and its Ask holds back no one else's poll", async () => {

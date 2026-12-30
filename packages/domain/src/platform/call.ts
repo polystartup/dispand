@@ -1,5 +1,7 @@
 import { call, ORPCError } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
+import { limitUsed } from "../access/limit-writes.ts";
+import { idsIn } from "./tool-items.ts";
 import { AuditId } from "../audit/model.ts";
 import { recordAudit, recordAuditAfter, type AuditEntry } from "../audit/record.ts";
 import { auditResource } from "../audit/resource.ts";
@@ -125,7 +127,8 @@ const asksApproval = (proposalId: string) =>
   `Nothing is saved yet: this waits for its person's approval. Ask for it: call request_approval (in Claude Code it is mcp__dispand__request_approval, not a tool of the job server) with a message saying why, and proposal: "${proposalId}"; the person sees this exact call. Once approved, make this same call again, exactly as you did: it runs once.`;
 const ITEM_USED = "This item was made already";
 const NOT_FOUND = "Not found";
-
+/** A call whose limits couldn't be kept (`limitUsed`): it ran, its Audit row says so, and only its answer isn't given. */
+const LIMITS_NOT_KEPT = "This call ran, and anything it changed is done, but its answer couldn't be given: check what it did before trying again.";
 const traces = tracer("platform");
 const counts = meter("platform");
 
@@ -184,7 +187,17 @@ export async function callPlatformTool(app: PlatformApp, job: JobIdentity, name:
       seen.reason = "unknown-tool";
       return { ok: false, error: "Unknown tool" };
     }
-    return await attempt(app, job, tool, input, at, seen);
+    const result = await attempt(app, job, tool, input, at, seen);
+    if (!result.ok) return result;
+    // What it used of agents and triggers, kept on its run before the agent reads the answer: whoever reads the run then
+    // needs access to each. Not kept, the answer isn't given.
+    try {
+      await limitUsed(app.db, job, { input: idsIn(input), answer: idsIn(result.output) });
+    } catch (err) {
+      logError("platform tool limits not kept", err, { ref: `${job.runId}:${tool.name}` });
+      return { ok: false, error: LIMITS_NOT_KEPT };
+    }
+    return result;
   } finally {
     if (!seen.written) await recordAuditAfter(app.db, auditEntry(job, tool, input, seen));
   }

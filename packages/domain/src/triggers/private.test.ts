@@ -160,9 +160,14 @@ test("a Job reads its person's private triggers only in their own unshared conve
   const [pats, mias] = [await start(s.pat, stem.triggerId, stem.agentId), await start(s.mia, stem.triggerId, stem.agentId)];
   expect(await listed(pats)).toBe(true);
   expect(await listed(mias)).toBe(false);
-  const { version } = await call(router.runs.share, { runId: pats.runId, version: 0 }, { context: s.pat });
-  expect(await listed(pats)).toBe(false);
-  await call(router.runs.unshare, { runId: pats.runId, version }, { context: s.pat });
+  // Once it listed one, it isn't shared; shared, a conversation lists none.
+  await expect(call(router.runs.share, { runId: pats.runId, version: 0 }, { context: s.pat })).rejects.toMatchObject({
+    code: "CONFLICT",
+    data: { key: "agent.limitedChat" },
+  });
+  const shared = await start(s.pat, stem.triggerId, stem.agentId);
+  await call(router.runs.share, { runId: shared.runId, version: 0 }, { context: s.pat });
+  expect(await listed(shared)).toBe(false);
 
   const applied = (approvedBy: string) =>
     call(

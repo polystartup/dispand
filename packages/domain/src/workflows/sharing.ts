@@ -6,6 +6,7 @@ import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, runs, user } from "../db/schema.ts";
 import { lockRun } from "../engine/step-rows.ts";
+import { closedLimit } from "../access/limit-writes.ts";
 import { errorKind } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { notJob, signedInProcedure } from "../rpc/context.ts";
@@ -50,6 +51,10 @@ const setShared = (shared: boolean) =>
             if (now.shared === shared || now.version !== input.version) return { state: now, changed: false };
             // Nor is one that a private agent has a Job in, consulted too: its Jobs are its owner's alone. A consult opens under this lock.
             if (shared && (await ofPrivateAgent(tx, run.id))) throw new ORPCError("CONFLICT", message("agent.privateChat"));
+            // Nor one whose runs used an item not everyone may open: named only to who may open it. A Job keeps its limit under this lock (`limitUse`).
+            const held = shared ? await closedLimit(tx, run.id, ownerId) : undefined;
+            if (held?.name !== undefined) throw new ORPCError("CONFLICT", message("agent.limitedChat", { name: held.name }));
+            if (held) throw new ORPCError("CONFLICT", message("agent.limitedChatUnnamed"));
             // Nothing is left to read: an emptied conversation isn't shared, though one shared before can be stopped.
             if (shared && run.contentRemovedAt) throw new ORPCError("CONFLICT", message("engine.chatRemoved"));
             const version = run.shareVersion + 1;
@@ -98,7 +103,7 @@ export const unshare = setShared(false);
 
 /**
  * How the conversation a run is in stands, for whoever reads the run: which it is, the workspace it is shared with, whether it is shared, whether it is the
- * reader's, and its person's name, null once they may no longer open its workspace. `canShare` false: a private trigger's Job, or a conversation a private agent has a Job in, which nobody shares.
+ * reader's, and its person's name, null once they may no longer open its workspace. `canShare` false: a private trigger's Job, or a conversation a private agent has a Job in or whose runs used an item not everyone may open, which nobody shares.
  * Null for a run in no conversation.
  */
 export async function sharingOf(
@@ -121,6 +126,9 @@ export async function sharingOf(
     version,
     mine: ownerId === readerId,
     person,
-    ...(conversation.chat && !(await ofPrivateAgent(db, run.conversationId)) ? {} : { canShare: false as const }),
+    // A limit holds back a share, never its stop: one shared already keeps its control.
+    ...(conversation.chat && !(await ofPrivateAgent(db, run.conversationId)) && (sharedAt !== null || !(await closedLimit(db, run.conversationId, readerId)))
+      ? {}
+      : { canShare: false as const }),
   };
 }

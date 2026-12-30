@@ -75,6 +75,8 @@
       "copy": "Stem ne peut pas être copié."
     },
     "itemCutShort": "Cet élément a pris trop de temps et a été clos comme interrompu : cet appel n’a rien créé. Appelez proposal_apply pour voir où en est la proposition.",
+    "limitedChat": "Cette conversation a utilisé {{name}}, que tout l’espace de travail ne peut pas ouvrir : elle ne peut pas être partagée.",
+    "limitedChatUnnamed": "Cette conversation a utilisé un élément restreint : elle ne peut pas être partagée.",
     "privateChat": "Un agent privé a travaillé dans cette conversation : elle ne peut pas être partagée.",
     "template": {
       "locked": "Ceci vient de {{plugin}} : changez-le dans les instructions supplémentaires, ou dissociez l'agent de {{plugin}}.",

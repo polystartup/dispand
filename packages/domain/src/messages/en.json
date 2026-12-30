@@ -75,6 +75,8 @@
       "copy": "Stem can't be copied."
     },
     "itemCutShort": "This item took too long and was closed as cut short: nothing was made by this call. Call proposal_apply to see where the proposal stands.",
+    "limitedChat": "This conversation used {{name}}, which not everyone in the workspace can open, so it can't be shared.",
+    "limitedChatUnnamed": "This conversation used a restricted item, so it can't be shared.",
     "privateChat": "A private agent worked in this conversation, so it can't be shared.",
     "template": {
       "locked": "This comes from {{plugin}}: change it in Additional instructions, or unlink the agent from {{plugin}}.",
