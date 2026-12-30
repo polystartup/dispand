@@ -3209,3 +3209,67 @@ test("claude › a session works while its background agent outlives its turn, a
   session.close();
   await session.done;
 });
+
+/** Not interactive, no outputs: done at a turn's end, unless background tasks still run. */
+const unattended: SessionStart = { ...start, interactive: false, expectedOutputs: [] };
+
+test("claude › an unattended session whose turn ends while its background agent works waits for the turn that reads its result", async () => {
+  let open!: () => void;
+  const gate = { promise: new Promise<void>((resolve) => (open = resolve)), resolve: () => open() };
+  const fake = fakeQuery(async function* ({ next }) {
+    await next();
+    yield init;
+    yield tasks("agent_1");
+    yield result("Started");
+    await gate.promise;
+    yield tasks();
+    // The CLI starts the turn that reads the agent's result by itself.
+    yield init;
+    yield result("The helper finished");
+    await next();
+  });
+  const { events, session } = run(unattended, fake.query);
+  await vi.waitFor(() => expect(events.filter((e) => e.type === "turn-start")).toHaveLength(1));
+  await new Promise((r) => setTimeout(r, 20));
+  expect(events.filter((e) => e.type === "result" || e.type === "error")).toEqual([]);
+  gate.resolve();
+  await session.done;
+  expect(events.filter((e) => e.type === "result")).toEqual([{ type: "result", text: "The helper finished" }]);
+});
+
+test("claude › an unattended session whose background agent ends without a new turn ends as its last turn did", { timeout: TASK_WAKE_MS + 5000 }, async () => {
+  const fake = fakeQuery(async function* ({ next }) {
+    await next();
+    yield init;
+    yield tasks("agent_1");
+    yield result("Started");
+    yield tasks();
+    await next();
+  });
+  const { events, session } = run(unattended, fake.query);
+  await session.done;
+  expect(events.filter((e) => e.type === "result")).toEqual([{ type: "result", text: "Started" }]);
+});
+
+test("claude › an unattended session held while it waits for its background agent is held at once, its agent stopped, even after the agent asked", async () => {
+  let stoppedTasks: string[] = [];
+  const fake = fakeQuery(async function* ({ next, stopped }) {
+    stoppedTasks = stopped;
+    await next();
+    yield init;
+    yield tasks("agent_1");
+    yield result("Started");
+    // The agent's permission question: the CLI runs no turn of its own.
+    yield { type: "system", subtype: "session_state_changed", state: "requires_action", session_id: "cli-1" } as unknown as SDKMessage;
+    await next();
+  });
+  const { events, session } = run(unattended, fake.query);
+  // The question shows as a turn of its own, which no result of the CLI's ends.
+  await vi.waitFor(() => expect(events.filter((e) => e.type === "turn-start")).toHaveLength(2));
+  await session.hold();
+  await vi.waitFor(() => expect(events.at(-1)).toEqual({ type: "turn-end", held: true }));
+  expect(stoppedTasks).toEqual(["agent_1"]);
+  expect(events.filter((e) => e.type === "result" || e.type === "error")).toEqual([]);
+  session.endHeld();
+  await session.done;
+});

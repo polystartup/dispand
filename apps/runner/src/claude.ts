@@ -1,6 +1,7 @@
 import { managedLoaded, managedLoadedError, type ManagedNative } from "./sandbox/native-plugins.ts";
 import { randomUUID } from "node:crypto";
 import { homedir } from "node:os";
+import { setTimeout } from "node:timers/promises";
 import { basename, join } from "node:path";
 import {
   AbortError,
@@ -58,6 +59,7 @@ import {
   ownerQuestions,
   requestApproval,
   sessionOutcome,
+  type TurnEnd,
 } from "./outcome.ts";
 import { fitsWhole } from "./sanitize.ts";
 import { PLANS_DIR } from "./workdir.ts";
@@ -242,6 +244,10 @@ export type ClaudeState = {
   tasks: Set<string>;
   /** When its last background task ended, unheld: the CLI starts the turn that reads that task's result right after (`working`). */
   tasksEndedAt: number | undefined;
+  /** A non-interactive turn's end while background tasks ran: the end of the turn reading their results decides instead. */
+  deferredEnd: TurnEnd | undefined;
+  /** The CLI runs a turn of its own (its `init` or `running`, until its result), not only a helper's question. */
+  cliTurn: boolean;
   /**
    * A question was asked while a steer was on its way: the cut turn can't pass for the one that
    * goes on, or the engine would keep that question open. It ends, and the steer is the next turn.
@@ -955,7 +961,7 @@ function claudeMessages(ctx: {
   taken: (loaded: { name: string }[]) => string | undefined;
   emit: (e: HarnessEvent) => void;
   finish: (event: HarnessEvent) => void;
-  turnStarted: () => void;
+  turnStarted: (cli?: boolean) => void;
   turnEnded: (msg: Extract<SDKMessage, { type: "result" }>) => void;
   input: ReturnType<typeof claudeInput>;
   usage: ReturnType<typeof claudeUsage>;
@@ -989,11 +995,11 @@ function claudeMessages(ctx: {
         pluginFailure(msg.plugin_errors, pluginRoots) ??
         pluginFailure(msg.plugin_errors, nativePlugins, "native plugin");
       if (failure) finish({ type: "error", message: failure });
-      else turnStarted();
+      else turnStarted(true);
     } else if (msg.type === "system" && msg.subtype === "background_tasks_changed") {
       ctx.tasks(msg.tasks.filter((t) => !t.ambient).map((t) => t.task_id));
     } else if (msg.type === "system" && msg.subtype === "session_state_changed" && (msg.state === "running" || msg.state === "requires_action")) {
-      turnStarted();
+      turnStarted(msg.state === "running");
     }
     // Subagents' own text and tools stay inside the tool that runs them: their page reads them as helpers (`helpers.ts`).
     else if (msg.type === "stream_event" && msg.parent_tool_use_id === null) {
@@ -1053,9 +1059,13 @@ export function turnEnded(
     outcome: Pick<ReturnType<typeof sessionOutcome>, "turnEnded">;
     /** Dispand's numbers of the messages the result answered, before the turn's end is reported. */
     answered?: (numbers: number[]) => void;
+    /** Not interactive: a turn that ends while background tasks run leaves the decision to the turn that reads their results. */
+    waitsForTasks?: boolean;
   },
 ) {
   const { state, input, outcome } = ctx;
+  state.cliTurn = false;
+  state.deferredEnd = undefined;
   // A turn's end leaves nothing pending for the next one.
   state.approval?.settle(false);
   state.approval = null;
@@ -1076,7 +1086,7 @@ export function turnEnded(
     if (!asked) return;
   }
   input.steersQueued();
-  outcome.turnEnded({
+  const end: TurnEnd = {
     // A cut turn, whatever the result's subtype: interrupted from here, or aborted mid-stream.
     interrupted: wasInterrupted || aborted,
     // A failed turn can come as subtype "success" with is_error (an API error): its text says why.
@@ -1085,7 +1095,10 @@ export function turnEnded(
     // Held: only the messages the CLI read run, each cut as it starts.
     queued: state.held ? input.inCli() > 0 : input.waiting() > 0,
     ...(state.held ? { held: true } : {}),
-  });
+  };
+  // Its helpers or a workflow still work: the CLI starts a turn with their results, as an interactive session's does.
+  if (ctx.waitsForTasks && state.tasks.size > 0 && !end.held && !end.interrupted && end.error === undefined) state.deferredEnd = end;
+  else outcome.turnEnded(end);
   state.reportedTurnId = undefined;
 }
 
@@ -1131,8 +1144,18 @@ function claudeHold(ctx: {
   sdk: () => ReturnType<typeof query>;
   emit: (e: HarnessEvent) => boolean;
   cut: () => Promise<void>;
+  /** A deferred turn end (`deferredEnd`), reported as it is or as held. */
+  settle: (end: TurnEnd) => void;
 }) {
   const { state, input, emit, cut } = ctx;
+  /** The deferred end, once, unless a turn of the CLI runs: its end decides (`turnEnded`). A helper's question alone isn't one. */
+  const settleDeferred = (held: boolean) => {
+    const end = state.deferredEnd;
+    if (!end || state.cliTurn || state.finished) return;
+    state.deferredEnd = undefined;
+    state.reportedTurnId = undefined;
+    ctx.settle(held ? { ...end, held: true, queued: false } : end);
+  };
   /** The tasks asked to stop: each once. */
   const asked = new Set<string>();
   const stopAll = () => {
@@ -1149,13 +1172,19 @@ function claudeHold(ctx: {
       state.held = true;
       input.hold();
       stopAll();
+      // Waiting for its background tasks: held as that turn's end, its outputs kept.
+      if (state.deferredEnd && !state.cliTurn) return settleDeferred(true);
       // No turn runs (none the CLI started by itself either), or only messages it never read wait.
       if (input.inCli() === 0 && !state.reportedTurnId) return void emit({ type: "turn-end", held: true });
       await cut();
     },
     /** The CLI's live background tasks, as they change: held, one that starts is stopped too. */
     tasks: (taskIds: string[]) => {
-      if (state.tasks.size > 0 && taskIds.length === 0 && !state.held) state.tasksEndedAt = Date.now();
+      if (state.tasks.size > 0 && taskIds.length === 0 && !state.held) {
+        state.tasksEndedAt = Date.now();
+        // A CLI that starts no turn with their results: the deferred end is the session's.
+        if (state.deferredEnd) void setTimeout(TASK_WAKE_MS, false, { ref: false }).then(settleDeferred);
+      }
       state.tasks = new Set(taskIds);
       if (state.held) stopAll();
     },
@@ -1282,10 +1311,14 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
     held: false,
     tasks: new Set(),
     tasksEndedAt: undefined,
+    deferredEnd: undefined,
+    cliTurn: false,
     askedWhileSteering: false,
     approval: null,
   };
-  function turnStarted() {
+  /** `cli`: the CLI's own turn, not only what a helper asks. */
+  function turnStarted(cli = false) {
+    if (cli) state.cliTurn = true;
     if (state.finished || state.reportedTurnId) return;
     state.tasksEndedAt = undefined;
     state.reportedTurnId = randomUUID();
@@ -1300,13 +1333,14 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
     state.turnAbort = new AbortController();
     await q.interrupt();
   }
-  const holding = claudeHold({ state, input, sdk: () => q, emit: (e) => emit(e), cut });
+  const holding = claudeHold({ state, input, sdk: () => q, emit: (e) => emit(e), cut, settle: (end) => outcome.turnEnded(end) });
   /** Whether `e` went out: nothing does once the session has its outcome. */
   const emit = (e: HarnessEvent): boolean => {
     if (state.finished) return false;
     if (e.type === "cli-session") metering.named(e.cliSessionId);
     // Tool callbacks can arrive before the SDK iterator yields the turn's init message.
-    if (e.type === "text" || e.type === "question" || (e.type === "tool" && e.status === "started")) turnStarted();
+    // A question may be a helper's, asked while the CLI runs no turn of its own.
+    if (e.type === "text" || e.type === "question" || (e.type === "tool" && e.status === "started")) turnStarted(e.type !== "question");
     if (e.type === "question" && input.steering()) state.askedWhileSteering = true;
     sessionEmit(e.type === "turn-end" && state.reportedTurnId ? { ...e, turnId: state.reportedTurnId } : e);
     if (e.type === "turn-end") state.reportedTurnId = undefined;
@@ -1395,7 +1429,7 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
     emit,
     finish,
     turnStarted,
-    turnEnded: (msg) => turnEnded(msg, { state, input, outcome, answered: (n) => answeredInputs.report(n) }),
+    turnEnded: (msg) => turnEnded(msg, { state, input, outcome, answered: (n) => answeredInputs.report(n), waitsForTasks: !start.interactive }),
     input,
     usage: metering.usage,
     helpers,
