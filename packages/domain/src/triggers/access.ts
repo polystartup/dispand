@@ -2,7 +2,8 @@ import { and, eq, exists, inArray, isNotNull, not, or, type SQL, sql } from "dri
 import { accessible, type Caller } from "../access/check.ts";
 import { everyone, restricted } from "../access/kinds.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, runs, type TriggerAccess, triggers } from "../db/schema.ts";
+import { agents, runs, tools, type TriggerAccess, triggers } from "../db/schema.ts";
+import { openAccount } from "../tools/access.ts";
 import { hasRole } from "../workspace/authorize.ts";
 
 // Who an agent or a trigger is open to: the one check every procedure, list and tool that tells of one goes through.
@@ -77,12 +78,24 @@ export async function stands(db: Db | Tx, trigger: { id: string; access: Trigger
   return !!row;
 }
 
-/** What a trigger's own person, still in the workspace, may no longer open, so that its work waits: the trigger itself, or its agent. */
-export type AccessHeld = "trigger" | "agent";
+/** What a trigger's own person, still in the workspace, may no longer open, so that its work waits: the trigger itself, its agent, or the tool account its poll reads. */
+export type AccessHeld = "trigger" | "agent" | "account";
+
+/** Of the row of a poll, whether its owner may no longer use the tool account it reads (`usableFor`, as each page checks it). Never for a tool that is gone. */
+const accountClosed = (db: Db | Tx): SQL =>
+  and(
+    eq(triggers.kind, "poll"),
+    exists(
+      db
+        .select({ id: tools.id })
+        .from(tools)
+        .where(and(sql`${tools.id} = ${triggers.config}->>'toolId'`, not(openAccount({ db, ownerId: triggers.ownerId })))),
+    ),
+  )!;
 
 /**
  * Whether a trigger's work waits for its owner to get access back (`Scheduler.room`, schedules as they come due): they are still in
- * its workspace and may no longer open it, or its agent (made Private by someone else). Null when they may, and for one whose owner
+ * its workspace and may no longer open it, its agent (made Private by someone else), or the account its poll reads. Null when they may, and for one whose owner
  * left or that has none: a private one then stays closed and stopped (`stands`), and nothing waits.
  */
 export async function accessHeld(db: Db | Tx, trigger: { id: string; ownerId: string | null }): Promise<AccessHeld | null> {
@@ -94,11 +107,12 @@ export async function accessHeld(db: Db | Tx, trigger: { id: string; ownerId: st
       here: sql<boolean>`${hasRole(db, triggers.ownerId, workspace)}`,
       trigger: sql<boolean>`${accessible("trigger", reader, "view")}`,
       agent: sql<boolean>`${onAgent(db, openAgent(reader))}`,
+      account: sql<boolean>`${accountClosed(db)}`,
     })
     .from(triggers)
     .where(eq(triggers.id, trigger.id));
   if (!row?.here) return null;
-  return !row.trigger ? "trigger" : !row.agent ? "agent" : null;
+  return !row.trigger ? "trigger" : !row.agent ? "agent" : row.account ? "account" : null;
 }
 
 /**
@@ -114,12 +128,12 @@ export async function closedToOwner(db: Db | Tx, trigger: { id: string; ownerId:
   return !row;
 }
 
-/** `accessHeld`, as a condition on a trigger's row: its owner, still in its workspace, may no longer open it or its agent. */
+/** `accessHeld`, as a condition on a trigger's row: its owner, still in its workspace, may no longer open it, its agent or its poll's account. */
 export const accessLost = (db: Db | Tx): SQL =>
   and(
     isNotNull(triggers.ownerId),
     hasRole(db, triggers.ownerId, sql`(select ${agents.workspaceId} from ${agents} where ${agents.id} = ${triggers.agentId})`),
-    not(openTrigger({ db, ownerId: triggers.ownerId })),
+    or(not(openTrigger({ db, ownerId: triggers.ownerId })), accountClosed(db)),
   )!;
 
 /** What a private trigger is called to everyone else, and in every record that outlives a reader's check: its name may say what it is about. */

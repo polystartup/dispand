@@ -415,7 +415,7 @@ test("a trigger is made only on a pollable action of a tool its agent has", asyn
   ).rejects.toThrow("The agent doesn't have this tool");
 });
 
-test("a poll whose owner can't use its tool's account is skipped with why, calls nothing, and reads again once they may", async () => {
+test("a poll whose owner can't use its tool's account waits for it, calls nothing, and reads again once they may", async () => {
   const s = await setup();
   const scheduler = s.scheduler();
   const trigger = await s.watch();
@@ -436,7 +436,8 @@ test("a poll whose owner can't use its tool's account is skipped with why, calls
   s.time.add(5 * MINUTE);
   expect(await scheduler.tick()).toEqual([]);
   expect(s.calls).toHaveLength(1);
-  expect((await s.pollsOf(trigger.id)).at(-1)).toMatchObject({ status: "skipped", message: stored("tools.call.closedAccount") });
+  // It waits for the account, as for its agent (`trigger-hold.test.ts`): nothing is claimed meanwhile.
+  expect(await s.pollsOf(trigger.id)).toHaveLength(1);
   await s.context.db.insert(accessGrants).values({
     id: "grant_poll",
     workspaceId: s.context.workspaceId,

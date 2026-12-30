@@ -692,7 +692,10 @@ const Payload = oneOf("kind", [
         z.strictObject({ kind: z.literal("trigger"), triggerId: Named("triggers") }),
         z.strictObject({ kind: z.literal("workflow"), workflowId: Named("workflows", "deletedWorkflows") }),
       ]),
-      closed: z.strictObject({ kind: z.enum(["trigger", "agent", "workflow"]), id: Named("triggers", "agents", "workflows", "deletedWorkflows") }),
+      closed: z.strictObject({
+        kind: z.enum(["trigger", "agent", "workflow", "account"]),
+        id: Named("triggers", "agents", "workflows", "deletedWorkflows", "tools"),
+      }),
       askId: Named("people").nullable(),
       openedAt: Time,
     }),
