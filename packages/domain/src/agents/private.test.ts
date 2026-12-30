@@ -219,7 +219,7 @@ const ACTS: Record<string, (s: Setup) => object[] | Promise<object[]>> = {
     { id: s.button.id, takeOver: true },
     { id: s.button.id, access: "workspace" },
   ],
-  "triggers.allowAccount": (s) => [{ id: s.button.id }],
+  "triggers.allowAccount": (s) => [{ id: s.button.id, access: "workspace" }],
   "triggers.delete": (s) => [{ id: s.button.id }],
   "triggers.replaceUrl": (s) => [{ id: s.button.id }],
   "triggers.setSignature": (s) => [{ id: s.button.id, preset: null }],

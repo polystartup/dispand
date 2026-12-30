@@ -346,6 +346,24 @@ test("taking over a poll of a private account says first how many waiting items 
   expect(await screen.findByText("1 waiting item will be dropped.")).toBeTruthy();
 });
 
+test("a workspace poll pointed at its owner's private account, not saved yet, offers no Allow for the trigger as saved: its save allows it", async () => {
+  const [mail, wiki] = [gmail("private"), toolRow({ id: "tool_wiki", name: "Wiki" })];
+  fake.tools.list.mockResolvedValue([mail, wiki]);
+  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", tools: [mail, wiki].map((t) => toolEntry({ toolId: t.id, name: t.name })) }));
+  const names = { arguments: {}, itemsPath: "items", idPath: "id", interval: 300 };
+  const config = { kind: "poll", toolId: "tool_wiki", action: "list", ...names };
+  fake.tools.pollable.mockResolvedValue([{ name: "list", pollable: true }] as never);
+  const user = mount(triggerRow({ kind: "poll", access: "workspace", config, withoutAccount: ["tool_gmail"], owner: { name: "Ana", you: true } } as never));
+  await screen.findByRole("button", { name: "Change" });
+  await user.selectOptions(screen.getByLabelText("Tool"), "tool_gmail");
+  await waitFor(() => expect(screen.getByRole<HTMLInputElement>("radio", { name: "Private" }).checked).toBe(true));
+  expect(screen.queryByRole("button", { name: "Allow it to use my Gmail account" })).toBeNull();
+  await user.click(screen.getByRole("radio", { name: "Workspace" }));
+  expect(await screen.findByRole("button", { name: "Allow it to use my Gmail account" })).toBeTruthy();
+  // Its settings shown, it still says first what colleagues may do with the account.
+  expect(screen.getByText("People in the workspace can change what it reads with your account.")).toBeTruthy();
+});
+
 test("a workspace poll its owner points at their private account shows Private, and saves what it shows", async () => {
   const [mail, wiki] = [gmail("private"), toolRow({ id: "tool_wiki", name: "Wiki" })];
   fake.tools.list.mockResolvedValue([mail, wiki]);
@@ -388,7 +406,7 @@ test("the owner of a trigger that runs without their account reads so and allows
   expect(screen.getByText("Everyone in the workspace will read what its Jobs bring back from your Gmail account.")).toBeTruthy();
   expect(screen.getByText("People in the workspace can change what it reads with your account.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Allow it to use my Gmail account" }));
-  expect(fake.triggers.allowAccount.mock.calls[0]![0]).toEqual({ id: "trigger_1", accounts: [GMAIL] });
+  expect(fake.triggers.allowAccount.mock.calls[0]![0]).toEqual({ id: "trigger_1", accounts: [GMAIL], access: "workspace" });
   const now = await screen.findByText("People in the workspace can change what it reads with your account.");
   expect(screen.queryByRole("button", { name: "Allow it to use my Gmail account" })).toBeNull();
   expect(document.activeElement!.contains(now)).toBe(true);
@@ -405,7 +423,11 @@ test("a trigger whose agent was given another private tool since names that acco
   expect(await screen.findByText("This trigger runs without your Diary account until you allow it.")).toBeTruthy();
   // Allowed, it is for every account the button names, and no other.
   await user.click(screen.getByRole("button", { name: "Allow it to use my Gmail and Diary account" }));
-  expect(fake.triggers.allowAccount.mock.calls[0]![0]).toEqual({ id: "trigger_1", accounts: [GMAIL, { tool: "tool_diary", signIn: "signin_diary" }] });
+  expect(fake.triggers.allowAccount.mock.calls[0]![0]).toEqual({
+    id: "trigger_1",
+    accounts: [GMAIL, { tool: "tool_diary", signIn: "signin_diary" }],
+    access: "workspace",
+  });
   await waitFor(() => expect(screen.queryByText(/runs without your/)).toBeNull());
 });
 

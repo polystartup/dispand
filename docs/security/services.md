@@ -224,7 +224,7 @@
 - **A person's private account serves only their own, private work.** A tool's shared account serves the workspace. On a tool of private
   accounts, a private account is used only if its person allowed that account, named to them, on that trigger, agent or chat, and the agent has the tool at the call.
   What is stored is the accounts they were shown as they agreed, each by its sign-in, sent by their page or kept with what they approved: never worked out from what the agent has by then, nor merged
-  with an earlier list. A path that showed them none stores none, and they are asked on the trigger's page. Every call goes through one choice (`signInFor`, `tools/sign-in-for.ts`), read at the call from whose work it is (`ownWork`,
+  with an earlier list. A path that showed them none stores none, and they are asked on the trigger's page. On a trigger it is also for who could open the trigger as their page showed it: allowing is refused, checked with the trigger held, when that changed since (`allowAccount`, `triggers/procedures.ts`). Every call goes through one choice (`signInFor`, `tools/sign-in-for.ts`), read at the call from whose work it is (`ownWork`,
   `runners/grants.ts`), and never from what the caller says of a person. A private account serves:
   - its person's own conversation while they haven't shared it;
   - a Job of a trigger they own and opened that use of themselves (`ownTrigger`), started by itself or by hand by them, and that trigger's polls;

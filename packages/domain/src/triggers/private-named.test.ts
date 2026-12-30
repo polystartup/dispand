@@ -104,7 +104,7 @@ test("an opening that names no account is for none, from a page and from a card,
   const s = await setup();
   await call(router.triggers.update, { id: s.id, access: "workspace" }, { context: s.pat });
   expect(await s.uses()).toEqual([expect.stringMatching(NOBODY), expect.stringMatching(NOBODY), [s.mail]]);
-  await call(router.triggers.allowAccount, { id: s.id }, { context: s.pat });
+  await call(router.triggers.allowAccount, { id: s.id, access: "workspace" }, { context: s.pat });
   expect((await s.uses())[0]).toMatch(NOBODY);
   await s.allowAccount(s.pat, s.id, [s.mail]);
   // With the access it has too.
@@ -142,6 +142,24 @@ test.each(["workspace", "private"] as const)(
     expect(await s.says(s.id)).toBe("read");
   },
 );
+
+test("allowing an account is refused when who can open the trigger changed since the form loaded", async () => {
+  const s = await setup();
+  await s.update(s.pat, s.id, { access: "private", accounts: [] });
+  // The form loaded it Private; meanwhile it is opened to the workspace, for no account.
+  await s.update(s.pat, s.id, { access: "workspace", accounts: [] });
+  const before = await s.uses();
+  const allow = (access: "private" | "workspace") => s.allowAccount(s.pat, s.id, [s.mail], access);
+  await expect(allow("private")).rejects.toMatchObject({ code: "CONFLICT", message: expect.stringContaining("look at it again") });
+  expect(await s.uses()).toEqual(before);
+  await allow("workspace");
+  expect(await s.uses()).not.toEqual(before);
+  // Made Private meanwhile: refused too.
+  await s.update(s.pat, s.id, { access: "private", accounts: [] });
+  const after = await s.row(s.id);
+  await expect(allow("workspace")).rejects.toMatchObject({ code: "CONFLICT" });
+  expect(await s.row(s.id)).toEqual(after);
+});
 
 test("an approval that names no account keeps none, though the item carries some already", async () => {
   const s = await setup();

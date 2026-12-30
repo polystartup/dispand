@@ -1083,11 +1083,13 @@ const update = memberProcedure.input(UpdateInput).handler(async ({ input, contex
  */
 const allowAccount = memberProcedure
   .use(notJob)
-  .input(z.object({ id: z.string(), accounts: AccountsShown.default([]) }))
+  // `access`: who could open it as the page that allows showed it, which allowing is for.
+  .input(z.object({ id: z.string(), accounts: AccountsShown.default([]), access: z.enum(["private", "workspace"]) }))
   .handler(async ({ input, context }) => {
     const now = (context.now ?? (() => new Date()))();
     const row = await context.db.transaction(async (tx) => {
       const previous = await holdTrigger(tx, context, input.id);
+      if (previous.access !== input.access) throw new ORPCError("CONFLICT", message("triggers.accessChanged"));
       await refuseChange(tx, context, { agentIds: [previous.agentId], tableIds: triggerTables(previous.config, previous.doneWhen) });
       if (previous.ownerId !== context.actorId || !(await usesPrivate(tx, previous.agentId, previous.config)))
         throw new ORPCError("FORBIDDEN", message("triggers.ownAccount"));
