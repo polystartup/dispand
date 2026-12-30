@@ -1508,6 +1508,32 @@ const HISTORY: Omit<History, InstallKind> = {
       payload: { kind: "notice", notice: "automationsHeld", personId: "p1" },
       answer: { kind: "notice", action: "released" },
     }),
+    question("qu20", {
+      spendingId: "sp1",
+      payload: {
+        kind: "notice",
+        notice: "accessHeld",
+        source: { kind: "workflow", workflowId: "w1" },
+        closed: { kind: "agent", id: "ag1" },
+        askId: "p1",
+        openedAt: T(4),
+      },
+      addresseeId: "p2",
+      status: "pending",
+    }),
+    question("qu21", {
+      spendingId: "sp1",
+      payload: {
+        kind: "notice",
+        notice: "accessHeld",
+        source: { kind: "trigger", triggerId: "tr5" },
+        closed: { kind: "trigger", id: "tr5" },
+        askId: null,
+        openedAt: T(4),
+      },
+      addresseeId: "p2",
+      answer: { kind: "notice", action: "released" },
+    }),
   ],
   proposals: [
     {
