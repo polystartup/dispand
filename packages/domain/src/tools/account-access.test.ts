@@ -494,6 +494,19 @@ test("account access › a Job told an account's details keeps it as a limit; it
     ]);
     expect(await limitsOf(runId)).toEqual(kept);
   }
+  // Renamed since, its earlier rows still tell its old name: kept by the row's account.
+  await db.update(tools).set({ name: "Payroll 2" }).where(eq(tools.id, listed));
+  await callPlatformTool(s.owner, await job("run_renamed", "mia"), "audit_list", { action: "tool.created", resourceId: listed });
+  expect(await limitsOf("run_renamed")).toEqual([listed]);
+  // A hidden account's name in an answer about something else keeps nothing: Sam's Job was never shown it.
+  const namesake = await s.agent("Payroll 2");
+  await db
+    .update(agents)
+    .set({ bundles: ["configure"] })
+    .where(eq(agents.id, namesake));
+  const other = await callPlatformTool(s.owner, await job("run_namesake", "sam"), "agents_get", { id: namesake });
+  expect(JSON.stringify(other)).toContain("Payroll 2");
+  expect(await limitsOf("run_namesake")).toEqual([]);
   // A row with its id alone (a sign-in's) tells nothing of it, even to one who may use it.
   await db.insert(audit).values({
     id: "audit_signed",
@@ -530,4 +543,20 @@ test("account access › a Job told an account's details keeps it as a limit; it
     expect(JSON.stringify(did).includes("Payroll")).toBe(kept.length > 0);
     expect(await limitsOf(reading.runId)).toEqual(kept);
   }
+  // What a Job did with an account left with its catalog name names it without its id: kept all the same.
+  const gmailUser = await job("run_gmail_used", "pat");
+  await db.insert(audit).values({
+    id: "audit_gmail",
+    workspaceId,
+    actor: { type: "job", runId: gmailUser.runId },
+    action: "tool.call",
+    resourceType: "tool",
+    resourceId: gmail,
+    result: "ok",
+    jobId: gmailUser.runId,
+    details: { toolId: gmail, toolName: "Gmail", action: "send" },
+  } as never);
+  const gmailReader = await job("run_gmail_did", "pat");
+  expect(JSON.stringify(await callPlatformTool(s.owner, gmailReader, "jobs_did", { runId: gmailUser.runId }))).toContain("Gmail");
+  expect(await limitsOf(gmailReader.runId)).toEqual([gmail]);
 });

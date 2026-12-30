@@ -58,13 +58,21 @@ export async function limitUsed(db: Db, job: JobRef, used: { input: string[]; an
         where ${and(sql`${workspaceId} = ${job.workspaceId}`, restricted(kind), sql`${table.id} in ${given}`)}
         on conflict do nothing`);
     }
-    // A restricted account whose name the answer shows, whichever read shows it; its id alone, or a hidden name, gives nothing.
-    // A name its connector's catalog entry gives ("Gmail") counts with its id alongside only: the catalog shows it to all.
+    // A restricted account the Job's person may use whose name the answer shows, whichever read shows it; its id alone, or a
+    // hidden name, gives nothing, and one they can't use was never shown to the Job. A name its connector's catalog entry
+    // gives ("Gmail") counts with its id alongside only: the catalog shows it to all.
     const answer = new Set(used.answer);
     const shown = await tx
       .select({ id: tools.id, name: tools.name, catalogId: tools.catalogId })
       .from(tools)
-      .where(and(eq(tools.workspaceId, job.workspaceId), restricted("account"), sql`${tools.name} in ${strings([...answer])}`));
+      .where(
+        and(
+          eq(tools.workspaceId, job.workspaceId),
+          restricted("account"),
+          accessible("account", { db: tx, ownerId: job.ownerId, job: { runId: job.runId } }, "view"),
+          sql`${tools.name} in ${strings([...answer])}`,
+        ),
+      );
     const told = shown.filter((t) => t.name !== catalogEntry(t.catalogId)?.name || answer.has(t.id)).map((t) => t.id);
     if (told.length)
       await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id)
@@ -121,9 +129,10 @@ export async function limitStart(tx: Tx, runId: string, agentId: string, trigger
 }
 
 /**
- * Before a call with a tool's shared account not everyone may use: kept as a limit of its run and of its conversation, in
- * one transaction, as `limitUsed` (which keeps one an answer names), so that whoever reads what it gave needs access to
- * it. One open to everyone, or a person's own sign-in (always Workspace), keeps none.
+ * Before a call with a tool's shared account not everyone may use, or before a read shows its details by its id alone (an
+ * Audit row's name from before a rename, what a Job did): kept as a limit of its run and of its conversation, in one
+ * transaction, as `limitUsed` (which keeps one an answer names), so that whoever reads what it gave needs access to it.
+ * One open to everyone, or a person's own sign-in (always Workspace), keeps none.
  */
 export async function limitAccount(db: Db, runId: string, toolIds: string[]): Promise<void> {
   if (!toolIds.length) return;

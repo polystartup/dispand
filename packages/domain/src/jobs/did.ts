@@ -2,6 +2,8 @@ import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { audit, harnesses, organizations, stepRuns, tables, workspaces } from "../db/schema.ts";
 import { groupedAudit, type AuditGroup } from "../audit/grouped.ts";
+import { RESTRICTED_ITEM } from "../audit/list.ts";
+import { limitAccount } from "../access/limit-writes.ts";
 import { CLOUD_KINDS } from "../harnesses/model.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import type { RunReader } from "../workspace/access.ts";
@@ -94,6 +96,12 @@ export async function jobDid(
   const groups = (await groupedAudit(db, viewer, run.workspaceId, eq(audit.jobId, run.id), tableScope)).filter(
     (g) => !ASKS_FIRST.has(g.reason ?? "") && !isDryRun(g),
   );
+  // A Job told an account's name or an action it called: its run keeps each restricted one as a limit, as a call does.
+  if (viewer.job) {
+    const shown = (value: string | null) => value !== null && value !== RESTRICTED_ITEM;
+    const told = groups.filter((g) => g.action === "tool.call" && g.toolId && (shown(g.toolName) || shown(g.toolAction))).map((g) => g.toolId!);
+    await limitAccount(db as Db, viewer.job.runId, [...new Set(told)]);
+  }
   const writes = await changingTools();
 
   const byTable = new Map<string, TableDid>();
