@@ -22,7 +22,8 @@
     "workspace_use": "Everyone in {{workspace}} can use it.",
     "workspace_edit": "Everyone in {{workspace}} can edit it.",
     "workspace_read": "Everyone in {{workspace}} can read it.",
-    "custom": "You choose who can view it, edit it and manage its access."
+    "custom": "You choose who can view it, edit it and manage its access.",
+    "privateNoOwner": "Nobody: it has no owner. People who oversee the workspace see that it exists and its cost, not its name or what’s in it."
   },
   "level": {
     "view": "Can view",
@@ -120,5 +121,10 @@
     "conversation": "Conversation"
   },
   "onlyOwner": "Only {{name}} so far. Add a person or a team, or choose Private.",
-  "previewFailed": "Couldn’t check what this change does."
+  "previewFailed": "Couldn’t check what this change does.",
+  "noOwner": "No owner",
+  "onlyNobody": "Nobody so far. Add a person or a team, or choose Private.",
+  "mineNoOwner": "{{item}} will be yours.",
+  "notFound": "You can’t open this item, or it no longer exists.",
+  "subtitle_none": "{{kind}} · No owner"
 }

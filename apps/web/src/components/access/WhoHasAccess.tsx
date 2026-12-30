@@ -18,11 +18,16 @@ import type {
   Grant,
   Item,
   Level,
-  SaveResult,
+  SetResult,
   Subject,
 } from "./types.ts";
 
 const OPTIONS: Access[] = ["private", "workspace", "custom"];
+/** What the server takes for this item, and the setting it has now. */
+const offered = (state: AccessState) => OPTIONS.filter((a) => state.settings.includes(a) || a === state.access);
+const isYours = (state: AccessState) => state.owner?.userId === state.you;
+/** The answer to an item the caller can't open, whether or not it exists: nothing to try again. */
+const notFound = (error: unknown) => (error as { code?: unknown } | null)?.code === "NOT_FOUND";
 /** The word for View: using an agent, reading a conversation. */
 const USED: ReadonlySet<AccessKind> = new Set(["agent", "workflow", "skill", "account", "runner", "harness"]);
 export const viewWord = (kind: AccessKind) => (kind === "conversation" ? "read" : USED.has(kind) ? "use" : "view");
@@ -50,13 +55,13 @@ const changeOf = (item: Item, state: AccessState, draft: Draft): AccessChange =>
 export function AccessLine({ state, onChange }: { state: AccessState; onChange: () => void }) {
   const { t } = useTranslation("access");
   const only = state.access === "custom" && state.grants.length === 0;
-  const mine = state.owner.userId === state.you;
+  const mine = isYours(state);
   return (
     <p className="flex flex-wrap items-center gap-2.5 text-[14px]">
       <span className="rounded-full bg-soft px-3 py-1 font-medium">
-        {only ? (mine ? t("line.customOnly") : t("line.customOwner", { name: state.owner.name })) : t(`line.${state.access}`)}
+        {only && mine ? t("line.customOnly") : only && state.owner ? t("line.customOwner", { name: state.owner.name }) : t(`line.${state.access}`)}
       </span>
-      <span className="text-muted">{t("ownerLine", { name: state.owner.name })}</span>
+      <span className="text-muted">{state.owner ? t("ownerLine", { name: state.owner.name }) : t("noOwner")}</span>
       {state.manage && (
         <Button variant="secondary" size="sm" onClick={onChange}>
           {t("change")}
@@ -101,7 +106,11 @@ export function WhoHasAccess({ item, api, onClose, onSaved }: { item: Item; api:
         ) : (
           <>
             <DialogTitle className="font-heading text-xl tracking-[-0.035em]">{t("label")}</DialogTitle>
-            {state.isError ? (
+            {notFound(state.error) ? (
+              <p role="alert" className="text-[14px]">
+                {t("notFound")}
+              </p>
+            ) : state.isError ? (
               <div role="alert" className="flex flex-wrap items-center gap-3 rounded-2xl bg-soft px-4 py-3 text-[14px]">
                 {t("loadFailed")}
                 <Button variant="secondary" size="sm" onClick={() => void state.refetch()}>
@@ -130,7 +139,7 @@ type EditorProps = {
   onClose: () => void;
   onSaved?: ((message: string) => void) | undefined;
   /** The other item a refusal opened: its lines are added, and its save carries the first item's (`with`). */
-  companion?: { missing: Subject[]; save: (change: AccessChange) => Promise<SaveResult>; label: string; onChanged: () => void };
+  companion?: { missing: Subject[]; save: (change: AccessChange) => Promise<SetResult>; label: string; onChanged: () => void };
   /** Lines someone else changed while this dialog was open; null until a save found the access changed. */
   live?: ReadonlySet<string> | null;
   onChanged?: (before: AccessState, now: AccessState) => void;
@@ -143,6 +152,19 @@ function startDraft(state: AccessState, missing: Subject[] | undefined): Draft {
   const listed = new Set(start.grants.map((g) => keyOf(g.subject)));
   const added = missing.filter((s) => !listed.has(keyOf(s))).map((subject) => ({ subject, level: "view" as const }));
   return { ...start, access: "custom", grants: [...start.grants, ...added] };
+}
+
+/** The dialog's title and its kind and owner. */
+function Heading({ kind, state }: { kind: AccessKind; state: AccessState }) {
+  const { t } = useTranslation("access");
+  return (
+    <div>
+      <DialogTitle className="font-heading text-xl tracking-[-0.035em]">{t("title", { name: state.name })}</DialogTitle>
+      <DialogDescription className="mt-0.5">
+        {t("subtitle", { kind: t(`kind.${kind}`), owner: state.owner?.name, context: state.owner ? "" : "none" })}
+      </DialogDescription>
+    </div>
+  );
 }
 
 function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged }: EditorProps) {
@@ -174,16 +196,17 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
     setSaving(true);
     setProblem(null);
     try {
-      const result = await (companion ? companion.save(change) : api.save(change));
-      if (result.ok) {
+      const result = await (companion ? companion.save(change) : api.set(change));
+      if ("version" in result) {
         void client.invalidateQueries({ queryKey: ["access", item.kind, item.id] });
         onSaved?.(t("saved", { name: state.name }));
         onClose();
-      } else if (result.reason === "refused") setRefusal(result.refusal);
+      } else if ("refused" in result) setRefusal(result.refused);
       else if (companion) companion.onChanged();
       else onChanged?.(state, await api.get(item));
-    } catch {
-      setProblem("failed");
+    } catch (error) {
+      if (notFound(error)) void client.resetQueries({ queryKey: ["access", item.kind, item.id] });
+      else setProblem("failed");
     } finally {
       setSaving(false);
     }
@@ -195,10 +218,7 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
 
   return (
     <>
-      <div>
-        <DialogTitle className="font-heading text-xl tracking-[-0.035em]">{t("title", { name: state.name })}</DialogTitle>
-        <DialogDescription className="mt-0.5">{t("subtitle", { kind: t(`kind.${item.kind}`), owner: state.owner.name })}</DialogDescription>
-      </div>
+      <Heading kind={item.kind} state={state} />
       <Options
         ref={options}
         kind={item.kind}
@@ -281,7 +301,7 @@ function Editor({ item, api, state, onClose, onSaved, companion, live, onChanged
           api={api}
           missing={opened.missing}
           label={t("saveBoth", { the: t(`the.${item.kind}`) })}
-          save={(other) => api.save({ ...change, with: other })}
+          save={(other) => api.set({ ...change, with: other })}
           onClose={() => setOpened(null)}
           onChanged={() => {
             setOpened(null);
@@ -317,16 +337,18 @@ function Options({ ref, kind, state, value, disabled, onChange }: OptionsProps) 
   const ids = useId();
   const help = (access: Access) =>
     access === "private"
-      ? state.owner.userId === state.you
+      ? isYours(state)
         ? t("help.private")
-        : t("help.privateOther", { name: state.owner.name })
+        : state.owner
+          ? t("help.privateOther", { name: state.owner.name })
+          : t("help.privateNoOwner")
       : access === "workspace"
         ? t(`help.workspace_${state.gives === "view" ? viewWord(kind) : "edit"}`, { workspace: state.workspace })
         : t("help.custom");
   return (
     <fieldset ref={ref} className="space-y-1" disabled={disabled}>
       <legend className="sr-only">{t("label")}</legend>
-      {OPTIONS.map((access) => (
+      {offered(state).map((access) => (
         <label
           key={access}
           className={cn("flex min-h-11 cursor-pointer items-start gap-3 rounded-xl px-3 py-2 hover:bg-hover", value === access && "bg-stripe")}
@@ -397,12 +419,13 @@ function List({ kind, state, draft, directory, names, readOnly, live, disabled, 
     <div ref={box}>
       <ul aria-label={t("label")} className="space-y-0.5 rounded-2xl bg-stripe p-1">
         <li className="flex min-h-13 items-center gap-2 rounded-xl px-2">
-          <Avatar name={state.owner.name} />
+          <Avatar name={state.owner?.name ?? ""} />
           <span className="min-w-0 flex-1 font-medium">
-            {state.owner.name} {state.owner.userId === state.you && <span className="rounded-full bg-soft px-2.5 text-[12px]">{t("you")}</span>}
+            {state.owner?.name ?? <span className="text-muted">{t("noOwner")}</span>}{" "}
+            {isYours(state) && <span className="rounded-full bg-soft px-2.5 text-[12px]">{t("you")}</span>}
           </span>
           <span className="px-3 text-[14px] text-muted">{t("owner")}</span>
-          {state.manage && state.owner.userId !== state.you && !draft.takeOver && (
+          {state.manage && !isYours(state) && !draft.takeOver && (
             <Button variant="secondary" size="sm" disabled={disabled} onClick={onTakeOver}>
               {t("makeItMine")}
             </Button>
@@ -459,14 +482,14 @@ function List({ kind, state, draft, directory, names, readOnly, live, disabled, 
       </ul>
       {draft.grants.length === 0 && (
         <p className="mt-2 text-[13px] text-muted">
-          {state.owner.userId === state.you || draft.takeOver ? t("onlyYou") : t("onlyOwner", { name: state.owner.name })}
+          {isYours(state) || draft.takeOver ? t("onlyYou") : state.owner ? t("onlyOwner", { name: state.owner.name }) : t("onlyNobody")}
         </p>
       )}
       {!disabled && (
         <Add
           state={state}
           directory={directory}
-          listed={new Set([...draft.grants.map((g) => keyOf(g.subject)), `u:${state.owner.userId}`])}
+          listed={new Set([...draft.grants.map((g) => keyOf(g.subject)), ...(state.owner ? [`u:${state.owner.userId}`] : [])])}
           onAdd={(subject) => onGrants([...draft.grants, { subject, level: "view" }])}
         />
       )}
@@ -593,7 +616,7 @@ const list = (names: string[], language: string) => new Intl.ListFormat(language
 function Consequences({ state, draft, preview }: { state: AccessState; draft: Draft; preview: AccessPreview | undefined }) {
   const { t, i18n } = useTranslation("access");
   const lines: string[] = [];
-  if (draft.takeOver) lines.push(t("mine", { item: state.name, owner: state.owner.name }));
+  if (draft.takeOver) lines.push(state.owner ? t("mine", { item: state.name, owner: state.owner.name }) : t("mineNoOwner", { item: state.name }));
   if (preview) {
     const { losing, using } = preview;
     if (losing.names.length)
@@ -711,7 +734,7 @@ type CompanionProps = {
   api: AccessApi;
   missing: Subject[];
   label: string;
-  save: (change: AccessChange) => Promise<SaveResult>;
+  save: (change: AccessChange) => Promise<SetResult>;
   onClose: () => void;
   onSaved: () => void;
   /** Either item changed before the save: the first one reloads and says so. */
@@ -731,7 +754,7 @@ function Companion({ item, api, missing, label, save, onClose, onSaved, onChange
           <>
             <DialogTitle className="font-heading text-xl tracking-[-0.035em]">{t("label")}</DialogTitle>
             <p role={state.isError ? "alert" : "status"} className="text-[14px] text-muted">
-              {state.isError ? t("loadFailed") : t("loading")}
+              {notFound(state.error) ? t("notFound") : state.isError ? t("loadFailed") : t("loading")}
             </p>
           </>
         )}

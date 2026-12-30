@@ -13,6 +13,7 @@ const base: AccessState = {
   name: "Month-end report",
   owner: { userId: "ana", name: "Ana Diaz" },
   access: "custom",
+  settings: ["private", "workspace", "custom"],
   gives: "edit",
   grants: [
     { subject: { teamId: "fin" }, level: "edit" },
@@ -46,7 +47,7 @@ function fakeApi(state: AccessState = base): { [K in keyof AccessApi]: ReturnTyp
     get: vi.fn<AccessApi["get"]>().mockResolvedValue(state),
     directory: vi.fn<AccessApi["directory"]>().mockResolvedValue(directory),
     preview: vi.fn<AccessApi["preview"]>().mockResolvedValue(quiet),
-    save: vi.fn<AccessApi["save"]>().mockResolvedValue({ ok: true, version: "v2" }),
+    set: vi.fn<AccessApi["set"]>().mockResolvedValue({ version: "v2" }),
   };
 }
 
@@ -124,8 +125,8 @@ test("the field adds a person at Can view, and says when nobody matches", async 
   await userEvent.type(field, "cle{Enter}");
   expect(await screen.findByRole("combobox", { name: "Access for Cleo Ng" })).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Save access" }));
-  await waitFor(() => expect(api.save).toHaveBeenCalled());
-  expect(api.save.mock.calls[0]![0].grants).toContainEqual({ subject: { userId: "cleo" }, level: "view" });
+  await waitFor(() => expect(api.set).toHaveBeenCalled());
+  expect(api.set.mock.calls[0]![0].grants).toContainEqual({ subject: { userId: "cleo" }, level: "view" });
   expect(onSaved).toHaveBeenCalledWith("Access to Month-end report saved.");
 });
 
@@ -169,12 +170,12 @@ test("Make it mine shows to someone who manages but doesn't own it, and saves wi
   await userEvent.click(await screen.findByRole("button", { name: "Make it mine" }));
   expect(screen.getByText("You will own Month-end report. Ana Diaz keeps only what the list gives them.")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Save access" }));
-  await waitFor(() => expect(api.save).toHaveBeenCalledWith(expect.objectContaining({ takeOver: true })));
+  await waitFor(() => expect(api.set).toHaveBeenCalledWith(expect.objectContaining({ takeOver: true })));
 });
 
 test("a refused save says why and that nothing was saved; changing this page's access applies the list that fits", async () => {
   const api = fakeApi();
-  api.save.mockResolvedValueOnce({ ok: false, reason: "refused", refusal });
+  api.set.mockResolvedValueOnce({ refused: refusal });
   open(api);
   await userEvent.click(await screen.findByRole("radio", { name: /Workspace/ }));
   await userEvent.click(screen.getByRole("button", { name: "Save access" }));
@@ -191,11 +192,7 @@ test("a refused save says why and that nothing was saved; changing this page's a
 
 test("without the right on the other item, the refusal says whom to ask instead of offering it", async () => {
   const api = fakeApi();
-  api.save.mockResolvedValueOnce({
-    ok: false,
-    reason: "refused",
-    refusal: { ...refusal, items: [{ ...refusal.items[0]!, manage: false, manager: "Ana Diaz" }] },
-  });
+  api.set.mockResolvedValueOnce({ refused: { ...refusal, items: [{ ...refusal.items[0]!, manage: false, manager: "Ana Diaz" }] } });
   open(api);
   await userEvent.click(await screen.findByRole("radio", { name: /Workspace/ }));
   await userEvent.click(screen.getByRole("button", { name: "Save access" }));
@@ -206,7 +203,7 @@ test("without the right on the other item, the refusal says whom to ask instead 
 
 test("an item the reader can't open is never named: the only way out is this page's access", async () => {
   const api = fakeApi();
-  api.save.mockResolvedValueOnce({ ok: false, reason: "refused", refusal: { ...refusal, items: [], restricted: 1 } });
+  api.set.mockResolvedValueOnce({ refused: { ...refusal, items: [], restricted: 1 } });
   open(api);
   await userEvent.click(await screen.findByRole("radio", { name: /Workspace/ }));
   await userEvent.click(screen.getByRole("button", { name: "Save access" }));
@@ -224,7 +221,7 @@ test("Give them access opens the other item with the people it lacks, and one sa
   api.get.mockImplementation(async (item) =>
     item.kind === "table" ? { ...base, version: "t-v1", name: "Payroll", grants: [{ subject: { teamId: "fin" }, level: "edit" }] } : base,
   );
-  api.save.mockResolvedValueOnce({ ok: false, reason: "refused", refusal });
+  api.set.mockResolvedValueOnce({ refused: refusal });
   const { onSaved } = open(api);
   await userEvent.click(await screen.findByRole("radio", { name: /Workspace/ }));
   await userEvent.click(screen.getByRole("button", { name: "Save access" }));
@@ -232,8 +229,8 @@ test("Give them access opens the other item with the people it lacks, and one sa
   expect(await screen.findByRole("heading", { name: "Who has access to Payroll" })).toBeTruthy();
   expect(await screen.findByRole("combobox", { name: "Access for Cleo Ng" })).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Save access and the page" }));
-  await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
-  const sent = api.save.mock.calls[1]![0];
+  await waitFor(() => expect(api.set).toHaveBeenCalledTimes(2));
+  const sent = api.set.mock.calls[1]![0];
   expect(sent).toMatchObject({ kind: "page", id: "p1", access: "workspace", with: { kind: "table", id: "t1", version: "t-v1" } });
   expect(sent.with!.grants).toContainEqual({ subject: { userId: "ben" }, level: "view" });
   expect(onSaved).toHaveBeenCalledWith("Access to Month-end report saved.");
@@ -253,7 +250,7 @@ const giveAccess = async () => {
 test("a save of both refused again offers no second Give: one save carries two items at most", async () => {
   const api = fakeApi();
   toPayroll(api);
-  api.save.mockResolvedValueOnce({ ok: false, reason: "refused", refusal }).mockResolvedValueOnce({ ok: false, reason: "refused", refusal });
+  api.set.mockResolvedValueOnce({ refused: refusal }).mockResolvedValueOnce({ refused: refusal });
   open(api);
   await giveAccess();
   await userEvent.click(screen.getByRole("button", { name: "Save access and the page" }));
@@ -264,7 +261,7 @@ test("a save of both refused again offers no second Give: one save carries two i
 test("either item changed before a save of both: the other item closes and this one reloads and says so", async () => {
   const api = fakeApi();
   toPayroll(api);
-  api.save.mockResolvedValueOnce({ ok: false, reason: "refused", refusal }).mockResolvedValueOnce({ ok: false, reason: "changed" });
+  api.set.mockResolvedValueOnce({ refused: refusal }).mockResolvedValueOnce({ changed: true });
   open(api);
   await giveAccess();
   await userEvent.click(screen.getByRole("button", { name: "Save access and the page" }));
@@ -282,11 +279,11 @@ test("Save waits until what the change does is known, and a check that fails off
   const save = screen.getByRole("button", { name: "Save access" });
   expect(save.getAttribute("aria-disabled")).toBe("true");
   await userEvent.click(save);
-  expect(api.save).not.toHaveBeenCalled();
+  expect(api.set).not.toHaveBeenCalled();
   await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
   await waitFor(() => expect(save.getAttribute("aria-disabled")).toBe("false"));
   await userEvent.click(save);
-  await waitFor(() => expect(api.save).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(api.set).toHaveBeenCalledTimes(1));
 });
 
 test("the list waits for names, and a directory that fails offers Try again instead of unnamed lines", async () => {
@@ -308,9 +305,44 @@ test("someone in several teams shows the highest level they get through one", as
   expect(await screen.findByText("Can manage access through Ops")).toBeTruthy();
 });
 
+test("only the settings the server takes are offered, with the item's own setting", async () => {
+  open(fakeApi({ ...base, access: "workspace", grants: [], settings: ["private", "workspace"] }));
+  expect(await screen.findByRole("radio", { name: /Workspace/ })).toHaveProperty("checked", true);
+  expect(screen.getByRole("radio", { name: /Private/ })).toBeTruthy();
+  expect(screen.queryByRole("radio", { name: /Custom/ })).toBeNull();
+});
+
+test("an item whose owner left says it has no owner, and someone who manages it may make it theirs", async () => {
+  const api = fakeApi({ ...base, owner: null, you: "ben" });
+  open(api);
+  expect(await screen.findByText("Page · No owner")).toBeTruthy();
+  const rows = within(await list()).getAllByRole("listitem");
+  expect(within(rows[0]!).getByText("No owner")).toBeTruthy();
+  await userEvent.click(within(rows[0]!).getByRole("button", { name: "Make it mine" }));
+  expect(await screen.findByText("Month-end report will be yours.")).toBeTruthy();
+});
+
+test("an item the reader can't open, or that is gone, says so with nothing to try again", async () => {
+  const api = fakeApi();
+  api.get.mockRejectedValue(Object.assign(new Error("not found"), { code: "NOT_FOUND" }));
+  open(api);
+  expect(await screen.findByText("You can’t open this item, or it no longer exists.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+test("a save the server no longer lets the reader see reads the item again and says it can't be opened", async () => {
+  const api = fakeApi();
+  api.set.mockRejectedValueOnce(Object.assign(new Error("not found"), { code: "NOT_FOUND" }));
+  open(api);
+  await userEvent.click(await screen.findByRole("radio", { name: /Workspace/ }));
+  api.get.mockRejectedValue(Object.assign(new Error("not found"), { code: "NOT_FOUND" }));
+  await userEvent.click(screen.getByRole("button", { name: "Save access" }));
+  expect(await screen.findByText("You can’t open this item, or it no longer exists.")).toBeTruthy();
+});
+
 test("changed meanwhile: the list reloads as it is now, marked, and nothing is saved over it", async () => {
   const api = fakeApi();
-  api.save.mockResolvedValueOnce({ ok: false, reason: "changed" });
+  api.set.mockResolvedValueOnce({ changed: true });
   api.get.mockResolvedValueOnce(base).mockResolvedValue({ ...base, version: "v2", grants: [...base.grants, { subject: { userId: "cleo" }, level: "edit" }] });
   open(api);
   await userEvent.click(await screen.findByRole("button", { name: "Remove Ben Okafor" }));
@@ -318,12 +350,12 @@ test("changed meanwhile: the list reloads as it is now, marked, and nothing is s
   expect(await screen.findByText("Access was changed by someone else. Check it and save again.")).toBeTruthy();
   expect(screen.getByRole("combobox", { name: "Access for Ben Okafor" })).toBeTruthy();
   expect(screen.getByRole("combobox", { name: "Access for Cleo Ng" })).toBeTruthy();
-  expect(api.save).toHaveBeenCalledTimes(1);
+  expect(api.set).toHaveBeenCalledTimes(1);
 });
 
 test("a failed save keeps the choices and offers Try again once", async () => {
   const api = fakeApi();
-  api.save.mockRejectedValueOnce(new Error("offline"));
+  api.set.mockRejectedValueOnce(new Error("offline"));
   open(api);
   await userEvent.click(await screen.findByRole("radio", { name: /Workspace/ }));
   await userEvent.click(screen.getByRole("button", { name: "Save access" }));
@@ -331,7 +363,7 @@ test("a failed save keeps the choices and offers Try again once", async () => {
   expect(within(alert).getByText("Couldn’t save access.")).toBeTruthy();
   expect(screen.getByRole("radio", { name: /Workspace/ })).toHaveProperty("checked", true);
   await userEvent.click(within(alert).getByRole("button", { name: "Try again" }));
-  await waitFor(() => expect(api.save).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(api.set).toHaveBeenCalledTimes(2));
 });
 
 test("loading, then a load that fails offers Try again", async () => {

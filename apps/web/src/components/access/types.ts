@@ -1,5 +1,6 @@
-// What the "Who has access" dialog reads and sends. The server's procedures aren't settled yet: the dialog takes them as
-// `AccessApi`, and the page that mounts it binds them to `orpc`.
+// What the "Who has access" dialog reads and sends: the shapes of `access.get`, `access.directory`, `access.preview` and
+// `access.set` (`packages/domain/src/access/procedures.ts`). The dialog takes them as `AccessApi`, bound to `orpc` by
+// `accessApi` and to a fake in its tests.
 
 export type AccessKind = "agent" | "trigger" | "workflow" | "table" | "page" | "skill" | "account" | "runner" | "harness" | "conversation";
 export type Access = "private" | "workspace" | "custom";
@@ -12,11 +13,14 @@ export type Item = { kind: AccessKind; id: string };
 
 /** An item's access as it is now. */
 export type AccessState = {
-  /** Changes with every save: a save sent from an older one is refused as changed meanwhile. */
+  /** Opaque, changes with every save: a save sent from an older one is answered `changed`. */
   version: string;
   name: string;
-  owner: { userId: string; name: string };
+  /** Null once its owner has left the workspace. */
+  owner: { userId: string; name: string } | null;
   access: Access;
+  /** The settings a save of this item may take now; only these are offered. */
+  settings: Access[];
   /** What Workspace gives everyone for this kind of item. */
   gives: Level;
   /** The Custom list, the owner left out (they always manage access). Empty unless `access` is custom. */
@@ -38,7 +42,7 @@ export type Directory = {
 /** A change, as the dialog would save it. */
 export type AccessChange = Item & { version: string; access: Access; grants: Grant[]; takeOver: boolean };
 
-/** What a change would do, read before saving. Items the caller can't open are counted, never named. */
+/** What a change would do, read before saving: at most five names, then a count. Items the caller can't open are counted, never named. */
 export type AccessPreview = {
   losing: { names: string[]; others: number };
   /** Items that use this one and are open to people who would lose it: they will stop for those people. */
@@ -63,12 +67,13 @@ export type AccessRefusal = {
   fit: { access: Access; grants: Grant[] };
 };
 
-export type SaveResult = { ok: true; version: string } | { ok: false; reason: "changed" } | { ok: false; reason: "refused"; refusal: AccessRefusal };
+export type SetResult = { version: string } | { changed: true } | { refused: AccessRefusal };
 
 export type AccessApi = {
+  /** Rejects with code NOT_FOUND for an item the caller can't open, whether or not it exists. */
   get: (item: Item) => Promise<AccessState>;
   directory: () => Promise<Directory>;
   preview: (change: Omit<AccessChange, "version" | "takeOver">) => Promise<AccessPreview>;
   /** Saves the change, and `with` in the same transaction: the other item the refusal opened. */
-  save: (change: AccessChange & { with?: AccessChange }) => Promise<SaveResult>;
+  set: (change: AccessChange & { with?: Omit<AccessChange, "takeOver"> }) => Promise<SetResult>;
 };
