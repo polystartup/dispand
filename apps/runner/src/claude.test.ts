@@ -3273,3 +3273,34 @@ test("claude › an unattended session held while it waits for its background ag
   session.endHeld();
   await session.done;
 });
+
+test(
+  "claude › an unattended session that starts a second background agent keeps waiting past the first one's wake",
+  { timeout: TASK_WAKE_MS * 2 + 5000 },
+  async () => {
+    let open!: () => void;
+    const gate = new Promise<void>((resolve) => (open = resolve));
+    const fake = fakeQuery(async function* ({ next }) {
+      await next();
+      yield init;
+      yield tasks("agent_1");
+      yield result("Started");
+      yield tasks();
+      // The turn with the first agent's result starts a second agent, all before the first one's wake.
+      yield init;
+      yield tasks("agent_2");
+      yield result("Started another");
+      await gate;
+      yield tasks();
+      yield init;
+      yield result("Both finished");
+      await next();
+    });
+    const { events, session } = run(unattended, fake.query);
+    await new Promise((r) => setTimeout(r, TASK_WAKE_MS + 500));
+    expect(events.filter((e) => e.type === "result" || e.type === "error")).toEqual([]);
+    open();
+    await session.done;
+    expect(events.filter((e) => e.type === "result")).toEqual([{ type: "result", text: "Both finished" }]);
+  },
+);

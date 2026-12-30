@@ -1183,7 +1183,12 @@ function claudeHold(ctx: {
       if (state.tasks.size > 0 && taskIds.length === 0 && !state.held) {
         state.tasksEndedAt = Date.now();
         // A CLI that starts no turn with their results: the deferred end is the session's.
-        if (state.deferredEnd) void setTimeout(TASK_WAKE_MS, false, { ref: false }).then(settleDeferred);
+        const waited = state.deferredEnd;
+        // Only the end that was waiting, and only while no task runs: a later turn or task makes it stale.
+        if (waited)
+          void setTimeout(TASK_WAKE_MS, null, { ref: false }).then(() => {
+            if (state.deferredEnd === waited && state.tasks.size === 0) settleDeferred(false);
+          });
       }
       state.tasks = new Set(taskIds);
       if (state.held) stopAll();
@@ -1289,6 +1294,23 @@ async function stopTaskOf(q: { stopTask(taskId: string): Promise<void> }, task: 
   if (task) await q.stopTask(task);
 }
 
+/** A session's state before the CLI starts. */
+function initialClaudeState(): ClaudeState {
+  return {
+    finished: false,
+    reportedTurnId: undefined,
+    interrupted: false,
+    turnAbort: new AbortController(),
+    held: false,
+    tasks: new Set(),
+    tasksEndedAt: undefined,
+    deferredEnd: undefined,
+    cliTurn: false,
+    askedWhileSteering: false,
+    approval: null,
+  };
+}
+
 /**
  * Runs one Claude Code session through the Agent SDK, which spawns the machine's signed-in
  * `claude`. Permission prompts and `AskUserQuestion` become `question` events; the agent hands
@@ -1303,19 +1325,7 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
   const queryReady = new Promise<ReturnType<typeof query>>((resolve) => (onQuery = resolve));
   let openGate!: () => void;
   const input = claudeInput({ queryReady, gate: new Promise<void>((resolve) => (openGate = resolve)), finish });
-  const state: ClaudeState = {
-    finished: false,
-    reportedTurnId: undefined,
-    interrupted: false,
-    turnAbort: new AbortController(),
-    held: false,
-    tasks: new Set(),
-    tasksEndedAt: undefined,
-    deferredEnd: undefined,
-    cliTurn: false,
-    askedWhileSteering: false,
-    approval: null,
-  };
+  const state = initialClaudeState();
   /** `cli`: the CLI's own turn, not only what a helper asks. */
   function turnStarted(cli = false) {
     if (cli) state.cliTurn = true;
