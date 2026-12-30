@@ -79,6 +79,41 @@ test("the chat picker on desktop and phone, without changing agent defaults", as
       }
     }
 
+    // A tap on the button while the sheet is still sliding away opens it again, and it stays open.
+    await openChat(430, 932);
+    await page.keyboard.press("Escape");
+    // Held near the end of its slide: the closing sheet and its overlay, which leaves with it, stay on the page.
+    const held = await page.evaluate(() =>
+      [...document.querySelectorAll("[data-slot=sheet-content], [data-slot=sheet-overlay]")].flatMap((el) =>
+        el.getAnimations().map((animation) => {
+          const duration = Number(animation.effect!.getComputedTiming().duration);
+          animation.pause();
+          animation.currentTime = duration * 0.95;
+          return duration;
+        }),
+      ),
+    );
+    expect(held).toHaveLength(2);
+    expect(held[0]).toBe(held[1]);
+    const box = (await page.locator("button", { hasText: "Picker writer settings" }).boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await page.evaluate(() =>
+      Promise.allSettled(
+        document
+          .getAnimations()
+          .flatMap((animation) =>
+            animation.playState === "running" && Number.isFinite(animation.effect!.getComputedTiming().endTime) ? [animation.finished] : [],
+          ),
+      ),
+    );
+    await expect(picker).toHaveAttribute("data-state", "open");
+    // Above its overlay: its rows take presses.
+    await picker.getByRole("button", { name: /^Agent / }).click();
+    await expect(picker.getByRole("searchbox", { name: "Search agents" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(picker).toBeHidden();
+
     // Short, as with a keyboard open: the search field and the list stay on screen.
     await openChat(360, 360);
     await picker.getByRole("button", { name: /^Reasoning / }).click();
