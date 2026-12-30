@@ -3,7 +3,9 @@ import { eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { hasLevel } from "../access/items.ts";
 import { missingAccess } from "../access/missing.ts";
-import { accessGrants, agents, agentTools, audit, runs, tools, triggers } from "../db/schema.ts";
+import { accessGrants, agents, agentTools, audit, runLimits, runs, tools, triggers } from "../db/schema.ts";
+import { limitsOpenTo } from "../access/limits.ts";
+import { groupedAudit } from "../audit/grouped.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, recordingDb } from "../runners/test-support.ts";
 import { storedSentence } from "../messages/index.ts";
@@ -345,4 +347,57 @@ test("account access › at each use, the person the work is for must use the ac
   const called = await installed.call(row, nobody, "search", {}, { signal: new AbortController().signal });
   expect(called).toMatchObject({ ok: false });
   expect(storedSentence((called as { error: string }).error)).toBe("The person this work runs for can't use one of its tool accounts.");
+});
+
+test("account access › a call with an account not everyone may use keeps it as a limit of its run and conversation: who can't use it reads neither", async () => {
+  const s = await setup();
+  const { db, workspaceId } = s.owner;
+  const open = await s.tool();
+  const listed = await s.tool({ name: "Payroll", ownerId: "pat" });
+  await s.custom(listed, s.owner.ownerId);
+  const clerk = await s.agent("Clerk");
+  const run = (id: string, conversationId: string | null) =>
+    db
+      .insert(runs)
+      .values({ id, workspaceId, ownerId: "pat", version: 1, status: "running", source: "agent", agentName: "Clerk", agentId: clerk, conversationId } as never);
+  await run("run_first", null);
+  await run("run_next", "run_first");
+  const installed = new InstalledTools(db, s.owner.secrets, s.owner.tools);
+  const work = { runId: "run_next", agentId: clerk };
+  // The action isn't one it offers: the call ends there, after its account was kept.
+  for (const id of [open, listed]) await installed.call((await installed.find(workspaceId, id))!, work, "search", {}, { signal: new AbortController().signal });
+  const limits = await db.select({ run: runLimits.runId, type: runLimits.itemType, id: runLimits.itemId }).from(runLimits).orderBy(runLimits.runId);
+  expect(limits).toEqual([
+    { run: "run_first", type: "account", id: listed },
+    { run: "run_next", type: "account", id: listed },
+  ]);
+  const reads = async (userId: string, runId: string) =>
+    (
+      await db
+        .select({ ok: sql<boolean>`${limitsOpenTo(db, userId, runId)}` })
+        .from(runs)
+        .where(eq(runs.id, runId))
+    )[0]!.ok;
+  expect([await reads("pat", "run_next"), await reads("pat", "run_first"), await reads("sam", "run_next"), await reads("sam", "run_first")]).toEqual([
+    true,
+    true,
+    false,
+    false,
+  ]);
+  // What the run did, counted on its page: the account's name and the action called held back from who can't use it.
+  await db.insert(audit).values({
+    id: "audit_call",
+    workspaceId,
+    actor: { type: "user", userId: "pat" },
+    action: "tool.call",
+    resourceType: "tool",
+    resourceId: listed,
+    result: "ok",
+    jobId: "run_next",
+    details: { toolId: listed, toolName: "Payroll", action: "search" },
+  } as never);
+  const counted = async (id: string) => (await groupedAudit(db, { id }, workspaceId, eq(audit.jobId, "run_next"))).map((g) => [g.toolName, g.toolAction]);
+  expect(await counted(s.owner.ownerId)).toEqual([["Payroll", "search"]]);
+  await db.delete(accessGrants).where(eq(accessGrants.userId, s.owner.ownerId));
+  expect(await counted(s.owner.ownerId)).toEqual([["A restricted item", "A restricted item"]]);
 });

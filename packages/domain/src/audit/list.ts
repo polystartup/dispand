@@ -199,7 +199,7 @@ export const heldBack = <T extends object>(details: T): T =>
  * Whether a row names a tool account (its resource, or `details.toolId`) the person reading can't use: they still see the row,
  * but `heldBack` its details. One deleted since holds when its deletion says it was restricted (`recordToolLife`).
  */
-function closedAccount(reader: Reader, workspaceId: string): SQL<boolean> {
+export function closedAccount(reader: Reader, workspaceId: string): SQL<boolean> {
   const its = alias(audit, "its_tool_deletion");
   // Two sets, each read once for the page: the accounts closed to them, and the restricted ones deleted since.
   const closedIds = sql`(select ${tools.id} from ${tools} where ${tools.workspaceId} = ${workspaceId} and not (${openAccount(reader)})

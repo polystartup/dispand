@@ -2,7 +2,7 @@ import { ID as MAX_ID } from "@dispand/runner-protocol";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { everyone, restricted } from "../access/kinds.ts";
-import { agents, pages, runLimits, runs, triggers } from "../db/schema.ts";
+import { agents, pages, runLimits, runs, tools, triggers } from "../db/schema.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { privacyOf, readableIds, writePrivacyOf } from "../workspace/access.ts";
 import { AGENTS, MEMORY, recordingReads } from "../workspace/private-reads.ts";
@@ -188,6 +188,7 @@ async function heldLimits(db: Db, runId: string): Promise<{ itemType: string; it
     .leftJoin(triggers, and(eq(runLimits.itemType, "trigger"), eq(triggers.id, runLimits.itemId)))
     .leftJoin(agents, eq(agents.id, agentOf))
     .leftJoin(pages, and(eq(runLimits.itemType, "page"), eq(pages.id, runLimits.itemId)))
+    .leftJoin(tools, and(eq(runLimits.itemType, "account"), eq(tools.id, runLimits.itemId)))
     .where(
       and(
         or(eq(runLimits.runId, runId), sql`${runLimits.runId} = (select ${runs.conversationId} from ${runs} where ${runs.id} = ${runId})`),
@@ -195,6 +196,7 @@ async function heldLimits(db: Db, runId: string): Promise<{ itemType: string; it
           and(eq(runLimits.itemType, "agent"), or(isNull(agents.id), restricted("agent"))),
           and(eq(runLimits.itemType, "trigger"), or(isNull(triggers.id), restricted("trigger"), isNull(agents.id), restricted("agent"))),
           and(eq(runLimits.itemType, "page"), or(isNull(pages.id), restricted("page"))),
+          and(eq(runLimits.itemType, "account"), or(isNull(tools.id), restricted("account"))),
         ),
       ),
     );

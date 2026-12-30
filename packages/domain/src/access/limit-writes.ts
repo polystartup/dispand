@@ -1,18 +1,23 @@
 import { and, type Column, eq, inArray, isNotNull, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, conversationReads, pages, runLimits, runs, triggers } from "../db/schema.ts";
+import { agents, conversationReads, pages, runLimits, runs, tools, triggers } from "../db/schema.ts";
 import { openAgent, openTrigger } from "../triggers/access.ts";
 import { AGENTS, TRIGGERS } from "../workspace/private-reads.ts";
 import { accessible, type Caller } from "./check.ts";
 import { everyone, KINDS, LIMITED, type LimitedKind, restricted } from "./kinds.ts";
 
-// What a run keeps as its limits (`run_limits`, read by `limits.ts`): each restricted agent, trigger and page it used.
+// What a run keeps as its limits (`run_limits`, read by `limits.ts`): each restricted agent, trigger, page and tool account it used.
 
 const CHECKED = LIMITED;
 
 /** Whether `caller` may open an item of `kind`, as a condition on its row: a trigger, its agent too. */
-const OPEN_TO: Record<LimitedKind, (caller: Caller) => SQL> = { agent: openAgent, trigger: openTrigger, page: (caller) => accessible("page", caller, "view") };
+const OPEN_TO: Record<LimitedKind, (caller: Caller) => SQL> = {
+  agent: openAgent,
+  trigger: openTrigger,
+  page: (caller) => accessible("page", caller, "view"),
+  account: (caller) => accessible("account", caller, "view"),
+};
 
 type JobRef = { runId: string; ownerId: string; workspaceId: string };
 
@@ -55,7 +60,7 @@ export async function limitUsed(db: Db, job: JobRef, used: { input: string[]; an
 }
 
 /** An item's name for whoever may open it: the agent's, the trigger's or the page's title. */
-const NAMES = { agent: agents.name, trigger: triggers.name, page: pages.title } satisfies Record<LimitedKind, Column>;
+const NAMES = { agent: agents.name, trigger: triggers.name, page: pages.title, account: tools.name } satisfies Record<LimitedKind, Column>;
 
 /**
  * What holds back sharing a conversation with everyone who can open the workspace: the first limit of its runs not
@@ -89,13 +94,31 @@ export async function closedLimit(db: Db | Tx, conversationId: string, ownerId: 
  * A new Job's own agent and trigger, kept as limits of its run when not everyone may open them, in one statement. Its start
  * was already checked: whoever reads the run then needs access to each, as to anything else it used.
  */
-export async function limitStart(tx: Tx, runId: string, agentId: string, triggerId: string | null): Promise<void> {
+export async function limitStart(tx: Tx, runId: string, agentId: string, triggerId: string | null, toolId: string | null = null): Promise<void> {
   const of = (kind: LimitedKind, id: string) => {
     const { table } = KINDS[kind];
     return sql`select ${runId}::text, ${kind}::text, ${table.id} from ${table} where ${and(eq(table.id, id), restricted(kind))}`;
   };
   const trigger = triggerId ? sql` union all ${of("trigger", triggerId)}` : sql``;
-  await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id) ${of("agent", agentId)}${trigger} on conflict do nothing`);
+  // A poll's Job: the account its items were read with.
+  const account = toolId ? sql` union all ${of("account", toolId)}` : sql``;
+  await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id) ${of("agent", agentId)}${trigger}${account} on conflict do nothing`);
+}
+
+/**
+ * Before a call with a tool's shared account not everyone may use: kept as a limit of its run and of its conversation, in
+ * one transaction, as `limitUsed`, so that whoever reads what the call gave needs access to it. One open to everyone, or a
+ * person's own sign-in (always Workspace), keeps none.
+ */
+export async function limitAccount(db: Db, runId: string, toolId: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [conversation] = await tx.select({ id: runs.id }).from(runs).where(conversationOf(tx, runId)).for("share");
+    const holders = sql`(select ${runs.id} from ${runs} where ${runs.id} in (${runId}, ${conversation?.id ?? runId}))`;
+    await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id)
+      select holder.id, 'account', ${tools.id} from ${tools} cross join ${holders} as holder(id)
+      where ${and(eq(tools.id, toolId), restricted("account"))}
+      on conflict do nothing`);
+  });
 }
 
 /** A run and the first run of its conversation, whose limits every run of the conversation takes too (`limits.ts`). */

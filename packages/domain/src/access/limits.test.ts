@@ -8,7 +8,6 @@ import { KINDS, LIMITED } from "./kinds.ts";
 /** The kinds a run doesn't keep: each with why. */
 const NOT_LIMITED: Partial<Record<AccessKind, string>> = {
   runner: "carries no content: a Job runs on it, and its answer holds nothing of it",
-  account: "a key: a Job calls with it, and its answer holds what the call gives, never the key",
   harness: "carries no content: the program a Job runs in",
   workflow: "not covered by the shared check yet (`KINDS`): kept once it is",
   table: "not covered by the shared check yet (`KINDS`): a managers-only table's read marks the run (`runs.managers_only`)",
@@ -21,6 +20,6 @@ test("every kind a run may use is kept as its limit, or says why not", () => {
   expect(ACCESS_KINDS.filter((kind) => !limited.includes(kind) && !(kind in NOT_LIMITED))).toEqual([]);
   expect(limited.filter((kind) => kind in NOT_LIMITED)).toEqual([]);
   // A kind the shared check covers says who may open it, so a run keeps it, unless it carries nothing a Job could pass on.
-  const noContent = ["runner", "account", "harness"];
+  const noContent = ["runner", "harness"];
   expect(Object.keys(KINDS).filter((kind) => !limited.includes(kind as AccessKind) && !noContent.includes(kind))).toEqual([]);
 });

@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { asc, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { accessGrants, audit, pollItems, polls, runners, runs, tools, triggers, workspaces } from "../db/schema.ts";
+import { accessGrants, audit, pollItems, polls, runLimits, runners, runs, tools, triggers, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import type { RunnerHub } from "../runners/hub.ts";
 import { runnerWithClis, asCli, ownerContext, personContext, runEnded, inDataBlock } from "../runners/test-support.ts";
@@ -448,6 +448,12 @@ test("a poll whose owner can't use its tool's account is skipped with why, calls
   s.time.add(5 * MINUTE);
   await scheduler.tick();
   expect(s.calls).toHaveLength(2);
+  // The Job a new item starts keeps the account as its limit: whoever reads it must use the account too.
+  s.mailbox.push({ id: "m9", subject: "New" });
+  s.time.add(5 * MINUTE);
+  const [runId] = await scheduler.tick();
+  const limits = await s.context.db.select({ type: runLimits.itemType, id: runLimits.itemId }).from(runLimits).where(eq(runLimits.runId, runId!));
+  expect(limits).toContainEqual({ type: "account", id: s.tool.id });
 });
 
 test("a poll whose action an owner unticked, or an agent must now ask before using, is skipped and reported, and calls nothing", async () => {
