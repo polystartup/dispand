@@ -22,7 +22,7 @@ import { DisplayName, oneLine, StorableText } from "../text.ts";
 // of the procedures that make those things by hand.
 
 /** The archive format's own version: up by one only when what a record means changes, with a step in `upgrades.ts`. */
-export const FORMAT = 2;
+export const FORMAT = 3;
 
 const MIB = 1024 * 1024;
 

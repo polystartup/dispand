@@ -10,7 +10,7 @@ import { PgTable } from "drizzle-orm/pg-core";
 import { expect, onTestFinished, test, vi } from "vitest";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { history, NOTES, setup } from "../archive/test-fixture.ts";
-import { all } from "../archive/test-support.ts";
+import { all, editManifest } from "../archive/test-support.ts";
 import { readNewTexts } from "../data/file-text.ts";
 import { openAttachment, sweepAttachments } from "../data/files.ts";
 import { closeDb, openDb } from "../db/client.ts";
@@ -495,6 +495,42 @@ test("a file's own native plugin files never run: with its repository unread, th
   expect(plugin).toMatchObject({ nativeDigest: null, nativeSha: null, nativeScanDigest: null });
   expect(await at.db.select().from(db.pluginNativeFiles)).toEqual([]);
   expect(repairs.listed).toContainEqual({ key: "import.repair.native", values: { name: "greeter" } });
+});
+
+/** The greeter's pin as loaded, and the finish list's word on it, from the fixture with `more` files in its plugin; `format`: of the archive. */
+async function loadedPin(format: number | null, more: Record<string, string> = {}) {
+  const at = await setUp();
+  let digest = "";
+  const file = await fixture((given) => {
+    const greeter = given.plugins[0]!;
+    if (greeter.source !== "git" || !greeter.native) throw new Error("the fixture's plugin changed");
+    digest = greeter.native.digest;
+  }, more);
+  // A format-2 pin names format 2's list, whatever the record says.
+  if (format !== null) editManifest(file, (m) => Object.assign(m, { format }));
+  const { repairs } = await load(at, file);
+  const [plugin] = await at.db.select().from(db.plugins).where(eq(db.plugins.name, "greeter"));
+  const files = await at.db.select({ path: db.pluginNativeFiles.path }).from(db.pluginNativeFiles);
+  const told = repairs.listed.some((r) => r.key === "import.repair.native");
+  return { digest, pinned: plugin!.nativeDigest, files: files.map((f) => f.path).toSorted(), told };
+}
+const CURSOR = { ".cursor-plugin/plugin.json": JSON.stringify({ name: "greeter" }) };
+
+test("a native pin whose files hold a listed manifest it doesn't name is approved again", async () => {
+  const { pinned, files, told } = await loadedPin(2, CURSOR);
+  expect({ pinned, files, told }).toEqual({ pinned: null, files: [], told: true });
+});
+
+test("a native pin whose files hold only the listed manifests it names stays approved", async () => {
+  const { digest, pinned, files, told } = await loadedPin(2);
+  expect({ pinned, told }).toEqual({ pinned: digest, told: false });
+  expect(files).toContain(".claude-plugin/plugin.json");
+});
+
+test("a native pin of format 3 names every listed manifest and stays approved", async () => {
+  const { digest, pinned, files, told } = await loadedPin(null, CURSOR);
+  expect({ pinned, told }).toEqual({ pinned: digest, told: false });
+  expect(files).toContain(".cursor-plugin/plugin.json");
 });
 
 test("a file activates no subscription, whoever's runner and sign-in it names and whatever that runner reports: each waits for its person to enroll it again", async () => {

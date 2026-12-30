@@ -1,4 +1,5 @@
 import { expect } from "vitest";
+import { PLUGIN_MANIFESTS } from "@dispand/runner-protocol";
 import { PERMISSIONS } from "../db/schema.ts";
 import { type Message, SayError } from "../messages/index.ts";
 import { type MemoryArchive, memoryArchive } from "./entries.ts";
@@ -282,7 +283,15 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
       pending: [{ name: "Greeter", description: "", systemPrompt: "Greet.", bundles: [], skills: ["greet"], tools: [], tables: ["Companies"], consults: [] }],
       entry: { skills: ["./skills/greet"], manifest: JSON.stringify({ mcpServers: { crm: { type: "http", url: "https://crm.example.com/mcp" } } }) },
       autoUpdateById: "p1",
-      native: { sha: SHA, digest: `sha256:${HASH}`, scanDigest: HASH, url: null, root: null, files: [{ path: ".mcp.json", fileId: "a2" }] },
+      native: {
+        sha: SHA,
+        digest: `sha256:${HASH}`,
+        scanDigest: HASH,
+        url: null,
+        root: null,
+        files: [{ path: ".mcp.json", fileId: "a2" }],
+        manifests: PLUGIN_MANIFESTS,
+      },
       created: {
         tables: [{ tableId: "t1", from: "primitive:Companies" }],
         fields: [{ fieldId: "f2", from: "field:Companies.Parent" }],

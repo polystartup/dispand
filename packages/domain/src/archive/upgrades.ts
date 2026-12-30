@@ -17,8 +17,18 @@ const githubDefaults: Upgrade = (kind, record) => {
   return { ...r, disabled: [...new Set([...(r.disabled as unknown[]), ...GITHUB_FILE_WRITES, "merge_pull_request"])] };
 };
 
+/**
+ * Format 3: a native pin names the manifest files its review read; a format-2 pin names format 2's list.
+ */
+const nativeManifests: Upgrade = (kind, record) => {
+  const r = record as Record_;
+  if (kind === "manifest") return { ...r, format: 3 };
+  if (kind !== "plugins" || r.source !== "git" || r.native === null || typeof r.native !== "object") return record;
+  return { ...r, native: { ...r.native, manifests: [".codex-plugin/plugin.json", ".claude-plugin/plugin.json", "plugin.json"] } };
+};
+
 /** The step at `n` reads format `n + 1` as format `n + 2`. */
-export const UPGRADES: Upgrade[] = [githubDefaults];
+export const UPGRADES: Upgrade[] = [githubDefaults, nativeManifests];
 
 /** A record of format `from` as the current format has it. */
 export const upgraded = (kind: Kind | "manifest", record: unknown, from: number, steps = UPGRADES): unknown =>

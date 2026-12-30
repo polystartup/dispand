@@ -5,6 +5,7 @@ import { call } from "@orpc/server";
 import { getTableName, is, sql } from "drizzle-orm";
 import { PgTable } from "drizzle-orm/pg-core";
 import { onTestFinished } from "vitest";
+import { PLUGIN_MANIFESTS } from "@dispand/runner-protocol";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import type { MemoryArchive } from "../archive/entries.ts";
 import { sealArchive } from "../archive/envelope.ts";
@@ -82,11 +83,15 @@ export async function everything(at: Pick<Owner, "db">): Promise<Record<string, 
   return found;
 }
 
-/** The fixture as a workspace has it: its plugin in a repository, and each file either a skill's or one a person sent. */
-export async function fixture(change: (given: Setup & History) => void = () => {}) {
+/**
+ * The fixture as a workspace has it: its plugin in a repository, and each file either a skill's or one a person sent.
+ * `more`: other files of the plugin, by their path in it.
+ */
+export async function fixture(change: (given: Setup & History) => void = () => {}, more: Record<string, string> = {}) {
   const repo = fixtureRepo({
     "plugins/greeter/.claude-plugin/plugin.json": JSON.stringify({ name: "greeter", version: "1.2.0" }),
     "plugins/greeter/skills/greet/SKILL.md": skillMd("greet"),
+    ...Object.fromEntries(Object.entries(more).map(([path, content]) => [`plugins/greeter/${path}`, content])),
   });
   onTestFinished(repo.remove);
   const given = { ...setup(), ...history() };
@@ -97,7 +102,15 @@ export async function fixture(change: (given: Setup & History) => void = () => {
   Object.assign(greeter, { url: repo.url, sha: repo.sha, root, templates: [] });
   const source = { type: "git" as const, url: repo.url, path: root };
   const { nativeFiles } = await readEntry({ url: repo.url, kind: "marketplace" }, { name: "greeter", source }, true, repo.sha);
-  greeter.native = { sha: repo.sha, digest: contentDigest(nativeFiles!), scanDigest: greeter.contentDigest, url: repo.url, root, files: [] };
+  greeter.native = {
+    sha: repo.sha,
+    digest: contentDigest(nativeFiles!),
+    scanDigest: greeter.contentDigest,
+    url: repo.url,
+    root,
+    files: [],
+    manifests: PLUGIN_MANIFESTS,
+  };
   site.files = given.skills[0]!.upstream;
   const sent = { ...FILES[0]!, id: "a4", bytes: each([BYTES]) };
   given.changes[0]!.after.f3 = ["a4"];

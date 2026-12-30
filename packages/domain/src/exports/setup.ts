@@ -1,5 +1,6 @@
 import { and, eq, gt, isNotNull, isNull, type SQL, sql } from "drizzle-orm";
 import type { PgColumn, PgTable } from "drizzle-orm/pg-core";
+import { PLUGIN_MANIFESTS } from "@dispand/runner-protocol";
 import { savedPermissions, strictTargets } from "../agents/tool-ask.ts";
 import { ACCESS_ITEMS, type ArchiveFile, type ArchiveModel, type ArchiveRow } from "../archive/format.ts";
 import { inCode } from "../archive/ids.ts";
@@ -587,7 +588,10 @@ async function pluginsOf(g: Ground, { packaged, keep }: ReturnType<typeof packer
     found.push({
       ...{ ...installed, source: "git", root: p.nativeRoot, templates: p.definitions.agents, pending: Object.values(p.definitions.pending ?? {}) },
       entry: skills || manifest ? { ...(skills ? { skills } : {}), ...(manifest ? { manifest: JSON.stringify(manifest) } : {}) } : null,
-      native: p.nativeSha && p.nativeDigest ? { sha: p.nativeSha, digest: p.nativeDigest, scanDigest: p.nativeScanDigest, ...native } : null,
+      native:
+        p.nativeSha && p.nativeDigest
+          ? { sha: p.nativeSha, digest: p.nativeDigest, scanDigest: p.nativeScanDigest, ...native, manifests: PLUGIN_MANIFESTS }
+          : null,
     });
   }
   return found;
