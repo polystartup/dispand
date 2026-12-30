@@ -20,13 +20,13 @@ gives one like it to another agent that has `configure` and this skill. Either w
 
 What each kind usually calls for:
 
-| Kind                    | A change to propose                                                                                                                                                                     |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `agent-without-trigger` | A trigger that starts it: a chat or a button if the owner starts it, a schedule or a table's changes if its work recurs (`triggers_create`).                                            |
-| `table-not-read`        | Give the agent that should work on it `data` on the table (`agents_update`), or, if nothing needs it, delete it (`tables_delete`; it can't be undone, say so).                          |
-| `tool-needs-sign-in`    | No proposal: tell the owner, with a link to its `signInPath`.                                                                                                                           |
-| `question-open`         | No proposal: tell the owner which Job waits and since when, with what it asked.                                                                                                         |
-| `recurring-button`      | A schedule trigger at that `hour` in that `timezone`, on the days its Jobs ran (`jobs_list` with its `triggerId`), with the button's instructions (`triggers_create`); keep the button. |
+| Kind | A change to propose |
+| --- | --- |
+| `agent-without-trigger` | A trigger that starts it: a chat or a button if the owner starts it, a schedule or a table's changes if its work recurs (`triggers_create`). |
+| `table-not-read` | Give the agent that should work on it `data` on the table (`agents_update`), or, if nothing needs it, delete it (`tables_delete`; it can't be undone, say so). |
+| `tool-needs-sign-in` | No proposal: tell the owner, with a link to its `signInPath`. |
+| `question-open` | No proposal: tell the owner which Job waits and since when, with what it asked. |
+| `recurring-button` | A schedule trigger at that `hour` in that `timezone`, on the days its Jobs ran (`jobs_list` with its `triggerId`), with the button's instructions (`triggers_create`); keep the button. |
 
 A review started by its schedule has no one in its chat: your requests go to the owner's Inbox,
 and your last message is what they read on the Job's page. Keep it to what you proposed and
