@@ -1,10 +1,10 @@
-import { and, eq, isNull, sql, type SQL } from "drizzle-orm";
+import { and, eq, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, runs, spending, stepRuns } from "../db/schema.ts";
 import { recordedAgentNameSql } from "../triggers/access.ts";
 import { stepAgentId } from "../engine/tooling.ts";
 import { newId } from "../ids.ts";
-import { appliedLimits, type Budget } from "./limits.ts";
+import { type Applied, appliedLimits, type Budget } from "./limits.ts";
 import { periodOf } from "./periods.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 
@@ -108,12 +108,14 @@ export async function limitsFor(
   s: Pick<StepSubject, "workspaceId" | "agentId" | "chat" | "placement" | "trigger"> & { runId?: string },
   now = new Date(),
 ) {
-  const {
-    workspace: limits,
-    agent: own,
-    trigger: trig,
-    kept,
-  } = await appliedLimits(db, { workspaceId: s.workspaceId, agentId: s.agentId, triggerId: s.trigger?.id, runId: s.runId }, now);
+  return limitsFrom(await appliedLimits(db, { workspaceId: s.workspaceId, agentId: s.agentId, triggerId: s.trigger?.id, runId: s.runId }, now), s);
+}
+
+/** `limitsFor`, of the limits read for the subject (`appliedLimits`). */
+export function limitsFrom(
+  { workspace: limits, agent: own, trigger: trig, kept }: Applied,
+  s: Pick<StepSubject, "agentId" | "chat" | "placement" | "trigger">,
+) {
   const budgets: Applying[] = [];
   if (limits.budget) budgets.push({ scope: "workspace", budget: limits.budget });
   if (own?.budget) budgets.push({ scope: "agent", agentId: s.agentId!, budget: own.budget });
@@ -155,25 +157,62 @@ export async function periodState(
   const query = db
     .select({ id: spending.id, settled: spending.settledMicros, topUpCents: spending.topUpCents, reachedAt: spending.reachedAt })
     .from(spending)
-    .where(
-      and(
-        eq(spending.workspaceId, workspaceId),
-        eq(spending.scope, key.scope),
-        key.agentId ? eq(spending.agentId, key.agentId) : isNull(spending.agentId),
-        key.triggerId ? eq(spending.triggerId, key.triggerId) : isNull(spending.triggerId),
-        key.period ? eq(spending.period, key.period) : isNull(spending.period),
-        eq(spending.periodStart, p.start),
-      ),
-    );
+    .where(and(eq(spending.workspaceId, workspaceId), rowWhere(key, p.start)));
   const [row] = lock ? await query.for("update") : await query;
+  return stateOf(b, row, p.end);
+}
+
+/** The row of `key` in the period starting `start`. */
+const rowWhere = (key: ReturnType<typeof rowOf>, start: Date) =>
+  and(
+    eq(spending.scope, key.scope),
+    key.agentId ? eq(spending.agentId, key.agentId) : isNull(spending.agentId),
+    key.triggerId ? eq(spending.triggerId, key.triggerId) : isNull(spending.triggerId),
+    key.period ? eq(spending.period, key.period) : isNull(spending.period),
+    eq(spending.periodStart, start),
+  );
+
+/** A budget's state from its row in the period ending `end` (none: nothing spent in it yet). */
+function stateOf(b: Applying, row: { id: string; settled: number; topUpCents: number; reachedAt: Date | null } | undefined, end: Date): PeriodState {
   return {
     id: row?.id ?? null,
     limitMicros: (b.budget.cents + (row?.topUpCents ?? 0)) * MICROS_PER_CENT,
     settledMicros: row?.settled ?? 0,
     // When this period was told reached (`recordReached`): a period it still holds after its reset is told again.
     reachedAt: row?.reachedAt ?? null,
-    end: p.end,
+    end,
   };
+}
+
+/**
+ * `periodState` of several budgets at once, never locked: their periods' bounds (one statement a kind of period), then
+ * their rows (one statement). In `budgets`' order.
+ */
+export async function periodStates(db: Db | Tx, workspaceId: string, budgets: Applying[], { zone, now }: { zone: string; now: Date }): Promise<PeriodState[]> {
+  if (!budgets.length) return [];
+  const bounds = new Map<string, { start: Date; end: Date }>();
+  for (const period of new Set(budgets.map((b) => b.budget.period))) bounds.set(period, await periodOf(db, period, zone, now));
+  const keyOf = (k: { scope: string; agentId: string | null; triggerId: string | null; period: string | null }, start: Date | null) =>
+    JSON.stringify([k.scope, k.agentId, k.triggerId, k.period, start?.getTime()]);
+  const rows = await db
+    .select({
+      id: spending.id,
+      settled: spending.settledMicros,
+      topUpCents: spending.topUpCents,
+      reachedAt: spending.reachedAt,
+      scope: spending.scope,
+      agentId: spending.agentId,
+      triggerId: spending.triggerId,
+      period: spending.period,
+      periodStart: spending.periodStart,
+    })
+    .from(spending)
+    .where(and(eq(spending.workspaceId, workspaceId), or(...budgets.map((b) => rowWhere(rowOf(b), bounds.get(b.budget.period)!.start)))));
+  const found = new Map(rows.map((r) => [keyOf(r, r.periodStart), r]));
+  return budgets.map((b) => {
+    const p = bounds.get(b.budget.period)!;
+    return stateOf(b, found.get(keyOf(rowOf(b), p.start)), p.end);
+  });
 }
 
 /** Whether a period has no room for a call of `need`: spent, or that call could pass it. */

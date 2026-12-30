@@ -4,7 +4,7 @@ import { agents, runs, spending, spendingCalls, spendingLimits, stepRuns, trigge
 import { activeRun } from "../engine/discovery.ts";
 import { OPEN_STEP } from "../engine/step-lifecycle.ts";
 import { byOf, heldByMark } from "./audit.ts";
-import { agentLimitsOf, type Budget, limitsOf, triggerLimitsOf, type WorkspaceLimits } from "./limits.ts";
+import { agentLimitsOf, appliedLimits, type Budget, limitsOf, type WorkspaceLimits } from "./limits.ts";
 import { limitOwner } from "./past.ts";
 import { periodOf } from "./periods.ts";
 import { type Applying, periodState, stepOf, type Subject } from "./scopes.ts";
@@ -373,9 +373,10 @@ export async function triggerSpending(db: Db | Tx, workspaceId: string, reader: 
     .innerJoin(agents, eq(agents.id, triggers.agentId))
     .where(and(eq(triggers.id, triggerId), eq(agents.workspaceId, workspaceId)));
   if (!trigger) return null;
-  const limits = await limitsOf(db, workspaceId);
+  // The workspace's, its agent's and its own, in one statement.
+  const applied = await appliedLimits(db, { workspaceId, agentId: trigger.agentId, triggerId: trigger.id }, now);
+  const [limits, agent, own] = [applied.workspace, applied.agent!, applied.trigger!];
   const subject: Subject = { scope: "trigger", triggerId: trigger.id, name: trigger.name };
-  const own = await triggerLimitsOf(db, workspaceId, trigger.id, now);
   const applying: Applying | null = own.budget ? { ...subject, budget: own.budget } : null;
   const row = applying ? await budgetRow(db, workspaceId, applying, limits.timeZone, now) : null;
   const waiting = applying && row?.reached ? await waitingCounts(db, workspaceId, byOf(applying), reader) : null;
@@ -383,10 +384,7 @@ export async function triggerSpending(db: Db | Tx, workspaceId: string, reader: 
   return {
     agentId: trigger.agentId,
     budget: applying && row ? { ...applying.budget, ...row, waiting } : null,
-    jobLimit:
-      !chat || own.jobLimitCents !== null
-        ? { cents: own.jobLimitCents, agentCents: (await agentLimitsOf(db, workspaceId, trigger.agentId)).jobLimitCents, workspaceCents: limits.jobLimitCents }
-        : null,
+    jobLimit: !chat || own.jobLimitCents !== null ? { cents: own.jobLimitCents, agentCents: agent.jobLimitCents, workspaceCents: limits.jobLimitCents } : null,
     others: await otherLimits(db, workspaceId, now, subject),
   };
 }

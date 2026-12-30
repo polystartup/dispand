@@ -1,4 +1,4 @@
-import { and, eq, gt, isNull, or } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { runs, spendingLimits, workspaces, workspaceSettings, type BudgetPeriod } from "../db/schema.ts";
 
@@ -45,8 +45,15 @@ export async function appliedLimits(
   db: Db | Tx,
   q: { workspaceId: string; agentId?: string | null; triggerId?: string | null; runId?: string },
   now = new Date(),
-): Promise<{ workspace: WorkspaceLimits; agent: AgentLimits | null; trigger: TriggerLimits | null; kept: number | null }> {
-  const rows = await db
+): Promise<Applied> {
+  const ids = { agentIds: q.agentId ? [q.agentId] : [], triggerIds: q.triggerId ? [q.triggerId] : [], runId: q.runId };
+  return limitsOfRows(await limitRows(db, q.workspaceId, ids, now), q);
+}
+export type Applied = { workspace: WorkspaceLimits; agent: AgentLimits | null; trigger: TriggerLimits | null; kept: number | null };
+
+/** `appliedLimits`' statement, for several agents and triggers at once: `limitsOfRows` reads each one's from its rows. */
+export function limitRows(db: Db | Tx, workspaceId: string, q: { agentIds: string[]; triggerIds: string[]; runId?: string | undefined }, now = new Date()) {
+  return db
     .select({
       since: workspaces.budgetsSince,
       timeZone: workspaceSettings.budgetTimeZone,
@@ -56,6 +63,8 @@ export async function appliedLimits(
       period: spendingLimits.period,
       cents: spendingLimits.amountCents,
       endsAt: spendingLimits.endsAt,
+      agentId: spendingLimits.agentId,
+      triggerId: spendingLimits.triggerId,
     })
     .from(workspaces)
     .leftJoin(workspaceSettings, eq(workspaceSettings.workspaceId, workspaces.id))
@@ -66,19 +75,26 @@ export async function appliedLimits(
         eq(spendingLimits.workspaceId, workspaces.id),
         or(
           eq(spendingLimits.scope, "workspace"),
-          q.agentId ? and(eq(spendingLimits.scope, "agent"), eq(spendingLimits.agentId, q.agentId)) : undefined,
-          q.triggerId
+          q.agentIds.length ? and(eq(spendingLimits.scope, "agent"), inArray(spendingLimits.agentId, q.agentIds)) : undefined,
+          q.triggerIds.length
             ? and(
                 eq(spendingLimits.scope, "trigger"),
-                eq(spendingLimits.triggerId, q.triggerId),
+                inArray(spendingLimits.triggerId, q.triggerIds),
                 or(isNull(spendingLimits.endsAt), gt(spendingLimits.endsAt, now)),
               )
             : undefined,
         ),
       ),
     )
-    .where(eq(workspaces.id, q.workspaceId));
-  const find = (scope: string, kind: string) => rows.find((r) => r.scope === scope && r.kind === kind);
+    .where(eq(workspaces.id, workspaceId));
+}
+
+/** One subject's limits (`appliedLimits`) from `limitRows`' rows: the workspace's, and its agent's and trigger's own. */
+export function limitsOfRows(rows: Awaited<ReturnType<typeof limitRows>>, q: { agentId?: string | null; triggerId?: string | null }): Applied {
+  const find = (scope: string, kind: string) =>
+    rows.find(
+      (r) => r.scope === scope && r.kind === kind && (scope !== "agent" || r.agentId === q.agentId) && (scope !== "trigger" || r.triggerId === q.triggerId),
+    );
   const ownOf = (scope: "agent" | "trigger"): TriggerLimits => {
     const budget = find(scope, "budget");
     return {

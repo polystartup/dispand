@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, inArray, isNull, min, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { refuseChange, refuseNaming, shownConfig, shownDoneWhen, triggerTables } from "../data/managers-only.ts";
@@ -14,17 +14,14 @@ import {
   plugins,
   pollItems,
   polls,
-  runs,
   subscriptionEnrollments,
   tables,
   tools,
-  triggerFires,
   TRIGGER_ACCESS,
   triggers as triggersTable,
   WEBHOOK_SIGNATURES,
   type Permission,
 } from "../db/schema.ts";
-import { triggerHold } from "../spending/trigger-hold.ts";
 import { deleteTriggers } from "../spending/kept.ts";
 import { webhookEvent } from "../engine/job-def.ts";
 import { lockAgents, lockFires, lockTriggers } from "../engine/step-rows.ts";
@@ -70,12 +67,13 @@ import {
 import { clearList, dropTakeWaiting, priorityProblem, takes, takeWaiting } from "../engine/take-next.ts";
 import { closedTriggers, openAgent, openTrigger, recordedName, type TriggerReader, triggerReader } from "./access.ts";
 import { dropsOf, dropsUnnamed, endedPolls } from "./drops.ts";
+import { latestEvents, pastTablesOf, viewReads } from "./view-reads.ts";
 import {
   AccountsShown,
-  holdsPrivate,
   isChat,
   openedNow,
   openedTo,
+  privateHeld,
   privatePolled,
   privateUse,
   privateUseAfter,
@@ -92,7 +90,7 @@ import { replaceWebhookSecret, replayHeld } from "./webhooks.ts";
 import { queryProblem } from "../data/query.ts";
 import { fieldSchemas } from "../data/rows.ts";
 import { signingSecretAad } from "./signatures.ts";
-import { checkWaiting, waitsFor } from "../imports/held.ts";
+import { checkWaiting } from "../imports/held.ts";
 import { ownershipAfter, ownershipChanges, personOfCall, personalOnly } from "../runners/grants.ts";
 import { liveEnrollments } from "../runners/enrollments.ts";
 import { runnerTakesSteering } from "../engine/steering.ts";
@@ -359,19 +357,12 @@ const opens = ({ db, job, actorId }: Caller, fires: { runId: string | null }[]) 
  * A poll trigger's latest polls, and the items each found new (the latest of them). An item's id
  * is what the tool read (it may be a subject line): a Job, which may not hold the tool, gets none.
  */
-async function pollView(context: Caller, row: Row) {
-  const { db } = context;
-  const triggerId = row.id;
-  const latest = await db.select().from(polls).where(eq(polls.triggerId, triggerId)).orderBy(desc(polls.at), desc(polls.id)).limit(5);
-  const items = await db
-    .select({ itemId: pollItems.itemId, firstSeen: pollItems.firstSeen, status: pollItems.status, runId: pollItems.runId, message: pollItems.message })
-    .from(pollItems)
-    // A Job's own items belong to no poll: they mustn't take the latest ones' places. One left from when the trigger was private is told
-    // to nobody (`leavePrivatePeriod`), though the poll that found it goes on.
-    .where(and(eq(pollItems.triggerId, triggerId), ne(pollItems.status, "own"), or(ne(pollItems.status, "baseline"), isNull(pollItems.contentRemovedAt))))
-    .orderBy(desc(pollItems.firstSeen), desc(pollItems.id))
-    .limit(20);
-  const open = await opens(context, items);
+function pollView(context: Caller, row: Row, reads: Reads) {
+  // Its latest five, and its latest twenty items (`viewReads`). A Job's own items belong to no poll: they mustn't take the latest
+  // ones' places. One left from when the trigger was private is told to nobody (`leavePrivatePeriod`), though the poll that found it goes on.
+  const latest = reads.polls.get(row.id) ?? [];
+  const items = reads.pollItems.get(row.id) ?? [];
+  const open = reads.itemOpen;
   return latest.map((p) => ({
     at: p.at,
     status: p.status,
@@ -395,24 +386,12 @@ async function pollView(context: Caller, row: Row) {
  * A webhook trigger's latest deliveries: when, how big, the key it was recognised by, and what each did. Never the body
  * or a header: its Job's page shows what the agent was told, to whoever may open it. A Job is told none.
  */
-async function deliveryView(context: Caller, row: Row) {
+function deliveryView(context: Caller, row: Row, reads: Reads) {
   if (context.job) return [];
-  const items = await context.db
-    .select({
-      itemId: pollItems.itemId,
-      at: pollItems.firstSeen,
-      status: pollItems.status,
-      runId: pollItems.runId,
-      message: pollItems.message,
-      // Its content is JSON until retention empties it (`removePollContent`).
-      bytes: sql<number | null>`case when ${pollItems.contentRemovedAt} is null then octet_length((${pollItems.content}::jsonb)->>'body') end`,
-    })
-    .from(pollItems)
-    // One left from when the trigger was private keeps only its key, for its sender's repeats (`leavePrivatePeriod`).
-    .where(and(eq(pollItems.triggerId, row.id), ne(pollItems.status, "baseline")))
-    .orderBy(desc(pollItems.firstSeen), desc(pollItems.id))
-    .limit(20);
-  const open = await opens(context, items);
+  // Its latest twenty (`viewReads`), but one left from when the trigger was private, which keeps only its key, for its sender's
+  // repeats (`leavePrivatePeriod`). Its size: its content is JSON until retention empties it (`removePollContent`).
+  const items = reads.deliveries.get(row.id) ?? [];
+  const open = reads.itemOpen;
   return items.map((i) => ({
     itemId: i.itemId,
     at: i.at,
@@ -449,9 +428,9 @@ async function ownerOf({ db, actorId }: Caller, { ownerId, agentId }: Row) {
 }
 
 /** Who changed it last, by name, and when; null once they are deleted. */
-async function changedByOf(db: Db | Tx, row: Row) {
-  const [found] = await db.select({ name: user.name }).from(user).where(eq(user.id, row.changedBy!));
-  return found ? { name: found.name, at: row.updatedAt } : null;
+function changedByOf(reads: Reads, row: Row) {
+  const name = reads.names.get(row.changedBy!);
+  return name === undefined ? null : { name, at: row.updatedAt };
 }
 
 /** A trigger's hold, and what waits to start its Jobs (a budget's and the hour's cap's included): how many, since when the oldest. */
@@ -459,72 +438,101 @@ async function holdView(
   db: Db,
   row: Row,
   hidden: Set<string>,
+  reads: Reads,
 ): Promise<{ heldAt: Date | null; heldBy: string | null; waiting?: number; oldestWaiting?: Date | null }> {
-  const [by] = row.heldBy ? await db.select({ name: user.name }).from(user).where(eq(user.id, row.heldBy)) : [];
+  const by = (row.heldBy && reads.names.get(row.heldBy)) ?? null;
   // A list's rows are its table's: to someone who can't open the table, nothing of them, not even how many wait.
-  if (takes(row) && hidden.has(tableOf(row.config)!)) return { heldAt: row.heldAt, heldBy: by?.name ?? null };
-  const [waiting] = takes(row)
-    ? [await takeWaiting(db, row)]
-    : takesItems(row.kind)
-      ? await db
-          .select({ n: count(), oldest: min(pollItems.firstSeen) })
-          .from(pollItems)
-          .where(and(eq(pollItems.triggerId, row.id), eq(pollItems.status, "deferred")))
-      : await db
-          .select({ n: count(), oldest: min(eventFires.createdAt) })
-          .from(eventFires)
-          .where(and(eq(eventFires.triggerId, row.id), eq(eventFires.status, "deferred")));
-  return { heldAt: row.heldAt, heldBy: by?.name ?? null, waiting: waiting!.n, oldestWaiting: waiting!.oldest };
+  if (takes(row) && hidden.has(tableOf(row.config)!)) return { heldAt: row.heldAt, heldBy: by };
+  const waiting = takes(row) ? await takeWaiting(db, row) : (reads.waiting.get(row.id) ?? { n: 0, oldest: null });
+  return { heldAt: row.heldAt, heldBy: by, waiting: waiting.n, oldestWaiting: waiting.oldest };
 }
 
-async function view(context: Caller, row: Row) {
+/**
+ * `viewReads`, and what `view` reads once an agent or an owner, for all of `rows`: their views cost a few statements more
+ * than one's. Read for this call only, never kept.
+ */
+async function readsFor(context: Caller, rows: Row[]) {
   const { db } = context;
+  const reads = await viewReads(db, rows);
+  const once = <A, V>(key: (a: A) => string, read: (a: A) => Promise<V>) => {
+    const done = new Map<string, Promise<V>>();
+    return (a: A) => done.get(key(a)) ?? done.set(key(a), read(a)).get(key(a))!;
+  };
+  return {
+    ...reads,
+    // A schedule's fires' Jobs the caller can open: the Jobs of every schedule shown, each looked up by its own fires' runs.
+    scheduleOpen: await opens(context, [...reads.fires.values()].flat()),
+    // A poll's items' and a webhook's deliveries' Jobs the caller can open; a Job is shown no delivery.
+    itemOpen: await opens(context, [...reads.pollItems.values(), ...(context.job ? [] : reads.deliveries.values())].flat()),
+    held: once(
+      (agentId: string) => agentId,
+      (agentId) => privateHeld(db, agentId),
+    ),
+    trial: once(
+      (agentId: string) => agentId,
+      (agentId) => trialProblem(db, agentId, context.actorId),
+    ),
+    owner: once(
+      (row: Row) => `${row.ownerId}:${row.agentId}`,
+      (row) => ownerOf(context, row),
+    ),
+    fields: once(
+      (tableId: string) => tableId,
+      (tableId) => fieldSchemas(db, tableId),
+    ),
+    doneWhen: once(
+      (row: Row) => JSON.stringify([row.doneWhen, row.config.kind === "primitive" ? row.config.tableId : null]),
+      (row) => doneWhenProblem(db, row.doneWhen!, row.config.kind === "primitive" ? row.config.tableId : null),
+    ),
+    ...(await tableReads(context, rows)),
+  };
+}
+
+/**
+ * What a trigger's view reads of tables for all of `rows`: which of their tables the caller can't open (each table is
+ * decided alone, so one read of them all tells each trigger's), and a table change trigger's latest events, but of a
+ * hidden table, and the Jobs they started the caller can open.
+ */
+async function tableReads(context: Caller, rows: Row[]) {
+  const { db } = context;
+  const caller = tableCaller(context);
+  const hidden = await hiddenTables(db, caller, [
+    ...new Set(rows.flatMap((r) => [...(takes(r) ? [tableOf(r.config)!] : []), ...triggerTables(r.config, r.doneWhen)])),
+  ]);
   // A list's changes are its table's rows': to someone who can't open the table, none of them.
-  const listHidden = takes(row) && (await hiddenTables(db, tableCaller(context), [tableOf(row.config)!])).size > 0;
+  const listHidden = (r: Row) => takes(r) && hidden.has(tableOf(r.config)!);
+  const shown = rows.filter((r) => r.kind === "primitive" && !listHidden(r)).map((r) => r.id);
   // A trigger moved off a table keeps that table's events: each is shown only to one who may open the table it came from.
-  const pastTables =
-    row.kind === "primitive" && !listHidden
-      ? await db
-          .selectDistinct({ id: events.tableId })
-          .from(eventFires)
-          .innerJoin(events, eq(events.id, eventFires.eventId))
-          .where(eq(eventFires.triggerId, row.id))
-      : [];
-  const pastHidden = [
-    ...(await hiddenTables(
-      db,
-      tableCaller(context),
-      pastTables.map((t) => t.id),
-    )),
-  ];
-  const lastFires =
-    row.kind === "primitive" && !listHidden
-      ? await db
-          // The Job each started, how it is now: read in the same statement.
-          .select({ fire: eventFires, runStatus: runs.status })
-          .from(eventFires)
-          .leftJoin(runs, eq(runs.id, eventFires.runId))
-          // One whose event is gone, its table unknown, goes too when any is hidden.
-          .leftJoin(events, eq(events.id, eventFires.eventId))
-          .where(and(eq(eventFires.triggerId, row.id), pastHidden.length ? notInArray(events.tableId, pastHidden) : undefined))
-          .orderBy(desc(eventFires.createdAt), desc(eventFires.id))
-          .limit(5)
-          .then((found) => found.map(({ fire, runStatus }) => ({ ...fire, runStatus })))
-      : [];
-  const fires =
-    row.kind === "schedule"
-      ? await db.select().from(triggerFires).where(eq(triggerFires.triggerId, row.id)).orderBy(desc(triggerFires.scheduledFor)).limit(5)
-      : [];
-  const open = await opens(context, [...lastFires, ...fires]);
+  const past = await pastTablesOf(db, shown);
+  const pastHidden = await hiddenTables(db, caller, [...new Set([...past.values()].flat())]);
+  const withHidden = shown.filter((id) => (past.get(id) ?? []).some((t) => pastHidden.has(t)));
+  const lastEvents = await latestEvents(db, shown, [...pastHidden], withHidden);
+  return { hidden, listHidden, lastEvents, eventOpen: await opens(context, [...lastEvents.values()].flat()) };
+}
+type Reads = Awaited<ReturnType<typeof readsFor>>;
+
+/** No private account used. */
+const NO_USE = { any: false, some: false, without: [] as string[] };
+
+async function view(context: Caller, row: Row, given?: Reads) {
+  const { db } = context;
+  const reads = given ?? (await readsFor(context, [row]));
+  const listHidden = reads.listHidden(row);
+  const lastFires = (row.kind === "primitive" && !listHidden && reads.lastEvents.get(row.id)) || [];
+  const fires = row.kind === "schedule" ? (reads.fires.get(row.id) ?? []) : [];
+  // Only a schedule has fires, and only a change of a table its last events.
+  const open = row.kind === "schedule" ? reads.scheduleOpen : reads.eventOpen;
   const { id, agentId, name, kind, enabled, instructions, concurrency, rateCap, config, nextFireAt, overridden } = row;
-  const hidden = await hiddenTables(db, tableCaller(context), triggerTables(config, row.doneWhen));
-  const uses = await privateUse(db, row);
+  const hidden = new Set(triggerTables(config, row.doneWhen).filter((t) => reads.hidden.has(t)));
+  // A chat uses no private account, and another trigger only those of its agent's tools and the one a poll reads (`privateUse`).
+  const polled = config.kind === "poll" && reads.privatePolls.has(config.toolId);
+  const uses = isChat(config) || (!polled && !(await reads.held(agentId)).length) ? NO_USE : await privateUse(db, row);
   const reader = { ownerId: context.actorId, job: context.job };
   const [shared, without] = [sharedUse(reader, row, uses), unopenedUse(reader, row, uses)];
   const drops = context.job ? null : await dropsOf(db, row, context.actorId);
   // How many rows wait on a list is its table's to say (`holdView`).
   if (drops && takes(row) && hidden.has(tableOf(row.config)!)) delete drops.changes;
-  const waits = await waitsFor(db, id);
+  const waits = reads.waits.get(id) ?? null;
   return {
     id,
     /** The plugin it is a trigger of, and the fields its owner changed. */
@@ -555,17 +563,17 @@ async function view(context: Caller, row: Row) {
     // a button's are whoever starts them, so none is named, but where its agent has a private account: only its owner says who may open a button.
     ...(waits !== null
       ? { owner: { name: waits, you: false } }
-      : kind === "manual" && !uses.any && !(isChat(config) && (await holdsPrivate(db, agentId)))
+      : kind === "manual" && !uses.any && !(isChat(config) && (await reads.held(agentId)).length > 0)
         ? {}
-        : { owner: await ownerOf(context, row) }),
+        : { owner: await reads.owner(row) }),
     // A chat or a button is never held: nothing starts it but a person.
-    ...(kind === "manual" ? {} : await holdView(db, row, hidden)),
+    ...(kind === "manual" ? {} : await holdView(db, row, hidden, reads)),
     // A trigger that starts by itself, kept on the workspace's model key: its Jobs never use its owner's subscription (`ownActor`).
     ...(kind === "manual" ? {} : { workspaceKey: row.workspaceKey }),
     // Someone other than its owner changed it last: who, and when.
-    ...(kind !== "manual" && row.changedBy && row.changedBy !== row.ownerId ? { changedBy: await changedByOf(db, row) } : {}),
+    ...(kind !== "manual" && row.changedBy && row.changedBy !== row.ownerId ? { changedBy: changedByOf(reads, row) } : {}),
     // A budget holds its new Jobs now, read at use (`triggerHold`): its list row says it waits for a budget.
-    waitingForBudget: !!(await triggerHold(db, row)),
+    waitingForBudget: !!reads.holds.get(row.id),
     lastFires: fires.map((f) => ({
       scheduledFor: f.scheduledFor,
       status: f.status,
@@ -574,12 +582,13 @@ async function view(context: Caller, row: Row) {
     })),
     // Why it can't be tried now (`trialProblem`): a schedule, a poll or a change of a table, the kinds a person may try.
     ...(kind === "schedule" || kind === "poll" || (config.kind === "primitive" && config.tableId !== JOB)
-      ? { tryRefused: await trialProblem(db, agentId, context.actorId).then((key) => key && stored(key)) }
+      ? { tryRefused: await reads.trial(agentId).then((key) => key && stored(key)) }
       : {}),
     // Why its conditions no longer fit its table (a field deleted or retyped since): it starts nothing until fixed.
     ...(config.kind === "primitive" && config.conditions
       ? {
-          conditionProblem: await fieldSchemas(db, config.tableId)
+          conditionProblem: await reads
+            .fields(config.tableId)
             .then((f) => queryProblem({ filters: config.conditions!, sort: [] }, f))
             .then((m) => m && JSON.stringify(m)),
         }
@@ -588,18 +597,18 @@ async function view(context: Caller, row: Row) {
     // Why its check can't be read now (its table or a field deleted since): Jobs aren't checked until it is fixed.
     ...(row.doneWhen
       ? {
-          doneWhenProblem: await doneWhenProblem(context.db, row.doneWhen, config.kind === "primitive" ? config.tableId : null),
+          doneWhenProblem: await reads.doneWhen(row),
         }
       : {}),
     // A poll trigger's latest polls: what each found, and what each new item did.
-    lastPolls: row.kind === "poll" ? await pollView(context, row) : [],
+    lastPolls: row.kind === "poll" ? pollView(context, row, reads) : [],
     // A webhook trigger's URL: when it was made (never the URL: it is shown once), and its latest deliveries.
     // Its signature check: the preset only, never the secret.
     ...(row.kind === "webhook"
       ? {
           webhookUrlAt: row.webhookUrlAt,
           webhookSignature: row.webhookSignature,
-          lastDeliveries: await deliveryView(context, row),
+          lastDeliveries: deliveryView(context, row, reads),
           webhookFiltered: filteredView(context, row),
         }
       : {}),
@@ -619,7 +628,8 @@ async function view(context: Caller, row: Row) {
 const told = (context: Caller & { db: Db }, read: (db: Db | Tx) => Promise<Row[]>) =>
   recordingReads(context, async (db) => {
     const rows = await read(db);
-    const value = await Promise.all(rows.map((row) => view({ ...context, db }, row)));
+    const reads = await readsFor({ ...context, db }, rows);
+    const value = await Promise.all(rows.map((row) => view({ ...context, db }, row, reads)));
     return { value, from: rows.some((r) => r.access === "private") ? [TRIGGERS] : [] };
   });
 
