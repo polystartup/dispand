@@ -15,6 +15,7 @@ import {
   runs,
   teamMembers,
   teams,
+  tools,
   triggers,
   user,
   workspaceMembers,
@@ -123,6 +124,8 @@ const ROLES = { mia: "manager", pat: "member", sam: "member", rae: "reader", lew
 async function fixture() {
   const owner = await ownerContext();
   const { db, workspaceId } = owner;
+  // No account may be Private or Custom yet (its column's check): lifted, to try each.
+  await db.execute(sql`alter table tools drop constraint if exists tools_access_check`);
   for (const [id, role] of Object.entries(ROLES)) await personContext(owner, id, role);
   await secondWorkspace(owner, "ws_other");
   await ensureBuiltinTeams(db, workspaceId);
@@ -210,6 +213,8 @@ async function fixture() {
             .values({ ...common, name: id, openSessions: {}, ...(n % 5 ? { workspaceId } : { workspaceId: null, revokedAt: new Date(), tokenHash: null }) }),
         harness: () =>
           db.insert(harnesses).values({ ...common, workspaceId, name: id, runnerId: base.runnerId, kind: "claude-code", permissionMode: "default" }),
+        account: () =>
+          db.insert(tools).values({ ...common, workspaceId, name: id, kind: "http", url: `https://${id}.example.com/mcp`, transport: "streamable-http" }),
       };
       await insert[kind]();
       for (const { subject, level } of list)
