@@ -71,6 +71,7 @@ const READERS: Record<string, (at: Reader) => Promise<string[]>> = {
   "pages.owner_id": async (at) => (await call(router.pages.list, undefined, { context: at })).map((p) => p.title).sort(),
   "pages.access": async (at) => (await call(router.pages.list, undefined, { context: at })).map((p) => p.title).sort(),
   "agents.access": agentsRead,
+  "workflows.access": async (at) => (await call(router.workflows.list, undefined, { context: at })).map((w) => w.name).sort(),
   "triggers.access": async (at) => {
     const found: string[] = [];
     for (const agent of await call(router.agents.list, undefined, { context: at }))
@@ -105,6 +106,7 @@ function shaped(given: Setup & History) {
   given.agents.push({ ...agent, id: "ag3", ownerId: "p2", access: "private", name: "Bob's notes", plugin: null, consults: [], escalations: [] });
   given.triggers.push(trigger("tr8", { ownerId: "p2", access: "private", agentId: "ag3", name: "Bob's button" }));
   given.triggers.push({ ...given.triggers.find((t) => t.id === "tr2")!, id: "tr9", ownerId: "p2", access: "private", name: "Bob's morning", plugin: null });
+  given.workflows.push({ ...given.workflows.find((w) => w.id === "w1")!, id: "w9", ownerId: "p2", access: "private", name: "Bob's flow" });
   const calendar = given.tools.find((t) => t.id === "tl3")!;
   given.tools.push({
     ...calendar,
@@ -119,9 +121,13 @@ function shaped(given: Setup & History) {
   } as typeof calendar);
 }
 /** Of Bob's private things, what the owner reads: nothing. */
-const BOBS = ["Bob's notes", "Bob's button", "Bob's morning"];
+const BOBS = ["Bob's notes", "Bob's button", "Bob's morning", "Bob's flow"];
 const seesNoneOfBobs = (found: Record<string, { owner: string[] }>) =>
-  expect([...found["agents.access"]!.owner, ...found["triggers.access"]!.owner].filter((name) => BOBS.some((b) => name.includes(b)))).toEqual([]);
+  expect(
+    [...found["agents.access"]!.owner, ...found["triggers.access"]!.owner, ...(found["workflows.access"]?.owner ?? [])].filter((name) =>
+      BOBS.some((b) => name.includes(b)),
+    ),
+  ).toEqual([]);
 /** Nothing of anyone's own account came: no sign-in, and no trigger uses one. */
 async function noOwnAccount(at: Reader) {
   expect(await at.db.select().from(db.toolSignIns).where(eq(db.toolSignIns.workspaceId, at.workspaceId))).toEqual([]);

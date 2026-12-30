@@ -163,6 +163,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "caller",
   ],
   // Whether a Job may still change its agent's tables: while it may open the agent, read under its lock.
+  // Whose own agent a Private workflow's step runs: the person its run is for, as its start kept it (`limitWorkflowRun`).
+  [
+    "engine/session-harness.ts",
+    "workflowAgent",
+    'const workflowAgent = (db: Db | Tx, run: Pick<RunRow, "id" | "workflowId" | "ownerId">) => run.workflowId && run.ownerId ? or( everyone("agent"), and( eq(agents.ownerId, run.ownerId), exists( db .select({ id: runLimits.runId }) .from(runLimits) .where(and(eq(runLimits.runId, run.id), eq(runLimits.itemType, "agent"), eq(runLimits.itemId, agents.id))), ), ), ) : everyone("agent");',
+    1,
+    "identity",
+  ],
   ["platform/rights.ts", "joinCreatedTable", "const reader = runReader(tx, { id: opening?.conversationId ?? job.runId, ownerId: job.ownerId });", 1, "caller"],
   // Whether a Job may still open its own agent, as its conversation's person may: never whose runs.
   ["triggers/access.ts", "opensOwnAgent", "const reader = runReader(db, { id: run?.conversationId ?? job.runId, ownerId: job.ownerId });", 1, "caller"],

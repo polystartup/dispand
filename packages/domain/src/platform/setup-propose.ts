@@ -57,7 +57,7 @@ async function clashes(db: Db, workspaceId: string, draft: { tables: { name: str
       db
         .select({ name: workflows.name })
         .from(workflows)
-        .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt))),
+        .where(and(eq(workflows.workspaceId, workspaceId), everyone("workflow"), isNull(workflows.archivedAt))),
     ),
   ]);
   const problems: DraftProblem[] = [];

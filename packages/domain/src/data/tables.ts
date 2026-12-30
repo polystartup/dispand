@@ -1,4 +1,5 @@
 import { everyone } from "../access/kinds.ts";
+import { recordedWorkflowName } from "../workflows/names.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, eq, inArray, isNull, type SQL, sql, ne } from "drizzle-orm";
 import { z } from "zod";
@@ -189,12 +190,12 @@ export async function tableInUse(db: Db | Tx, workspaceId: string, tableId: stri
  */
 export async function workflowsUsingField(db: Db | Tx, workspaceId: string, tableId: string, fieldId: string): Promise<string[]> {
   const current = await db
-    .select({ name: workflows.name, def: workflowVersions.def })
+    .select({ name: recordedWorkflowName, def: workflowVersions.def })
     .from(workflows)
     .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
     .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt)));
   const running = await db
-    .select({ name: workflows.name, def: workflowVersions.def })
+    .select({ name: recordedWorkflowName, def: workflowVersions.def })
     .from(runs)
     .innerJoin(workflows, eq(workflows.id, runs.workflowId))
     .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, runs.workflowId), eq(workflowVersions.version, runs.version)))

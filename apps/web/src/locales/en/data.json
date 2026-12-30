@@ -49,6 +49,8 @@
         "step": "{{workflow}}: step {{step}}",
         "page": "Page: {{name}}",
         "field": "Field {{field}} of {{table}}",
+        "privateWorkflows_one": "{{count}} private workflow",
+        "privateWorkflows_other": "{{count}} private workflows",
         "list": "Where it is used"
       },
       "make": "Make managers only",

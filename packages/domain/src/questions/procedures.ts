@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { workflowNameFor } from "../workflows/names.ts";
 import { Answer } from "@dispand/runner-protocol";
 import { and, count, desc, eq, inArray, isNotNull, isNull, lte, ne, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -253,7 +254,7 @@ const list = memberProcedure.input(z.object({ status: z.enum(["pending", "all"])
       .select({
         q: questionsTable,
         workflowId: workflows.id,
-        workflowName: workflows.name,
+        workflowName: workflowNameFor(triggerReader(context)),
         agentId: runs.agentId,
         agentName: jobAgentNameFor(triggerReader(context)),
         triggerId: triggers.id,

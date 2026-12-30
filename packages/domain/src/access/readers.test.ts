@@ -13,7 +13,8 @@ const sources = readdirSync(src, { recursive: true, encoding: "utf8" })
   .sort();
 
 /** The files that name the column, as the schema's tables are imported everywhere (under their own names). */
-const readers = () => sources.filter((file) => file !== "db/schema.ts" && /\b(agents|triggers)\.access\b/.test(readFileSync(join(src, file), "utf8")));
+const readers = () =>
+  sources.filter((file) => file !== "db/schema.ts" && /\b(agents|triggers|workflows)\.access\b/.test(readFileSync(join(src, file), "utf8")));
 
 const OWN = "a person's own private one, as its owner reads or makes it";
 const CARRIED = "carries the column to what decides, in the code that reads it";
@@ -25,7 +26,9 @@ const EXCUSED: Record<string, string> = {
   "engine/engine.ts": CARRIED,
   "engine/helpers.ts": CARRIED,
   "engine/poll-retry.ts": CARRIED,
+  "engine/scheduler.ts": CARRIED,
   "engine/source-waits.ts": CARRIED,
+  "engine/step-lifecycle.ts": CARRIED,
   "jobs/procedures.ts": CARRIED,
   "pages/reads.ts": CARRIED,
   "pages/timeline-read.ts": CARRIED,

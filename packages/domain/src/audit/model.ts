@@ -115,6 +115,7 @@ export const AUDIT_ACTIONS = [
   "page.requestWithdrawn",
   "page.requestsStopped",
   "page.requestsResumed",
+  "workflow.accessChanged",
   "plugin.installed",
   "plugin.updated",
   "plugin.uninstalled",
@@ -428,6 +429,7 @@ export const AuditDetails = z
     deletedTriggers: n,
     pages: n,
     deletedPages: n,
+    deletedWorkflows: n,
     /** What stayed the person's, by kind; of those, the private ones a remover without Oversee couldn't touch (the rest name a table only managers open). */
     leftAgents: n,
     leftTriggers: n,
@@ -436,6 +438,8 @@ export const AuditDetails = z
     leftPrivateTriggers: n,
     leftPages: n,
     leftPrivatePages: n,
+    leftWorkflows: n,
+    leftPrivateWorkflows: n,
     /** What an export of the setup (`setup.exported`) carried beside those, what it left behind, and its values that look like a key. */
     workflows: n,
     leftBehind: n,

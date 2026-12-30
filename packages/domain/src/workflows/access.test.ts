@@ -1,0 +1,252 @@
+import { call } from "@orpc/server";
+import { eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { agents, audit, runLimits, runs, schedules, workflowVersions, workflows as workflowsTable } from "../db/schema.ts";
+import { setAccess } from "../access/test-support.ts";
+import { router } from "../rpc/router.ts";
+import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { addStep, type AgentStep, type WorkflowDef } from "./model.ts";
+
+// Who may see, run and change a workflow is the shared check's (`access/check.ts`): Workspace, as every workflow starts,
+// every member changes it; Private, its owner alone.
+
+async function setup() {
+  const owner = await ownerContext();
+  const bo = await personContext(owner, "bo", "member");
+  const rae = await personContext(owner, "rae", "reader");
+  const { runnerId } = await runnerWithClis(owner);
+  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner }));
+  const agent = await call(router.agents.create, { name: "Writer", harnessId: harness.id, systemPrompt: "" }, { context: owner });
+  return { owner, bo, rae, agent };
+}
+
+function withStep(def: WorkflowDef, agentId: string): WorkflowDef {
+  const next = addStep(def, { after: def.trigger.field.id }, "n_step", "agent");
+  (next.steps[0] as AgentStep).agentId = agentId;
+  (next.steps[0] as AgentStep).prompt = "Write.";
+  return next;
+}
+
+test("a Private workflow lists, opens, runs and changes for its owner alone, its runs read by nobody else; a Workspace one for every member", async () => {
+  const { owner, bo, rae, agent } = await setup();
+  const created = await call(router.workflows.create, { name: "Ship" }, { context: owner });
+  const def = withStep(created.def, agent.id);
+  await call(router.workflows.update, { id: created.id, name: "Ship", def }, { context: owner });
+  const names = async (context: typeof owner) => (await call(router.workflows.list, undefined, { context })).map((w) => w.name);
+
+  // Workspace: every member sees it. Read-only people reach no workflow procedure yet (`memberProcedure`).
+  expect(await names(bo)).toEqual(["Ship"]);
+  await expect(names(rae)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  const open = await call(router.runs.start, { workflowId: created.id }, { context: bo });
+  expect(await owner.db.select().from(runLimits).where(eq(runLimits.runId, open.runId))).toEqual([]);
+
+  expect(await setAccess(owner, "workflow", created.id, "private")).toMatchObject({ version: expect.any(String) });
+  expect(await owner.db.select({ action: audit.action }).from(audit).where(eq(audit.resourceId, created.id))).toEqual([{ action: "workflow.accessChanged" }]);
+  expect(await names(owner)).toEqual(["Ship"]);
+  expect(await names(bo)).toEqual([]);
+  // Anyone else finds nothing there: not to open, run, change, pause or delete, nor its runs to list.
+  const notThere = { code: "NOT_FOUND", data: { key: "workflows.notFound" } };
+  await expect(call(router.workflows.get, { id: created.id }, { context: bo })).rejects.toMatchObject(notThere);
+  await expect(call(router.runs.start, { workflowId: created.id }, { context: bo })).rejects.toMatchObject(notThere);
+  await expect(call(router.workflows.update, { id: created.id, name: "Mine", def }, { context: bo })).rejects.toMatchObject(notThere);
+  await expect(call(router.workflows.delete, { id: created.id }, { context: bo })).rejects.toMatchObject(notThere);
+  await expect(call(router.runs.list, { workflowId: created.id }, { context: bo })).rejects.toMatchObject(notThere);
+
+  // Its owner's run keeps it as a limit: only who may open it reads the run.
+  const own = await call(router.runs.start, { workflowId: created.id }, { context: owner });
+  expect(await owner.db.select({ itemType: runLimits.itemType }).from(runLimits).where(eq(runLimits.runId, own.runId))).toEqual([{ itemType: "workflow" }]);
+  await expect(call(router.runs.get, { runId: own.runId }, { context: bo })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await call(router.runs.get, { runId: own.runId }, { context: owner })).toMatchObject({ run: { id: own.runId } });
+});
+
+test("another person's private agent named afresh is not there; one the saved steps named already is counted, never named", async () => {
+  const { owner, bo, agent } = await setup();
+  const created = await call(router.workflows.create, { name: "Ship" }, { context: bo });
+  const def = withStep(created.def, agent.id);
+  await call(router.workflows.update, { id: created.id, name: "Ship", def }, { context: bo });
+  await owner.db.update(agents).set({ access: "private", ownerId: owner.ownerId }).where(eq(agents.id, agent.id));
+  // Saved again as it was: the step was there, so Bo learns only that an agent they can't open is in it.
+  await expect(call(router.workflows.update, { id: created.id, name: "Ship", def }, { context: bo })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    data: { key: "workflows.privateAgent", agents: [], restricted: 1, privateFits: false },
+  });
+  // In a new one, the id tells nothing: as an agent that isn't.
+  const other = await call(router.workflows.create, { name: "Other" }, { context: bo });
+  await expect(call(router.workflows.update, { id: other.id, name: "Other", def: withStep(other.def, agent.id) }, { context: bo })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+    data: { key: "workflows.agentNotFound" },
+  });
+});
+
+test("a Private workflow runs its owner's private agent, checked at each start; a Workspace one is refused it", async () => {
+  const { owner, agent } = await setup();
+  await owner.db.update(agents).set({ access: "private", ownerId: owner.ownerId }).where(eq(agents.id, agent.id));
+  const created = await call(router.workflows.create, { name: "Ship" }, { context: owner });
+  const def = withStep(created.def, agent.id);
+  // Its two ways out: the workflow Private, as the agent is its owner's, or the agent opened to the workspace.
+  const refused = { key: "workflows.privateAgent", agents: [{ id: agent.id, name: "Writer", manage: true }], restricted: 0, privateFits: true };
+  await expect(call(router.workflows.update, { id: created.id, name: "Ship", def }, { context: owner })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    data: refused,
+  });
+
+  await setAccess(owner, "workflow", created.id, "private");
+  await call(router.workflows.update, { id: created.id, name: "Ship", def }, { context: owner });
+  const started = await call(router.runs.start, { workflowId: created.id }, { context: owner });
+  await owner.engine.idle();
+  // Its step started with that agent: no step failed as one whose agent is closed.
+  const [ran] = await owner.db.select({ status: runs.status, error: runs.error }).from(runs).where(eq(runs.id, started.runId));
+  expect(ran).not.toMatchObject({ status: "failed" });
+
+  // The agent no longer its owner's (handed to someone else): the workflow starts nothing more.
+  await owner.db.update(agents).set({ ownerId: "bo" }).where(eq(agents.id, agent.id));
+  await expect(call(router.runs.start, { workflowId: created.id }, { context: owner })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+});
+
+test("a save in flight as its owner makes the workflow Private writes nothing: edit is read again under its lock", async () => {
+  const { owner, bo } = await setup();
+  const created = await call(router.workflows.create, { name: "Ship" }, { context: owner });
+  // Made Private between Bo's first check and the save's transaction.
+  const raced = Object.assign(Object.create(bo.db) as typeof bo.db, {
+    transaction: (async (...args: Parameters<typeof bo.db.transaction>) => {
+      await owner.db.update(workflowsTable).set({ access: "private" }).where(eq(workflowsTable.id, created.id));
+      return bo.db.transaction(...args);
+    }) as typeof bo.db.transaction,
+  });
+  await expect(call(router.workflows.update, { id: created.id, name: "Mine now", def: created.def }, { context: { ...bo, db: raced } })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+  expect((await owner.db.select({ name: workflowsTable.name }).from(workflowsTable).where(eq(workflowsTable.id, created.id)))[0]).toEqual({ name: "Ship" });
+});
+
+test("a manager reads how many of other people's Private workflows have a step on a table, never which nor their steps", async () => {
+  const { owner, bo } = await setup();
+  const table = await call(router.tables.create, { name: "Salaries" }, { context: owner });
+  const created = await call(router.workflows.create, { name: "Bo's pay run" }, { context: bo });
+  const step = { id: "n_find", key: "find", type: "data", name: "Look up pay", action: "find-rows", tableId: table.id, filters: [] };
+  await owner.db
+    .update(workflowVersions)
+    .set({ def: { ...created.def, steps: [step] } as never })
+    .where(eq(workflowVersions.workflowId, created.id));
+  await setAccess(bo, "workflow", created.id, "private");
+  const uses = await call(router.tables.uses, { id: table.id }, { context: owner });
+  expect({ workflows: uses.workflows, privateWorkflows: uses.privateWorkflows }).toEqual({ workflows: [], privateWorkflows: 1 });
+  expect(JSON.stringify(uses)).not.toMatch(/Look up pay|Bo's pay run/);
+});
+
+test("a Private workflow on its owner's private agent isn't opened, even where nobody else would be let in: its two ways out", async () => {
+  const owner = await ownerContext();
+  const { runnerId } = await runnerWithClis(owner);
+  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner }));
+  const agent = await call(router.agents.create, { name: "Writer", harnessId: harness.id, systemPrompt: "" }, { context: owner });
+  await owner.db.update(agents).set({ access: "private", ownerId: owner.ownerId }).where(eq(agents.id, agent.id));
+  const created = await call(router.workflows.create, { name: "Ship" }, { context: owner });
+  await setAccess(owner, "workflow", created.id, "private");
+  await call(router.workflows.update, { id: created.id, name: "Ship", def: withStep(created.def, agent.id) }, { context: owner });
+  // Opened, it would start nothing: refused, its agent named, Private the setting that fits.
+  expect(await setAccess(owner, "workflow", created.id, "workspace")).toMatchObject({
+    refused: { people: { names: [] }, items: [{ kind: "agent", id: agent.id, name: "Writer" }], fit: { access: "private" } },
+  });
+  expect((await owner.db.select({ access: workflowsTable.access }).from(workflowsTable).where(eq(workflowsTable.id, created.id)))[0]).toEqual({
+    access: "private",
+  });
+});
+
+test("a Private workflow's run keeps its owner's agent as a limit: reopened without that step, the run stays theirs", async () => {
+  const { owner, bo, agent } = await setup();
+  await owner.db.update(agents).set({ access: "private", ownerId: owner.ownerId }).where(eq(agents.id, agent.id));
+  const created = await call(router.workflows.create, { name: "Ship" }, { context: owner });
+  await setAccess(owner, "workflow", created.id, "private");
+  await call(router.workflows.update, { id: created.id, name: "Ship", def: withStep(created.def, agent.id) }, { context: owner });
+  const { runId } = await call(router.runs.start, { workflowId: created.id }, { context: owner });
+  const limits = await owner.db.select({ itemType: runLimits.itemType, itemId: runLimits.itemId }).from(runLimits).where(eq(runLimits.runId, runId));
+  expect(limits).toContainEqual({ itemType: "agent", itemId: agent.id });
+
+  await call(router.workflows.update, { id: created.id, name: "Ship", def: created.def }, { context: owner });
+  await setAccess(owner, "workflow", created.id, "workspace");
+  await expect(call(router.runs.get, { runId }, { context: bo })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("who oversees private items sees that a Private workflow is there and whose, never its name, and may stop its runs and delete it", async () => {
+  const { owner, bo, agent } = await setup();
+  const created = await call(router.workflows.create, { name: "Bo's plan" }, { context: bo });
+  // A step that keeps its run going.
+  await call(router.workflows.update, { id: created.id, name: "Bo's plan", def: withStep(created.def, agent.id) }, { context: bo });
+  await setAccess(bo, "workflow", created.id, "private");
+  const run = await call(router.runs.start, { workflowId: created.id }, { context: bo });
+
+  const closed = await call(router.workflows.closed, undefined, { context: owner });
+  expect(closed).toEqual([{ id: created.id, owner: { name: expect.any(String) }, running: true }]);
+  expect(JSON.stringify(closed)).not.toContain("Bo's plan");
+  await expect(call(router.workflows.closed, undefined, { context: bo })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  // Nor found by search, nor opened.
+  expect((await call(router.search.resources, { query: "plan" }, { context: owner })).workflows).toEqual([]);
+  expect((await call(router.search.resources, { query: "plan" }, { context: bo })).workflows).toEqual([{ id: created.id, name: "Bo's plan" }]);
+  await expect(call(router.workflows.get, { id: created.id }, { context: owner })).rejects.toMatchObject({ code: "NOT_FOUND" });
+
+  await expect(call(router.workflows.delete, { id: created.id }, { context: owner })).rejects.toMatchObject({ code: "CONFLICT" });
+  await call(router.workflows.stopClosed, { id: created.id }, { context: owner });
+  expect(await owner.db.select({ status: runs.status }).from(runs).where(eq(runs.id, run.runId))).not.toEqual([{ status: "running" }]);
+  await call(router.workflows.delete, { id: created.id }, { context: owner });
+  expect(await call(router.workflows.list, undefined, { context: bo })).toEqual([]);
+});
+
+test("who oversees stops only the runs of a workflow they can't open, and sees an imported Private one no one has taken yet", async () => {
+  const { owner, bo, agent } = await setup();
+  const open = await call(router.workflows.create, { name: "Shared" }, { context: bo });
+  await call(router.workflows.update, { id: open.id, name: "Shared", def: withStep(open.def, agent.id) }, { context: bo });
+  const run = await call(router.runs.start, { workflowId: open.id }, { context: bo });
+  // A Workspace workflow's runs are their starters' to stop.
+  await expect(call(router.workflows.stopClosed, { id: open.id }, { context: owner })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await owner.db.select({ status: runs.status }).from(runs).where(eq(runs.id, run.runId))).toEqual([{ status: "running" }]);
+
+  const waiting = await call(router.workflows.create, { name: "Imported" }, { context: bo });
+  await setAccess(bo, "workflow", waiting.id, "private");
+  await owner.db.update(workflowsTable).set({ ownerId: null }).where(eq(workflowsTable.id, waiting.id));
+  expect((await call(router.workflows.closed, undefined, { context: owner })).map((w) => w.id)).toEqual([waiting.id]);
+});
+
+test("a Private workflow's schedule is its owner's: made Private, the schedule moves to them, and nobody else saves it", async () => {
+  const { owner, bo } = await setup();
+  const created = await call(router.workflows.create, { name: "Weekly" }, { context: bo });
+  const def = onSchedule(created.def, "0 9 * * 1");
+  await call(router.workflows.update, { id: created.id, name: "Weekly", def }, { context: bo });
+  // Made the owner's ("Make it mine") while it is the workspace's.
+  await call(router.workflows.update, { id: created.id, name: "Weekly", def, takeOver: true }, { context: owner });
+  const scheduleOwner = async () =>
+    (await owner.db.select({ ownerId: schedules.ownerId }).from(schedules).where(eq(schedules.workflowId, created.id)))[0]?.ownerId;
+  expect(await scheduleOwner()).toBe(owner.ownerId);
+
+  await setAccess(bo, "workflow", created.id, "private");
+  expect(await scheduleOwner()).toBe("bo");
+  // Its owner saves it as theirs; nobody else reaches it.
+  await call(router.workflows.update, { id: created.id, name: "Weekly", def }, { context: bo });
+  expect(await scheduleOwner()).toBe("bo");
+  await expect(call(router.workflows.update, { id: created.id, name: "Weekly", def, takeOver: true }, { context: owner })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+});
+
+test("a page's workflow form is refused when someone who opens the page can't open the workflow", async () => {
+  const { owner, bo } = await setup();
+  const created = await call(router.workflows.create, { name: "Ship" }, { context: owner });
+  await setAccess(owner, "workflow", created.id, "private");
+  const page = await call(router.pages.create, { title: "Desk" }, { context: owner });
+  // Her own page: the form is hers to add.
+  await call(router.widgets.create, { pageId: page.id, type: "workflow-form", workflowId: created.id }, { context: owner });
+  const shared = await call(router.pages.create, { title: "Board" }, { context: owner });
+  await setAccess(owner, "page", shared.id, "workspace");
+  await expect(call(router.widgets.create, { pageId: shared.id, type: "workflow-form", workflowId: created.id }, { context: owner })).rejects.toMatchObject({
+    data: { key: "pages.workflowFormClosed" },
+  });
+  // Someone who can't open the workflow finds none to add.
+  await expect(call(router.widgets.create, { pageId: shared.id, type: "workflow-form", workflowId: created.id }, { context: bo })).rejects.toMatchObject({
+    data: { key: "workflows.notFound" },
+  });
+});
+
+/** The trigger of `def` as a schedule on `cron`, Paris time. */
+function onSchedule(def: WorkflowDef, cron: string): WorkflowDef {
+  const { id } = def.trigger.field;
+  return { ...def, trigger: { type: "schedule", field: { id, key: "start", type: "schedule", label: "Start", cron, timezone: "Europe/Paris" } } };
+}

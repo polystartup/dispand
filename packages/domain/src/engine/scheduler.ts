@@ -79,7 +79,7 @@ import {
 } from "./discovery.ts";
 import { type Engine } from "./engine.ts";
 import { EngineError } from "./errors.ts";
-import { runRefusal } from "./problems.ts";
+import { privateTo, runRefusal } from "./problems.ts";
 import { newRoot, ROOT_STOPPED } from "./roots.ts";
 import { lockAgents, lockRoot, lockTriggers, lockFires } from "./step-rows.ts";
 import { eventOutputs, jobOutputs, pollOutputs, webhookEvent, webhookOutputs } from "./job-def.ts";
@@ -1751,12 +1751,12 @@ export class Scheduler {
       return { runId: null, result: "skipped-overlap" };
     }
     const [current] = await tx
-      .select({ def: workflowVersions.def, workspaceId: workflows.workspaceId })
+      .select({ def: workflowVersions.def, workspaceId: workflows.workspaceId, access: workflows.access, ownerId: workflows.ownerId })
       .from(workflows)
       .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
       .where(and(eq(workflows.id, workflowId), isNull(workflows.archivedAt)));
     // Kept for every member to read (`workflows.get`).
-    const refusal = current ? await runRefusal(tx, current.workspaceId, current.def) : say("workflows.notFound");
+    const refusal = current ? await runRefusal(tx, current.workspaceId, current.def, privateTo(current)) : say("workflows.notFound");
     if (refusal) {
       await record("refused", { message: stored(refusal.key, refusal.values) });
       return { runId: null, result: "refused" };

@@ -167,6 +167,9 @@
       "requestsStopped": "Demandes d’une page arrêtées",
       "requestsResumed": "Demandes d’une page reprises"
     },
+    "workflow": {
+      "accessChanged": "Accès à un workflow modifié"
+    },
     "plugin": {
       "installed": "Plugin installé",
       "updated": "Plugin mis à jour",

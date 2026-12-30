@@ -4,7 +4,7 @@ import { endStepGrants } from "../runners/grants.ts";
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
-import { harnesses, messages, questions, runners, runs, stepRuns } from "../db/schema.ts";
+import { harnesses, messages, questions, runners, runs, stepRuns, workflows } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { message, storedText } from "../messages/index.ts";
 import { issueJobToken } from "../platform/token.ts";
@@ -15,7 +15,7 @@ import { recordRunner } from "../workspace/private-reads.ts";
 import { EngineError } from "./errors.ts";
 import { foldParts } from "./message-parts.ts";
 import { CLOUD_SOURCE, isCloud, type StartParams } from "./harness.ts";
-import { hasAgents, runRefusal } from "./problems.ts";
+import { hasAgents, privateTo, runRefusal } from "./problems.ts";
 import { newRoot } from "./roots.ts";
 import { sessionHarness } from "./session-harness.ts";
 import type { Refused } from "./slots.ts";
@@ -458,8 +458,12 @@ export async function reopen(
     const ids = new Set(waiting.map((row) => row.nodeId));
     const later = nodesOf(def).filter((n) => ids.has(n.id) || (n.loopId && ids.has(n.loopId)));
     const agentIds = [...new Set(later.flatMap((n) => n.agentId ?? []))];
-    if (!(await hasAgents(tx, run.workspaceId, agentIds))) throw new EngineError("INVALID", message("engine.laterAgentGone"));
-    const refusal = await runRefusal(tx, run.workspaceId, def, (i) => later.some((n) => n.id === i.nodeId));
+    const [workflow] = run.workflowId
+      ? await tx.select({ access: workflows.access, ownerId: workflows.ownerId }).from(workflows).where(eq(workflows.id, run.workflowId))
+      : [];
+    const owner = workflow ? privateTo(workflow) : null;
+    if (!(await hasAgents(tx, run.workspaceId, agentIds, owner))) throw new EngineError("INVALID", message("engine.laterAgentGone"));
+    const refusal = await runRefusal(tx, run.workspaceId, def, owner, (i) => later.some((n) => n.id === i.nodeId));
     if (refusal) throw new EngineError("INVALID", message(refusal.key, refusal.values));
   }
   for (const row of waiting) out.push({ type: "step", step: stepView(row) });

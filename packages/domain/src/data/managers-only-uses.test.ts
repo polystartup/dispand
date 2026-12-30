@@ -88,6 +88,7 @@ test("managers only › marking a table keeps all that names it, and answers wha
   const s = await setup();
   const { uses } = await s.mark(true);
   expect(uses).toEqual({
+    privateWorkflows: 0,
     agents: [{ id: s.clerk.id, name: "Clerk" }],
     triggers: [{ id: s.trigger.id, name: "New pay", agentId: s.clerk.id }],
     workflows: [{ id: s.workflow.id, name: "Payday", steps: [{ id: "write", name: "Write" }] }],

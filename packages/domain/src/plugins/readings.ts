@@ -91,7 +91,8 @@ export async function workflowOf(db: Db | Tx, id: string) {
     .select({ name: workflows.name, def: workflowVersions.def })
     .from(workflows)
     .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
-    .where(and(eq(workflows.id, id), isNull(workflows.archivedAt)));
+    // Someone's Private workflow is theirs alone: its steps go into no notes, which members may read.
+    .where(and(eq(workflows.id, id), isNull(workflows.archivedAt), everyone("workflow")));
   return w ?? null;
 }
 

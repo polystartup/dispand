@@ -651,6 +651,7 @@ test("a member sees the teams alone, and the page calls nothing only a manager m
 const samOwns = (oversees: boolean) => ({
   agents: { workspace: 2, private: 1 },
   triggers: { workspace: 3, private: 2 },
+  workflows: { workspace: 0, private: 0 },
   schedules: 1,
   pages: { workspace: 0, private: 0 },
   waiting: { workspace: 2, private: 1 },
@@ -666,7 +667,7 @@ test("someone without Oversee hands over what they may: the private items are to
   fake.auth.me.mockResolvedValue({ ownerId: "owner" });
   workspace.removePerson.mockResolvedValue({
     removed: true,
-    left: { private: { agents: 1, triggers: 2, pages: 0 }, restricted: { agents: 0, triggers: 1, schedules: 0, pages: 0 } },
+    left: { private: { agents: 1, triggers: 2, pages: 0, workflows: 0 }, restricted: { agents: 0, triggers: 1, workflows: 0, schedules: 0, pages: 0 } },
   });
   open();
   await user.click(await screen.findByRole("button", { name: "Remove access for Sam" }));
@@ -722,7 +723,7 @@ test("made Read-only, what they own is asked about too: whoever oversees may del
   fake.auth.me.mockResolvedValue({ ownerId: "owner" });
   workspace.setRole.mockResolvedValue({
     changed: true,
-    left: { private: { agents: 0, triggers: 0, pages: 0 }, restricted: { agents: 0, triggers: 0, schedules: 0, pages: 0 } },
+    left: { private: { agents: 0, triggers: 0, pages: 0, workflows: 0 }, restricted: { agents: 0, triggers: 0, workflows: 0, schedules: 0, pages: 0 } },
   });
   open();
   const { select, save } = await samsRole();

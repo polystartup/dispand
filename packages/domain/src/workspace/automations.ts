@@ -1,4 +1,5 @@
 import { and, count, eq, isNull, max, min, type SQL, sql } from "drizzle-orm";
+import { recordedWorkflowName } from "../workflows/names.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { Db } from "../db/client.ts";
 import { agents, eventFires, events, pollItems, schedules, triggers, user, workflows, workspaces } from "../db/schema.ts";
@@ -121,7 +122,12 @@ async function schedulesMissed(db: Db, workspaceId: string, now: Date, open?: SQ
       .innerJoin(agents, eq(agents.id, triggers.agentId))
       .where(and(eq(agents.workspaceId, workspaceId), dueTriggerTime(db, "schedule", now), open))),
     ...(await db
-      .select({ id: workflows.id, name: workflows.name, config: { cron: schedules.cron, timezone: schedules.timezone }, checked: schedules.lastCheckedAt })
+      .select({
+        id: workflows.id,
+        name: recordedWorkflowName,
+        config: { cron: schedules.cron, timezone: schedules.timezone },
+        checked: schedules.lastCheckedAt,
+      })
       .from(schedules)
       .innerJoin(workflows, eq(workflows.id, schedules.workflowId))
       .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt), dueSchedule(now)))),

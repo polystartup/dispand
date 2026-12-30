@@ -417,6 +417,7 @@ async function workKinds(g: Ground) {
         ...{
           id: id("workflows", flow.id),
           ownerId: its("people", flow.ownerId),
+          access: flow.access,
           name: flow.name,
           version: flow.currentVersion,
           savedById: its("people", ownerId),

@@ -407,14 +407,21 @@ const create = memberProcedure
       .select({ name: workflows.name, def: workflowVersions.def })
       .from(workflows)
       .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
-      .where(and(eq(workflows.id, input.workflowId), eq(workflows.workspaceId, page.workspaceId), isNull(workflows.archivedAt)));
+      .where(
+        and(
+          eq(workflows.id, input.workflowId),
+          eq(workflows.workspaceId, page.workspaceId),
+          accessible("workflow", triggerReader(context), "view"),
+          isNull(workflows.archivedAt),
+        ),
+      );
     if (!wf) throw new ORPCError("NOT_FOUND", message("workflows.notFound"));
     if (wf.def.trigger.type !== "manual") throw new ORPCError("BAD_REQUEST", message("pages.manualWorkflowForm"));
     // One form per workflow on a page: asking again returns it (a double click, a second visit).
     // Serialized per page, so two concurrent creates can't both insert (older duplicates stay as they are).
     const row = await context.db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:widgets:${input.pageId}`}))`);
-      await lockedPage(tx, context, input.pageId);
+      const locked = await lockedPage(tx, context, input.pageId);
       const existing = await tx.select().from(widgetsTable).where(eq(widgetsTable.pageId, input.pageId));
       const already = existing.find((w) => w.workflowId === input.workflowId);
       if (already) return already;
@@ -433,6 +440,11 @@ const create = memberProcedure
           ),
         })
         .returning();
+      // Shared, the page opens only for people who can open the workflows its forms start: as `access.set` refuses it, nothing kept.
+      const item = { kind: "page" as const, id: input.pageId };
+      const viewers = locked.access === "private" ? [] : await holders(tx, page.workspaceId, item, "view");
+      if (viewers.length && (await missingAccess(tx, page.workspaceId, item, viewers)).people.length)
+        throw new ORPCError("BAD_REQUEST", message("pages.workflowFormClosed"));
       return inserted!;
     });
     return toWidget(row);

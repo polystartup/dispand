@@ -103,8 +103,11 @@ test("agent access › a private agent's triggers are private, none is opened be
   expect(await s.start(s.pat, own)).toBeDefined();
   await expect(s.chat(s.sam)).rejects.toMatchObject(NOT_FOUND);
   await expect(s.owner.engine.startJob(own, "sam")).rejects.toMatchObject(NOT_FOUND);
-  // Its owner's own workflow neither: everyone reads what a workflow runs.
-  await expect(call(router.workflows.save, { name: "Brief", def: usingNotes(s.made.id) as never }, { context: s.pat })).rejects.toMatchObject(NOT_FOUND);
+  // Its owner's own Workspace workflow neither: everyone reads what it runs. Made Private, it may (`workflows/access.test.ts`).
+  await expect(call(router.workflows.save, { name: "Brief", def: usingNotes(s.made.id) as never }, { context: s.pat })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    data: { key: "workflows.privateAgent", privateFits: true },
+  });
 });
 
 test("agent access › opened, it alone opens: its triggers and past Jobs stay its owner's, its memory stays without what they cleared, and no account is granted", async () => {

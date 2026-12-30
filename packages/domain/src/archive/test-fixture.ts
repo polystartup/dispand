@@ -569,6 +569,7 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
     {
       id: "w1",
       ownerId: "p1",
+      access: "workspace",
       name: "Every step",
       version: 3,
       savedById: "p2",
@@ -605,6 +606,7 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
     {
       id: "w2",
       ownerId: "p1",
+      access: "private",
       name: "Weekly",
       version: 1,
       savedById: null,

@@ -46,7 +46,7 @@ function Uses({ uses: u, onFollow }: { uses: Awaited<ReturnType<typeof api.table
       params: { tableId: f.tableId },
     })),
   ];
-  if (items.length === 0) return null;
+  if (items.length === 0 && u.privateWorkflows === 0) return null;
   return (
     <>
       <p className="text-[14px]">{t("table.managersOnly.usesLead")}</p>
@@ -59,6 +59,8 @@ function Uses({ uses: u, onFollow }: { uses: Awaited<ReturnType<typeof api.table
             </Link>
           </li>
         ))}
+        {/* Other people's Private workflows: counted, nothing to open. */}
+        {u.privateWorkflows > 0 && <li>{t("table.managersOnly.uses.privateWorkflows", { count: u.privateWorkflows })}</li>}
       </ul>
     </>
   );

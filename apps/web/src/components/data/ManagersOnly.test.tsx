@@ -13,7 +13,7 @@ const { ManagersOnlyBadge, ManagersOnlySwitch } = await import("./ManagersOnly.t
 
 afterEach(cleanup);
 
-const none = { agents: [], triggers: [], workflows: [], pages: [], fields: [] };
+const none = { agents: [], triggers: [], workflows: [], pages: [], fields: [], privateWorkflows: 0 };
 const view = (managersOnly: boolean) => ({ id: "t", name: "Salaries", fields: [], primitive: false, parent: null, managersOnly, uses: none });
 
 function mount(managersOnly: boolean) {
@@ -38,6 +38,16 @@ test("the switch is a switch with its help linked, off while the table is open",
   expect(control.checked).toBe(false);
   expect(control.getAttribute("aria-describedby")).toBeTruthy();
   expect(document.getElementById(control.getAttribute("aria-describedby")!)?.textContent).toBe("Only managers and the owner can open this table.");
+});
+
+test("other people's Private workflows on the table are counted, with nothing to open", async () => {
+  fake.tables.uses.mockResolvedValue({ ...none, privateWorkflows: 2 } as never);
+  const user = mount(false);
+  await user.click(await screen.findByRole("switch"));
+  const dialog = await screen.findByRole("dialog", { name: "Make “Salaries” managers only?" });
+  const list = within(dialog).getByRole("list");
+  expect(within(list).getByText("2 private workflows")).toBeTruthy();
+  expect(within(list).queryAllByRole("link")).toEqual([]);
 });
 
 test("turning it on asks first, with what names the table, focus on Keep it open; Keep it open changes nothing", async () => {

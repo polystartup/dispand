@@ -69,11 +69,18 @@ export const searchResources = readerProcedure
             .where(and(eq(agents.workspaceId, workspaceId), openAgent({ ...triggerReader(context), db }), matches(agentLabel, agents.name, agents.description)))
             .orderBy(asc(agents.name), asc(agents.id))
             .limit(LIMIT),
-          // Those the person may open: the workspace's, apart from the archived (as `workflows.get`).
+          // Those the person may open, apart from the archived (as `workflows.get`).
           workflows: await db
             .select({ id: workflows.id, name: workflows.name })
             .from(workflows)
-            .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt), matches(workflows.name)))
+            .where(
+              and(
+                eq(workflows.workspaceId, workspaceId),
+                accessible("workflow", { db, ownerId: actorId }, "view"),
+                isNull(workflows.archivedAt),
+                matches(workflows.name),
+              ),
+            )
             .orderBy(asc(workflows.name), asc(workflows.id))
             .limit(LIMIT),
           memories: await db

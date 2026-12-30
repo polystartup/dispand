@@ -82,7 +82,7 @@ import { uncertainCalls } from "../tools/effects.ts";
 import type { Settled } from "../tools/effect-settling.ts";
 import { OPEN_CALL_MS } from "../workspace/open-calls.ts";
 import { callsUnderWay, countLimit, cutCallsUnderWay, heldSettles, noToolSteps, type ToolExecutor } from "../tools/executor.ts";
-import { loopOf, nodesOf, type WaitStep, type WorkflowDef } from "../workflows/model.ts";
+import { agentIdsOf, loopOf, nodesOf, type WaitStep, type WorkflowDef } from "../workflows/model.ts";
 import { CLOUD_SOURCE, type HarnessAdapter, type InterruptOutcome, isCloud } from "./harness.ts";
 import type { HeldSession } from "../runners/hub.ts";
 import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
@@ -100,7 +100,8 @@ import { JOB_STEP, jobDef, NOTES_PROPOSE_NAME } from "./job-def.ts";
 import { MAX_UNREAD_CONTEXT_BYTES, takesContext, unreadBytes, unreadSize } from "../jobs/context.ts";
 import { caseOf, currentCaseRun, type KeptInput, startOf } from "./kept-input.ts";
 import { inheritFromRow, inheritMark, markManagersOnly } from "./managers-mark.ts";
-import { inheritLimits, limitJobsOf, limitStart } from "../access/limit-writes.ts";
+import { inheritLimits, limitJobsOf, limitStart, limitWorkflowRun } from "../access/limit-writes.ts";
+import { hasLevel } from "../access/items.ts";
 import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
 import { markSteered } from "./steering.ts";
 import { closeStemJob } from "../plugins/resolve.ts";
@@ -162,7 +163,7 @@ import {
 } from "./errors.ts";
 import { attentionKey } from "../jobs/failures.ts";
 import { addProof } from "../jobs/proof.ts";
-import { runRefusal } from "./problems.ts";
+import { privateTo, runRefusal } from "./problems.ts";
 import { retryPollItem } from "./poll-retry.ts";
 import {
   agentHarnesses,
@@ -690,8 +691,6 @@ export class Engine {
       .where(and(eq(workflowVersions.workflowId, workflowId), eq(workflowVersions.version, workflow.currentVersion)));
     const def = version!.def;
     if (chatSelection) await checkChatSelection(tx, workflow.workspaceId, def, chatSelection);
-    const refusal = await runRefusal(tx, workflow.workspaceId, def);
-    if (refusal) throw new EngineError("INVALID", message(refusal.key, refusal.values));
     const runId = newId("run");
     // Its schedule's run is the schedule's owner's, whoever edited it since (`runners/grants.ts`, `ownershipAfter`).
     const [schedule] =
@@ -699,6 +698,12 @@ export class Engine {
         ? await tx.select({ ownerId: schedules.ownerId }).from(schedules).where(eq(schedules.workflowId, workflowId))
         : [];
     const ownerId = startedBy ?? (schedule ? schedule.ownerId : workflow.ownerId);
+    // Whoever it runs for must open it, read now: anyone else is told what a workflow not there tells, naming nobody.
+    const item = { kind: "workflow" as const, id: workflowId };
+    if (workflow.access !== "workspace" && !(ownerId && (await hasLevel({ db: tx, ownerId }, workflow.workspaceId, item, "view"))))
+      throw new EngineError("NOT_FOUND", message("workflows.notFound"));
+    const refusal = await runRefusal(tx, workflow.workspaceId, def, privateTo(workflow));
+    if (refusal) throw new EngineError("INVALID", message(refusal.key, refusal.values));
     await tx.insert(runs).values({
       id: runId,
       workspaceId: workflow.workspaceId,
@@ -711,6 +716,7 @@ export class Engine {
       trigger,
       traceId: currentTraceId() ?? null,
     });
+    await limitWorkflowRun(tx, runId, workflowId, agentIdsOf(def));
     counts.counter("dispand.runs.created").add(1, { "dispand.run.source": "workflow", "dispand.run.trigger": trigger.type });
     // A loop's body gets its rows when each iteration opens.
     const top = nodesOf(def).filter((n) => n.loopId === undefined);

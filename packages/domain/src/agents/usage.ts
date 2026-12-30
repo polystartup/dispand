@@ -1,4 +1,5 @@
 import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { workflowNameFor } from "../workflows/names.ts";
 import { agents, agentSkills, agentTools, runs, skillPackages, workflows, workflowVersions } from "../db/schema.ts";
 import { requiresTool } from "./skills-and-tools.ts";
 import { openAgent, type TriggerReader } from "../triggers/access.ts";
@@ -50,14 +51,14 @@ export async function toolHolder(reader: TriggerReader, workspaceId: string, too
   if (pkg) return { key: "tools.holder.skill", values: { name: pkg.name } };
   const usesTool = sql`${workflowVersions.def} -> 'steps' @> ${JSON.stringify([{ type: "tool", toolId }])}::jsonb`;
   const [workflow] = await db
-    .select({ name: workflows.name })
+    .select({ name: workflowNameFor<string>(reader) })
     .from(workflows)
     .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
     .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt), usesTool))
     .limit(1);
   if (workflow) return { key: "tools.holder.workflow", values: { name: workflow.name } };
   const [run] = await db
-    .select({ name: workflows.name })
+    .select({ name: workflowNameFor<string>(reader) })
     .from(runs)
     .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, runs.workflowId), eq(workflowVersions.version, runs.version)))
     .innerJoin(workflows, eq(workflows.id, runs.workflowId))

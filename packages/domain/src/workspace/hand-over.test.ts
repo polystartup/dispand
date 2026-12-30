@@ -25,7 +25,7 @@ import { ensureBuiltinTeams } from "./permissions.ts";
 
 // What a removed person owned: handed to someone who stays, or their private items deleted and the rest the remover's.
 
-const NONE_LEFT = { private: { agents: 0, triggers: 0, pages: 0 }, restricted: { agents: 0, triggers: 0, schedules: 0, pages: 0 } };
+const NONE_LEFT = { private: { agents: 0, triggers: 0, pages: 0, workflows: 0 }, restricted: { agents: 0, triggers: 0, schedules: 0, pages: 0, workflows: 0 } };
 const BUTTON: TriggerConfig = { kind: "manual", placement: "button" };
 
 /** Pat owns a workspace agent with a trigger, and a private agent with one; Sam is a member, Rea Read-only. */
@@ -217,6 +217,10 @@ test("made Read-only, they hand over what they own there as when removed; a role
           leftPrivateAgents: 0,
           leftPrivateTriggers: 0,
           leftPrivatePages: 0,
+          workflows: 0,
+          deletedWorkflows: 0,
+          leftWorkflows: 0,
+          leftPrivateWorkflows: 0,
         }),
       ),
     );
@@ -242,7 +246,7 @@ test("someone with People but not Oversee removes them all the same: the Workspa
   const remove = await samHasPeople(s);
   expect(await remove({ deletePrivate: true })).toEqual({
     removed: true,
-    left: { private: { agents: 1, triggers: 2, pages: 0 }, restricted: { agents: 0, triggers: 0, schedules: 0, pages: 0 } },
+    left: { private: { agents: 1, triggers: 2, pages: 0, workflows: 0 }, restricted: { agents: 0, triggers: 0, schedules: 0, pages: 0, workflows: 0 } },
   });
   expect(await s.owners()).toEqual({
     [s.open.id]: "sam",
@@ -282,7 +286,7 @@ test("an item naming a table only managers open is handed over only by a manager
   // Its trigger names no table, but goes with its agent's: both stay.
   expect(await remove({ to: "sam" })).toEqual({
     removed: true,
-    left: { private: { agents: 1, triggers: 2, pages: 0 }, restricted: { agents: 1, triggers: 1, schedules: 0, pages: 0 } },
+    left: { private: { agents: 1, triggers: 2, pages: 0, workflows: 0 }, restricted: { agents: 1, triggers: 1, schedules: 0, pages: 0, workflows: 0 } },
   });
   expect((await s.owners())[s.open.id]).toBe("pat");
 });
@@ -308,7 +312,7 @@ test("someone who oversees but isn't a manager: a private item naming a managers
   const remove = await samHasPeople(s, ["oversee"]);
   expect(await remove({ to: "sam" })).toEqual({
     removed: true,
-    left: { private: { agents: 0, triggers: 0, pages: 0 }, restricted: { agents: 1, triggers: 1, schedules: 0, pages: 0 } },
+    left: { private: { agents: 0, triggers: 0, pages: 0, workflows: 0 }, restricted: { agents: 1, triggers: 1, schedules: 0, pages: 0, workflows: 0 } },
   });
   expect((await s.owners())[s.mine.id]).toBe("pat");
 });
@@ -351,6 +355,7 @@ test("before the question, what the person owns, by kind: counts alone, and whet
     schedules: 0,
     pages: { workspace: 0, private: 0 },
     waiting: { workspace: 0, private: 0 },
+    workflows: { workspace: 0, private: 0 },
     conversations: 1,
   };
   const where = { organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId, userId: "pat" };

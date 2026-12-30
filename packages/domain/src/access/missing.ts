@@ -12,7 +12,10 @@ import {
   tools,
   triggers,
   widgets,
+  workflows,
+  workflowVersions,
 } from "../db/schema.ts";
+import { agentIdsOf } from "../workflows/model.ts";
 import { holders, type Item } from "./items.ts";
 import { everyone, type CheckedKind } from "./kinds.ts";
 
@@ -24,6 +27,10 @@ const latest = sql`${pageVersions.version} = (select max(v.version) from ${pageV
 /** The trigger ids a version's powers press or switch, and the agent ids whose triggers it switches. */
 const pressed = sql`coalesce(${pageVersions.powers}->'startAgents', '[]'::jsonb) || coalesce(${pageVersions.powers}->'switchTriggers'->'triggers', '[]'::jsonb)`;
 const switched = sql`coalesce(${pageVersions.powers}->'switchTriggers'->'agents', '[]'::jsonb)`;
+/** The workflow ids a version's powers start. */
+const started = sql`coalesce(${pageVersions.powers}->'startWorkflows', '[]'::jsonb)`;
+/** A workflow's current version. */
+const current = and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion));
 
 /** The tool accounts an agent uses: its own, and those its skill packages of its workspace require (`agents/skills-and-tools.ts`). */
 async function accountsOf(db: Db | Tx, agentId: string): Promise<Item[]> {
@@ -57,8 +64,8 @@ const polledBy = sql<string | null>`case when ${triggers.kind} = 'poll' then ${t
 
 /**
  * What an item of each kind names: a trigger its agent and the account it polls; an agent its harness, the agents it consults
- * by name and its tool accounts (only those not everyone may use); a page the triggers and agents its powers and forms start or switch; a CLI harness its
- * runner. Only kinds the check covers.
+ * by name and its tool accounts (only those not everyone may use); a page the triggers, agents and workflows its powers and
+ * forms start or switch; a CLI harness its runner; a workflow the agents its steps run. Only kinds the check covers.
  */
 const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = {
   agent: async (db, id) => [
@@ -78,16 +85,21 @@ const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = 
   },
   page: async (db, id) => {
     const [version] = await db
-      .select({ triggers: sql<string[]>`${pressed}`, agents: sql<string[]>`${switched}` })
+      .select({ triggers: sql<string[]>`${pressed}`, agents: sql<string[]>`${switched}`, workflows: sql<string[]>`${started}` })
       .from(pageVersions)
       .where(and(eq(pageVersions.pageId, id), latest));
     const forms = await db
       .select({ id: widgets.triggerId })
       .from(widgets)
       .where(and(eq(widgets.pageId, id), isNotNull(widgets.triggerId)));
+    const workflowForms = await db
+      .select({ id: widgets.workflowId })
+      .from(widgets)
+      .where(and(eq(widgets.pageId, id), isNotNull(widgets.workflowId)));
     return [
       ...[...new Set([...(version?.triggers ?? []), ...forms.map((f) => f.id!)])].map((triggerId) => ({ kind: "trigger" as const, id: triggerId })),
       ...(version?.agents ?? []).map((agentId) => ({ kind: "agent" as const, id: agentId })),
+      ...[...new Set([...(version?.workflows ?? []), ...workflowForms.map((f) => f.id!)])].map((workflowId) => ({ kind: "workflow" as const, id: workflowId })),
     ];
   },
   // A CLI harness runs on its runner; a model key on nothing of the workspace's.
@@ -98,13 +110,21 @@ const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = 
   runner: async () => [],
   // An account names nothing.
   account: async () => [],
+  workflow: async (db, id) => {
+    const [version] = await db.select({ def: workflowVersions.def }).from(workflows).innerJoin(workflowVersions, current).where(eq(workflows.id, id));
+    return version ? agentIdsOf(version.def).map((agentId) => ({ kind: "agent" as const, id: agentId })) : [];
+  },
 };
 
 /** The pages whose latest version names it (`condition` on its powers). */
 const pagesNaming = async (db: Db | Tx, condition: ReturnType<typeof sql>): Promise<Item[]> =>
   (await db.select({ id: pageVersions.pageId }).from(pageVersions).where(and(latest, condition))).map((r) => ({ kind: "page" as const, id: r.id }));
 
-/** What names an item: the agents that consult an agent by name, its triggers and the pages that switch them; the pages that press or switch a trigger; a harness's agents; a runner's harnesses; an account's agents and poll triggers. */
+/**
+ * What names an item: the agents that consult an agent by name, its triggers, the pages that switch them and the workflows
+ * whose steps run it; the pages that press or switch a trigger; the pages that start a workflow; a harness's agents; a
+ * runner's harnesses; an account's agents and poll triggers.
+ */
 const USED_BY: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = {
   agent: async (db, id) => [
     ...(
@@ -116,6 +136,13 @@ const USED_BY: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>>
     ).map((r) => ({ kind: "agent" as const, id: r.id })),
     ...(await db.select({ id: triggers.id }).from(triggers).where(eq(triggers.agentId, id))).map((r) => ({ kind: "trigger" as const, id: r.id })),
     ...(await pagesNaming(db, sql`${switched} ? ${id}`)),
+    ...(
+      await db
+        .select({ id: workflows.id })
+        .from(workflows)
+        .innerJoin(workflowVersions, current)
+        .where(sql`jsonb_path_exists(${workflowVersions.def}, '$.**.agentId ? (@ == $id)', jsonb_build_object('id', ${id}::text))`)
+    ).map((r) => ({ kind: "workflow" as const, id: r.id })),
   ],
   trigger: async (db, id) => [
     ...(await pagesNaming(db, sql`${pressed} ? ${id}`)),
@@ -146,6 +173,10 @@ const USED_BY: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>>
       ...polls.map((r) => ({ kind: "trigger" as const, id: r.id })),
     ];
   },
+  workflow: async (db, id) => [
+    ...(await pagesNaming(db, sql`${started} ? ${id}`)),
+    ...(await db.selectDistinct({ id: widgets.pageId }).from(widgets).where(eq(widgets.workflowId, id))).map((r) => ({ kind: "page" as const, id: r.id })),
+  ],
 };
 
 const key = (i: Item) => `${i.kind}:${i.id}`;

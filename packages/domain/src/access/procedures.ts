@@ -13,9 +13,12 @@ import {
   BUILTIN_TEAMS,
   type AccessLevel,
   agents,
+  schedules,
   teams as teamsTable,
   triggers,
   user,
+  workflows,
+  workflowVersions,
   workspaces,
 } from "../db/schema.ts";
 import { lockConsults } from "../engine/consults.ts";
@@ -32,8 +35,9 @@ import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 import { teamPeople } from "../workspace/teams.ts";
 import type { Caller } from "./check.ts";
 import { grantsOf, hasLevel, holders, type Item, itemRow, ownerNow, type Setting, versionOf, type Grant } from "./items.ts";
-import { type CheckedKind, everyone, KINDS } from "./kinds.ts";
+import { type CheckedKind, everyone, KINDS, restricted } from "./kinds.ts";
 import { missingAccess, usedBy } from "./missing.ts";
+import { agentIdsOf } from "../workflows/model.ts";
 import { type Notes, notesOf } from "./notes.ts";
 import { fixedAccount } from "../tools/access.ts";
 
@@ -71,6 +75,7 @@ export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = {
   harness: [],
   // A tool's shared account: Workspace, and Custom once it opens, never Private.
   account: ["workspace"],
+  workflow: ["private", "workspace"],
 };
 
 /**
@@ -119,6 +124,31 @@ const triggerOnPrivate = async (db: Db | Tx, id: string) =>
       )
   ).length > 0;
 
+/**
+ * The agents a change leaves an item open to everyone on while they aren't: a trigger's own, or its steps' for a workflow.
+ * Such an item would start nothing, not even for its owner (`runIssues`).
+ */
+async function closedAgentsOf(db: Db | Tx, item: Item): Promise<string[]> {
+  if (item.kind === "trigger") {
+    if (!(await triggerOnPrivate(db, item.id))) return [];
+    const [trigger] = await db.select({ agentId: triggers.agentId }).from(triggers).where(eq(triggers.id, item.id));
+    return trigger ? [trigger.agentId] : [];
+  }
+  if (item.kind !== "workflow") return [];
+  const [open] = await db
+    .select({ def: workflowVersions.def })
+    .from(workflows)
+    .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
+    .where(and(eq(workflows.id, item.id), everyone("workflow")));
+  const ids = open ? agentIdsOf(open.def) : [];
+  if (!ids.length) return [];
+  const rows = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(inArray(agents.id, ids), restricted("agent")));
+  return rows.map((r) => r.id).sort();
+}
+
 /** Refuses a setting the item doesn't take, saying why when it has its own reason: a plugin's agent stays the workspace's. */
 async function refuseSetting(db: Db | Tx, workspaceId: string, item: Item, access: Setting): Promise<void> {
   if ((await settingsOf(db, workspaceId, item)).includes(access)) return;
@@ -137,7 +167,13 @@ const AUDITED: Record<CheckedKind, AuditAction | null> = {
   runner: null,
   harness: null,
   account: "tool.accessChanged",
+  workflow: "workflow.accessChanged",
 };
+
+/** A Private workflow's schedule, given to the workflow's owner when it is someone else's. */
+const scheduleToOwner = (tx: Tx, workflowId: string) =>
+  tx.execute(sql`update ${schedules} set owner_id = w.owner_id, workspace_key = true from ${workflows} w
+    where ${schedules.workflowId} = w.id and w.id = ${workflowId} and w.access = 'private' and ${schedules.ownerId} is distinct from w.owner_id`);
 
 type Context = InitialContext & Admitted;
 const callerOf = (context: Context, db: Db | Tx = context.db): Caller => ({ db, ownerId: context.actorId });
@@ -400,18 +436,17 @@ type Saved = { version: string } | { changed: true } | { refused: Refused };
 /**
  * Why a change just applied in `tx` is refused, or null: people it lets in (those holding View now and not `before`) can't open
  * what the item uses. Its ways out: the setting that fits (Custom without them, or Private for a kind that takes no Custom), and
- * giving them what they lack. A trigger opened on an agent still private, with nobody let in, would start nothing, not even for
- * its owner: refused the same way, its agent named.
+ * giving them what they lack. A trigger or a workflow opened on an agent still private, with nobody let in, would start nothing,
+ * not even for its owner: refused the same way, its agents named (`closedAgentsOf`).
  */
 async function refusalOf(context: Context, tx: Tx, item: Item, before: string[], widens: boolean): Promise<Refused | null> {
   const { workspaceId } = context.access;
   const added = (await holders(tx, workspaceId, item, "view")).filter((id) => !before.includes(id));
   const missing = added.length ? await missingAccess(tx, workspaceId, item, added) : { people: [], items: [] };
-  // A trigger on a private agent, as a save opens it or takes it over: one left as it is, or narrowed, is saved.
-  const onPrivate = !missing.people.length && widens && item.kind === "trigger" && (await triggerOnPrivate(tx, item.id));
-  if (!missing.people.length && !onPrivate) return null;
-  const [agent] = onPrivate ? await tx.select({ id: triggers.agentId }).from(triggers).where(eq(triggers.id, item.id)) : [];
-  const { open, restricted } = await shown(context, tx, agent ? [{ kind: "agent", id: agent.id }] : missing.items);
+  // A trigger or a workflow on a private agent, as a save opens it or takes it over: one left as it is, or narrowed, is saved.
+  const closed = missing.people.length || !widens ? [] : await closedAgentsOf(tx, item);
+  if (!missing.people.length && !closed.length) return null;
+  const { open, restricted } = await shown(context, tx, closed.length ? closed.map((id) => ({ kind: "agent" as const, id })) : missing.items);
   const after = await holders(tx, workspaceId, item, "view");
   const grants = after.filter((id) => !missing.people.includes(id)).map((userId) => ({ subject: { userId }, level: "view" as AccessLevel }));
   return {
@@ -491,6 +526,8 @@ const set = memberProcedure
         }
         if (input.takeOver && main.kind !== "trigger")
           await tx.update(KINDS[main.kind].table).set({ ownerId: context.actorId }).where(eq(KINDS[main.kind].table.id, main.id));
+        // A Private workflow's schedule is its owner's, whoever set it: moved with it, on the workspace's key until they take it over.
+        for (const { item } of items) if (item.kind === "workflow") await scheduleToOwner(tx, item.id);
         // Only what the save adds counts: people it lets in, each checked against what the item uses.
         for (const { item, before, from } of items) {
           const to = saves.find((s) => s.kind === item.kind && s.id === item.id)!.access;

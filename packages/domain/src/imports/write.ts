@@ -280,8 +280,10 @@ export class Writer {
   }
   #owner = (kind: Kind, r: { id: string; ownerId: string | null }) => this.#by(kind, r.id, "ownerId", r.ownerId);
   /** A private one's owner: until someone the file names accepts, nobody's, so that nobody else opens it (`openAgent`); any other's, the loader's meanwhile. */
-  #privateOwner = (kind: "agents" | "triggers" | "pages" | "ownPages", r: { id: string; ownerId: string | null; access: "private" | "workspace" | "custom" }) =>
-    this.#by(kind, r.id, "ownerId", r.ownerId, r.access === "private" ? null : this.#at.into.ownerId);
+  #privateOwner = (
+    kind: "agents" | "triggers" | "pages" | "ownPages" | "workflows",
+    r: { id: string; ownerId: string | null; access: "private" | "workspace" | "custom" },
+  ) => this.#by(kind, r.id, "ownerId", r.ownerId, r.access === "private" ? null : this.#at.into.ownerId);
 
   async #sources() {
     const { tx, into, archive, gitFileUrls, repair } = this.#at;
@@ -546,8 +548,8 @@ export class Writer {
     const { tx, into, ground } = this.#at;
     const { workspaceId } = into;
     await this.#all("workflows", async (w) => {
-      const { id, name, version, schedule, def } = w;
-      await this.#add(schema.workflows, { id, workspaceId, ownerId: await this.#owner("workflows", w), name, currentVersion: version });
+      const { id, name, access, version, schedule, def } = w;
+      await this.#add(schema.workflows, { id, workspaceId, ownerId: await this.#privateOwner("workflows", w), access, name, currentVersion: version });
       const savedBy = await this.#by("versions", `${id} ${version}`, "savedById", w.savedById);
       await this.#add(schema.workflowVersions, { workflowId: id, version, ownerId: savedBy, def: values.definitionOf(def) });
       if (!schedule || def.trigger.type !== "schedule") return;

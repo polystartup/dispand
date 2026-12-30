@@ -25,6 +25,7 @@ import {
   workflows as workflowsTable,
   workflowVersions,
   workspaces,
+  type AccessLevel,
 } from "../db/schema.ts";
 import { agentPrint, agentUpdated as updatedIn, keepPrint } from "../engine/agent-print.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
@@ -32,7 +33,7 @@ import { jobStepOpen, onOwnSubscription, takesContext, unreadContext } from "../
 import { EngineError, passOn } from "../engine/errors.ts";
 import { messageRow } from "../engine/message-parts.ts";
 import { movedOf } from "../engine/moved.ts";
-import { hasAgents, runIssues } from "../engine/problems.ts";
+import { hasAgents, privateTo, runIssues } from "../engine/problems.ts";
 import { lockAgents } from "../engine/step-rows.ts";
 import {
   awaitsConsentOf,
@@ -87,6 +88,9 @@ import { share, sharingOf, unshare } from "./sharing.ts";
 import { toolIdsOf } from "./tool-steps.ts";
 import { conversations, TITLE_LENGTH } from "./conversations.ts";
 import { openAgent, openTrigger, triggerReader } from "../triggers/access.ts";
+import { accessible } from "../access/check.ts";
+import { hasLevel, itemRow } from "../access/items.ts";
+import { restricted } from "../access/kinds.ts";
 import { checkWaiting, stopWaiting, waitsFor } from "../imports/held.ts";
 import { ownershipAfter, ownershipChanges, type OwnershipAsk, personOfCall } from "../runners/grants.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
@@ -170,14 +174,24 @@ async function scheduleOwnership({ db, ownerId: readerId }: RunReader, schedule:
   };
 }
 
-/** The workspace's workflow; a deleted one (archived) only when `archived` asks for it, to read its runs' history. */
-async function find(context: { db: Db; access: { workspaceId: string } }, id: string, archived = false) {
+/** Who asks for a workflow: a person, or their Job. */
+type WorkflowCaller = Parameters<typeof triggerReader>[0] & { access: { workspaceId: string } };
+
+/** The workspace's workflows the caller has `level` on: View sees it and its runs and runs it, Edit changes or deletes it. */
+const opens = (context: WorkflowCaller, level: AccessLevel) =>
+  and(eq(workflowsTable.workspaceId, context.access.workspaceId), accessible("workflow", triggerReader(context), level));
+
+/**
+ * The workspace's workflow, while the caller has `level` on it; a deleted one (archived) only when `archived` asks for it,
+ * to read its runs' history. One the caller may not open is the same "not found" as none.
+ */
+async function find(context: WorkflowCaller, id: string, level: AccessLevel | "oversee", archived = false) {
+  // Whoever oversees private items may delete one they can't open, as an agent (`workflows.closed`).
+  const ofWorkspace = eq(workflowsTable.workspaceId, context.access.workspaceId);
   const [row] = await context.db
     .select()
     .from(workflowsTable)
-    .where(
-      and(eq(workflowsTable.id, id), eq(workflowsTable.workspaceId, context.access.workspaceId), archived ? undefined : isNull(workflowsTable.archivedAt)),
-    );
+    .where(and(eq(workflowsTable.id, id), level === "oversee" ? ofWorkspace : opens(context, level), archived ? undefined : isNull(workflowsTable.archivedAt)));
   if (!row) throw new ORPCError("NOT_FOUND", message("workflows.notFound"));
   return row;
 }
@@ -193,9 +207,46 @@ async function defOf(db: Db | Tx, workflowId: string, version: number): Promise<
 /** A run's definition: a Job's own, or its workflow's at the version it runs. */
 const definitionOf = async (db: Db, run: typeof runsTable.$inferSelect) => run.def ?? (run.workflowId ? defOf(db, run.workflowId, run.version) : null);
 
-/** Every agent the definition names must be the workspace's. */
-async function requireAgents(db: Db | Tx, workspaceId: string, def: WorkflowDef) {
-  if (!(await hasAgents(db, workspaceId, agentIdsOf(def)))) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
+/** Who saves a workflow, and whose it is or becomes: its owner, or the saver of a new one. */
+type Saving = { db: Db | Tx; actorId: string; job?: { runId: string } | undefined; workspaceId: string; ownerId: string | null };
+
+/**
+ * Every agent the definition names must be the workspace's. One not everyone may open, other than the own of whom a Private
+ * workflow is for (`owner`), refuses the save with its two ways out: the workflow Private (`privateFits`, when each such agent is
+ * its owner's), or the agent opened to the workspace (`agents`, those the saver may open, by name; the others counted, when
+ * the saved steps already named them: `known`). One the saver may not open and names afresh is as none is: no agent tells it is there.
+ */
+async function requireAgents(saving: Saving, def: WorkflowDef, owner: string | null, known: string[]) {
+  const { db, workspaceId } = saving;
+  const ids = agentIdsOf(def);
+  const closed = ids.length
+    ? await db
+        .select({ id: agents.id, ownerId: agents.ownerId })
+        .from(agents)
+        .where(
+          and(
+            eq(agents.workspaceId, workspaceId),
+            inArray(agents.id, ids),
+            restricted("agent"),
+            owner ? sql`${agents.ownerId} is distinct from ${owner}` : undefined,
+          ),
+        )
+        .orderBy(asc(agents.id))
+    : [];
+  if (closed.length) {
+    const caller = { db, ownerId: saving.actorId, job: saving.job };
+    const named = [];
+    for (const { id } of closed) {
+      const item = { kind: "agent" as const, id };
+      const row = await itemRow(db, workspaceId, item, caller);
+      if (row) named.push({ id, name: row.name, manage: await hasLevel(caller, workspaceId, item, "manage") });
+      else if (!known.includes(id)) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
+    }
+    const privateFits = saving.ownerId !== null && closed.every((a) => a.ownerId === saving.ownerId);
+    const refused = message("workflows.privateAgent");
+    throw new ORPCError("BAD_REQUEST", { ...refused, data: { ...refused.data, agents: named, restricted: closed.length - named.length, privateFits } });
+  }
+  if (!(await hasAgents(db, workspaceId, ids, owner))) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
 }
 
 /** Every table the definition's data steps name must be one of the owner's: `tables` are those found. */
@@ -276,15 +327,20 @@ async function save(
   },
   input: z.infer<typeof SaveInput> & { version?: number },
 ) {
-  const workflow = input.id === undefined ? null : await find(context, input.id);
+  const workflow = input.id === undefined ? null : await find(context, input.id, "edit");
   const now = (context.now ?? (() => new Date()))();
   const workspaceId = context.access.workspaceId;
+  const saved = workflow && (await defOf(context.db, workflow.id, workflow.currentVersion));
   // Before anything a table's fields could be told by, and again in the transaction that writes.
-  await refuseWorkflow(context.db, context, workflow && (await defOf(context.db, workflow.id, workflow.currentVersion)), input.def);
+  await refuseWorkflow(context.db, context, saved, input.def);
   const tables = await loadTableSchemas(context.db, workspaceId, tableIdsOf(input.def));
   const problem = definitionProblem(input.def, tables);
   if (problem) throw new ORPCError("BAD_REQUEST", message(problem.key, problem.values));
-  await requireAgents(context.db, workspaceId, input.def);
+  // A Private workflow may run its owner's own agents (`privateTo`); a new one starts Workspace.
+  const owner = workflow ? privateTo(workflow) : null;
+  const saving = { actorId: context.actorId, job: context.job, workspaceId, ownerId: workflow ? workflow.ownerId : context.actorId };
+  const known = saved ? agentIdsOf(saved) : [];
+  await requireAgents({ ...saving, db: context.db }, input.def, owner, known);
   requireTables(tables, input.def);
   await requireTools(context.db, workspaceId, input.def);
   const ask = { takeOver: input.takeOver, workspaceKey: input.workspaceKey, enabled: input.enabled };
@@ -293,7 +349,7 @@ async function save(
   const row = await context.db.transaction(async (tx) => {
     // Its agents first, held as they are until it is saved: one deleted meanwhile is in no workflow (`agents.delete`).
     await lockAgents(tx, inArray(agents.id, agentIdsOf(input.def)), "share");
-    await requireAgents(tx, workspaceId, input.def);
+    await requireAgents({ ...saving, db: tx }, input.def, owner, known);
     if (!workflow) {
       await refuseWorkflow(tx, context, null, input.def);
       const id = newId("wf");
@@ -304,9 +360,15 @@ async function save(
     }
     await lockSchedule(tx, workflow.id);
     // Locked: concurrent saves get consecutive versions.
-    const [current] = await tx.select().from(workflowsTable).where(eq(workflowsTable.id, workflow.id)).for("update");
-    // Deleted meanwhile (an autosave racing the delete): nothing more is saved.
-    if (current!.archivedAt) throw new ORPCError("NOT_FOUND", message("workflows.notFound"));
+    // Read again under its lock: made Private meanwhile, it is saved only by who may still edit it, with the agents it may then run.
+    const [current] = await tx
+      .select()
+      .from(workflowsTable)
+      .where(and(eq(workflowsTable.id, workflow.id), opens({ ...context, db: tx }, "edit")))
+      .for("update");
+    // Deleted meanwhile (an autosave racing the delete), or closed to the saver: nothing more is saved.
+    if (!current || current.archivedAt) throw new ORPCError("NOT_FOUND", message("workflows.notFound"));
+    if (privateTo(current) !== owner) await requireAgents({ ...saving, db: tx }, input.def, privateTo(current), known);
     const over = context.approvedOver;
     if (over && (over.version !== current!.currentVersion || over.name !== current!.name)) throw new ORPCError("CONFLICT", message("workflows.moved"));
     const [stored] = await tx
@@ -328,7 +390,7 @@ async function save(
       .set({ name: input.name, currentVersion: version, updatedAt: new Date() })
       .where(eq(workflowsTable.id, workflow.id))
       .returning();
-    await syncSchedule(tx, context, workflow.id, input.def, { ...ask, now });
+    await syncSchedule(tx, context, workflow.id, input.def, { ...ask, now, privateTo: privateTo(current!) });
     return row!;
   });
   // As `get` gives it: the editor keeps the saved workflow as its cached `get`.
@@ -361,7 +423,7 @@ async function syncSchedule(
   context: Parameters<typeof ownershipAfter>[1],
   workflowId: string,
   def: WorkflowDef,
-  { now, enabled, ...ask }: OwnershipAsk & { now: Date; enabled: false | undefined },
+  { now, enabled, privateTo: owner = null, ...ask }: OwnershipAsk & { now: Date; enabled: false | undefined; privateTo?: string | null },
 ) {
   if (def.trigger.type !== "schedule") {
     await tx.delete(schedules).where(eq(schedules.workflowId, workflowId));
@@ -372,6 +434,8 @@ async function syncSchedule(
   const [existing] = await tx.select().from(schedules).where(eq(schedules.workflowId, workflowId));
   if (existing) await checkWaiting(tx, workflowId, ask);
   const own = await ownershipAfter(tx, context, existing ?? null, ask);
+  // A Private workflow's schedule is its owner's alone: saved as anyone else's, it is refused.
+  if (owner && own.ownerId !== owner) throw new ORPCError("FORBIDDEN", message("triggers.ownOnly"));
   const times =
     existing?.cron === cron && existing.timezone === timezone ? {} : { cron, timezone, nextFireAt: nextFireAfter(cron, timezone, now), lastCheckedAt: now };
   if (existing) {
@@ -389,7 +453,7 @@ async function syncSchedule(
 
 /** Pauses or resumes the workflow's schedule; resumed, it fires from now on (no catch-up for the pause). */
 const setScheduleEnabled = memberProcedure.input(z.object({ id: z.string(), enabled: z.boolean() })).handler(async ({ input, context }) => {
-  const workflow = await find(context, input.id);
+  const workflow = await find(context, input.id, "edit");
   const now = (context.now ?? (() => new Date()))();
   await context.db.transaction(async (tx) => {
     const [s] = await tx.select().from(schedules).where(eq(schedules.workflowId, input.id)).for("update");
@@ -406,11 +470,12 @@ const setScheduleEnabled = memberProcedure.input(z.object({ id: z.string(), enab
 });
 
 /**
- * Deletes the workflow, for any member of the workspace: archived, it no longer lists, opens or runs, its schedule
+ * Deletes the workflow, for whoever may change it, or oversees private items: archived, it no longer lists, opens or runs, its schedule
  * and its widgets go, and its runs stay as history. Refused while one of its runs is going.
  */
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  const workflow = await find(context, input.id);
+  const oversees = !context.job && (await allowed(context, "oversee"));
+  const workflow = await find(context, input.id, oversees ? "oversee" : "edit");
   await context.db.transaction(async (tx) => {
     await lockSchedule(tx, input.id);
     // Locked: a run starting now (which locks it to share) waits, then finds it archived.
@@ -432,15 +497,57 @@ const list = memberProcedure.handler(async ({ context }) => {
   const rows = await context.db
     .select()
     .from(workflowsTable)
-    .where(and(eq(workflowsTable.workspaceId, context.access.workspaceId), isNull(workflowsTable.archivedAt)))
+    .where(and(opens(context, "view"), isNull(workflowsTable.archivedAt)))
     .orderBy(desc(workflowsTable.updatedAt), asc(workflowsTable.id));
   return rows.map((w) => ({ id: w.id, name: w.name, version: w.currentVersion, updatedAt: w.updatedAt }));
 });
 
+/**
+ * To who oversees private items, the workflows they can't open, other people's Private ones: that each is there, whose (`owner` null
+ * once they may no longer open the workspace) and whether a run of it is going. Never its name; they may delete it. Never a Job's read.
+ */
+/** Of a workflow's row, that the caller may not open it: an imported Private one with no owner yet included (`is not true`). */
+const closedTo = (context: Parameters<typeof triggerReader>[0]) => sql`(${accessible("workflow", triggerReader(context), "view")}) is not true`;
+
+const closedWorkflows = permittedTo("oversee")
+  .use(notJob)
+  .handler(async ({ context }) => {
+    const { db, access } = context;
+    const going = sql<boolean>`exists (select 1 from ${runsTable} where ${runsTable.workflowId} = ${workflowsTable.id} and ${runsTable.status} in ('running', 'waiting'))`;
+    const rows = await db
+      .select({ id: workflowsTable.id, ownerId: workflowsTable.ownerId, running: going, name: user.name })
+      .from(workflowsTable)
+      .leftJoin(user, and(eq(user.id, workflowsTable.ownerId), hasRole(db, user.id, access.workspaceId)))
+      .where(and(eq(workflowsTable.workspaceId, access.workspaceId), isNull(workflowsTable.archivedAt), closedTo(context)))
+      .orderBy(asc(workflowsTable.createdAt), asc(workflowsTable.id));
+    return rows.map(({ id, name, running }) => ({ id, owner: name === null ? null : { name }, running }));
+  });
+
+/** Stops every run going of a workflow listed by `closedWorkflows`, for who oversees private items: then they may delete it. */
+const stopClosed = permittedTo("oversee")
+  .use(notJob)
+  .input(z.object({ id: z.string() }))
+  .handler(async ({ input, context }) => {
+    const workflow = await find(context, input.id, "oversee");
+    // Only one `closedWorkflows` lists: any other's runs are stopped by whoever started them (`mayStopRun`).
+    const [closed] = await context.db
+      .select({ id: workflowsTable.id })
+      .from(workflowsTable)
+      .where(and(eq(workflowsTable.id, workflow.id), closedTo(context)));
+    if (!closed) throw new ORPCError("NOT_FOUND", message("workflows.notFound"));
+    // Still closed as the runs are read, in the same statement: one reopened meanwhile has its runs stopped by their starters.
+    const going = await context.db
+      .select({ id: runsTable.id })
+      .from(runsTable)
+      .innerJoin(workflowsTable, eq(workflowsTable.id, runsTable.workflowId))
+      .where(and(eq(runsTable.workflowId, workflow.id), inArray(runsTable.status, ["running", "waiting"]), closedTo(context)));
+    for (const run of going) await context.engine.stopRun(run.id).catch(engineError);
+  });
+
 /** The workflow with its current definition, or the definition of `version` (what a run started on). */
 const get = memberProcedure.input(z.object({ id: z.string(), version: z.number().int().min(1).optional() })).handler(async ({ input, context }) => {
   // A version asked for is a run's: its history reads on once the workflow is deleted.
-  const row = await find(context, input.id, input.version !== undefined);
+  const row = await find(context, input.id, "view", input.version !== undefined);
   const version = input.version ?? row.currentVersion;
   if (version > row.currentVersion) throw new ORPCError("NOT_FOUND", message("workflows.versionNotFound"));
   const def = await defOf(context.db, row.id, version);
@@ -448,7 +555,7 @@ const get = memberProcedure.input(z.object({ id: z.string(), version: z.number()
   return { ...(await withSchedule(asReader(context), toWorkflow(row, shown))), version };
 });
 
-export const workflows = { create, update, save: saveProcedure, delete: remove, list, get, setScheduleEnabled };
+export const workflows = { create, update, save: saveProcedure, delete: remove, list, get, closed: closedWorkflows, stopClosed, setScheduleEnabled };
 
 // Runs
 
@@ -656,9 +763,9 @@ export function engineError(err: unknown): never {
 }
 
 const start = memberProcedure.input(z.object({ workflowId: z.string(), chatSelection: ChatSelection.optional() })).handler(async ({ input, context }) => {
-  const workflow = await find(context, input.workflowId);
+  const workflow = await find(context, input.workflowId, "view");
   const def = await defOf(context.db, workflow.id, workflow.currentVersion);
-  const [issue] = await runIssues(context.db, workflow.workspaceId, def);
+  const [issue] = await runIssues(context.db, workflow.workspaceId, def, privateTo(workflow));
   if (issue) {
     // On a table the caller may not open, its words would name it: a manager reads them.
     const at = def.steps.find((s) => s.id === issue.nodeId);
@@ -1214,7 +1321,7 @@ const listRuns = memberProcedure
         .where(and(eq(triggers.id, input.triggerId), eq(agents.workspaceId, context.access.workspaceId), openTrigger(triggerReader(context))));
       if (!trigger) throw new ORPCError("NOT_FOUND", message("workflows.triggerNotFound"));
     }
-    if (input.workflowId) await find(context, input.workflowId, true);
+    if (input.workflowId) await find(context, input.workflowId, "view", true);
     if (input.agentId) {
       const [agent] = await context.db
         .select({ id: agents.id })

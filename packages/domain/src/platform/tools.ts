@@ -1770,6 +1770,9 @@ export const NOT_TOOLS: string[] = [
   "tools.askFor",
   // That Jobs still going are there that nobody may open: their overseer's to know and stop, never a Job's.
   "runs.closed",
+  // That other people's Private workflows are there, whose, and stopping their runs: their overseer's, never a Job's.
+  "workflows.closed",
+  "workflows.stopClosed",
   // Whether an agent's Jobs may wait: a manager's switch, never an agent's (a proposal may only turn it off, as it makes one: `agents.create`).
   "agents.setCanWait",
   // Whether an agent may push to a default branch: a person's switch on its page, never an agent's nor a proposal's.

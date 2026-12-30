@@ -3,6 +3,7 @@ import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ID } from "@dispand/runner-protocol";
 import { accessible } from "../access/check.ts";
+import { everyone } from "../access/kinds.ts";
 import type { Db, Tx } from "../db/client.ts";
 import {
   type AccessLevel,
@@ -215,10 +216,14 @@ async function notStartable(db: Db, job: JobIdentity, triggerIds: string[], work
         .select({ id: workflows.id, def: workflowVersions.def })
         .from(workflows)
         .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
-        .where(and(inArray(workflows.id, workflowIds), eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt)))
+        // A page agents build is for everyone: a Private workflow would start for nobody else (`access.set` refuses it there too).
+        .where(and(inArray(workflows.id, workflowIds), eq(workflows.workspaceId, workspaceId), everyone("workflow"), isNull(workflows.archivedAt)))
     : [];
   const workflow = workflowIds.find((id) => !found.some((w) => w.id === id && w.def.trigger.field.type !== "chat"));
-  return workflow && `powers.startWorkflows names ${workflow}, which is no workflow a page can start: give ids of workflows_list, and none that opens a chat`;
+  return (
+    workflow &&
+    `powers.startWorkflows names ${workflow}, which is no workflow a page can start: give ids of workflows_list open to everyone, never a Private one, and none that opens a chat`
+  );
 }
 
 /** Why a page can't turn these on and off: one isn't a trigger or an agent of the workspace open to everyone. */

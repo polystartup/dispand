@@ -1,14 +1,14 @@
 import { and, type Column, eq, inArray, isNotNull, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, conversationReads, pages, runLimits, runs, tools, triggers } from "../db/schema.ts";
+import { agents, conversationReads, pages, runLimits, runs, tools, triggers, workflows } from "../db/schema.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { openAgent, openTrigger } from "../triggers/access.ts";
 import { AGENTS, TRIGGERS } from "../workspace/private-reads.ts";
 import { accessible, type Caller } from "./check.ts";
 import { everyone, KINDS, LIMITED, type LimitedKind, restricted } from "./kinds.ts";
 
-// What a run keeps as its limits (`run_limits`, read by `limits.ts`): each restricted agent, trigger, page and tool account it used.
+// What a run keeps as its limits (`run_limits`, read by `limits.ts`): each restricted agent, trigger, page and tool account it used, and its workflow.
 
 const CHECKED = LIMITED;
 
@@ -18,6 +18,7 @@ const OPEN_TO: Record<LimitedKind, (caller: Caller) => SQL> = {
   trigger: openTrigger,
   page: (caller) => accessible("page", caller, "view"),
   account: (caller) => accessible("account", caller, "view"),
+  workflow: (caller) => accessible("workflow", caller, "view"),
 };
 
 type JobRef = { runId: string; ownerId: string; workspaceId: string };
@@ -83,8 +84,11 @@ export async function limitUsed(db: Db, job: JobRef, used: { input: string[]; an
   });
 }
 
-/** An item's name for whoever may open it: the agent's, the trigger's or the page's title. */
-const NAMES = { agent: agents.name, trigger: triggers.name, page: pages.title, account: tools.name } satisfies Record<LimitedKind, Column>;
+/** An item's name for whoever may open it: the agent's, the trigger's, the page's title, the account's or the workflow's. */
+const NAMES = { agent: agents.name, trigger: triggers.name, page: pages.title, account: tools.name, workflow: workflows.name } satisfies Record<
+  LimitedKind,
+  Column
+>;
 
 /**
  * What holds back sharing a conversation with everyone who can open the workspace: the first limit of its runs not
@@ -147,6 +151,27 @@ export async function limitAccount(db: Db, runId: string, toolIds: string[]): Pr
   });
 }
 
+/**
+ * A new run of a workflow not everyone may open: the workflow kept as a limit of the run, and each agent its steps name that not
+ * everyone may open (its owner's own, `privateTo`), so only who may open them reads the run, whatever the workflow becomes. Its steps
+ * run such an agent only as one of these limits (`session-harness.ts`).
+ */
+export async function limitWorkflowRun(tx: Tx, runId: string, workflowId: string, agentIds: string[]): Promise<void> {
+  const { table } = KINDS.workflow;
+  const [open] = await tx
+    .select({ id: table.id })
+    .from(table)
+    .where(and(eq(table.id, workflowId), restricted("workflow")));
+  if (!open) return;
+  const agentTable = KINDS.agent.table;
+  const agents = agentIds.length
+    ? sql` union all select ${runId}::text, 'agent', ${agentTable.id} from ${agentTable} where ${and(inArray(agentTable.id, agentIds), restricted("agent"))}`
+    : sql``;
+  await tx.execute(
+    sql`insert into ${runLimits} (run_id, item_type, item_id) select ${runId}::text, 'workflow', ${workflowId}::text${agents} on conflict do nothing`,
+  );
+}
+
 /** A run and the first run of its conversation, whose limits every run of the conversation takes too (`limits.ts`). */
 const withConversation = (ids: SQL) =>
   sql`(select ${runs.id} from ${runs} where ${runs.id} in ${ids} union select ${runs.conversationId} from ${runs} where ${runs.id} in ${ids} and ${runs.conversationId} is not null)`;
@@ -164,13 +189,13 @@ export async function inheritLimits(tx: Tx, runId: string, from: string | SQL): 
     on conflict do nothing`);
 }
 
-/** Before agents or triggers are deleted: each restricted one kept as a limit of every Job of theirs, in one statement. */
-export async function limitJobsOf(tx: Tx, gone: { agent?: string[]; trigger?: string[] }): Promise<void> {
-  const parts = (["agent", "trigger"] as const)
+/** Before agents, triggers or workflows are deleted: each restricted one kept as a limit of every Job of theirs, in one statement. */
+export async function limitJobsOf(tx: Tx, gone: { agent?: string[]; trigger?: string[]; workflow?: string[] }): Promise<void> {
+  const parts = (["agent", "trigger", "workflow"] as const)
     .filter((kind) => gone[kind]?.length)
     .map((kind) => {
       const { table } = KINDS[kind];
-      const of = kind === "agent" ? runs.agentId : runs.triggerId;
+      const of = { agent: runs.agentId, trigger: runs.triggerId, workflow: runs.workflowId }[kind];
       return sql`select ${runs.id}, ${kind}::text, ${table.id} from ${runs} join ${table} on ${table.id} = ${of} where ${and(inArray(table.id, gone[kind]!), restricted(kind), isNotNull(of))}`;
     });
   if (!parts.length) return;
