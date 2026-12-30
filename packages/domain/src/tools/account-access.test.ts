@@ -5,7 +5,7 @@ import { hasLevel } from "../access/items.ts";
 import { missingAccess } from "../access/missing.ts";
 import { accessGrants, agents, agentTools, audit, runs, tools, triggers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
+import { harnessIn, ownerContext, personContext, recordingDb } from "../runners/test-support.ts";
 import { storedSentence } from "../messages/index.ts";
 import { editsAccount, usableFor } from "./access.ts";
 import { InstalledTools } from "./executor.ts";
@@ -134,6 +134,33 @@ test("account access › an agent or a poll trigger names its accounts: opened t
   });
   const missing = await missingAccess(db, workspaceId, { kind: "trigger", id: "trigger_poll" }, ["sam"]);
   expect(missing.items).toContainEqual({ kind: "account", id: listed });
+  // A poll whose account is gone misses it for everyone.
+  await db.insert(triggers).values({
+    id: "trigger_gone",
+    agentId: poller,
+    ownerId: s.owner.ownerId,
+    name: "Old mail",
+    kind: "poll",
+    config: { toolId: "tool_gone", action: "search", arguments: {}, itemsPath: "items", idPath: "id" } as never,
+  });
+  expect((await missingAccess(db, workspaceId, { kind: "trigger", id: "trigger_gone" }, ["pat"])).items).toContainEqual({ kind: "account", id: "tool_gone" });
+});
+
+test("account access › an account open to everyone is missing to no one: checking an agent reads no more for ten of them than for one", { tags: ["pglite-only"] }, async () => {
+  // First: it empties the database, which the context below shares.
+  const recording = await recordingDb();
+  const s = await setup();
+  const { workspaceId } = s.owner;
+  const statements = async (agentId: string) => {
+    recording.statements.length = 0;
+    expect(await missingAccess(recording.db, workspaceId, { kind: "agent", id: agentId }, ["pat", "sam"])).toEqual({ people: [], items: [] });
+    return recording.statements.length;
+  };
+  const one = await s.agent("One");
+  await s.owner.db.insert(agentTools).values({ agentId: one, toolId: await s.tool() });
+  const ten = await s.agent("Ten");
+  for (let i = 0; i < 10; i++) await s.owner.db.insert(agentTools).values({ agentId: ten, toolId: await s.tool() });
+  expect(await statements(ten)).toBe(await statements(one));
 });
 
 test("account access › one who can't use an account doesn't find it: not in the list, not to open, change or newly put on an agent or a skill", async () => {

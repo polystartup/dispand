@@ -1,8 +1,8 @@
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agentConsults, agents, agentSkills, agentTools, harnesses, pageVersions, skillPackages, skillPackageTools, triggers, widgets } from "../db/schema.ts";
+import { agentConsults, agents, agentSkills, agentTools, harnesses, pageVersions, skillPackages, skillPackageTools, tools, triggers, widgets } from "../db/schema.ts";
 import { holders, type Item } from "./items.ts";
-import type { CheckedKind } from "./kinds.ts";
+import { everyone, type CheckedKind } from "./kinds.ts";
 
 // Who can't open what an item uses: the one function every refused save, proposal and start asks (`missingAccess`), over
 // one map of what each kind names (`USES`), which "what uses this" reads backwards (`usedBy`).
@@ -23,7 +23,14 @@ async function accountsOf(db: Db | Tx, agentId: string): Promise<Item[]> {
     .innerJoin(skillPackages, and(eq(skillPackages.id, agentSkills.packageId), eq(skillPackages.workspaceId, agents.workspaceId)))
     .innerJoin(skillPackageTools, eq(skillPackageTools.packageId, skillPackages.id))
     .where(eq(agentSkills.agentId, agentId));
-  return [...new Set([...own, ...brought].map((r) => r.id))].map((id) => ({ kind: "account" as const, id }));
+  return restrictedOf(db, [...new Set([...own, ...brought].map((r) => r.id))]);
+}
+
+/** Of these accounts, all but those open to everyone: one is missing to no one, so the walk reads no holders of it. One gone stays, missing to all. */
+async function restrictedOf(db: Db | Tx, ids: string[]): Promise<Item[]> {
+  if (!ids.length) return [];
+  const open = new Set((await db.select({ id: tools.id }).from(tools).where(and(inArray(tools.id, ids), everyone("account")))).map((r) => r.id));
+  return ids.filter((id) => !open.has(id)).map((id) => ({ kind: "account" as const, id }));
 }
 
 /** The tool account a poll trigger reads. */
@@ -31,7 +38,7 @@ const polledBy = sql<string | null>`case when ${triggers.kind} = 'poll' then ${t
 
 /**
  * What an item of each kind names: a trigger its agent and the account it polls; an agent its harness, the agents it consults
- * by name and its tool accounts; a page the triggers and agents its powers and forms start or switch; a CLI harness its
+ * by name and its tool accounts (only those not everyone may use); a page the triggers and agents its powers and forms start or switch; a CLI harness its
  * runner. Only kinds the check covers.
  */
 const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = {
@@ -46,11 +53,10 @@ const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = 
     ).map((r) => ({ kind: "agent" as const, id: r.id })),
     ...(await accountsOf(db, id)),
   ],
-  trigger: async (db, id) =>
-    (await db.select({ agentId: triggers.agentId, toolId: polledBy }).from(triggers).where(eq(triggers.id, id))).flatMap((r) => [
-      { kind: "agent" as const, id: r.agentId },
-      ...(r.toolId ? [{ kind: "account" as const, id: r.toolId }] : []),
-    ]),
+  trigger: async (db, id) => {
+    const [row] = await db.select({ agentId: triggers.agentId, toolId: polledBy }).from(triggers).where(eq(triggers.id, id));
+    return row ? [{ kind: "agent" as const, id: row.agentId }, ...(await restrictedOf(db, row.toolId ? [row.toolId] : []))] : [];
+  },
   page: async (db, id) => {
     const [version] = await db
       .select({ triggers: sql<string[]>`${pressed}`, agents: sql<string[]>`${switched}` })
