@@ -120,11 +120,14 @@ function OpenDialog({
 }) {
   const { t } = useTranslation("agents");
   const title = useRef<HTMLHeadingElement>(null);
-  // Read at each opening: nobody opens it before they are told what the workspace will read.
-  const read = useQuery({ ...orpc.agents.opening.queryOptions({ input: { id: agent.id } }), gcTime: 0 });
-  const told = read.data;
-  // What the save is checked against: read with it, so a change made meanwhile is refused.
-  const item = useQuery({ ...orpc.access.get.queryOptions({ input: { kind: "agent", id: agent.id } }), gcTime: 0 });
+  // Checked at each opening, with the version the save sends: nobody opens it before they are told what the workspace will read,
+  // and a change made since is refused.
+  const read = useQuery({
+    ...orpc.access.preview.queryOptions({ input: { kind: "agent", id: agent.id, access: "workspace", grants: [] } }),
+    gcTime: 0,
+    select: (checked) => checked.items[0]!,
+  });
+  const told = read.data?.notes.opening;
   return (
     <Dialog open onOpenChange={(next) => !next && !opening && onClose()}>
       <DialogContent
@@ -153,7 +156,7 @@ function OpenDialog({
             />
           </p>
         )}
-        {(error || read.isError || item.isError) && (
+        {(error || read.isError) && (
           <p role="alert" className="text-[13px] text-danger">
             {error ?? t("access.failed")}
           </p>
@@ -162,11 +165,7 @@ function OpenDialog({
           <Button type="button" variant="outline" disabled={opening} onClick={onClose}>
             {t("access.open.keep")}
           </Button>
-          <Button
-            type="button"
-            disabled={opening || read.isFetching || item.isFetching}
-            onClick={() => (read.data && item.data ? onConfirm(item.data.version) : void Promise.all([read.refetch(), item.refetch()]))}
-          >
+          <Button type="button" disabled={opening || read.isFetching} onClick={() => (read.data ? onConfirm(read.data.version) : void read.refetch())}>
             {t("access.open.confirm")}
           </Button>
         </div>

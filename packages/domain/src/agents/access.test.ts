@@ -26,7 +26,7 @@ import {
 import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { limitUsed } from "../access/limit-writes.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
-import { setAccess } from "../access/test-support.ts";
+import { checked, previewOf, setAccess } from "../access/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, stemOf } from "../runners/test-support.ts";
 import { onPostgres } from "../runners/test-tags.ts";
@@ -42,7 +42,7 @@ async function setup() {
   const make = (by: Context, name: string, extra: object = {}) =>
     call(router.agents.create, { name, harnessId: s.harnessId, systemPrompt: "Be brief.", ...extra }, { context: by });
   const agent = await make(s.pat, "Notes", { access: "private" });
-  const open = (by: Context, id = agent.id, extra?: object) => setAccess(by, "agent", id, "workspace", extra);
+  const open = (by: Context, id = agent.id, extra?: Parameters<typeof setAccess>[4]) => setAccess(by, "agent", id, "workspace", extra);
   const get = async (id = agent.id) => (await s.db.select().from(agents).where(eq(agents.id, id)))[0]!;
   const trigger = (by: Context, config: object, agentId = agent.id) =>
     call(router.triggers.create, { agentId, name: "Morning", instructions: "Work.", config: config as never }, { context: by });
@@ -171,11 +171,22 @@ test("agent access › opening one that consults a private agent is refused with
   const listed = async () => (await s.db.select().from(agentConsults).where(eq(agentConsults.agentId, s.made.id))).map((c) => c.consultedId).sort();
   expect(await listed()).toEqual([other.id, s.agent.id].sort());
   // The way out it offered, in the same save: the agent it consults opened too.
-  const { version } = await call(router.access.get, { kind: "agent", id: other.id }, { context: s.pat });
-  expect(await s.open(s.pat, s.made.id, { with: { kind: "agent", id: other.id, access: "workspace", grants: [], version } })).toHaveProperty("version");
+  expect(await s.open(s.pat, s.made.id, { with: { kind: "agent", id: other.id, access: "workspace", grants: [] } })).toHaveProperty("version");
   expect([(await s.get()).access, (await s.get(other.id)).access]).toEqual(["workspace", "workspace"]);
   expect(await listed()).toEqual([other.id, s.agent.id].sort());
   expect((await waiting.row()).status).toBe("pending");
+});
+
+test("agent access › its check says what opening it shows; memory kept after the check makes the save changed", async () => {
+  const s = await setup();
+  const change = { kind: "agent" as const, id: s.made.id, access: "workspace" as const, grants: [] };
+  expect((await previewOf(s.pat, change)).notes).toMatchObject({ opening: { memory: false } });
+  const save = await checked(s.pat, change);
+  const where = { scope: "agent" as const, agentId: s.made.id };
+  await call(router.memories.write, { where, entry: { path: "a.md", name: "a", description: "a", type: "fact", body: "Kept" } }, { context: s.pat });
+  expect(await call(router.access.set, save, { context: s.pat })).toEqual({ changed: true });
+  expect(await s.get()).toMatchObject({ access: "private" });
+  expect((await previewOf(s.pat, change)).notes).toMatchObject({ opening: { memory: true } });
 });
 
 test("agent access › made private again, what still names it keeps it, and each use is refused saying why and nothing of it", async () => {
@@ -189,7 +200,7 @@ test("agent access › made private again, what still names it keeps it, and eac
   const job: JobIdentity = { runId: going, ownerId: "sam", workspaceId: s.owner.workspaceId, agentId: s.made.id };
   const read = () => callPlatformTool(s.owner, job, "memory_read", { scope: "agent", path: "a.md" });
   expect(await read()).toMatchObject({ ok: true });
-  const tried = await call(router.access.preview, { kind: "agent", id: s.made.id, access: "private", grants: [] }, { context: s.pat });
+  const tried = await previewOf(s.pat, { kind: "agent", id: s.made.id, access: "private", grants: [] });
   expect(tried).toMatchObject({ using: { names: ["Morning"], restricted: 0 }, privateTo: null });
   expect(await setAccess(s.pat, "agent", s.made.id, "private")).toHaveProperty("version");
   // Kept, as the colleague made it: nothing cleans it up.
@@ -229,12 +240,11 @@ test("agent access › alone in a workspace, opening a trigger of an agent still
     restricted: 0,
     fit: { access: "private", grants: [] },
   };
-  const told = await call(router.access.preview, { kind: "trigger", id: button.id, access: "workspace", grants: [] }, { context: owner });
+  const told = await previewOf(owner, { kind: "trigger", id: button.id, access: "workspace", grants: [] });
   expect(told.refused).toEqual(refused);
   expect(await setAccess(owner, "trigger", button.id, "workspace")).toEqual({ refused });
   expect((await call(router.triggers.get, { id: button.id }, { context: owner })).access).toBe("private");
-  const { version } = await call(router.access.get, { kind: "agent", id: agent.id }, { context: owner });
-  const both = await setAccess(owner, "trigger", button.id, "workspace", { with: { kind: "agent", id: agent.id, access: "workspace", grants: [], version } });
+  const both = await setAccess(owner, "trigger", button.id, "workspace", { with: { kind: "agent", id: agent.id, access: "workspace", grants: [] } });
   expect(both).toEqual({ version: expect.any(String) });
 });
 
@@ -279,8 +289,7 @@ test("agent access › opening a trigger of a private agent is refused with its 
     refused: { items: [{ kind: "agent", id: s.made.id, name: "Notes", manage: true }], restricted: 0 },
   });
   expect((await s.db.select().from(triggersTable).where(eq(triggersTable.id, mine.id)))[0]!.access).toBe("private");
-  const { version } = await call(router.access.get, { kind: "agent", id: s.made.id }, { context: s.pat });
-  const both = await setAccess(s.pat, "trigger", mine.id, "workspace", { with: { kind: "agent", id: s.made.id, access: "workspace", grants: [], version } });
+  const both = await setAccess(s.pat, "trigger", mine.id, "workspace", { with: { kind: "agent", id: s.made.id, access: "workspace", grants: [] } });
   expect(both).toHaveProperty("version");
   expect([(await s.get()).access, (await s.db.select().from(triggersTable).where(eq(triggersTable.id, mine.id)))[0]!.access]).toEqual([
     "workspace",

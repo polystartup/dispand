@@ -60,7 +60,8 @@ export async function holders(db: Db | Tx, workspaceId: string, item: Item, leve
   const ids = rows.map((r) => r.userId);
   // The organization's owner has no membership row of the workspace, and opens it all the same.
   if (owner && !ids.includes(owner.userId) && (await hasLevel({ db, ownerId: owner.userId }, workspaceId, item, level))) ids.push(owner.userId);
-  return ids;
+  // By code unit: the same people read in the same order (`checksOf`).
+  return ids.sort((a, b) => Number(a > b) - Number(a < b));
 }
 
 /** The workspace's organization's owner, by id and name. */

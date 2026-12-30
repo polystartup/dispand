@@ -60,8 +60,12 @@ beforeEach(() => {
     list.mockResolvedValue([] as never);
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1" }), agentRow({ id: "agent_2", name: "Ledger", access: "private" })]);
   fake.access.set.mockResolvedValue({ version: "v2" });
-  fake.access.get.mockResolvedValue({ version: "v1" } as never);
+  fake.access.get.mockResolvedValue({ version: "v0" } as never);
 });
+
+/** What the check of opening the agent says, with the version its save sends. */
+const opening = (told: { memory: boolean; triggers: boolean }) =>
+  fake.access.preview.mockResolvedValue({ items: [{ version: "v1", notes: { opening: told } }] } as never);
 
 const show = (ui: React.ReactNode, language: "en" | "fr" = "en") => {
   render(
@@ -117,7 +121,7 @@ test.each([
 );
 
 test("opening a private agent asks first, with what the workspace will read and what goes; Escape keeps it private", async () => {
-  fake.agents.opening.mockResolvedValue({ memory: true, triggers: true });
+  opening({ memory: true, triggers: true });
   const user = edit({ access: "private" });
   await user.click(await screen.findByRole("radio", { name: "Workspace" }));
   const dialog = await screen.findByRole("dialog", { name: "Open Clerk to the workspace?" });
@@ -145,7 +149,7 @@ test("opening a private agent asks first, with what the workspace will read and 
 });
 
 test("with nothing learned and no private trigger, the dialog says neither; Keep it private changes nothing, in French too", async () => {
-  fake.agents.opening.mockResolvedValue({ memory: false, triggers: false });
+  opening({ memory: false, triggers: false });
   const user = edit({ access: "private" }, "fr");
   await user.click(await screen.findByRole("radio", { name: "Espace de travail" }));
   const dialog = await screen.findByRole("dialog", { name: "Ouvrir Clerk à l’espace de travail ?" });
@@ -158,7 +162,7 @@ test("with nothing learned and no private trigger, the dialog says neither; Keep
 });
 
 test("the arrow keys open nothing before the dialog is confirmed, and its owner is told in it why it couldn't be, in French too", async () => {
-  fake.agents.opening.mockResolvedValue({ memory: false, triggers: false });
+  opening({ memory: false, triggers: false });
   fake.access.set.mockRejectedValue(new Error("down"));
   const user = edit({ access: "private" }, "fr");
   (await screen.findByRole("radio", { name: "Privé" })).focus();
@@ -172,7 +176,7 @@ test("the arrow keys open nothing before the dialog is confirmed, and its owner 
 });
 
 test("a refused opening, as it consults a private agent, says so in the dialog, which stays", async () => {
-  fake.agents.opening.mockResolvedValue({ memory: false, triggers: false });
+  opening({ memory: false, triggers: false });
   fake.access.set.mockResolvedValue({
     refused: { people: { names: [], others: 0 }, missing: [], items: [], restricted: 1, fit: { access: "custom", grants: [] } },
   });

@@ -57,6 +57,25 @@ async function privateUsed(tx: Db | Tx, agentId: string, config: TriggerConfig):
   return [...(polled === null ? [] : [polled]), ...(await privateHeld(tx, agentId))];
 }
 
+/** The person's sign-ins on the private accounts a trigger uses, by tool name; null for one that uses none. What its dialog names. */
+export async function signInsOn(tx: Db | Tx, agentId: string, config: TriggerConfig, person: string) {
+  const used = await privateUsed(tx, agentId, config);
+  if (!used.length) return null;
+  return tx
+    .select({
+      tool: tools.id,
+      signIn: toolSignIns.id,
+      status: toolSignIns.oauthStatus,
+      name: tools.name,
+      signInMode: tools.signInMode,
+      catalogId: tools.catalogId,
+    })
+    .from(toolSignIns)
+    .innerJoin(tools, eq(tools.id, toolSignIns.toolId))
+    .where(and(inArray(toolSignIns.toolId, used), eq(toolSignIns.userId, person)))
+    .orderBy(tools.name, toolSignIns.id);
+}
+
 /** Whether a trigger uses a private account. */
 export const usesPrivate = async (tx: Db | Tx, agentId: string, config: TriggerConfig): Promise<boolean> => (await privateUsed(tx, agentId, config)).length > 0;
 

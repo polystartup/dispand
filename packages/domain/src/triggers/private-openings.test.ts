@@ -8,6 +8,7 @@ import { givePermissions } from "../agents/test-support.ts";
 import { agents, audit, pollItems, questions, runs, toolSignInAgents, toolSignIns, tools, triggers, workspaceMembers } from "../db/schema.ts";
 import { say, storedSentence } from "../messages/index.ts";
 import { takeApproval } from "../platform/approvals.ts";
+import { checked, previewOf } from "../access/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { onPostgres } from "../runners/test-tags.ts";
 import { signInFor } from "../tools/sign-in-for.ts";
@@ -110,6 +111,23 @@ async function waiting() {
 }
 /** Whether each Job of the trigger is the workspace's to read. */
 const open = async (s: PrivateMail, id: string) => (await s.jobsOf(id)).map((r) => r.conversationId === null).sort();
+
+test("opening a private poll in Who has access: its check names the account and what goes, and a save checked before more arrived is told it changed", async () => {
+  const s = await waiting();
+  const change = { kind: "trigger" as const, id: s.id, access: "workspace" as const, grants: [] };
+  expect((await previewOf(s.pat, change)).notes).toMatchObject({
+    accounts: [{ tool: s.toolIds.mail, name: expect.any(String) }],
+    dropped: [],
+    drops: { waiting: 1 },
+    opensItems: true,
+  });
+  const save = await checked(s.pat, change);
+  await s.db.insert(pollItems).values({ id: "late", triggerId: s.id, itemId: "m9", content: "", firstSeen: s.time.now(), status: "deferred" });
+  expect(await call(router.access.set, save, { context: s.pat })).toEqual({ changed: true });
+  expect(await s.itemsOf(s.id)).toMatchObject({ m3: "deferred", m9: "deferred" });
+  expect(await call(router.access.set, await checked(s.pat, change), { context: s.pat })).toHaveProperty("version");
+  expect((await s.db.select({ access: triggers.access }).from(triggers).where(eq(triggers.id, s.id)))[0]).toEqual({ access: "workspace" });
+});
 
 test("a poll's item that waited behind the rate cap while the trigger was private starts no Job of the workspace", async () => {
   const s = await waiting();

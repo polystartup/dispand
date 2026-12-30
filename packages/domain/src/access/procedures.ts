@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -11,7 +12,8 @@ import type { Out } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, memberProcedure, notJob } from "../rpc/context.ts";
-import { AccountsShown, isChat, usesPrivate } from "../triggers/private-use.ts";
+import { canonicalJson, takesItems } from "../triggers/model.ts";
+import { isChat, usesPrivate } from "../triggers/private-use.ts";
 import { updateIn } from "../triggers/procedures.ts";
 import { canRead, hasRole } from "../workspace/authorize.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
@@ -21,6 +23,7 @@ import type { Caller } from "./check.ts";
 import { grantsOf, hasLevel, holders, type Item, itemRow, ownerNow, type Setting, versionOf, type Grant } from "./items.ts";
 import { type CheckedKind, everyone, KINDS } from "./kinds.ts";
 import { missingAccess, usedBy } from "./missing.ts";
+import { type Notes, notesOf } from "./notes.ts";
 
 // "Who has access" on an item: what it is, who may do what with it, what a change would do, and the change itself. A person's
 // own acts: no Job reaches them (`notJob`), and an agent changes access only through a proposal, once a kind takes one.
@@ -34,9 +37,13 @@ const Subject = z.union([
 const GrantInput = z.object({ subject: Subject, level: z.enum(ACCESS_LEVELS) });
 const ItemInput = z.object({ kind: z.enum(ACCESS_KINDS), id: z.string().min(1).max(64) });
 const Change = ItemInput.extend({ access: z.enum(SETTINGS), grants: z.array(GrantInput).max(200) });
-// A trigger that reads its owner's private account opens for the accounts their dialog showed them (`privateUseAfter`).
-// Opening a private trigger: how many waiting items its dialog said would go, so a save that finds more is refused (`refuseMoreWaiting`).
-const Save = Change.extend({ version: z.string().max(64), accounts: AccountsShown.optional(), expected: z.number().int().min(0).optional() });
+// A change and a second one saved with it (`with`: the way out a refusal offered), of another item.
+const twoItems = <T extends { kind: string; id: string; with?: { kind: string; id: string } }>(input: T) =>
+  !input.with || input.with.kind !== input.kind || input.with.id !== input.id;
+const Check = Change.extend({ with: Change.optional() }).refine(twoItems, "The second change is of another item.");
+// Each change, with the version its check gave it (`checksOf`): a save that checks otherwise now is `changed`.
+const Save = Change.extend({ version: z.string().max(64) });
+type ChangeInput = z.infer<typeof Change>;
 
 /**
  * The settings `set` accepts for each kind, which `get` tells the dialog: none, while a kind can't be changed. A kind's own
@@ -198,7 +205,7 @@ class Tried<T> extends Error {
 }
 
 /** Runs `work` in a transaction that is never kept, and returns what it found. */
-async function tried<T>(db: Db, work: (tx: Tx) => Promise<T>): Promise<T> {
+async function tried<T>(db: Db | Tx, work: (tx: Tx) => Promise<T>): Promise<T> {
   try {
     await db.transaction(async (tx) => {
       throw new Tried(await work(tx));
@@ -269,7 +276,8 @@ async function shown(context: Context, db: Db | Tx, items: Item[]) {
   const { workspaceId } = context.access;
   const open: { kind: CheckedKind; id: string; name: string; manage: boolean; manager: string | null }[] = [];
   let restricted = 0;
-  for (const item of items) {
+  // In one order whatever the walk's: a check reads the same twice (`checksOf`).
+  for (const item of items.toSorted((a, b) => Number(`${a.kind}:${a.id}` > `${b.kind}:${b.id}`) - Number(`${a.kind}:${a.id}` < `${b.kind}:${b.id}`))) {
     const row = await itemRow(db, workspaceId, item, callerOf(context, db));
     if (!row) {
       restricted++;
@@ -282,42 +290,64 @@ async function shown(context: Context, db: Db | Tx, items: Item[]) {
 }
 
 /**
- * What a change would do, tried in a transaction that is never kept: who would lose View, what uses the item and would stop
- * working for some of its people, how many agents and workflows would stop changing it (a table's), and whether the caller
- * would lose Manage. Names only people and what the caller may open; the rest are counted.
+ * The dialog's checked state for every item a save writes, the one place it is read: for each, what its change would do, tried
+ * with all of them in a transaction that is never kept, who would lose View, what uses it and would stop working for some of its
+ * people, how many agents and workflows would stop changing it (a table's), whether the caller would lose Manage, what its save
+ * would answer, and what its kind says (`notesOf`); and the version of all that with the item and its change. `set` reads it
+ * again under its locks and refuses a save checked otherwise. Names only people and what the caller may open; the rest are counted.
  */
+async function checksOf(context: Context, tx: Tx, changes: ChangeInput[]) {
+  const { workspaceId } = context.access;
+  const read = [];
+  for (const change of changes) {
+    const { item, row } = await opened(context, tx, change);
+    // Refused as `set` refuses it, before anything is written: only its manager tries a change, and only one `set` would take.
+    await refuseSetting(tx, workspaceId, item, change.access);
+    if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
+    read.push({
+      change,
+      item,
+      version: versionOf(row.access, row.ownerId, await grantsOf(tx, workspaceId, item)),
+      before: await holders(tx, workspaceId, item, "view"),
+      owner: await ownerNow(tx, workspaceId, row.ownerId),
+      notes: await notesOf(tx, { workspaceId, actorId: context.actorId }, item, { from: row.access, to: change.access }),
+    });
+  }
+  for (const { item, change } of read) await apply(tx, workspaceId, item, change.access, change.grants);
+  const checks = [];
+  for (const { change, item, version, before, owner, notes } of read) {
+    const after = new Set(await holders(tx, workspaceId, item, "view"));
+    const stopping: Item[] = [];
+    for (const user of await usedBy(tx, item)) if ((await missingAccess(tx, workspaceId, user)).people.length) stopping.push(user);
+    const { open, restricted } = await shown(context, tx, stopping);
+    const check = {
+      ...item,
+      losing: await someOf(
+        tx,
+        before.filter((id) => !after.has(id)),
+      ),
+      using: { names: open.map((o) => o.name), restricted },
+      stopChanging: 0,
+      selfLosesManage: !(await hasLevel(callerOf(context, tx), workspaceId, item, "manage")),
+      // Made Private by someone else, it is private to whoever owns it, not to them.
+      privateTo: change.access === "private" && owner && owner.userId !== context.actorId ? owner.name : null,
+      // What its save would answer, said as the setting is chosen: nothing is saved then.
+      refused: await refusalOf(context, tx, item, before),
+      notes: notes satisfies Notes,
+    };
+    const hash = createHash("sha256")
+      .update(canonicalJson([version, change.access, change.grants, check]))
+      .digest("base64url");
+    checks.push({ ...check, version: hash.slice(0, 22) });
+  }
+  return checks;
+}
+
+/** The checked state of a change, and of the second one saved with it (`with`): each item's, the change's first. */
 const preview = memberProcedure
   .use(notJob)
-  .input(Change)
-  .handler(async ({ input, context }) => {
-    const { workspaceId } = context.access;
-    return tried(context.db, async (tx) => {
-      const { item, row } = await opened(context, tx, input);
-      // Refused as `set` refuses it, before anything is written: only its manager tries a change, and only one `set` would take.
-      await refuseSetting(tx, workspaceId, item, input.access);
-      if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
-      const before = await holders(tx, workspaceId, item, "view");
-      const owner = await ownerNow(tx, workspaceId, row.ownerId);
-      await apply(tx, workspaceId, item, input.access, input.grants);
-      const after = new Set(await holders(tx, workspaceId, item, "view"));
-      const stopping: Item[] = [];
-      for (const user of await usedBy(tx, item)) if ((await missingAccess(tx, workspaceId, user)).people.length) stopping.push(user);
-      const { open, restricted } = await shown(context, tx, stopping);
-      return {
-        losing: await someOf(
-          tx,
-          before.filter((id) => !after.has(id)),
-        ),
-        using: { names: open.map((o) => o.name), restricted },
-        stopChanging: 0,
-        selfLosesManage: !(await hasLevel(callerOf(context, tx), workspaceId, item, "manage")),
-        // Made Private by someone else, it is private to whoever owns it, not to them.
-        privateTo: input.access === "private" && owner && owner.userId !== context.actorId ? owner.name : null,
-        // What its save would answer, said as the setting is chosen: nothing is saved then.
-        refused: await refusalOf(context, tx, item, before),
-      };
-    });
-  });
+  .input(Check)
+  .handler(async ({ input, context }) => ({ items: await tried(context.db, (tx) => checksOf(context, tx, [input, ...(input.with ? [input.with] : [])])) }));
 
 type Refused = {
   people: { names: string[]; others: number };
@@ -361,12 +391,7 @@ async function refusalOf(context: Context, tx: Tx, item: Item, before: string[])
  */
 const set = memberProcedure
   .use(notJob)
-  .input(
-    Save.extend({ takeOver: z.boolean().default(false), with: Save.optional() }).refine(
-      (input) => !input.with || input.with.kind !== input.kind || input.with.id !== input.id,
-      "The second save is of another item.",
-    ),
-  )
+  .input(Save.extend({ takeOver: z.boolean().default(false), with: Save.optional() }).refine(twoItems, "The second save is of another item."))
   .handler(async ({ input, context }): Promise<Saved> => {
     const { workspaceId } = context.access;
     const saves = [input, ...(input.with ? [input.with] : [])].sort((a, b) => `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`));
@@ -393,22 +418,27 @@ const set = memberProcedure
           // Locked, as it is now: a trigger made a conversation's meanwhile takes none.
           await refuseSetting(tx, workspaceId, item, save.access);
           if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
-          if (versionOf(row.access, row.ownerId, await grantsOf(tx, workspaceId, item)) !== save.version) return { changed: true };
           items.push({ item, before: await holders(tx, workspaceId, item, "view"), from: row.access, ownerId: row.ownerId });
         }
+        // Checked again, locked, as the dialog checked it: anything it said that is otherwise now, and the save is `changed`.
+        const checks = await tried(tx, (sp) => checksOf(context, sp, saves));
+        if (checks.some((check, i) => check.version !== saves[i]!.version)) return { changed: true };
         const main = items.find((i) => i.item.kind === input.kind && i.item.id === input.id)!.item;
         const isMain = (item: Item) => item.kind === main.kind && item.id === main.id;
         for (const save of saves) {
           const { item, from } = items.find((i) => i.item.kind === save.kind && i.item.id === save.id)!;
+          const { notes } = checks[saves.indexOf(save)]!;
           if (item.kind === "trigger") {
             // Its own path, with its rules: what its private period took goes, and the owner alone opens the use of their accounts.
             // As it is, nothing: which accounts it may use is its own page's to change (`allowAccount`).
             const takeOver = input.takeOver && isMain(item) ? { takeOver: true as const } : {};
             if (from === save.access && !("takeOver" in takeOver)) continue;
             const access = save.access as "private" | "workspace";
-            moved =
-              (await updateIn(tx, context, { id: item.id, access, accounts: save.accounts, expected: save.expected, ...takeOver }, now, { managed: true }))
-                .moves || moved;
+            // Opened for the accounts its check named, and refused if more items wait than it said would go (`refuseMoreWaiting`).
+            const accounts = notes.accounts?.map(({ tool, signIn }) => ({ tool, signIn }));
+            const [kind] = await tx.select({ kind: triggers.kind }).from(triggers).where(eq(triggers.id, item.id));
+            const expected = from === "private" && access === "workspace" && takesItems(kind!.kind) ? (notes.drops?.waiting ?? 0) : undefined;
+            moved = (await updateIn(tx, context, { id: item.id, access, accounts, expected, ...takeOver }, now, { managed: true })).moves || moved;
             continue;
           }
           await apply(tx, workspaceId, item, save.access, save.grants);
