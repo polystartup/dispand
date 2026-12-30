@@ -216,6 +216,8 @@ test("a provider that refuses, or an address the network policy refuses, fails t
       fetch: (input, init) => {
         const url = new URL(input instanceof Request ? input.url : String(input));
         asked.push(url.pathname);
+        // the test passes on only its own stub servers' addresses, on loopback (a Semgrep false positive)
+        // nosemgrep
         return url.pathname === "/revoke" ? Promise.reject(new Error("blocked address")) : fetch(input, init);
       },
     },
