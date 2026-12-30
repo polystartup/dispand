@@ -253,19 +253,17 @@ function onSchedule(def: WorkflowDef, cron: string): WorkflowDef {
   return { ...def, trigger: { type: "schedule", field: { id, key: "start", type: "schedule", label: "Start", cron, timezone: "Europe/Paris" } } };
 }
 
-test("a Workspace workflow made Private: its runs so far are read by its owner alone from then on, and again by all once it is Workspace", async () => {
+test("a Workspace workflow made Private: its runs so far stay read as they were, never under its name since", async () => {
   const { owner, bo } = await setup();
   const created = await call(router.workflows.create, { name: "Ship" }, { context: owner });
   const { runId } = await call(router.runs.start, { workflowId: created.id }, { context: owner });
-  expect((await call(router.runs.get, { runId }, { context: bo })).run.id).toBe(runId);
 
   await setAccess(owner, "workflow", created.id, "private");
-  await expect(call(router.runs.get, { runId }, { context: bo })).rejects.toMatchObject({ code: "NOT_FOUND" });
-  expect((await call(router.runs.list, {}, { context: bo })).map((r) => r.id)).not.toContain(runId);
-  expect((await call(router.runs.get, { runId }, { context: owner })).run.id).toBe(runId);
-
-  await setAccess(owner, "workflow", created.id, "workspace");
+  await call(router.workflows.update, { id: created.id, name: "Bonuses", def: created.def }, { context: owner });
   expect((await call(router.runs.get, { runId }, { context: bo })).run.id).toBe(runId);
+  const listed = (await call(router.runs.list, {}, { context: bo })).find((r) => r.id === runId);
+  expect(listed?.workflowName).toBe("Private workflow");
+  expect((await call(router.runs.list, {}, { context: owner })).find((r) => r.id === runId)?.workflowName).toBe("Bonuses");
 });
 
 test("an earlier version goes to whoever reads a run that started on it: one saved while the workflow was Private, to nobody else", async () => {

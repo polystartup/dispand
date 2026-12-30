@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agentTables, artifacts, messages, pages, pageVersions, proposals, questions, triggers as triggersTable, widgets } from "../db/schema.ts";
+import { agentTables, artifacts, messages, pages, pageVersions, proposals, questions, runs, triggers as triggersTable, widgets } from "../db/schema.ts";
 import { say } from "../messages/index.ts";
 import { itemsView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
@@ -416,6 +416,10 @@ test("managers only › once it is deleted, what still names it tells a member n
   const s = await setup();
   await s.mark(true);
   // Its workflow goes on to another table: the version its past runs started on still names it.
+  await s.owner.db.insert(runs).values({
+    ...{ id: "run_payday_v1", workspaceId: s.owner.workspaceId, ownerId: s.manager.ownerId, source: "workflow" as const },
+    ...{ workflowId: s.workflow.id, version: 1, status: "succeeded" as const, trigger: { own: true, type: "manual" as const } },
+  });
   await call(router.workflows.update, { id: s.workflow.id, name: "Payday", def: s.defOn(s.clients.id, s.clients.fields[0]!.id) }, { context: s.manager });
   await call(router.fields.delete, { id: s.link.id }, { context: s.manager });
   await call(router.triggers.update, { id: s.trigger.id, enabled: false }, { context: s.manager });

@@ -162,7 +162,14 @@ async function giveAway(tx: Tx, here: Here, { from, to, withPrivate }: { from: s
     .select({ id: workflows.id, def: workflowVersions.def })
     .from(workflows)
     .innerJoin(workflowVersions, currentOf)
-    .where(and(eq(workflows.workspaceId, workspaceId), eq(workflows.ownerId, from), withPrivate ? undefined : eq(workflows.access, "workspace")))
+    .where(
+      and(
+        eq(workflows.workspaceId, workspaceId),
+        eq(workflows.ownerId, from),
+        isNull(workflows.archivedAt),
+        withPrivate ? undefined : eq(workflows.access, "workspace"),
+      ),
+    )
     // Locked as `access.set` locks it: one made Private meanwhile is read as it is now, and stays with its owner.
     .for("update", { of: workflows });
   const workflowIds: string[] = [];

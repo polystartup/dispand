@@ -52,7 +52,7 @@ A person's conversations with an agent are read only by that person, until they 
 
 There is one exception. The organization's owner can download an encrypted copy of the whole workspace, and it holds everyone's private conversations, pages and memory. Whoever has the file and its passphrase can read all of it. Only the owner can start one, after confirming who they are, and everyone in the workspace is told in their Inbox.
 
-Runs that belong to no conversation (a schedule's, a poll's, a button's or a table change's) are read by whoever opens what started them: every member for a Workspace workflow or trigger, its owner alone for a Private one. Reading a run gives no control of it: a person's chat, for example, is stopped only by that person. A manager may stop a Job outside a conversation, and the workflow run of someone who can no longer open the workspace.
+Runs that belong to no conversation (a schedule's, a poll's, a button's or a table change's) are read by whoever could open what started them when they started: every member for a Workspace workflow or trigger, its owner alone for a Private one. An item made private later keeps its earlier runs readable as they were; a workflow's show "Private workflow" in place of its name to anyone who can't open it now. Reading a run gives no control of it: a person's chat, for example, is stopped only by that person. A manager may stop a Job outside a conversation, and the workflow run of someone who can no longer open the workspace.
 
 ## What an agent can do
 

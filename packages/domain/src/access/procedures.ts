@@ -36,7 +36,6 @@ import { teamPeople } from "../workspace/teams.ts";
 import type { Caller } from "./check.ts";
 import { grantsOf, hasLevel, holders, type Item, itemRow, ownerNow, type Setting, versionOf, type Grant } from "./items.ts";
 import { type CheckedKind, everyone, KINDS, restricted } from "./kinds.ts";
-import { limitPastRuns } from "./limit-writes.ts";
 import { missingAccess, usedBy } from "./missing.ts";
 import { agentIdsOf } from "../workflows/model.ts";
 import { type Notes, notesOf } from "./notes.ts";
@@ -523,7 +522,6 @@ const set = memberProcedure
             continue;
           }
           await apply(tx, workspaceId, item, save.access, save.grants);
-          if (item.kind === "workflow" && save.access !== "workspace") await limitPastRuns(tx, item.id);
           if (item.kind !== "agent") continue;
           out.push(...(await agentAccessChanged(tx, context, item.id, from, save.access)));
           if (from !== save.access) agentsTo.push(save.access);

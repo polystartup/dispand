@@ -89,6 +89,7 @@ import { toolIdsOf } from "./tool-steps.ts";
 import { conversations, TITLE_LENGTH } from "./conversations.ts";
 import { openAgent, openTrigger, triggerReader } from "../triggers/access.ts";
 import { accessible } from "../access/check.ts";
+import { workflowNameFor } from "./names.ts";
 import { hasLevel, itemRow } from "../access/items.ts";
 import { restricted } from "../access/kinds.ts";
 import { checkWaiting, stopWaiting, waitsFor } from "../imports/held.ts";
@@ -1362,7 +1363,8 @@ const listRuns = memberProcedure
         .select({
           run: runsTable,
           at: sql<string>`to_char(${runsTable.createdAt} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
-          workflowName: workflowsTable.name,
+          // Its name now, to whoever may open it now: a run started before it became Private is still read, its new name never.
+          workflowName: workflowNameFor(triggerReader({ ...context, db: tx })),
           startedBy: user.name,
           queued: sql<boolean>`exists (select 1 from ${stepRuns} where ${stepRuns.runId} = ${runsTable.id} and ${stepRuns.queuedAt} is not null)`,
           title: sql<
