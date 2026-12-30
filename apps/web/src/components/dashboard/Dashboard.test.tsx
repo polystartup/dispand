@@ -105,3 +105,23 @@ test("a drag or a resize that moves a widget is saved for this width, and one th
   act(() => shown.props!.onResizeStop(dragged(2)));
   expect(saveLayout).toHaveBeenCalledTimes(1);
 });
+
+test("layouts stored by react-grid-layout 2.4 (gaps, a widget far below) render where they did, in the same pixels", () => {
+  size.useWidth = () => 1280;
+  const pos = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
+  const stored = [pos(0, 0, 6, 4), pos(6, 5, 6, 4), pos(0, 9, 12, 10), pos(2, 30, 4, 3)];
+  const widgets = stored.map((p, n) => ({ id: `w${n}`, type: "grid", title: `W${n}`, layout: { lg: p, md: p, sm: p } }) as never);
+  const { container } = render(
+    <QueryClientProvider client={new QueryClient()}>
+      <Dashboard pageId="p" widgets={widgets} editing={false} />
+    </QueryClientProvider>,
+  );
+  // Measured with 2.4.0 on the same layouts: the grid closes the gaps upward (y 5 → 0, 9 → 4, 30 → 14).
+  const boxes = [...container.querySelectorAll<HTMLElement>(".react-grid-item")].map((e) => [e.id, e.style.transform, e.style.width, e.style.height]);
+  expect(boxes).toEqual([
+    ["widget-w0", "translate(10px,0px)", "620px", "236px"],
+    ["widget-w1", "translate(650px,0px)", "620px", "236px"],
+    ["widget-w2", "translate(10px,256px)", "1260px", "620px"],
+    ["widget-w3", "translate(223px,896px)", "407px", "172px"],
+  ]);
+});
