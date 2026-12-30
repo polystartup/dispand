@@ -1,6 +1,18 @@
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agentConsults, agents, agentSkills, agentTools, harnesses, pageVersions, skillPackages, skillPackageTools, tools, triggers, widgets } from "../db/schema.ts";
+import {
+  agentConsults,
+  agents,
+  agentSkills,
+  agentTools,
+  harnesses,
+  pageVersions,
+  skillPackages,
+  skillPackageTools,
+  tools,
+  triggers,
+  widgets,
+} from "../db/schema.ts";
 import { holders, type Item } from "./items.ts";
 import { everyone, type CheckedKind } from "./kinds.ts";
 
@@ -29,7 +41,14 @@ async function accountsOf(db: Db | Tx, agentId: string): Promise<Item[]> {
 /** Of these accounts, all but those open to everyone: one is missing to no one, so the walk reads no holders of it. One gone stays, missing to all. */
 async function restrictedOf(db: Db | Tx, ids: string[]): Promise<Item[]> {
   if (!ids.length) return [];
-  const open = new Set((await db.select({ id: tools.id }).from(tools).where(and(inArray(tools.id, ids), everyone("account")))).map((r) => r.id));
+  const open = new Set(
+    (
+      await db
+        .select({ id: tools.id })
+        .from(tools)
+        .where(and(inArray(tools.id, ids), everyone("account")))
+    ).map((r) => r.id),
+  );
   return ids.filter((id) => !open.has(id)).map((id) => ({ kind: "account" as const, id }));
 }
 

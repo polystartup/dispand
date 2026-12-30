@@ -146,22 +146,26 @@ test("account access › an agent or a poll trigger names its accounts: opened t
   expect((await missingAccess(db, workspaceId, { kind: "trigger", id: "trigger_gone" }, ["pat"])).items).toContainEqual({ kind: "account", id: "tool_gone" });
 });
 
-test("account access › an account open to everyone is missing to no one: checking an agent reads no more for ten of them than for one", { tags: ["pglite-only"] }, async () => {
-  // First: it empties the database, which the context below shares.
-  const recording = await recordingDb();
-  const s = await setup();
-  const { workspaceId } = s.owner;
-  const statements = async (agentId: string) => {
-    recording.statements.length = 0;
-    expect(await missingAccess(recording.db, workspaceId, { kind: "agent", id: agentId }, ["pat", "sam"])).toEqual({ people: [], items: [] });
-    return recording.statements.length;
-  };
-  const one = await s.agent("One");
-  await s.owner.db.insert(agentTools).values({ agentId: one, toolId: await s.tool() });
-  const ten = await s.agent("Ten");
-  for (let i = 0; i < 10; i++) await s.owner.db.insert(agentTools).values({ agentId: ten, toolId: await s.tool() });
-  expect(await statements(ten)).toBe(await statements(one));
-});
+test(
+  "account access › an account open to everyone is missing to no one: checking an agent reads no more for ten of them than for one",
+  { tags: ["pglite-only"] },
+  async () => {
+    // First: it empties the database, which the context below shares.
+    const recording = await recordingDb();
+    const s = await setup();
+    const { workspaceId } = s.owner;
+    const statements = async (agentId: string) => {
+      recording.statements.length = 0;
+      expect(await missingAccess(recording.db, workspaceId, { kind: "agent", id: agentId }, ["pat", "sam"])).toEqual({ people: [], items: [] });
+      return recording.statements.length;
+    };
+    const one = await s.agent("One");
+    await s.owner.db.insert(agentTools).values({ agentId: one, toolId: await s.tool() });
+    const ten = await s.agent("Ten");
+    for (let i = 0; i < 10; i++) await s.owner.db.insert(agentTools).values({ agentId: ten, toolId: await s.tool() });
+    expect(await statements(ten)).toBe(await statements(one));
+  },
+);
 
 test("account access › one who can't use an account doesn't find it: not in the list, not to open, change or newly put on an agent or a skill", async () => {
   const s = await setup();
