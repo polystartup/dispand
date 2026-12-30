@@ -1,6 +1,7 @@
 import { and, eq, inArray, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { BUILTIN_TEAMS, type BuiltinTeam, type Permission, PERMISSIONS, teamMembers, teamPermissions, teams } from "../db/schema.ts";
+import { currentScope, SYSTEM } from "../db/scope.ts";
 import { newId } from "../ids.ts";
 import { type ReadingRole, type Role, roleIn } from "./authorize.ts";
 
@@ -32,6 +33,18 @@ export async function ensureBuiltinTeams(tx: Db | Tx, workspaceId: string): Prom
   if (held.length) await tx.insert(teamPermissions).values(held);
 }
 
+/**
+ * Refuses a read of the workspace's teams in a person's scope that isn't the workspace's: a database that shows each scope only its rows would hide
+ * the workspace's teams from it, and the read would give the role's starting rights in place of what its teams say.
+ * No scope at all, or the system's, is let through: such a database shows the first no row, so the read finds no role and refuses, and
+ * background work runs under the second wherever one database holds a single organization.
+ */
+function inWorkspace(workspaceId: string): void {
+  const scope = currentScope();
+  if (scope === undefined || scope === SYSTEM) return;
+  if (scope.workspaceId !== workspaceId) throw new Error(`A permission of workspace ${workspaceId} is read outside its scope`);
+}
+
 /** The teams `userId` is in by name, of any workspace. */
 const theirs = (db: Db | Tx, userId: string) => db.select({ id: teamMembers.teamId }).from(teamMembers).where(eq(teamMembers.userId, userId));
 
@@ -41,6 +54,7 @@ export async function isAdmin(db: Db | Tx, workspaceId: string, userId: string |
   const role = await roleIn(db, workspaceId, userId);
   if (role === "owner") return true;
   if (!role) return false;
+  inWorkspace(workspaceId);
   const [row] = await db
     .select({ id: teams.id })
     .from(teams)
@@ -68,6 +82,7 @@ export async function permissionsOf(db: Db | Tx, workspaceId: string, userId: st
   const role = known === undefined ? await roleIn(db, workspaceId, userId) : known;
   if (role === "owner") return [...PERMISSIONS];
   if (!role || role === "reader") return [];
+  inWorkspace(workspaceId);
   const builtin = role === "manager" ? "managers" : "members";
   const rows = await db
     .select({ builtin: teams.builtin, permission: teamPermissions.permission })
@@ -83,6 +98,7 @@ export async function permissionsOf(db: Db | Tx, workspaceId: string, userId: st
 /** What a workspace role gives through its built-in team now: the team's permissions, or what it starts with while it has no row. */
 async function roleGives(db: Db | Tx, workspaceId: string, role: "manager" | "member" | "reader"): Promise<readonly Permission[]> {
   if (role === "reader") return [];
+  inWorkspace(workspaceId);
   const builtin = role === "manager" ? "managers" : "members";
   const rows = await db
     .select({ permission: teamPermissions.permission })
