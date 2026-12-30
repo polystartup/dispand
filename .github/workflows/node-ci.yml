@@ -209,8 +209,10 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       # The runner image already has Chromium's system libraries (Chrome's): --with-deps would only
-      # add fonts, through a minute of apt.
-      - run: pnpm exec playwright install chromium
+      # add fonts, through a minute of apt. An install takes seconds (13 at most): one that hangs is cut at
+      # a minute and tried once more, within the shortest project's 5-minute job.
+      - run: timeout -k 10 60 pnpm exec playwright install chromium || timeout -k 10 60 pnpm exec playwright install chromium
+        timeout-minutes: 3
       # E2E_PROJECT makes the config start only this project's app.
       - run: pnpm run test:e2e --project="$E2E_PROJECT" --reporter=list,junit
         env:
@@ -241,7 +243,7 @@ jobs:
     name: Artifact frame isolation (${{ matrix.browser }})
     if: inputs.e2e && inputs.heavy == 'true'
     runs-on: ubuntu-latest
-    # The specs take 2 minutes; the browser's install (apt) took up to 26 in a slow spell.
+    # The specs take 2 minutes; the browser's install, with its retry, at most 11.
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -271,7 +273,13 @@ jobs:
             pnpm exec playwright test --list --project=assistant --grep "$title" >/dev/null || { echo "::error::No assistant spec matches \"$title\""; exit 1; }
           done
         working-directory: apps/web
-      - run: pnpm exec playwright install --with-deps ${{ matrix.browser }}
+      # An install takes under a minute; one that hangs (apt) is cut at 5 minutes and tried once more.
+      - run: |
+          timeout -k 10 300 pnpm exec playwright install --with-deps "$BROWSER" ||
+            timeout -k 10 300 pnpm exec playwright install --with-deps "$BROWSER"
+        timeout-minutes: 11
+        env:
+          BROWSER: ${{ matrix.browser }}
       - run: pnpm run test:e2e --project=assistant --grep "$SPECS" --reporter=list,junit
         env:
           E2E_BROWSER: ${{ matrix.browser }}
