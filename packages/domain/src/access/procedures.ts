@@ -15,7 +15,7 @@ import { type CheckedKind, KINDS } from "./kinds.ts";
 import { missingAccess, usedBy } from "./missing.ts";
 
 // "Who has access" on an item: what it is, who may do what with it, what a change would do, and the change itself. A person's
-// own acts: no Job reaches them (`notJob`), and an agent changes access only through a proposal (slice 5's kinds).
+// own acts: no Job reaches them (`notJob`), and an agent changes access only through a proposal, once a kind takes one.
 
 const SETTINGS = ["private", "workspace", "custom"] as const;
 const Subject = z.union([
