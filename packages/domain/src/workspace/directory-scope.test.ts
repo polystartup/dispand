@@ -113,6 +113,8 @@ test("a permission read in a person's scope without its workspace throws, so it 
   await expect(inScope({ userId: "mia" }, read)).rejects.toThrow(/outside its scope/);
   await expect(inScope({ userId: "mia", organizationId, workspaceId: "ws_other" }, read)).rejects.toThrow(/outside its scope/);
   expect(await inScope({ userId: "mia", organizationId, workspaceId }, read)).toContain("people");
+  // Background work, a recovered cloud Job's call included, reads a manager's permissions in the system's scope as before.
+  expect(await inScope(SYSTEM, read)).toContain("people");
 });
 
 test("a workspace whose built-in teams have no rows yet gives each role exactly what untouched rows give", async () => {
