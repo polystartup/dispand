@@ -4,6 +4,7 @@ import { networkInterfaces } from "node:os";
 import { expect as baseExpect, test, type Locator, type Page } from "@playwright/test";
 import { startFakeMcp, type FakeMcp } from "../../../packages/domain/src/tools/test-server.ts";
 import { axeViolations } from "./axe.ts";
+import { landsBelow } from "./fixtures.ts";
 import { lastResult, startFakeModel, type FakeModel } from "@dispand/fakes/model";
 import { FakeRunner } from "./fake-runner.ts";
 import { hydrated } from "./hydrated.ts";
@@ -1681,9 +1682,14 @@ test("a generated artifact becomes a page that stops Jobs only on a click in it:
   await chat.getByRole("button", { name: "Send", exact: true }).click();
   const card = chat.getByRole("region", { name: "Proposal" }).last();
   await expect(card).toContainText("Stop Jobs you started yourself, on your click in the page");
-  // The thread re-renders as the new conversation's URL takes its run: a click right then was once lost, so it waits.
-  await expect(page).toHaveURL(/run=run_/);
-  await card.getByRole("button", { name: "Approve", exact: true }).click();
+  // Approve pressed, then a line lands under it, which the thread would scroll up to follow, then released where it was
+  // pressed: the click stays Approve's, never Deny's beside it nor what slid under the pointer.
+  const approve = card.getByRole("button", { name: "Approve", exact: true });
+  const box = (await approve.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await approve.evaluate(landsBelow, box.height * 2);
+  await page.mouse.up();
   // Opened by a click on the app's own link: the calls on load come right after it.
   await chat.getByRole("link", { name: "Open page", exact: true }).click();
   await expect(page).toHaveURL(/\/p\/page_/);
@@ -1748,8 +1754,6 @@ test("a page's request waits in its addressee's Inbox, says what their yes chang
   await chat.getByRole("button", { name: "Send", exact: true }).click();
   const card = chat.getByRole("region", { name: "Proposal" }).last();
   await expect(card).toContainText("Whoever approves makes the change with their own rights");
-  // The thread re-renders as the new conversation's URL takes its run: a click right then was once lost, so it waits.
-  await expect(page).toHaveURL(/run=run_/);
   await card.getByRole("button", { name: "Approve", exact: true }).click();
   await chat.getByRole("link", { name: "Open page", exact: true }).click();
   await expect(page).toHaveURL(/\/p\/page_/);

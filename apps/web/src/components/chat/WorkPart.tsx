@@ -163,7 +163,7 @@ function Steps({ steps }: { steps: WorkStep[] }) {
 /** Only the live Stem conversation animates. Transcripts and other agents keep the ordinary dot. */
 export const StemTurn = createContext<"running" | "done" | null>(null);
 
-/** The thread's: told while the answer is pressed or the steps wait for the pointer, so it doesn't follow the bottom either. */
+/** The thread's: told while the steps wait for the pointer, so it doesn't follow the bottom either. */
 export const HoldFollow = createContext<((held: boolean) => void) | null>(null);
 
 export const WorkPart: ToolCallMessagePartComponent<WorkArgs> = ({ args }) => {
@@ -183,51 +183,23 @@ export const WorkPart: ToolCallMessagePartComponent<WorkArgs> = ({ args }) => {
   const root = useRef<HTMLDivElement>(null);
   const [held, setHeld] = useState(false);
   const wasLive = useRef(args.live);
-  // A finger down on the answer: a touch screen may not say `:hover` until the tap is over.
-  const pressed = useRef(false);
-  // The same press, for the thread: it doesn't follow the bottom while it lasts (`HoldFollow`).
-  const [pressing, setPressing] = useState(false);
-  useEffect(() => {
-    const message = root.current?.closest("[data-message-id]");
-    if (!args.live || !message) return;
-    const down = () => {
-      pressed.current = true;
-      setPressing(true);
-    };
-    const up = () => {
-      pressed.current = false;
-      setPressing(false);
-    };
-    message.addEventListener("pointerdown", down);
-    message.addEventListener("pointerleave", up);
-    window.addEventListener("pointerup", up);
-    window.addEventListener("pointercancel", up);
-    return () => {
-      message.removeEventListener("pointerdown", down);
-      message.removeEventListener("pointerleave", up);
-      window.removeEventListener("pointerup", up);
-      window.removeEventListener("pointercancel", up);
-      // Ended, the steps' own wait (`held`) takes over from the press.
-      setPressing(false);
-    };
-  }, [args.live]);
   useLayoutEffect(() => {
     const ended = wasLive.current && !args.live;
     wasLive.current = args.live;
     const message = root.current?.closest("[data-message-id]");
-    // A touch's `pointerleave` follows its `pointerup`: the steps fold once the tap is done.
-    if (!ended || !message || !(message.matches(":hover") || pressed.current)) return;
+    // A press anywhere in the thread is the thread's to keep still (`FollowHolder`).
+    if (!ended || !message || !message.matches(":hover")) return;
     setHeld(true);
     const leave = () => setHeld(false);
     message.addEventListener("pointerleave", leave, { once: true });
     return () => message.removeEventListener("pointerleave", leave);
   }, [args.live]);
-  // What lands under the answer as the person presses it (the conversation's cost, at the turn's end) would scroll the
+  // What lands under the answer as the person aims at it (the conversation's cost, at the turn's end) would scroll the
   // thread to follow it, moving the answer from under the pointer as surely as the fold would.
   const holdFollow = useContext(HoldFollow);
   // Only the last message's: a pointer resting on an earlier answer doesn't keep the thread from following the next turn.
   const last = useAuiState((s) => s.message.isLast);
-  const holding = (held || pressing) && last;
+  const holding = held && last;
   useLayoutEffect(() => {
     if (!holding || !holdFollow) return;
     holdFollow(true);

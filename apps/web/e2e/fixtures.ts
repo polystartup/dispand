@@ -95,3 +95,10 @@ export async function expectBadgeMatchesCount(page: Page, timeout?: number) {
     )
     .toBe("agree");
 }
+
+/** A line `height` tall lands at the end of the thread holding `el`, as the conversation's cost does at a turn's end. */
+export function landsBelow(el: Element, height: number) {
+  const line = Object.assign(document.createElement("p"), { textContent: "A line that landed." });
+  line.style.height = `${height}px`;
+  el.closest("[aria-live=polite]")!.lastElementChild!.append(line);
+}
