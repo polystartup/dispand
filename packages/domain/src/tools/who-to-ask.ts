@@ -10,6 +10,7 @@ type Person = { userId: string; name: string };
  * workspace, then the people who can Set up tools; the organization's owner when nobody is left. Read at each ask: a
  * Job refused it (`tools.call.closedAccount`), a poll skipped, a trigger waiting.
  */
+// shortcut: right while every account is Workspace; once Custom opens for accounts, it is who holds Manage on it (`holders(…, "manage")`, access/items.ts), the connector only if they do.
 export async function whoToAsk(db: Db | Tx, place: { organizationId: string; workspaceId: string }, toolId: string): Promise<Person[]> {
   const [tool] = await db
     .select({ connector: sql<string>`coalesce(${tools.connectedBy}, ${tools.ownerId})` })
