@@ -311,6 +311,10 @@ test("before the question, what the person owns, by kind: counts alone, and whet
 test("a trigger that reads the person's own account is counted as waiting for its new owner's", async () => {
   const s = await calling();
   await s.make(s.pat, s.poll("mail"), { access: "workspace" });
+  await s.make(s.pat, s.poll("mail"), { access: "private" });
   const where = { organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId };
-  expect(await call(router.workspace.ownedBy, { ...where, userId: "pat" }, { context: s.owner })).toMatchObject({ waiting: { workspace: 1, private: 0 } });
+  expect(await call(router.workspace.ownedBy, { ...where, userId: "pat" }, { context: s.owner })).toMatchObject({ waiting: { workspace: 1, private: 1 } });
+  // Someone without Oversee isn't told which private triggers need an account.
+  await samHasPeople(s as never);
+  expect(await call(router.workspace.ownedBy, { ...where, userId: "pat" }, { context: s.sam })).toMatchObject({ waiting: { workspace: 1, private: 0 } });
 });

@@ -235,10 +235,10 @@ export const ownedByPerson = signedInProcedure
         // Only of someone the caller may remove, as `removePerson` asks.
         const workspace = await requireManager(tx, context.ownerId, input, "people");
         if (!(await mayRemove(tx, workspace.id, context.ownerId, input.userId))) throw missing();
-        return {
-          ...(await ownedBy(tx, { ...input, workspaceIds: [workspace.id], readerId: context.ownerId }, input.userId)),
-          oversees: await can(tx, workspace.id, context.ownerId, "oversee"),
-        };
+        const owned = await ownedBy(tx, { ...input, workspaceIds: [workspace.id], readerId: context.ownerId }, input.userId);
+        const oversees = await can(tx, workspace.id, context.ownerId, "oversee");
+        // Which private triggers need an account is a private item's setting: only whoever oversees them learns it.
+        return { ...owned, waiting: { workspace: owned.waiting.workspace, private: oversees ? owned.waiting.private : 0 }, oversees };
       }),
     ),
   );
