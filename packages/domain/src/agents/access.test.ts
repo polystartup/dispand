@@ -229,9 +229,13 @@ test("agent access › Stem and an agent of a plugin are never made private", as
   const pluginId = await kit(s);
   await s.db.update(agents).set({ pluginId }).where(eq(agents.id, s.agent.id));
   const stem = await stemOf(s.owner, s.harnessId);
-  for (const id of [stem.agentId, s.agent.id]) {
+  // A plugin's is told its ways out: a private copy, or unlinking it first.
+  for (const [id, key] of [
+    [stem.agentId, "access.fixed"],
+    [s.agent.id, "access.pluginAgent"],
+  ] as const) {
     expect(await call(router.access.get, { kind: "agent", id }, { context: s.owner })).toMatchObject({ settings: ["workspace"] });
-    await expect(setAccess(s.owner, "agent", id, "private")).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "access.fixed" } });
+    await expect(setAccess(s.owner, "agent", id, "private")).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key } });
   }
 });
 

@@ -1460,6 +1460,7 @@
   "access": {
     "notFound": "This item doesn't exist.",
     "fixed": "Who has access to this item can't be changed here yet.",
+    "pluginAgent": "An agent from a plugin stays the workspace's: make a private copy of it, or unlink it from its plugin first.",
     "notManager": "Only someone who manages access to this item can change it.",
     "namedTwice": "A list names each person or team once.",
     "notOfWorkspace": "A list names only people and teams of this workspace.",

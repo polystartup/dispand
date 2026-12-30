@@ -35,7 +35,8 @@ const GrantInput = z.object({ subject: Subject, level: z.enum(ACCESS_LEVELS) });
 const ItemInput = z.object({ kind: z.enum(ACCESS_KINDS), id: z.string().min(1).max(64) });
 const Change = ItemInput.extend({ access: z.enum(SETTINGS), grants: z.array(GrantInput).max(200) });
 // A trigger that reads its owner's private account opens for the accounts their dialog showed them (`privateUseAfter`).
-const Save = Change.extend({ version: z.string().max(64), accounts: AccountsShown.optional() });
+// Opening a private trigger: how many waiting items its dialog said would go, so a save that finds more is refused (`refuseMoreWaiting`).
+const Save = Change.extend({ version: z.string().max(64), accounts: AccountsShown.optional(), expected: z.number().int().min(0).optional() });
 
 /**
  * The settings `set` accepts for each kind, which `get` tells the dialog: none, while a kind can't be changed. A kind's own
@@ -83,6 +84,16 @@ const triggerOnPrivate = async (db: Db | Tx, id: string) =>
         ),
       )
   ).length > 0;
+
+/** Refuses a setting the item doesn't take, saying why when it has its own reason: a plugin's agent stays the workspace's. */
+async function refuseSetting(db: Db | Tx, workspaceId: string, item: Item, access: Setting): Promise<void> {
+  if ((await settingsOf(db, workspaceId, item)).includes(access)) return;
+  if (item.kind === "agent" && access === "private") {
+    const [agent] = await db.select({ pluginId: agents.pluginId }).from(agents).where(eq(agents.id, item.id));
+    if (agent?.pluginId) throw new ORPCError("BAD_REQUEST", message("access.pluginAgent"));
+  }
+  throw new ORPCError("BAD_REQUEST", message("access.fixed"));
+}
 
 /** The Audit action of a change to who has access to an item: a trigger's is written by its one path (`updateIn`). */
 const AUDITED: Record<CheckedKind, AuditAction | null> = { agent: "agent.accessChanged", trigger: null, page: "page.accessChanged", runner: null, harness: null };
@@ -273,7 +284,7 @@ const preview = memberProcedure
     return tried(context.db, async (tx) => {
       const { item, row } = await opened(context, tx, input);
       // Refused as `set` refuses it, before anything is written: only its manager tries a change, and only one `set` would take.
-      if (!(await settingsOf(tx, workspaceId, item)).includes(input.access)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
+      await refuseSetting(tx, workspaceId, item, input.access);
       if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
       const before = await holders(tx, workspaceId, item, "view");
       const owner = await ownerNow(tx, workspaceId, row.ownerId);
@@ -333,7 +344,7 @@ const set = memberProcedure
         // Refused before any lock: an item the caller can't open, or whose access they don't manage, is never locked.
         for (const save of saves) {
           const { item } = await opened(context, tx, save);
-          if (!(await settingsOf(tx, workspaceId, item)).includes(save.access)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
+          await refuseSetting(tx, workspaceId, item, save.access);
           if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
         }
         // Before any row lock, as every change of what an agent may consult takes it (`lockConsults`).
@@ -343,7 +354,7 @@ const set = memberProcedure
           await tx.select({ id: table.id }).from(table).where(eq(table.id, save.id)).for("update");
           const { item, row } = await opened(context, tx, save);
           // Locked, as it is now: a trigger made a conversation's meanwhile takes none.
-          if (!(await settingsOf(tx, workspaceId, item)).includes(save.access)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
+          await refuseSetting(tx, workspaceId, item, save.access);
           if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
           if (versionOf(row.access, row.ownerId, await grantsOf(tx, workspaceId, item)) !== save.version) return { changed: true };
           items.push({ item, before: await holders(tx, workspaceId, item, "view"), from: row.access, ownerId: row.ownerId });
@@ -358,7 +369,9 @@ const set = memberProcedure
             const takeOver = input.takeOver && isMain(item) ? { takeOver: true as const } : {};
             if (from === save.access && !("takeOver" in takeOver)) continue;
             const access = save.access as "private" | "workspace";
-            moved = (await updateIn(tx, context, { id: item.id, access, accounts: save.accounts, ...takeOver }, now, { managed: true })).moves || moved;
+            moved =
+              (await updateIn(tx, context, { id: item.id, access, accounts: save.accounts, expected: save.expected, ...takeOver }, now, { managed: true }))
+                .moves || moved;
             continue;
           }
           await apply(tx, workspaceId, item, save.access, save.grants);

@@ -1460,6 +1460,7 @@
   "access": {
     "notFound": "Cet élément n'existe pas.",
     "fixed": "Qui a accès à cet élément ne peut pas encore être changé ici.",
+    "pluginAgent": "Un agent venu d'un plugin reste celui de l'espace de travail : faites-en une copie privée, ou déliez-le d'abord de son plugin.",
     "notManager": "Seule une personne qui gère l'accès à cet élément peut le changer.",
     "namedTwice": "Une liste nomme chaque personne ou équipe une seule fois.",
     "notOfWorkspace": "Une liste ne nomme que des personnes et des équipes de l’espace de travail.",
