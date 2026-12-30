@@ -26,12 +26,16 @@ test("a row of a run that used a restricted item the reader can't open stays, it
     jobId: "run_1",
     action: "platform.call",
     resource: { type: "job", id: "run_1" },
-    details: { toolName: "Payroll export", tool: "export", status: "ok" },
+    details: { toolName: "Payroll export", action: "export_payroll", status: "ok" },
   });
   const details = async () => (await listAudit(db, owner.ownerId, workspaceId, { jobId: "run_1" })).rows.map((r) => r.details);
 
-  expect(await details()).toEqual([{ toolName: RESTRICTED_ITEM, tool: "export", status: "ok" }]);
+  expect(await details()).toEqual([{ toolName: RESTRICTED_ITEM, action: RESTRICTED_ITEM, status: "ok" }]);
   // Opened to the workspace, the name shows again.
   await db.update(agents).set({ access: "workspace" }).where(eq(agents.id, secret!.id));
-  expect(await details()).toEqual([{ toolName: "Payroll export", tool: "export", status: "ok" }]);
+  expect(await details()).toEqual([{ toolName: "Payroll export", action: "export_payroll", status: "ok" }]);
+  // A run since deleted, its limits with it, still holds its rows' names.
+  await db.update(agents).set({ access: "private" }).where(eq(agents.id, secret!.id));
+  await db.delete(runs).where(eq(runs.id, "run_1"));
+  expect(await details()).toEqual([{ toolName: RESTRICTED_ITEM, action: RESTRICTED_ITEM, status: "ok" }]);
 });

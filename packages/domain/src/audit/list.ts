@@ -155,21 +155,25 @@ export const RESTRICTED_ITEM = "A restricted item";
 
 /**
  * Whether a row names a run, as `readableRows` finds them, that used a restricted item the person reading can't open
- * (`limitsOpen`, decided once for the statement): they still see the row, but `heldBack` its details. A Job never reads such
- * a row (`readableRows`).
+ * (`limitsOpen`, decided once for the statement): they still see the row, but `heldBack` its details. A run no longer
+ * there (a deleted person's, its limits gone with it) holds too. A Job never reads such a row (`readableRows`).
  */
 function holds(reader: Reader, workspaceId: string): SQL<boolean> {
   if (reader.job) return sql<boolean>`false`;
   const named = alias(runs, "named_run");
-  const ids = sql`${audit.jobId}, ${audit.actor}->>'runId', case when ${audit.resourceType} = 'job' then ${audit.resourceId} end,
-    ${audit.details}->>'consultedJobId', ${audit.details}->>'rerunOfJobId', ${audit.details}->>'writerJobId'`;
+  const ids = sql`array[${audit.jobId}, ${audit.actor}->>'runId', case when ${audit.resourceType} = 'job' then ${audit.resourceId} end,
+    ${audit.details}->>'consultedJobId', ${audit.details}->>'rerunOfJobId', ${audit.details}->>'writerJobId']`;
   const open = limitsOpen({ db: reader.db, ownerId: reader.ownerId }, named, sql`select ${workspaceId}`);
-  return sql<boolean>`exists (select 1 from ${runs} ${named} where ${named.id} in (${ids}) and not ${open})`;
+  return sql<boolean>`exists (select 1 from unnest(${ids}) as held(id)
+    where held.id is not null and not exists (select 1 from ${runs} ${named} where ${named.id} = held.id and ${open}))`;
 }
 
-/** A held row's details: each name says `RESTRICTED_ITEM`. Details are never content (`AuditDetails`), so the rest stays. */
+/**
+ * A held row's details: each name, and a tool call's action (`recordToolCall`), says `RESTRICTED_ITEM`. Details are never
+ * content (`AuditDetails`), so the rest stays.
+ */
 export const heldBack = <T extends object>(details: T): T =>
-  Object.fromEntries(Object.entries(details).map(([key, value]) => [key, key.endsWith("Name") ? RESTRICTED_ITEM : value])) as T;
+  Object.fromEntries(Object.entries(details).map(([key, value]) => [key, key.endsWith("Name") || key === "action" ? RESTRICTED_ITEM : value])) as T;
 
 /** A cursor that isn't one of ours. */
 export class AuditCursorError extends Error {}
