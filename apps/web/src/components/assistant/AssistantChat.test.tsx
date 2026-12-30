@@ -995,3 +995,53 @@ test("a conversation asked for from a page starts with its words, sent by their 
   await user.click(screen.getByRole("button", { name: "New conversation" }));
   expect(screen.getByLabelText<HTMLTextAreaElement>("Message").value).toBe("");
 });
+
+test("an Approve pressed as the new conversation's URL takes its run keeps its card and its click", async () => {
+  fake.agents.assistant.mockResolvedValue({ agentId: "agent_a", triggerId: "trigger_chat" });
+  fake.runs.list.mockResolvedValue([]);
+  fake.jobs.start.mockResolvedValue({ runId: "run_1" });
+  fake.jobs.def.mockResolvedValue(chatGraph);
+  fake.runs.sendChat.mockResolvedValue({});
+  fake.questions.answer.mockResolvedValue(undefined);
+  const asked = conversation("run_1", "Make me a page.", "Here is the page.");
+  asked.questions = [
+    {
+      id: "q_1",
+      runId: "run_1",
+      stepRunId: "run_1_s",
+      placement: "chat",
+      status: "pending",
+      createdAt: at,
+      about: null,
+      proposalId: "prop_1",
+      proposal: { id: "prop_1", status: "asked", items: [], names: {} },
+      payload: { kind: "permission", toolName: "request_approval", input: { message: "Shall I?", proposal: "prop_1" }, canAlwaysAllow: false },
+      answer: null,
+    } as unknown as RunSnapshot["questions"][number],
+  ];
+  fake.runs.stream.mockImplementation(streams({ run_1: asked }));
+  // The URL takes the run only when the test says so: between the press and the release.
+  let open: () => void = () => {};
+  function Held() {
+    const [run, setRun] = useState<string | undefined>("new");
+    return <AssistantChat run={run} onTarget={() => {}} onOpen={(next) => (open = () => setRun(next))} />;
+  }
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={queryClient}>
+      <ChatSessionsProvider>
+        <Held />
+      </ChatSessionsProvider>
+    </QueryClientProvider>,
+  );
+  const user = userEvent.setup();
+  await user.type(await screen.findByLabelText("Message"), "Make me a page.{Enter}");
+  const pressed = await screen.findByRole("button", { name: "Approve" });
+  await user.pointer({ keys: "[MouseLeft>]", target: pressed });
+  act(() => open());
+  await screen.findByText("Shall I?");
+  const now = screen.getByRole("button", { name: "Approve" });
+  await user.pointer({ keys: "[/MouseLeft]", target: now });
+  await waitFor(() => expect(fake.questions.answer).toHaveBeenCalled());
+  expect(pressed).toBe(now);
+});
