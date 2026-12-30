@@ -29,7 +29,7 @@ const Change = ItemInput.extend({ access: z.enum(SETTINGS), grants: z.array(Gran
 const Save = Change.extend({ version: z.string().max(64) });
 
 /** The kinds a setting may take: what each kind's column holds. `custom` comes with each kind's own PR. */
-const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = { agent: ["private", "workspace"], trigger: ["private", "workspace"] };
+export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = { agent: ["private", "workspace"], trigger: ["private", "workspace"] };
 /** The kinds `set` changes: none yet. A kind's own PR adds it, with its refused saves, its Audit row and its tests. */
 export const SETTABLE = new Set<CheckedKind>();
 
@@ -43,8 +43,9 @@ async function opened(context: Context, db: Db | Tx, input: { kind: string; id: 
   if (!checked(input.kind)) throw notFound();
   const item: Item = { kind: input.kind, id: input.id };
   const { workspaceId } = context.access;
-  const row = await itemRow(db, workspaceId, item);
-  if (!row || !(await hasLevel(callerOf(context, db), workspaceId, item, "view"))) throw notFound();
+  // Read and checked in one statement: the row as the caller may see it, or none.
+  const row = await itemRow(db, workspaceId, item, callerOf(context, db));
+  if (!row) throw notFound();
   return { item, row };
 }
 
@@ -150,8 +151,8 @@ async function shown(context: Context, db: Db | Tx, items: Item[]) {
   const open: { kind: CheckedKind; id: string; name: string; manage: boolean; manager: string | null }[] = [];
   let restricted = 0;
   for (const item of items) {
-    const row = await itemRow(db, workspaceId, item);
-    if (!row || !(await hasLevel(callerOf(context, db), workspaceId, item, "view"))) {
+    const row = await itemRow(db, workspaceId, item, callerOf(context, db));
+    if (!row) {
       restricted++;
       continue;
     }
@@ -215,12 +216,16 @@ const set = memberProcedure
     try {
       return await context.db.transaction(async (tx): Promise<Saved> => {
         const items: { item: Item; before: string[] }[] = [];
+        // Refused before any lock: an item the caller can't open, or whose access they don't manage, is never locked.
         for (const save of saves) {
-          if (!checked(save.kind)) throw notFound();
-          const { table } = KINDS[save.kind];
+          const { item } = await opened(context, tx, save);
+          if (!SETTABLE.has(item.kind)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
+          if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
+        }
+        for (const save of saves) {
+          const { table } = KINDS[save.kind as CheckedKind];
           await tx.select({ id: table.id }).from(table).where(eq(table.id, save.id)).for("update");
           const { item, row } = await opened(context, tx, save);
-          if (!SETTABLE.has(item.kind)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
           if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
           if (versionOf(row.access, row.ownerId, await grantsOf(tx, workspaceId, item)) !== save.version) return { changed: true };
           items.push({ item, before: await holders(tx, workspaceId, item, "view") });
