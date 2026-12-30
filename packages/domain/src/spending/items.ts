@@ -612,6 +612,9 @@ const accessSource = (source: AccessHeldPayload["source"]) =>
  * again by its caller); false when one says this already.
  */
 export async function openAccessHeld(tx: Tx, workspaceId: string, addressee: string, payload: Omit<AccessHeldPayload, "kind" | "notice">, now: Date) {
+  // One at a time per source: schedulers on other harnesses may visit the same list at once.
+  const key = payload.source.kind === "trigger" ? payload.source.triggerId : payload.source.workflowId;
+  await tx.execute(sql`select pg_advisory_xact_lock(hashtext('dispand.access_held'), hashtext(${key}))`);
   const [open] = await pendingOf(tx, workspaceId, "accessHeld", accessSource(payload.source));
   if (open) {
     // What it says follows what holds it now: another agent closed, its owner to ask, or the schedule's person.
@@ -629,6 +632,21 @@ export async function openAccessHeld(tx: Tx, workspaceId: string, addressee: str
   const row = await periodState(tx, workspaceId, { scope: "workspace", budget }, { zone, now, lock: true });
   await openNotice(tx, row.id!, { kind: "notice", notice: "accessHeld", ...payload }, addressee);
   return true;
+}
+
+/** Takes away a schedule's item that waits for nothing any more, its schedule removed with what it missed: never shown again, even to a new schedule. */
+export async function retireAccessHeld(tx: Tx, workflowIds: string[]): Promise<void> {
+  if (workflowIds.length === 0) return;
+  await tx
+    .delete(questions)
+    .where(
+      and(
+        eq(questions.kind, "notice"),
+        eq(questions.status, "pending"),
+        sql`${questions.payload}->>'notice' = 'accessHeld'`,
+        inArray(sql`${questions.payload}->'source'->>'workflowId'`, workflowIds),
+      ),
+    );
 }
 
 /** Closes that item, as a tick finds access back or the source gone: false when none was open. */

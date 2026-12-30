@@ -1,4 +1,5 @@
 import { unchangedJobs } from "../jobs/did.ts";
+import { retireAccessHeld } from "../spending/items.ts";
 import { proofWord } from "../jobs/proof.ts";
 import { correcting } from "../jobs/check-proof.ts";
 import { ChatSelection } from "../harnesses/model.ts";
@@ -438,6 +439,7 @@ async function syncSchedule(
 ) {
   if (def.trigger.type !== "schedule") {
     await tx.delete(schedules).where(eq(schedules.workflowId, workflowId));
+    await retireAccessHeld(tx, [workflowId]);
     await stopWaiting(tx, workflowId);
     return;
   }
@@ -503,6 +505,7 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
     if (active && active.n > 0) throw new ORPCError("CONFLICT", message("workflows.runGoing"));
     await tx.update(workflowsTable).set({ archivedAt: new Date() }).where(eq(workflowsTable.id, input.id));
     await tx.delete(schedules).where(eq(schedules.workflowId, input.id));
+    await retireAccessHeld(tx, [input.id]);
     await tx.delete(widgets).where(eq(widgets.workflowId, input.id));
     // By id alone: who deleted it, someone who oversees another person's Private one included, never its name.
     await recordAudit(tx, {

@@ -66,9 +66,12 @@ async function setup() {
   const calls: { top?: number; from?: string }[] = [];
   /** What the service's page tokens begin with: changed, it refuses those it gave before. */
   const tokens = { prefix: "" };
+  /** What runs after each call is recorded, before it answers. */
+  const onCall: { run?: () => Promise<unknown> } = {};
   const caller: PollCaller = {
-    call: (_tool: unknown, _work: unknown, _action: string, args: { top?: number; from?: string }) => {
+    call: async (_tool: unknown, _work: unknown, _action: string, args: { top?: number; from?: string }) => {
       calls.push(args);
+      await onCall.run?.();
       if (!args.top) return Promise.resolve({ ok: true, data: [...mailbox] });
       if (args.from && !args.from.startsWith(tokens.prefix)) return Promise.resolve({ ok: false, error: "The page token expired." });
       const from = Number(args.from?.slice(tokens.prefix.length) ?? 0);
@@ -143,6 +146,7 @@ async function setup() {
     scheduler,
     mailbox,
     calls,
+    onCall,
     tokens,
     watch,
     sender,
@@ -878,4 +882,31 @@ test("access wait › a poll whose owner lost its agent calls nothing, and its i
   expect(await call(router.questions.notices, { status: "pending" }, { context: pat })).toHaveLength(1);
   await s.db.delete(triggers).where(eq(triggers.id, poll.id));
   expect(await call(router.questions.notices, { status: "pending" }, { context: pat })).toEqual([]);
+});
+
+test("access wait › a poll whose owner loses its agent between two pages reads no further, its cursor where that page left it", async () => {
+  const s = await setup();
+  const pat = await personContext(s.context, "pat", "member");
+  const walk = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Mail", instructions: "Work.", rateCap: 60, config: { kind: "webhook" } },
+    { context: pat },
+  );
+  const config = {
+    kind: "poll",
+    toolId: "tool_mail",
+    action: "list",
+    arguments: { top: 400 },
+    itemsPath: "items",
+    idPath: "id",
+    interval: 60,
+    continuation: { path: "next", argument: "from" },
+  } as const;
+  await s.db.update(triggers).set({ kind: "poll", config, nextFireAt: s.time.now() }).where(eq(triggers.id, walk.id));
+  for (let i = 0; i < 900; i++) s.mailbox.push({ id: `m${i}` });
+  s.onCall.run = () => s.db.update(agents).set({ access: "private" }).where(eq(agents.id, s.agent.id));
+  await s.scheduler.tick();
+  // The page read before stays read: the walk goes on from there once access is back, never further meanwhile.
+  expect(s.calls).toHaveLength(1);
+  expect((await s.rowOf(walk.id)).pollCursor).toMatchObject({ token: "400" });
 });

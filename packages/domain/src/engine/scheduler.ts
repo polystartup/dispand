@@ -905,12 +905,15 @@ export class Scheduler {
                   ? stored("engine.poll.changed")
                   : tool && (await pollSignIn(this.db, tool, trigger.id)).key !== c.signIn
                     ? stored("engine.poll.signIn")
-                    : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action, trigger.id)) ??
-                      (tool ? await signInProblem(this.db, tool, trigger.id) : null) ??
-                      // Its owner's use of the account, read in the workspace (never under SYSTEM): refused, the trigger waits for it.
-                      ((await inScope({ workspaceId: c.workspaceId }, () => usableFor(this.db, toolId, { triggerId: trigger.id })))
-                        ? null
-                        : stored("tools.call.closedAccount")));
+                    : // Its owner lost it or its agent since the claim: nothing more is read, its cursor as it is.
+                      (await accessHeld(this.db, trigger))
+                      ? stored("engine.poll.accessLost")
+                      : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action, trigger.id)) ??
+                        (tool ? await signInProblem(this.db, tool, trigger.id) : null) ??
+                        // Its owner's use of the account, read in the workspace (never under SYSTEM): refused, the trigger waits for it.
+                        ((await inScope({ workspaceId: c.workspaceId }, () => usableFor(this.db, toolId, { triggerId: trigger.id })))
+                          ? null
+                          : stored("tools.call.closedAccount")));
             if (problem || !tool) {
               result = "skipped";
               await this.endPoll(c, { status: "skipped", message: problem ?? stored("tools.poll.gone") });

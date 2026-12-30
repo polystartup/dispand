@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { retireAccessHeld } from "../spending/items.ts";
 import { and, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { beforeRemoval } from "../agents/audit.ts";
@@ -391,6 +392,7 @@ async function deletePrivateWorkflows(tx: Tx, here: Here, from: string): Promise
   if (ids.length) {
     await tx.update(workflows).set({ archivedAt: new Date() }).where(inArray(workflows.id, ids));
     await tx.delete(schedules).where(inArray(schedules.workflowId, ids));
+    await retireAccessHeld(tx, ids);
     await tx.delete(widgets).where(inArray(widgets.workflowId, ids));
   }
   // By id alone: a Private workflow's name is its owner's.

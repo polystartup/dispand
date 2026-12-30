@@ -398,6 +398,19 @@ test("a Workspace workflow's schedule whose step's agent someone else made priva
   expect(await audited()).toEqual(["trigger.held", "trigger.released"]);
 });
 
+test("a waiting schedule's item goes with the schedule: made a button, the workflow tells no one again, even once scheduled anew", async () => {
+  const { owner, bo, agent, created, scheduler, later, items } = await missedSchedule(true);
+  await owner.db.update(agents).set({ access: "private", ownerId: owner.ownerId }).where(eq(agents.id, agent.id));
+  await scheduler.tick();
+  expect(await items()).toHaveLength(1);
+  // Saved without that step (a Workspace workflow can't name a private agent): a button, then a schedule again.
+  await call(router.workflows.update, { id: created.id, name: "Hourly", def: created.def }, { context: bo });
+  expect(await items()).toEqual([]);
+  await call(router.workflows.update, { id: created.id, name: "Hourly", def: onSchedule(created.def, "0 * * * *") }, { context: bo });
+  later(6 * 60_000);
+  expect(await items()).toEqual([]);
+});
+
 test("a Private workflow whose owner left is not due: nothing fires, waits or is told", async () => {
   const { owner, bo, created, scheduler, fires, items } = await missedSchedule();
   await setAccess(bo, "workflow", created.id, "private");

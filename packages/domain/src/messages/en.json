@@ -914,6 +914,7 @@
     "poll": {
       "failed": "The poll failed.",
       "changed": "The trigger changed during its poll.",
+      "accessLost": "Its owner can no longer open the trigger or its agent: it reads nothing until they can again.",
       "signIn": "The tool's sign-in changed during its poll: nothing was recorded.",
       "itemLarge": "The item is larger than {{kib}} KiB.",
       "pages": "{{pages}} pages read: the rest at the next poll.",

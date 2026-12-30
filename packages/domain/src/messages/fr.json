@@ -914,6 +914,7 @@
     "poll": {
       "failed": "L’interrogation a échoué.",
       "changed": "Le déclencheur a changé pendant son interrogation.",
+      "accessLost": "Son propriétaire ne peut plus ouvrir le déclencheur ou son agent : il ne lit rien tant que ce n’est pas de nouveau possible.",
       "signIn": "La connexion de l’outil a changé pendant l’interrogation : rien n’a été enregistré.",
       "itemLarge": "L’élément dépasse {{kib}} Kio.",
       "pages": "{{pages}} pages lues : le reste à la prochaine interrogation.",
