@@ -176,10 +176,21 @@ export function sessionOutcome(
     finish: (e: HarnessEvent) => void;
     /** Queues a message to the agent. */
     say: (text: string) => void;
+    /** Background work (helpers, a workflow) still runs: an unattended session hands its outputs back once it ends. */
+    working?: () => boolean;
   },
 ) {
   let accepted = false;
   let reminded = false;
+  /** Outputs accepted while background work ran, unattended: their event would complete the step and end that work. */
+  let pending: Record<string, string> | undefined;
+  /** The session's last event, its outputs' event first when they waited. */
+  const finish = (e: HarnessEvent) => {
+    if (pending) io.emit({ type: "outputs-accepted", values: pending });
+    pending = undefined;
+    io.finish(e);
+  };
+  const result = (text: string) => finish({ type: "result", text });
   return {
     /** `submit_outputs` with the agent's arguments: the text returned to it as the tool's result. */
     async submit(given: Record<string, unknown>, signal: AbortSignal): Promise<string> {
@@ -202,30 +213,35 @@ export function sessionOutcome(
         }
       }
       accepted = true;
-      io.emit({ type: "outputs-accepted", values });
+      if (!start.interactive && io.working?.()) pending = values;
+      else {
+        // A later submission replaces one that waited.
+        pending = undefined;
+        io.emit({ type: "outputs-accepted", values });
+      }
       return TOOL_TEXTS.confirmed;
     },
 
     turnEnded(turn: TurnEnd) {
       // Held: the work goes on later, in a new session, so the turn's end fails nothing and reminds of nothing.
       if (turn.held) {
-        if (accepted) return io.finish({ type: "result", text: turn.text });
+        if (accepted) return result(turn.text);
         return turn.queued ? undefined : io.emit({ type: "turn-end", held: true });
       }
       if (turn.interrupted) {
-        if (accepted) return io.finish({ type: "result", text: turn.text });
+        if (accepted) return result(turn.text);
         // Interactive: it waits for the owner's next message, like any turn end, unless a follow-up
         // is still queued (it runs next, so the session isn't idle). No reminder either way.
         if (start.interactive) return turn.queued ? undefined : io.emit({ type: "turn-end" });
-        return io.finish({ type: "error", message: "interrupted" });
+        return finish({ type: "error", message: "interrupted" });
       }
-      if (turn.error !== undefined) return io.finish({ type: "error", message: turn.error });
+      if (turn.error !== undefined) return finish({ type: "error", message: turn.error });
       // More messages are queued: their turns run next, so the session isn't waiting yet.
       if (turn.queued && !accepted) return;
       // A session that expects no outputs is done when a non-interactive turn ends.
-      if (accepted || (!start.interactive && start.expectedOutputs.length === 0)) return io.finish({ type: "result", text: turn.text });
+      if (accepted || (!start.interactive && start.expectedOutputs.length === 0)) return result(turn.text);
       if (start.interactive) return io.emit({ type: "turn-end" });
-      if (reminded) return io.finish({ type: "error", message: "the agent finished without its outputs" });
+      if (reminded) return finish({ type: "error", message: "the agent finished without its outputs" });
       reminded = true;
       io.say(TOOL_TEXTS.reminder(start.expectedOutputs));
     },

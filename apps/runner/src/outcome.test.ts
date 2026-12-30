@@ -1,4 +1,4 @@
-import type { Answer, HarnessEvent, QuestionPayload } from "@dispand/runner-protocol";
+import { type Answer, type HarnessEvent, type QuestionPayload, TOOL_TEXTS } from "@dispand/runner-protocol";
 import { expect, test, vi } from "vitest";
 import { requestApproval, sessionOutcome } from "./outcome.ts";
 
@@ -69,4 +69,38 @@ test("outcome › a held turn ends held, never with an error or a reminder; with
   await outcome.submit({}, new AbortController().signal);
   outcome.turnEnded({ interrupted: true, held: true, text: "Done", queued: false });
   expect(finished).toEqual([{ type: "result", text: "Done" }]);
+});
+
+test("unattended, outputs accepted while background work runs are handed back with the session's result, which would end that work", async () => {
+  const events: HarnessEvent[] = [];
+  let working = true;
+  const outcome = sessionOutcome(
+    { expectedOutputs: [{ name: "summary", type: "string" }], interactive: false },
+    { emit: (e) => events.push(e), ask: async () => null, finish: (e) => events.push(e), say: () => {}, working: () => working },
+  );
+  expect(await outcome.submit({ summary: "Short" }, new AbortController().signal)).toBe(TOOL_TEXTS.confirmed);
+  expect(events).toEqual([]);
+  working = false;
+  outcome.turnEnded({ interrupted: false, text: "Done", queued: false });
+  expect(events).toEqual([
+    { type: "outputs-accepted", values: { summary: "Short" } },
+    { type: "result", text: "Done" },
+  ]);
+});
+
+test("unattended, outputs submitted again once background work has ended replace those that waited", async () => {
+  const events: HarnessEvent[] = [];
+  let working = true;
+  const outcome = sessionOutcome(
+    { expectedOutputs: [{ name: "summary", type: "string" }], interactive: false },
+    { emit: (e) => events.push(e), ask: async () => null, finish: (e) => events.push(e), say: () => {}, working: () => working },
+  );
+  await outcome.submit({ summary: "First" }, new AbortController().signal);
+  working = false;
+  await outcome.submit({ summary: "Second" }, new AbortController().signal);
+  outcome.turnEnded({ interrupted: false, text: "Done", queued: false });
+  expect(events).toEqual([
+    { type: "outputs-accepted", values: { summary: "Second" } },
+    { type: "result", text: "Done" },
+  ]);
 });
