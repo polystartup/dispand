@@ -244,10 +244,10 @@ const opensRun = (db: Db | Tx, userId: string | Column) =>
     limitsOpenTo(db, userId, questions.runId),
   );
 /** An export's or an import's notice (`toldEach`): one for each member, theirs alone to read and to close. */
-/** An access item while its trigger or its workflow's schedule is there: one deleted, or a schedule removed, leaves it closed to everyone. */
+/** An access item while its trigger or its workflow's schedule is there and on: one deleted or turned off, which waits for nothing, leaves it closed to everyone. */
 const sourceThere = sql`(${questions.payload}->>'notice' is distinct from 'accessHeld'
-  or exists (select 1 from ${triggers} where ${triggers.id} = ${questions.payload}->'source'->>'triggerId')
-  or exists (select 1 from ${schedules} where ${schedules.workflowId} = ${questions.payload}->'source'->>'workflowId'))`;
+  or exists (select 1 from ${triggers} where ${triggers.id} = ${questions.payload}->'source'->>'triggerId' and ${triggers.enabled})
+  or exists (select 1 from ${schedules} where ${schedules.workflowId} = ${questions.payload}->'source'->>'workflowId' and ${schedules.enabled}))`;
 /** A notice its addressee alone reads: an export's or an import's, each member's own, and an access item, the person's whose work waits. */
 const toOne = sql`${questions.payload}->>'notice' in ('exported', 'imported', 'accessHeld')`;
 
@@ -608,19 +608,21 @@ const accessSource = (source: AccessHeldPayload["source"]) =>
 
 /**
  * Tells `addressee` that the work of `payload`'s source waits for them to get access back: one item per source while it waits, never
- * pushed, on its workspace's month spending row (made when missing). False when one is open already.
+ * pushed, on its workspace's month spending row (made when missing). True when it opens, or one open says something else now (audited
+ * again by its caller); false when one says this already.
  */
 export async function openAccessHeld(tx: Tx, workspaceId: string, addressee: string, payload: Omit<AccessHeldPayload, "kind" | "notice">, now: Date) {
   const [open] = await pendingOf(tx, workspaceId, "accessHeld", accessSource(payload.source));
   if (open) {
     // What it says follows what holds it now: another agent closed, its owner to ask, or the schedule's person.
     const was = open.payload as AccessHeldPayload;
-    if (open.addresseeId !== addressee || was.closed.kind !== payload.closed.kind || was.closed.id !== payload.closed.id || was.ask !== payload.ask)
-      await tx
-        .update(questions)
-        .set({ addresseeId: addressee, payload: { ...was, closed: payload.closed, ask: payload.ask } })
-        .where(eq(questions.id, open.id));
-    return false;
+    const same = open.addresseeId === addressee && was.closed.kind === payload.closed.kind && was.closed.id === payload.closed.id && was.ask === payload.ask;
+    if (same) return false;
+    await tx
+      .update(questions)
+      .set({ addresseeId: addressee, payload: { ...was, closed: payload.closed, ask: payload.ask } })
+      .where(eq(questions.id, open.id));
+    return true;
   }
   const zone = await lockedZone(tx, workspaceId);
   const budget = (await limitsOf(tx, workspaceId)).budget ?? { cents: 0, period: "month" as const };

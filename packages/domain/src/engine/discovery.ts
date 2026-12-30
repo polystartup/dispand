@@ -71,9 +71,11 @@ export const dueTrigger = (db: Db | Tx, kind: "schedule" | "poll", now: Date) =>
  * A trigger the tick visits for what waits on it: one on hold isn't, so however many are held, none takes the place of one that
  * can start. Off, it is visited all the same, held or not: what waits on it is refused.
  */
-export const triggerNotHeld = (db: Db | Tx) => or(and(not(triggerOnHold), not(accessWaiting(db))), eq(triggers.enabled, false))!;
+export const triggerNotHeld = (db: Db | Tx, live = false) =>
+  or(and(not(triggerOnHold), not(live ? accessLost(db) : accessWaiting(db))), eq(triggers.enabled, false))!;
 /**
- * A trigger whose work waits for its owner to get access back, told already (`triggers/access-wait.ts`): no claim takes it, so
+ * `live`: what a wait reads (`engine/source-waits.ts`), whose access is checked as it is, item or not, so nothing held is handed on
+ * before the first claim tells its owner. A trigger whose work waits for its owner to get access back, told already (`triggers/access-wait.ts`): no claim takes it, so
  * however many wait, none takes the place of one that can start. Once access is back, the next claim takes it and closes the item.
  */
 const accessWaiting = (db: Db | Tx) =>

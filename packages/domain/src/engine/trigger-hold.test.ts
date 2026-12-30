@@ -848,7 +848,7 @@ test("access wait › a private trigger's owner who left: a delivery is not foun
   expect(await s.db.select().from(pollItems).where(eq(pollItems.triggerId, trigger.id))).toEqual([]);
 });
 
-test("access wait › a poll whose owner lost its agent calls nothing, and its item goes with the trigger once deleted", async () => {
+test("access wait › a poll whose owner lost its agent calls nothing, and its item is no one's while the trigger is off or once it is deleted", async () => {
   const s = await setup();
   const pat = await personContext(s.context, "pat", "member");
   const poll = await call(
@@ -870,6 +870,11 @@ test("access wait › a poll whose owner lost its agent calls nothing, and its i
   s.time.add(61 * MINUTE);
   await s.scheduler.tick();
   expect(s.calls).toEqual([]);
+  expect(await call(router.questions.notices, { status: "pending" }, { context: pat })).toHaveLength(1);
+  // Off, it waits for nothing: its item is no one's.
+  await s.db.update(triggers).set({ enabled: false }).where(eq(triggers.id, poll.id));
+  expect(await call(router.questions.notices, { status: "pending" }, { context: pat })).toEqual([]);
+  await s.db.update(triggers).set({ enabled: true }).where(eq(triggers.id, poll.id));
   expect(await call(router.questions.notices, { status: "pending" }, { context: pat })).toHaveLength(1);
   await s.db.delete(triggers).where(eq(triggers.id, poll.id));
   expect(await call(router.questions.notices, { status: "pending" }, { context: pat })).toEqual([]);

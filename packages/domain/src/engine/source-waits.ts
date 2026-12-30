@@ -373,7 +373,7 @@ function webhookEventOf(content: string): string | null {
  * it (`triggerNotHeld`, as the tick reads it).
  */
 const released = (db: Db | Tx): SQL =>
-  sql`(${pollItems.status} <> 'deferred' or exists (select 1 from ${triggers} where ${triggers.id} = ${pollItems.triggerId} and ${triggerNotHeld(db)}))`;
+  sql`(${pollItems.status} <> 'deferred' or exists (select 1 from ${triggers} where ${triggers.id} = ${pollItems.triggerId} and ${triggerNotHeld(db, true)}))`;
 
 /**
  * The items of the trigger the scheduler would still hand on, as a condition on `poll_items` (`Scheduler.fireItems`): released
