@@ -19,6 +19,7 @@ import {
   workspaces,
 } from "../db/schema.ts";
 import { detached, eachScope, inScope, type Scope, SYSTEM } from "../db/scope.ts";
+import { fromLimitedRun } from "../engine/discovery.ts";
 import { ANY_WORKSPACE, type Engine } from "../engine/engine.ts";
 import { jobAgentNameFor } from "../jobs/agent-name.ts";
 import { failureItemsOf, failureNeedsYou, sourceOf, unacknowledgedFailure } from "../jobs/failures.ts";
@@ -33,6 +34,7 @@ import { waiting as waitingFor, waitingTotal } from "../questions/waiting.ts";
 import { isFor, mayBeFor } from "../spending/items.ts";
 import { asked, itemText, ofItem, toldKinds } from "./items.ts";
 import { inSpan, meter, recordError, tracer } from "../telemetry/index.ts";
+import { readableRun } from "../workspace/access.ts";
 import { authorize } from "../workspace/authorize.ts";
 import { visibleText } from "../visible-text.ts";
 import { notHeld, unlessHeld } from "../workspace/gate.ts";
@@ -251,6 +253,7 @@ function waitingItems(db: Db) {
       route: questions.route,
       trial: sql<boolean>`(${runs.trigger}->>'trial') is not null`,
       managersOnly: runs.managersOnly,
+      limited: sql<boolean>`${fromLimitedRun}`,
       agentName: jobAgentNameFor({ db, ownerId: pushSubscriptions.ownerId }),
       workflowName: workflows.name,
       subscriptionId: pushSubscriptions.id,
@@ -621,9 +624,10 @@ export class PushSender {
   private readonly waitingKind: Kind<Waiting> = {
     settle: async (waiting) => {
       // Check at use, on every flush, retries included: an escalation whose addressee may no longer
-      // be asked moves on (`checkEscalation`), and reaches its new addressee on the next flush instead. All a managers' record asks, too.
+      // be asked moves on (`checkEscalation`), and reaches its new addressee on the next flush instead. All a managers' record asks, too,
+      // and all a run holding restricted items asks (`fromLimitedRun`).
       const items: Waiting[] = [];
-      for (const item of waiting) if (!(item.route || item.managersOnly) || (await this.stillTheirs(item))) items.push(item);
+      for (const item of waiting) if (!(item.route || item.managersOnly || item.limited) || (await this.stillTheirs(item))) items.push(item);
       return items;
     },
     theirs: async (items, to) => {
@@ -715,6 +719,8 @@ export class PushSender {
             eq(notes.addresseeId, to.ownerId),
             eq(runs.workspaceId, to.workspaceId),
             isNull(notes.readAt),
+            // Only to whom may read its run now, as the notes list and its e-mail read it (`readableRun`, its limits included).
+            readableRun({ db: this.db, ownerId: to.ownerId }),
             // Still on: a switch turned off since the batch was read wins.
             pushes(to.ownerId, "note"),
           ),

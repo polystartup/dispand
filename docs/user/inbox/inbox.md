@@ -42,7 +42,7 @@ An allowed Approval in Done also says what came of it:
 
 An agent that works with nobody watching, such as one started by a schedule, can leave you a note at the end of its Job: what it did, and what waits for you elsewhere. The Job doesn't stop for it, and you don't answer it. Each note shows the agent's name, the trigger that started its Job when there is one, when it came, and **Open the run**.
 
-- A note goes to the person an Approval of that Job would go to: the person who started the Job or owns its trigger, else the agent's creator, else the organization's owner.
+- A note goes to the person an Approval of that Job would go to: the person who started the Job or owns its trigger, else the agent's creator, else the organization's owner. You see a note only while you can open every private agent and trigger its Job used.
 - A Job leaves at most 3 notes, of at most 2,000 characters each. In a chat an agent doesn't leave notes: it writes to you in the chat.
 - A note is the agent's own words, shown as plain text: a web address in it isn't a link. An agent that read text from outside the workspace, such as a mail, may have been misled by it, so check what a note says on the run before acting on it.
 - A note's text goes with its Job's content after the retention period ([Retention](../workspace/retention.md)).
@@ -150,6 +150,8 @@ An item asked in a chat shows both in the chat and in the Inbox. Answering in on
 3. the organization owner.
 
 **Outside a chat**, a Question goes to one person at a time, each with 72 hours to answer. The person who started the run by hand is asked first, whatever the agent's settings. Beyond that, it goes on only while the agent's **May escalate** isn't **Disabled**: to a person the agent picks (when nobody started the run by hand), then the agent's creator, then the organization owner. An item that reached you this way says why, such as "*name* didn't answer in 72 h". [When agents ask agents or people](../agents/asking.md) gives the full order, the settings and what the agent is told when nobody answers.
+
+**What the Job used** counts too. Outside a chat, and for a checkpoint's Approval, an item goes only to someone who can open every private agent and trigger the Job used, and it moves on from someone who no longer can. When nobody nearer can, it goes to the organization owner. If the owner can't open them all either, the item never shows in their Inbox, on their devices or in their e-mail, and the Job keeps waiting.
 
 **Passed or taken over**, an item from outside a chat waits for someone else. The person it waits on can pass it to a colleague, and a manager can take over one that has waited 24 hours for the same person. The new person must be a member or a manager who can open the run, and must hold every permission the item needs when it needs some. They answer it, and the person before them no longer can, though any manager can still resolve a plugin update from the plugin's page. A Question gives them a fresh 72 hours. **Remember this decision** isn't offered on such an item. What a chat, a private agent's or a private trigger's Job asks, an item about someone's own private account, a checkpoint, a spending item, an item of an action that runs on a personal subscription and a proposal to move a schedule onto its owner's own subscription can't be passed or taken over.
 

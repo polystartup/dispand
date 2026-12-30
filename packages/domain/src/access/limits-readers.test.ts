@@ -12,10 +12,6 @@ const SRC = join(import.meta.dirname, "..");
 const PENDING: Record<string, string> = {
   "engine/row-writers.ts": "the writers' mark (`anyMarked`) beside `rowWriters`, which its callers pass to `inheritLimits` with it",
   "jobs/case-runs.ts": "passes a case's mark and its source Job to `startCases`, which copies its limits (`inheritLimits`)",
-  "engine/addressee.ts": "who a marked run's question goes to",
-  "engine/discovery.ts": "who finds a marked run's question",
-  "engine/routing.ts": "where a marked run's question may be escalated",
-  "push/sender.ts": "who is told of a marked run's question",
 };
 
 function files(dir: string): string[] {
@@ -30,7 +26,10 @@ test("every file that reads a run's managers-only mark reads its limits too, or 
   const reading = files(SRC)
     .filter((path) => {
       const code = readFileSync(path, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
-      return /\bruns\.managersOnly\b/.test(code) && !/\b(readableRun|limitsOpen|limitsOpenToAll|inheritLimits)\b/.test(code);
+      return (
+        /\bruns\.managersOnly\b/.test(code) &&
+        !/\b(readableRun|limitsOpen|limitsOpenToAll|limitsOpenTo|mayOpenLimits|fromLimitedRun|inheritLimits)\b/.test(code)
+      );
     })
     .map((path) => relative(SRC, path))
     .sort();

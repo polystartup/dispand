@@ -40,6 +40,8 @@ const ALSO = new Set([
   "import_parts.size", // a count of bytes
   "access_grants.item_type", // a kind of item
   "access_grants.everyone", // whether a list names everyone (`everyone`, `access/kinds.ts`)
+  "access_grants.level", // a kind: how far a grant opens its item, as who may still be asked reads it (`limitsOpenTo`)
+  "run_limits.item_type", // a kind of item a run used, the same
   "organization_members.role", // a kind
   "workspace_members.role", // a kind
   "user.archived_by", // a person's id

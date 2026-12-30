@@ -144,7 +144,10 @@ export class QuestionFlow {
           if (q.route && q.kind !== "approval")
             await this.moveOn(tx, { ...q, route: q.route }, { actor: { type: "scheduler" }, left: lapsed ? "timeout" : "notAllowed" }, out, now);
           // Its addressee is gone: to whom the Job's questions go now, if anyone is left.
-          else if (!(await this.readdress(tx, q, { type: "scheduler" }, out))) return;
+          else {
+            const to = await this.readdress(tx, q, { type: "scheduler" }, out);
+            if (!to || (to === q.addresseeId && !q.route)) return;
+          }
           moved++;
         });
         this.host.settled(out);
@@ -165,6 +168,8 @@ export class QuestionFlow {
       (err: unknown) => void logError("question.readdress failed", err, { ref: q.id }),
     );
     if (!to) return null;
+    // Nobody nearer than whom it waits on (the organization's owner, who may not open all its run used): it stays theirs, unmoved.
+    if (to === q.addresseeId && !q.route) return to;
     const [moved] = await tx.update(questions).set({ ownerId: to, addresseeId: to, route: null }).where(eq(questions.id, q.id)).returning();
     await recordAudit(tx, {
       ownerId: to,

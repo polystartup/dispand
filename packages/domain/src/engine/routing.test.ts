@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import type { QuestionPayload } from "@dispand/runner-protocol";
 import { and, eq } from "drizzle-orm";
 import { describe, expect, onTestFinished, test, vi } from "vitest";
-import { agentEscalations, agents, audit, organizationMembers, questions, runs, stepRuns, user, workflows, workspaceMembers } from "../db/schema.ts";
+import { agentEscalations, agents, audit, organizationMembers, questions, runLimits, runs, stepRuns, user, workflows, workspaceMembers } from "../db/schema.ts";
 import { inScope } from "../db/scope.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
@@ -96,6 +96,18 @@ describe("routing", () => {
       .from(audit)
       .where(and(eq(audit.resourceId, q.id), eq(audit.action, "question.asked")));
     expect(row!.details).toMatchObject({ to: "user_ann", hop: 1, reason: "picked" });
+  });
+
+  test("whom the Job may ask opens every restricted item it used: a pick who may not goes to the creator, and one asked moves on", async () => {
+    const s = await setup();
+    const { runId, sessionId } = await s.start();
+    const asked = await s.ask(sessionId, choice("user_ann"));
+    expect(asked.addresseeId).toBe("user_ann");
+    // The Job used Clerk, now Bob's private agent: Ann may not open it.
+    await s.set({ access: "private" });
+    await s.context.db.insert(runLimits).values({ runId, itemType: "agent", itemId: s.agent.id });
+    expect(await s.ask(sessionId, choice("user_ann"))).toMatchObject({ addresseeId: "user_bob", route: { hop: 2, reason: "creator" } });
+    expect(await s.engine.checkEscalation(asked.id, { type: "scheduler" })).toBe("user_bob");
   });
 
   test("hop 2: a to the Job may not ask goes to the creator as a refused pick; no to goes to them as nobody fitting", async () => {

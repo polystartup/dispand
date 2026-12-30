@@ -1,5 +1,5 @@
 import { restricted } from "../access/kinds.ts";
-import { limitsOpen } from "../access/limits.ts";
+import { limitsOpen, limitsOpenTo } from "../access/limits.ts";
 import { ORPCError } from "@orpc/server";
 import { and, type Column, desc, eq, exists, gt, inArray, isNotNull, isNull, ne, not, or, type SQL, sql } from "drizzle-orm";
 import type { AuditDetails } from "../audit/model.ts";
@@ -201,7 +201,11 @@ export async function withOwnNames<P extends NoticePayload>(db: Db | Tx, spendin
  */
 export const isFor = (db: Db | Tx, userId: string | Column, workspaceId: string | Column) =>
   or(
-    and(eq(questions.addresseeId, userId), or(ne(questions.kind, "notice"), sql`${questions.payload}->'source'->>'kind' = 'workflowRun'`, toEach)),
+    and(
+      eq(questions.addresseeId, userId),
+      or(ne(questions.kind, "notice"), sql`${questions.payload}->'source'->>'kind' = 'workflowRun'`, toEach),
+      opensRun(db, userId),
+    ),
     and(
       eq(questions.kind, "notice"),
       not(toEach),
@@ -211,6 +215,17 @@ export const isFor = (db: Db | Tx, userId: string | Column, workspaceId: string 
         and(exists(privateAbout(db, questions.spendingId, sql`${agents.ownerId} = ${userId}`)), hasRole(db, userId, workspaceId)),
       ),
     ),
+  );
+/**
+ * Of an item asked by a run, whether `userId` may open every restricted item that run used (`limitsOpenTo`): never shown, counted,
+ * answered or told otherwise, whoever it waits on (the organization's owner it fell back to included). A conversation's own
+ * questions are its person's by its own rules; a checkpoint's Approval isn't.
+ */
+const opensRun = (db: Db | Tx, userId: string | Column) =>
+  or(
+    isNull(questions.runId),
+    and(isNull(questions.rootId), sql`exists (select 1 from ${runs} where ${runs.id} = ${questions.runId} and ${runs.conversationId} is not null)`),
+    limitsOpenTo(db, userId, questions.runId),
   );
 /** An export's or an import's notice (`toldEach`): one for each member, theirs alone to read and to close. */
 const toEach = sql`${questions.payload}->>'notice' in ('exported', 'imported')`;

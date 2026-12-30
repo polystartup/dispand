@@ -1,6 +1,6 @@
 import { and, type Column, eq, inArray, isNull, notExists, or, type SQL, sql, type SQLWrapper } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, runLimits, triggers } from "../db/schema.ts";
+import { agents, runLimits, runs, triggers } from "../db/schema.ts";
 import { openAgent } from "../triggers/access.ts";
 import { privatePerson } from "../workspace/private-person.ts";
 import { accessible, type Caller } from "./check.ts";
@@ -61,4 +61,20 @@ function heldBy(db: Db | Tx, run: { id: Column; conversationId: Column }, worksp
         ),
       ),
   );
+}
+
+/**
+ * Whether the person `userId` may open every restricted item the run `runId` used, as a condition: whom its questions, its
+ * pushes and its Inbox items may reach. As `limitsOpen`, for that person, over the run's own workspace.
+ */
+export const limitsOpenTo = (db: Db | Tx, userId: string | Column, runId: string | SQLWrapper): SQL =>
+  sql`exists (select 1 from ${runs} where ${runs.id} = ${runId} and ${limitsOpen({ db, ownerId: userId }, runs, sql`${runs.workspaceId}`)})`;
+
+/** `limitsOpenTo`, read now. */
+export async function mayOpenLimits(db: Db | Tx, userId: string, runId: string): Promise<boolean> {
+  const open = await db
+    .select({ id: runs.id })
+    .from(runs)
+    .where(and(eq(runs.id, runId), limitsOpen({ db, ownerId: userId }, runs, sql`${runs.workspaceId}`)));
+  return open.length > 0;
 }

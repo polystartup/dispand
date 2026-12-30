@@ -23,7 +23,7 @@ const EXCUSED: Record<string, [number, string]> = {
   "connector/grants.ts": [1, "a grant's end reason, a word of the Audit"],
   "data/table-access.ts": [3, TABLES],
   "data/tables.ts": [1, TABLES],
-  "engine/addressee.ts": [2, ROUTING],
+  "engine/addressee.ts": [1, ROUTING],
   "engine/consults.ts": [1, TABLES],
   "engine/discovery.ts": [1, ROUTING],
   "engine/routing.ts": [1, ROUTING],
