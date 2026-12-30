@@ -2,7 +2,9 @@ import { and, eq, type SQL, sql } from "drizzle-orm";
 import { accessible, type Caller } from "../access/check.ts";
 import { hasLevel } from "../access/items.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { tools } from "../db/schema.ts";
+import { everyone } from "../access/kinds.ts";
+import { agents, tools, triggers } from "../db/schema.ts";
+import type { Work } from "./sign-in-for.ts";
 import { roleIn } from "../workspace/authorize.ts";
 import { can } from "../workspace/permissions.ts";
 
@@ -12,6 +14,28 @@ import { can } from "../workspace/permissions.ts";
 
 /** Whether `reader` may use the tool's shared account, as a condition on its row: every list, lookup and use of a tool asks it. */
 export const openAccount = (reader: Caller): SQL => accessible("account", reader, "view");
+
+/**
+ * Whether the person `work` is for may use the tool's shared account now, read at each use: a run's person (`runs.owner_id`, with its
+ * limits), or a poll's trigger's owner. Stem uses only one open to everyone (until it acts for the person chatting); a trigger with no
+ * owner left, the same.
+ */
+export async function usableFor(db: Db | Tx, toolId: string, work: Work): Promise<boolean> {
+  let caller: Caller | null = null;
+  if ("runId" in work) {
+    const [agent] = work.agentId ? await db.select({ builtIn: agents.builtIn }).from(agents).where(eq(agents.id, work.agentId)) : [];
+    const stem = !!agent?.builtIn;
+    if (!stem) caller = { db, ownerId: "", job: { runId: work.runId } };
+  } else {
+    const [trigger] = await db.select({ ownerId: triggers.ownerId }).from(triggers).where(eq(triggers.id, work.triggerId));
+    if (trigger?.ownerId) caller = { db, ownerId: trigger.ownerId };
+  }
+  const [row] = await db
+    .select({ id: tools.id })
+    .from(tools)
+    .where(and(eq(tools.id, toolId), caller ? openAccount(caller) : everyone("account")));
+  return !!row;
+}
 
 /** A tool whose access never changes: one of private accounts (each person's own sign-in), a runner's (until runners take access), a plugin's. */
 export async function fixedAccount(db: Db | Tx, toolId: string): Promise<boolean> {

@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { asc, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { audit, pollItems, polls, runners, runs, tools, triggers, workspaces } from "../db/schema.ts";
+import { accessGrants, audit, pollItems, polls, runners, runs, tools, triggers, workspaces } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import type { RunnerHub } from "../runners/hub.ts";
 import { runnerWithClis, asCli, ownerContext, personContext, runEnded, inDataBlock } from "../runners/test-support.ts";
@@ -413,6 +413,36 @@ test("a trigger is made only on a pollable action of a tool its agent has", asyn
       { context: s.context },
     ),
   ).rejects.toThrow("The agent doesn't have this tool");
+});
+
+test("a poll whose owner can't use its tool's account is skipped with why, calls nothing, and reads again once they may", async () => {
+  const s = await setup();
+  const scheduler = s.scheduler();
+  const trigger = await s.watch();
+  await scheduler.tick();
+  expect(s.calls).toHaveLength(1);
+  // A member's account, restricted to nobody else (Custom isn't open yet: its check lifted, as `access/check.test.ts` does).
+  await personContext(s.context, "pat", "member");
+  await s.context.db.execute(sql`alter table tools drop constraint if exists tools_access_check`);
+  await s.context.db
+    .update(tools)
+    .set({ ownerId: "pat", access: "custom" as never })
+    .where(eq(tools.id, s.tool.id));
+  s.time.add(5 * MINUTE);
+  expect(await scheduler.tick()).toEqual([]);
+  expect(s.calls).toHaveLength(1);
+  expect((await s.pollsOf(trigger.id)).at(-1)).toMatchObject({ status: "skipped", message: stored("tools.call.closedAccount") });
+  await s.context.db.insert(accessGrants).values({
+    id: "grant_poll",
+    workspaceId: s.context.workspaceId,
+    itemType: "account",
+    itemId: s.tool.id,
+    userId: s.context.ownerId,
+    level: "view",
+  });
+  s.time.add(5 * MINUTE);
+  await scheduler.tick();
+  expect(s.calls).toHaveLength(2);
 });
 
 test("a poll whose action an owner unticked, or an agent must now ask before using, is skipped and reported, and calls nothing", async () => {

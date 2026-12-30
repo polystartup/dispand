@@ -70,6 +70,7 @@ import { AGENTS, recordingReads } from "../workspace/private-reads.ts";
 import { openingOf } from "./access.ts";
 import type { Caller as Reader } from "../access/check.ts";
 import { openAccount } from "../tools/access.ts";
+import { RESTRICTED_ITEM } from "../audit/list.ts";
 import { copyAgent } from "./copy.ts";
 import { unlinkAgent, withAdditional } from "./template.ts";
 
@@ -463,8 +464,9 @@ async function attach(
         .where(and(inArray(toolsTable.id, toolIds), eq(toolsTable.workspaceId, workspaceId)))
         .for("share")
     : [];
-  // One they can't use reads as missing.
-  if (found.length !== toolIds.length || found.some((t) => !t.open && !t.had)) throw new ORPCError("NOT_FOUND", message("agent.toolNotFound"));
+  // One they can't use reads as missing; one it has stays, its decisions as they are: a save names none of them.
+  if (found.length !== toolIds.length || found.some((t) => !t.open && (!t.had || permissions.some((p) => p.toolId === t.id))))
+    throw new ORPCError("NOT_FOUND", message("agent.toolNotFound"));
   if (targets && found.some((tool) => targets.find((t) => t.toolId === tool.id)?.target !== toolPermissionTarget(tool)))
     throw new ORPCError("CONFLICT", message("agent.toolChanged"));
   const effective = effectiveTools(toolIds, pkgs).map((t) => t.toolId);
@@ -551,13 +553,30 @@ async function escalations(tx: Tx, workspaceId: string, agentId: string, entries
  * require, locked) and the agents it may consult, each with why it is inactive when a bundle
  * change put the pair on two sides of `configure` since it was made.
  */
-async function withSkillsAndTools(db: Db, row: AgentRow) {
+/** The agent's skills and tools, an account `reader` can't use kept by its id, unnamed: a save keeps it. */
+async function namedFor(db: Db, agentId: string, reader: Reader) {
+  const held = await skillsAndTools(db, agentId);
+  const ids = held.tools.map((t) => t.toolId);
+  const open = ids.length
+    ? new Set(
+        (
+          await db
+            .select({ id: toolsTable.id })
+            .from(toolsTable)
+            .where(and(inArray(toolsTable.id, ids), openAccount(reader)))
+        ).map((t) => t.id),
+      )
+    : new Set<string>();
+  return { ...held, tools: held.tools.map((t) => (open.has(t.toolId) ? t : { ...t, name: RESTRICTED_ITEM })) };
+}
+
+async function withSkillsAndTools(db: Db, row: AgentRow, reader: Reader) {
   const [agent] = await withPlugins(db, [row]);
   const entries = await consultsOf(db, row.id);
   const [harness] = await db.select({ runnerId: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, row.harnessId));
   return {
     ...agent!,
-    ...(await skillsAndTools(db, row.id)),
+    ...(await namedFor(db, row.id, reader)),
     ...(await sessionLeftOut(db, row.id, harness?.runnerId ?? null)),
     consults: await Promise.all(entries.map(async (e) => ({ ...e, inactive: await pairProblem(db, row.workspaceId, row.id, e.agentId) }))),
     escalations: await escalationsOf(db, row.id),
@@ -918,7 +937,7 @@ const opening = memberProcedure
 
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await find(context, input.id);
-  return told(context, [row], await withSkillsAndTools(context.db, row));
+  return told(context, [row], await withSkillsAndTools(context.db, row, triggerReader(context)));
 });
 
 /**
@@ -1006,6 +1025,15 @@ const toolAsk = memberProcedure.input(z.object({ id: z.string() })).handler(asyn
   return told(context, [agent], actions);
 });
 
+/** Refuses a change to what an agent may do with an account the caller can't use: it reads as missing. */
+async function refuseClosedAccount(context: Parameters<typeof triggerReader>[0], toolId: string) {
+  const [open] = await context.db
+    .select({ id: toolsTable.id })
+    .from(toolsTable)
+    .where(and(eq(toolsTable.id, toolId), openAccount(triggerReader(context))));
+  if (!open) throw new ORPCError("NOT_FOUND", message("agent.toolNotFound"));
+}
+
 /**
  * Sets one action to Run, Ask or Off. A Job reaches this write only through an approved proposal;
  * the owner changes it directly on the agent page.
@@ -1015,6 +1043,7 @@ const setToolPermission = memberProcedure
   .handler(async ({ input, context }) => {
     // The caller's agent, as the other agent procedures find it; the write then checks its workspace.
     const agent = await find(context, input.agentId);
+    await refuseClosedAccount(context, input.toolId);
     await context.db.transaction(async (tx) => {
       await refuseChange(tx, context, { agentIds: [agent.id] });
       const written = await setPermission(tx, agent.workspaceId, { ...input, seenAs: context.permissionSeen });
@@ -1036,6 +1065,7 @@ const setToolLimits = memberProcedure
   .input(z.object({ agentId: z.string(), toolId: z.string(), action: z.string(), schema: z.string(), runWhen: LimitRules, neverWhen: LimitRules }))
   .handler(async ({ input, context }) => {
     const agent = await find(context, input.agentId);
+    await refuseClosedAccount(context, input.toolId);
     await context.db.transaction(async (tx) => {
       await refuseChange(tx, context, { agentIds: [agent.id] });
       if (!(await setLimits(tx, agent.workspaceId, input))) throw new ORPCError("NOT_FOUND", message("agent.notFound"));

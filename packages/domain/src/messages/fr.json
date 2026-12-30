@@ -245,6 +245,7 @@
       "mailNoMessageId": "Le message auquel il répond n’a pas de Message-ID : une réponse ne peut pas rejoindre sa conversation. Rien n’a été envoyé ni enregistré : écrivez plutôt un nouveau message, sans `replyToMessageId`."
     },
     "call": {
+      "closedAccount": "La personne pour qui ce travail s'exécute ne peut pas utiliser l'un de ses comptes d'outil.",
       "gone": "L’outil n’existe plus.",
       "stepGone": "L’outil de l’étape n’existe plus.",
       "disabled": "L’action « {{action}} » de {{name}} est désactivée pour tout l’espace de travail.",

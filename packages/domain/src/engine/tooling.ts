@@ -1,3 +1,4 @@
+import { usableFor } from "../tools/access.ts";
 import { createHash } from "node:crypto";
 import { GIT_RELAY_PROTOCOL, JOB_SERVER_NAME, JOB_TOOLS_SERVER, type PluginServer } from "@dispand/runner-protocol";
 import { isServed, PUBLISH_BRANCH, servedActions } from "../git/actions.ts";
@@ -185,6 +186,8 @@ async function permittedTooling(
         .from(tools)
         .where(and(inArray(tools.id, toolIds), eq(tools.workspaceId, run.workspaceId)))
     : [];
+  // An account its person can't use isn't offered, nor named to the session: a call of one is refused anyway (`usableFor`).
+  for (const tool of [...rows]) if (!(await usableFor(db, tool.id, { runId: run.id, agentId }))) rows.splice(rows.indexOf(tool), 1);
   // Two tools of one name (two plugins', say) by id: the session's slice and its tool names stay the same between reads.
   rows.sort((a, b) => a.name.localeCompare(b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   const saved = await savedPermissions(db, { workspaceId: run.workspaceId, agentId, toolRows: rows, revision: snapshot?.revision });

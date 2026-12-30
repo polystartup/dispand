@@ -1027,8 +1027,10 @@ test("a member renames a shared account they connected, never another's, and rem
   await connect(pat, id);
   for (const context of [sam, pat]) await expect(call(router.tools.delete, { id }, { context })).rejects.toMatchObject({ code: "FORBIDDEN" });
   await expect(call(router.tools.update, { id, name: "Mine" }, { context: sam })).rejects.toMatchObject({ code: "FORBIDDEN" });
-  await call(router.tools.update, { id, name: "Mine" }, { context: pat });
+  await call(router.tools.update, { id, name: "Mine", headers: {} }, { context: pat });
   expect(await toolRow(owner, id)).toMatchObject({ name: "Mine", oauthStatus: "connected", connectedBy: "pat" });
+  // Their rename is in the Audit, as theirs.
+  expect((await audits(owner, id)).at(-1)).toEqual(["pat", "tool.updated", {}]);
   await call(router.tools.update, { id, name: "Support" }, { context: owner });
   expect(await toolRow(owner, id)).toMatchObject({ name: "Support", oauthStatus: "connected", connectedBy: "pat" });
   await call(router.tools.delete, { id }, { context: owner });

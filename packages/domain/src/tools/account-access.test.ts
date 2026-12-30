@@ -3,10 +3,13 @@ import { eq, sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { hasLevel } from "../access/items.ts";
 import { missingAccess } from "../access/missing.ts";
-import { accessGrants, agents, agentTools, audit, tools, triggers } from "../db/schema.ts";
+import { accessGrants, agents, agentTools, audit, runs, tools, triggers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
-import { editsAccount } from "./access.ts";
+import { storedSentence } from "../messages/index.ts";
+import { editsAccount, usableFor } from "./access.ts";
+import { InstalledTools } from "./executor.ts";
+import { toolingOf } from "../engine/tooling.ts";
 
 // Who may use a tool's shared account goes through the one check (kind `account`): Workspace gives everyone its use, and
 // changing it takes Set up tools, or having connected it. Never Private: one's own account is a sign-in on a tool of private
@@ -159,6 +162,34 @@ test("account access › one who can't use an account doesn't find it: not in th
   await expect(save([open, listed])).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "agent.toolNotFound" } });
   await db.insert(agentTools).values({ agentId, toolId: listed });
   await save([open, listed]);
+  // Its decisions stay as they are: Sam changes none of them, in a save or one by one.
+  await expect(
+    call(
+      router.agents.update,
+      {
+        id: agentId,
+        name: "Clerk",
+        harnessId: s.harnessId,
+        systemPrompt: "",
+        skillPackageIds: [],
+        toolIds: [open, listed],
+        toolPermissions: [{ toolId: listed, unasked: [] }],
+      },
+      { context: s.sam },
+    ),
+  ).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "agent.toolNotFound" } });
+  await expect(
+    call(router.agents.setToolPermission, { agentId, toolId: listed, action: "search", permission: "off" }, { context: s.sam }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "agent.toolNotFound" } });
+  // The agent's page keeps it by its id, unnamed; a copy by Sam would be a new agent with it, so there is none.
+  const shown = async (context: typeof s.pat) => (await call(router.agents.get, { id: agentId }, { context })).tools.map((t) => t.name).sort();
+  expect(await shown(s.sam)).toEqual(["A restricted item", "Tool 1"]);
+  expect(await shown(s.pat)).toEqual(["Support", "Tool 1"]);
+  await expect(call(router.agents.duplicate, { id: agentId, name: "Clerk 2" }, { context: s.sam })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+    data: { key: "agent.toolNotFound" },
+  });
+  await call(router.agents.duplicate, { id: agentId, name: "Clerk 2" }, { context: s.pat });
   // Its permissions on the agent's page don't name it to Sam either.
   const asked = async (context: typeof s.pat) => (await call(router.agents.toolAsk, { id: agentId }, { context })).map((t) => t.toolId);
   expect(await asked(s.sam)).toEqual([open]);
@@ -221,4 +252,49 @@ test("account access › search and a skill's required tools don't name an accou
   const required = async (context: typeof s.pat) => (await call(router.skills.list, undefined, { context })).find((p) => p.name === "pay")!.requiredTools;
   expect(await required(s.pat)).toEqual([{ id: listed, name: "Payroll" }]);
   expect(await required(s.sam)).toEqual([{ id: listed, name: null }]);
+});
+
+test("account access › at each use, the person the work is for must use the account: a run's person, a poll's owner; Stem only one open to all", async () => {
+  const s = await setup();
+  const { db, workspaceId } = s.owner;
+  const open = await s.tool();
+  const listed = await s.tool();
+  await s.custom(listed, "pat");
+  const poller = await s.agent("Poller");
+  const poll = async (id: string, ownerId: string) => {
+    await db.insert(triggers).values({
+      id,
+      agentId: poller,
+      ownerId,
+      name: id,
+      kind: "poll",
+      config: { toolId: listed, action: "search", arguments: {}, itemsPath: "items", idPath: "id" } as never,
+    });
+    return { triggerId: id };
+  };
+  expect(await usableFor(db, listed, await poll("trigger_pat", "pat"))).toBe(true);
+  expect(await usableFor(db, listed, await poll("trigger_sam", "sam"))).toBe(false);
+  // A run with nobody behind it uses only what everyone may.
+  const nobody = { runId: "run_none", agentId: null };
+  expect([await usableFor(db, open, nobody), await usableFor(db, listed, nobody)]).toEqual([true, false]);
+  // A run of Pat's uses it; Stem's, even chatting with Pat, uses one open to all alone.
+  await db.insert(runs).values({ id: "run_pat", workspaceId, ownerId: "pat", version: 1, status: "running", source: "agent", agentName: "Poller" } as never);
+  expect(await usableFor(db, listed, { runId: "run_pat", agentId: poller })).toBe(true);
+  await db.update(agents).set({ builtIn: "assistant" }).where(eq(agents.id, poller));
+  expect(await usableFor(db, listed, { runId: "run_pat", agentId: poller })).toBe(false);
+  expect(await usableFor(db, open, { runId: "run_pat", agentId: poller })).toBe(true);
+  // Nor is it offered to the session of a run whose person can't use it.
+  const clerk = await s.agent("Clerk");
+  await db.insert(agentTools).values([
+    { agentId: clerk, toolId: open },
+    { agentId: clerk, toolId: listed },
+  ]);
+  const offered = await toolingOf(db, { id: "run_none", workspaceId, snapshot: null }, clerk);
+  expect(offered.httpTools.map((t) => t.id)).toEqual([open]);
+  // A call is refused before it goes anywhere, without naming the account.
+  const installed = new InstalledTools(db, s.owner.secrets, s.owner.tools);
+  const row = (await installed.find(workspaceId, listed))!;
+  const called = await installed.call(row, nobody, "search", {}, { signal: new AbortController().signal });
+  expect(called).toMatchObject({ ok: false });
+  expect(storedSentence((called as { error: string }).error)).toBe("The person this work runs for can't use one of its tool accounts.");
 });
