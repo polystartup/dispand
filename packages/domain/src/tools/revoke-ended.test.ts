@@ -1,13 +1,13 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test } from "vitest";
-import { toolSignIns, workspaceMembers } from "../db/schema.ts";
+import { tools, toolSignIns, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
-import { markOAuthGrants } from "./grants.ts";
+import { endedSignIns, markOAuthGrants, revokeEnded } from "./grants.ts";
 import { createMcpConnector } from "./mcp.ts";
 import { finishToolAuthorization } from "./oauth.ts";
 import { MICROSOFT_DISCOVERY, type OAuthState } from "./oauth-provider.ts";
@@ -240,4 +240,50 @@ test("Microsoft's sign-in names no revocation endpoint: nothing is sent", async 
   };
   expect(await connector.revoke!({ catalogId: "microsoft-mail", url: "https://graph.microsoft.com/v1.0/me" }, state)).toBe("no-endpoint");
   expect(sent).toEqual([]);
+});
+
+test("the start-up pass marks a shared account on its tool as a sign-in, and leaves a state no key opens as it is", async () => {
+  const s = await setup();
+  const { id } = await call(
+    router.tools.create,
+    { name: "Team mail", url: s.mcp.url, transport: "streamable-http", headers: {}, auth: "oauth" },
+    { context: s.owner },
+  );
+  const { url: to } = await call(router.tools.authorize, { id }, { context: s.owner });
+  // the test follows only the sign-in URL its own server built, to a stub provider (a Semgrep false positive)
+  // nosemgrep
+  const back = new URL((await fetch(to, { redirect: "manual" })).headers.get("location")!).searchParams;
+  expect(await finishToolAuthorization(s.owner, s.owner.ownerId, back)).toEqual({ toolId: id, ok: true });
+  const [made] = await s.owner.db.select({ grant: tools.oauthGrant }).from(tools).where(eq(tools.id, id));
+  expect(made!.grant).not.toBe(NO_GRANT);
+  const mine = await connected(s.owner, s.pat, s.mcp.url);
+  await s.owner.db.update(tools).set({ oauthGrant: null }).where(eq(tools.id, id));
+  await s.owner.db.update(toolSignIns).set({ oauthGrant: null, oauthSealed: "not a sealed state" }).where(eq(toolSignIns.id, mine.row.id));
+  expect(await markOAuthGrants(s.owner.db, s.owner.secrets)).toEqual({ marked: 1 });
+  expect((await s.owner.db.select({ grant: tools.oauthGrant }).from(tools).where(eq(tools.id, id)))[0]!.grant).toBe(made!.grant);
+  expect((await s.owner.db.select().from(toolSignIns).where(eq(toolSignIns.id, mine.row.id)))[0]!.oauthGrant).toBeNull();
+});
+
+test("a revocation that throws is counted failed, one credential ended twice is revoked once, and one without a revoker sends nothing", async () => {
+  const t = await captureTelemetry();
+  const s = await setup();
+  const mine = await connected(s.owner, s.pat, s.mcp.url);
+  const ended = await endedSignIns(s.owner.db as never, [
+    { toolId: mine.id, userId: "pat", oauthSealed: mine.row.oauthSealed },
+    // No sealed state, or no tool any more: nothing to revoke.
+    { toolId: mine.id, userId: "sam", oauthSealed: null },
+    { toolId: "tool_gone", userId: "pat", oauthSealed: mine.row.oauthSealed },
+  ]);
+  expect(ended.map((e) => e.toolId)).toEqual([mine.id]);
+  // Ended: no live sign-in shares its grant.
+  await s.owner.db.delete(toolSignIns).where(eq(toolSignIns.id, mine.row.id));
+  const throwing = { ...s.owner.tools, revoke: () => Promise.reject(new Error("down")) };
+  await revokeEnded({ db: s.owner.db, secrets: s.owner.secrets, tools: throwing }, ended);
+  const sent: unknown[] = [];
+  const recording = { ...s.owner.tools, revoke: (...args: unknown[]) => (sent.push(args), Promise.resolve("revoked" as const)) };
+  await revokeEnded({ db: s.owner.db, secrets: s.owner.secrets, tools: recording }, [...ended, ...ended]);
+  expect(sent).toHaveLength(1);
+  await revokeEnded({ db: s.owner.db, secrets: s.owner.secrets, tools: { ...s.owner.tools, revoke: undefined } }, ended);
+  expect(s.as.revocations).toEqual([]);
+  expect(await results(t)).toEqual(["failed", "shared", "revoked", "no-endpoint"]);
 });
