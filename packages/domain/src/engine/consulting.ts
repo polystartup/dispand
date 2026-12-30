@@ -219,6 +219,8 @@ export class Consulting {
       return;
     }
     await tx.update(questions).set({ consultRunId: runId }).where(eq(questions.id, q.id));
+    // A steered asker's question is outside text for the Job made for it: marked before it starts, as an answer passes it on.
+    if (asker!.steeredAt) await markSteered(tx, runId, "consult-question", { questionId: q.id }, asker!.steeredByConsult);
     out.push({ type: "job", runId });
   }
 

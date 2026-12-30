@@ -20,13 +20,15 @@ import type { StepRow } from "./views.ts";
 const counts = meter("engine");
 
 /**
- * What steered a Job: a consult's answer (`Consulting.deliverConsult`), a tool's result read
+ * What steered a Job: a consult's answer (`Consulting.deliverConsult`) or a steered Job's question, a tool's result read
  * from outside (`PlatformTool.steers`): a skill search, a marketplace's entries, one entry's
  * contents, a marketplace added; or a community skill, or natively granted plugin, its session gets (`SessionStarts.launchHere`,
  * a person's `/` pick in `selectSkill`).
  */
 export type SteerKind =
   | "consult-answer"
+  /** A steered Job's question, which the Job made for it carries (`Consulting.openConsult`): marked as it is made. */
+  | "consult-question"
   | "skill-search"
   | "plugins-discover"
   | "plugins-preview"

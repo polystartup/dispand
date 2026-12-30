@@ -661,7 +661,7 @@ test("consult steering › by default a consult across the line makes every tool
   expect(await mailUnasked(s, run.id)).toEqual([]);
 });
 
-test("consult steering › kept, its tools keep their own settings after the consult; changes, consults and remembering stay steered; read at each use", async () => {
+test("consult steering › kept, its tools keep their own settings after the consult and it may consult; changes and remembering stay steered; read at each use", async () => {
   const ids = { expert: "" };
   const s = await setup({ stem: [ask(() => ids.expert), () => ({ text: "Thanks." })], expert: [() => ({ text: "Plan B." })] });
   ids.expert = s.expert.id;
@@ -670,13 +670,14 @@ test("consult steering › kept, its tools keep their own settings after the con
   const runId = run.id;
   expect(run.steeredByConsult).toBe(true);
   expect(await mailUnasked(s, runId)).toEqual(["read"]);
-  // A change through Dispand still needs a person's approval, it consults nobody, and an approval offers nothing to remember.
+  // A change through Dispand still needs a person's approval, and an approval offers nothing to remember. It may consult: the Job
+  // made for its question starts steered (`consult-steered.test.ts`).
   const job = { runId, ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, agentId: s.stem.agentId };
   expect(await callPlatformTool(s.context, job, "tables_create", { name: "Matters" })).toEqual({ ok: false, error: STEERED_NEEDS_PROPOSAL });
   const name = (await call(router.tables.get, { id: s.table.id }, { context: s.context })).fields[0]!;
   const row = { tableId: s.table.id, values: { [name.id]: "Acme" } };
   expect(await callPlatformTool(s.context, job, "rows_create", row)).toEqual({ ok: false, error: STEERED_NEEDS_PROPOSAL });
-  expect(await consultProblem(s.context.db, runId, s.expert.id)).toBe(STEERED);
+  expect(await consultProblem(s.context.db, runId, s.expert.id)).toBeNull();
   const session = (await sessionStep(s.context.db, runId))!.sessionId!;
   const permission = {
     kind: "permission" as const,
