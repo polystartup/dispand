@@ -336,8 +336,9 @@ export class Scheduler {
   private walking: Promise<unknown> | undefined;
   /** This process's pass over the files to read for search (`readNewTexts`): no tick starts another meanwhile. */
   private reading: Promise<void> | undefined;
-  /** The files it failed to read, tried again once no other waits. */
+  /** The files it failed to read, tried again once no other waits, and how many times each was read. */
   private readonly unread = new Set<string>();
+  private readonly unreadTries = new Map<string, number>();
   /** Ends the pass under way when the scheduler stops. */
   private readingStop = new AbortController();
   private readonly files: FileStore | undefined;
@@ -508,7 +509,7 @@ export class Scheduler {
   /** Starts a pass over the files to read for search, beside the tick, unless one is under way. */
   private readTexts(): void {
     if (!this.files || this.reading) return;
-    this.reading = readNewTexts(this.db, this.files, { failed: this.unread, signal: this.readingStop.signal })
+    this.reading = readNewTexts(this.db, this.files, { failed: this.unread, tries: this.unreadTries, signal: this.readingStop.signal })
       .catch((err: unknown) => logError("scheduler.readTexts failed", err))
       .finally(() => (this.reading = undefined));
   }

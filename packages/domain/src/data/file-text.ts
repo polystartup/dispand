@@ -22,6 +22,8 @@ const counts = meter("files");
 export const MAX_KEPT_CHARS = 200_000;
 /** The most files one pass reads. */
 export const MAX_TEXTS_PER_PASS = 4;
+/** How many times a file whose read threw is read in all, until the process restarts. */
+export const MAX_TEXT_TRIES = 3;
 
 /**
  * `text` as it is indexed and as a query must be: without accents or case (`unaccent` isn't in PGlite). Composed again at the
@@ -45,7 +47,10 @@ async function extract(bytes: Uint8Array | null, signal?: AbortSignal): Promise<
   if (!bytes) return { kind: "other", state: "unreadable", text: "" };
   if (Buffer.from(bytes.subarray(0, 5)).toString("latin1") === "%PDF-") {
     const pdf = await pdfText(bytes, MAX_KEPT_CHARS, signal);
-    return pdf ? read("pdf", pdf.text, pdf.cut) : { kind: "pdf", state: "unreadable", text: "" };
+    if (typeof pdf === "object") return read("pdf", pdf.text, pdf.cut);
+    // No fault of the file: nothing is kept, and a later pass tries it again.
+    if (pdf === "busy") throw new Error("pdf reader busy");
+    return { kind: "pdf", state: "unreadable", text: "" };
   }
   if (isOffice(bytes)) {
     const office = await officeRead(bytes, { text: true });
@@ -124,10 +129,16 @@ async function readText(db: Db, store: FileStore, file: File, signal?: AbortSign
 
 /**
  * One pass: reads the files tables keep that were never read, oldest first, one at a time and at most `MAX_TEXTS_PER_PASS`
- * over every workspace, each in its own scope (`eachScope`). `failed`: the files whose read threw (the store or the
- * database, not the file), kept by the caller from one pass to the next: they are left out until no other waits.
+ * over every workspace, each in its own scope (`eachScope`). `failed`: the files whose read threw (the store, the
+ * database or a busy server, not the file), and `tries`, how many times each was read, both kept by the caller from one pass to
+ * the next: they are left out until no other waits, and for good once read `MAX_TEXT_TRIES` times. Nothing is kept of them, so a
+ * restart reads them again.
  */
-export async function readNewTexts(db: Db, store: FileStore, { failed = new Set<string>(), signal }: { failed?: Set<string>; signal?: AbortSignal } = {}) {
+export async function readNewTexts(
+  db: Db,
+  store: FileStore,
+  { failed = new Set<string>(), tries = new Map<string, number>(), signal }: { failed?: Set<string>; tries?: Map<string, number>; signal?: AbortSignal } = {},
+) {
   let left = MAX_TEXTS_PER_PASS;
   await eachScope(db, textScopes, async () => {
     if (left === 0 || signal?.aborted) return;
@@ -145,9 +156,10 @@ export async function readNewTexts(db: Db, store: FileStore, { failed = new Set<
         await readText(db, store, file, signal);
       } catch (err) {
         failed.add(file.id);
+        tries.set(file.id, (tries.get(file.id) ?? 0) + 1);
         logError("files.extract failed", err, { ref: file.id });
       }
     }
   });
-  if (left === MAX_TEXTS_PER_PASS) failed.clear();
+  if (left === MAX_TEXTS_PER_PASS) for (const id of failed) if ((tries.get(id) ?? 0) < MAX_TEXT_TRIES) failed.delete(id);
 }

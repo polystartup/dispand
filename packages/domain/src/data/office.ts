@@ -1,4 +1,4 @@
-import { execFile } from "node:child_process";
+import { execFile, type ExecException } from "node:child_process";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 
 // The one reader of Word (`.docx`) and Excel (`.xlsx`, `.xlsm`) files. A file may come from anyone, so nothing of it is opened in the
@@ -205,40 +205,63 @@ try {
 /** Whether the first bytes are a zip's or an OLE file's, which Office files are: only then is the child asked. */
 export const isOffice = (bytes: Uint8Array) => ["504b0304", "d0cf11e0"].includes(Buffer.from(bytes.subarray(0, 4)).toString("hex"));
 
-function inChild(bytes: Uint8Array, want: object): Promise<OfficeText | OfficeSheet | SheetRefusal> {
-  const libraries = [import.meta.resolve("fflate"), import.meta.resolve("mammoth"), import.meta.resolve("read-excel-file/node")];
+/**
+ * Why a reader child gave no answer (`readerChild`): killed past its processor time, its memory or its output, or ended by V8 at its
+ * heap's (`too-complex`: the file's fault); still running at the clock's limit (`busy`: the machine's, never the file's verdict); stopped
+ * by its `signal` (`stopped`); never started (`not-started`); or ended by itself with an error (`ended`).
+ */
+export type ChildFailure = "too-complex" | "busy" | "stopped" | "not-started" | "ended";
+
+function failureOf(err: ExecException, signal?: AbortSignal): ChildFailure {
+  // Stopped on purpose: Node kills it through the signal, which is neither the file's fault nor a busy machine.
+  if (signal?.aborted) return "stopped";
+  // Killed past its output (which Node does as for its clock, so it is told first).
+  if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return "too-complex";
+  // Killed by Node at its clock's limit (`killed`, never set by the kernel or the child itself): the machine was busy.
+  if (err.killed) return "busy";
+  // Killed past its processor time or memory, or ended by V8 at its heap's.
+  if (err.signal) return "too-complex";
+  // The shell never started (a string code), or couldn't run node (126, 127).
+  if (typeof err.code === "string" || err.code === 126 || err.code === 127) return "not-started";
+  return "ended";
+}
+
+/**
+ * Runs a child that reads a file from anyone: node with `args` and no environment, the file on its stdin. It starts through `/bin/sh` only
+ * to set its processor time (`ulimit -t`), counted by the kernel over all its threads, so a busy machine slows a read without making it the
+ * file's fault; it is killed past `wallMs` on the clock or `maxBuffer` bytes of output (stderr's counts as stdout's). Gives what it wrote,
+ * with why it gave no answer.
+ */
+export function readerChild(
+  args: string[],
+  limits: { cpuSeconds: number; wallMs: number },
+  options: { input: Uint8Array; maxBuffer: number; signal?: AbortSignal },
+): Promise<{ stdout: string; failure?: ChildFailure }> {
   return new Promise((resolve) => {
     const child = execFile(
       "/bin/sh",
       // Node and its arguments pass as the shell's own (`$0`, `"$@"`), never in its script. Past the limit, Linux kills the child
       // (SIGKILL: `ulimit -t` sets the hard limit too); macOS is expected to send SIGXCPU, which ends it as well.
-      [
-        "-c",
-        `ulimit -t ${readLimits.cpuSeconds}; exec "$0" "$@"`,
-        process.execPath,
-        ...readerFlags(READ_HEAP_MB),
-        "-e",
-        READ_SCRIPT,
-        JSON.stringify(want),
-        ...libraries,
-      ],
-      { env: {}, timeout: readLimits.wallMs, killSignal: "SIGKILL", maxBuffer: READ_OUTPUT_BYTES },
-      (err, stdout) => {
-        const end = stdout.indexOf("\n");
-        const kind = end > 0 ? { kind: stdout.slice(0, end) as OfficeKind } : {};
-        if (!err) return resolve({ ...kind, ...(JSON.parse(stdout.slice(end + 1)) as Awaited<ReturnType<typeof inChild>>) });
-        // Killed past its output (which Node does as for its clock, so it is told first).
-        if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return resolve({ ...kind, reason: "too-complex" });
-        // Killed by Node at its clock's limit (`killed`, never set by the kernel or the child itself): the machine was busy.
-        if (err.killed) return resolve({ ...kind, reason: "busy" });
-        // Killed past its processor time or memory, or ended by V8 at its heap's.
-        if (err.signal) return resolve({ ...kind, reason: "too-complex" });
-        // Ended before it said what the file is, or never there: the file has no part in it.
-        resolve({ ...kind, reason: end > 0 ? "unreadable" : "not-started" });
-      },
+      ["-c", `ulimit -t ${limits.cpuSeconds}; exec "$0" "$@"`, process.execPath, ...args],
+      { env: {}, timeout: limits.wallMs, killSignal: "SIGKILL", maxBuffer: options.maxBuffer, signal: options.signal },
+      (err, stdout) => resolve(err ? { stdout, failure: failureOf(err, options.signal) } : { stdout }),
     );
-    child.stdin?.on("error", () => undefined).end(bytes);
+    child.stdin?.on("error", () => undefined).end(options.input);
   });
+}
+
+async function inChild(bytes: Uint8Array, want: object): Promise<OfficeText | OfficeSheet | SheetRefusal> {
+  const libraries = [import.meta.resolve("fflate"), import.meta.resolve("mammoth"), import.meta.resolve("read-excel-file/node")];
+  const { stdout, failure } = await readerChild([...readerFlags(READ_HEAP_MB), "-e", READ_SCRIPT, JSON.stringify(want), ...libraries], readLimits, {
+    input: bytes,
+    maxBuffer: READ_OUTPUT_BYTES,
+  });
+  const end = stdout.indexOf("\n");
+  const kind = end > 0 ? { kind: stdout.slice(0, end) as OfficeKind } : {};
+  if (!failure) return { ...kind, ...(JSON.parse(stdout.slice(end + 1)) as Awaited<ReturnType<typeof inChild>>) };
+  if (failure === "too-complex" || failure === "busy") return { ...kind, reason: failure };
+  // Ended before it said what the file is, or never there: the file has no part in it.
+  return { ...kind, reason: failure === "ended" && end > 0 ? "unreadable" : "not-started" };
 }
 
 let reading = 0;

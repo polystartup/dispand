@@ -1,6 +1,15 @@
-import { execFile } from "node:child_process";
 import { detectImage, type ImageType } from "../data/files.ts";
-import { isOffice, officeRead, readerFlags, WATCH_MEMORY, type OfficeReason, type OfficeRefusal, type OfficeText } from "../data/office.ts";
+import {
+  isOffice,
+  officeRead,
+  readerChild,
+  readerFlags,
+  WATCH_MEMORY,
+  type ChildFailure,
+  type OfficeReason,
+  type OfficeRefusal,
+  type OfficeText,
+} from "../data/office.ts";
 import type { CloudHarnessConfig } from "../harnesses/cloud.ts";
 import { oneLine } from "../text.ts";
 
@@ -12,9 +21,9 @@ export type ToolCall = { id: string; name: string; args: unknown; cut?: true };
 /**
  * A file attached to a user message, or read by a tool (`files_read`): its attachment and name, with its bytes read for each model
  * call (never stored in the transcript). `omitted`: left out of this call by `budgetFiles`, which also reads a PDF's
- * `pages` and what a Word or Excel file holds (`office`).
+ * `pages` (`busy`: a busy server couldn't read them in time) and what a Word or Excel file holds (`office`).
  */
-export type ChatFile = { id: string; name: string; bytes?: Uint8Array; omitted?: true; pages?: number; office?: OfficeText | OfficeRefusal };
+export type ChatFile = { id: string; name: string; bytes?: Uint8Array; omitted?: true; pages?: number; office?: OfficeText | OfficeRefusal; busy?: true };
 
 export type ChatItem =
   // `omission`: the line `budgetContext` puts where it left messages out of a call (never stored). `goOn`: the line a
@@ -147,9 +156,22 @@ export const MAX_FILE_INPUT_BYTES = 16 * 1024 * 1024;
 export const MAX_TEXT_CHARS_PER_CALL = 300_000;
 const PDF_PAGE_CHARS = 3_000;
 
-/** How long, and with how much memory, pdf.js may read one PDF's pages. */
-const PDF_READ_MS = 5_000;
+/**
+ * How much processor time pdf.js may take to read one PDF, counted over all its threads, and how long on the clock (past which the
+ * server was busy, never the file at fault), for its pages and for its text. Counting 300 pages takes under half a second, and 10 MB of
+ * objects to scan about 1 s. Reading the text of 300 plain pages takes about 1.3 s; of dense ones (600 bits of text and 4,000 shapes a
+ * page) up to the 200,000 characters kept, about 2.5 s. Tests lower them.
+ */
+export const pdfLimits = { pages: { cpuSeconds: 5, wallMs: 60_000 }, text: { cpuSeconds: 20, wallMs: 60_000 } };
 const PDF_READ_HEAP_MB = 96;
+
+/**
+ * Why a PDF wasn't read: damaged or made in a way pdf.js doesn't read (`unreadable`), past its reader's limits (`too-complex`), or, no
+ * fault of the file and never kept, a server too busy to read it in time or whose reader couldn't start (`busy`).
+ */
+export type PdfRefusal = "unreadable" | "too-complex" | "busy";
+const pdfRefusal = (failure: ChildFailure): PdfRefusal =>
+  failure === "too-complex" ? "too-complex" : failure === "busy" || failure === "not-started" ? "busy" : "unreadable";
 
 /** The child that reads a PDF's pages: its bytes on stdin, the count on stdout. */
 const PDF_PAGES_SCRIPT = `
@@ -162,29 +184,25 @@ process.stdin.on("data", (c) => chunks.push(c)).on("end", async () => {
 });`;
 
 /**
- * A PDF's pages as pdf.js reads them (its current revision, compressed page trees included); null
- * for one it can't read. The PDF may come from anyone, so pdf.js reads it in a child process with
- * no environment, a 96 MB heap and 5 seconds: a crafted file can neither block the server nor
- * exhaust its memory, and one past those limits counts as unreadable.
+ * A PDF's pages as pdf.js reads them (its current revision, compressed page trees included), or why it can't. The PDF may come from
+ * anyone, so pdf.js reads it in a child process with no environment, a 96 MB heap and 5 seconds of processor time (`readerChild`): a
+ * crafted file can neither block the server nor exhaust its memory, and one past those limits is `too-complex`. One still running after
+ * 60 seconds on the clock is `busy`.
  */
-export async function pdfPages(bytes: Uint8Array): Promise<number | null> {
+export async function pdfPages(bytes: Uint8Array): Promise<number | PdfRefusal> {
   const pdfjs = import.meta.resolve("pdfjs-dist/legacy/build/pdf.mjs");
-  return new Promise((resolve) => {
-    const child = execFile(
-      process.execPath,
-      [`--max-old-space-size=${PDF_READ_HEAP_MB}`, "--input-type=module", "-e", PDF_PAGES_SCRIPT, pdfjs],
-      { env: {}, timeout: PDF_READ_MS, killSignal: "SIGKILL", maxBuffer: 64 },
-      (err, stdout) => {
-        const pages = Number(stdout);
-        resolve(!err && Number.isSafeInteger(pages) && pages >= 0 ? pages : null);
-      },
-    );
-    child.stdin?.on("error", () => undefined).end(bytes);
-  });
+  // A count is a few bytes; the rest leaves room for what the shell or Node may write on stderr, which counts too.
+  const { stdout, failure } = await readerChild(
+    [`--max-old-space-size=${PDF_READ_HEAP_MB}`, "--input-type=module", "-e", PDF_PAGES_SCRIPT, pdfjs],
+    pdfLimits.pages,
+    { input: bytes, maxBuffer: 16_384 },
+  );
+  if (failure) return pdfRefusal(failure);
+  const pages = Number(stdout);
+  return Number.isSafeInteger(pages) && pages >= 0 ? pages : "unreadable";
 }
 
-/** How long, and with how much heap, pdf.js may read one PDF's text, on how many of its pages; all its memory is bounded as an Office file's reader's. */
-const PDF_TEXT_MS = 20_000;
+/** With how much heap pdf.js may read one PDF's text, on how many of its pages; all its memory is bounded as an Office file's reader's. */
 const PDF_TEXT_HEAP_MB = 128;
 const PDF_TEXT_PAGES = 300;
 
@@ -206,22 +224,19 @@ const cut = page < doc.numPages || text.length > maxChars;
 process.stdout.write(JSON.stringify({ text: text.slice(0, maxChars), cut }), () => process.exit(0));`;
 
 /**
- * The text of a PDF's first 300 pages, at most `maxChars` of it, and whether there is more; null for one it can't read. Read as
+ * The text of a PDF's first 300 pages, at most `maxChars` of it, and whether there is more; or why it can't be read. Read as
  * `pdfPages` reads its pages, in a child process with no environment and no network, a 128 MB heap (512 MB of memory in all,
- * since what a page inflates to is held outside the heap) and 20 seconds. `signal` ends it early, as null.
+ * since what a page inflates to is held outside the heap) and 20 seconds of processor time. `signal` ends it early, as `unreadable`.
  */
-export async function pdfText(bytes: Uint8Array, maxChars: number, signal?: AbortSignal): Promise<{ text: string; cut: boolean } | null> {
+export async function pdfText(bytes: Uint8Array, maxChars: number, signal?: AbortSignal): Promise<{ text: string; cut: boolean } | PdfRefusal> {
   const pdfjs = import.meta.resolve("pdfjs-dist/legacy/build/pdf.mjs");
-  return new Promise((resolve) => {
-    const child = execFile(
-      process.execPath,
-      [...readerFlags(PDF_TEXT_HEAP_MB), "-e", PDF_TEXT_SCRIPT, pdfjs, String(PDF_TEXT_PAGES), String(maxChars)],
-      // A character takes at most 6 bytes in JSON; the rest leaves room for Node's warnings on stderr, which counts too.
-      { env: {}, timeout: PDF_TEXT_MS, killSignal: "SIGKILL", maxBuffer: 6 * maxChars + 16_384, signal },
-      (err, stdout) => resolve(err ? null : (JSON.parse(stdout) as { text: string; cut: boolean })),
-    );
-    child.stdin?.on("error", () => undefined).end(bytes);
-  });
+  const { stdout, failure } = await readerChild(
+    [...readerFlags(PDF_TEXT_HEAP_MB), "-e", PDF_TEXT_SCRIPT, pdfjs, String(PDF_TEXT_PAGES), String(maxChars)],
+    pdfLimits.text,
+    // A character takes at most 6 bytes in JSON; the rest leaves room for Node's warnings on stderr, which counts too.
+    { input: bytes, maxBuffer: 6 * maxChars + 16_384, signal },
+  );
+  return failure ? pdfRefusal(failure) : (JSON.parse(stdout) as { text: string; cut: boolean });
 }
 
 type Measured = { kind: "image"; mime: ImageType } | { kind: "pdf" } | { kind: "office" } | { kind: "text"; text: string } | { kind: "other" };
@@ -241,8 +256,8 @@ function measure(bytes: Uint8Array): Measured {
   return { kind: "other" };
 }
 
-/** PDFs' pages by attachment id, as `pdfPages` read them. */
-const pagesRead = new Map<string, number | null>();
+/** PDFs' pages by attachment id, as `pdfPages` read them: a busy server's refusal is never kept. */
+const pagesRead = new Map<string, number | PdfRefusal>();
 
 /** What Office files hold by attachment id, as `officeRead` read them: the least recently used go first. */
 const officesRead = new Map<string, OfficeText | OfficeRefusal>();
@@ -293,13 +308,15 @@ export async function budgetFiles(items: ChatItem[], options: { pdf: boolean } =
       let sent = f.bytes.length;
       if (m.kind === "text") chars = Math.min(m.text.length, MAX_TEXT_INPUT_CHARS);
       else if (m.kind === "pdf" && options.pdf) {
-        // A file's bytes never change: read once per attachment, not at every call.
-        if (!pagesRead.has(f.id)) {
+        // A file's bytes never change: read once per attachment, not at every call, unless the server was too busy to.
+        let read = pagesRead.get(f.id);
+        if (read === undefined) {
+          read = await pdfPages(f.bytes);
           if (pagesRead.size >= 10_000) pagesRead.clear();
-          pagesRead.set(f.id, await pdfPages(f.bytes));
+          if (read !== "busy") pagesRead.set(f.id, read);
         }
-        const pages = pagesRead.get(f.id) ?? MAX_PDF_PAGES + 1;
-        files[j] = { ...f, pages };
+        const pages = typeof read === "number" ? read : MAX_PDF_PAGES + 1;
+        files[j] = read === "busy" ? { ...f, busy: true } : { ...f, pages };
         if (pages <= MAX_PDF_PAGES) chars = pages * PDF_PAGE_CHARS;
         else sent = 0;
       } else if (m.kind === "office") {
@@ -406,13 +423,14 @@ export type FileInput =
   { kind: "image"; mime: ImageType; base64: string } | { kind: "pdf"; base64: string } | { kind: "text"; text: string } | { kind: "note"; text: string };
 
 const OFFICE_KIND = { word: "Word document", excel: "Excel workbook" };
+const BUSY = "Dispand is too busy to read it just now, so try again in a moment";
 /** Why an Office file isn't read, in words; any other reason is a format that isn't read at all. */
 const OFFICE_REFUSED: Partial<Record<OfficeReason, string>> = {
   protected: "it is protected by a password",
   "too-complex": "it takes more time or memory than Dispand gives one file",
   unreadable: "it is damaged, or made in a way Dispand doesn't read",
   "not-started": "Dispand couldn't open it just now, so try again in a moment",
-  busy: "Dispand is too busy to read it just now, so try again in a moment",
+  busy: BUSY,
 };
 
 export function fileInput(file: ChatFile, options: { pdf: boolean } = { pdf: true }): FileInput {
@@ -428,10 +446,12 @@ export function fileInput(file: ChatFile, options: { pdf: boolean } = { pdf: tru
   if (m.kind === "image")
     return file.bytes.length > MAX_IMAGE_INPUT_BYTES ? cannot : { kind: "image", mime: m.mime, base64: Buffer.from(file.bytes).toString("base64") };
   // Its pages as `budgetFiles` read them: none read, it isn't sent.
-  if (m.kind === "pdf")
+  if (m.kind === "pdf") {
+    if (options.pdf && file.busy) return { kind: "note", text: `The attached file ${named} can't be read: ${BUSY}.` };
     return options.pdf && file.pages !== undefined && file.pages <= MAX_PDF_PAGES
       ? { kind: "pdf", base64: Buffer.from(file.bytes).toString("base64") }
       : cannot;
+  }
   const text = textOf(m, file);
   if (text !== undefined) {
     const what = file.office?.kind ? `${named} (${OFFICE_KIND[file.office.kind]})` : named;

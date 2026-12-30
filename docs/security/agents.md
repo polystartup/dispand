@@ -618,8 +618,10 @@
   external link followed, no embedded object opened. Its text is outside text like any file's. The child may read the server's files, as its libraries
   need: it is a bound on what a crafted file costs, not a sandbox for a hole in the JavaScript engine.
 - **A PDF is parsed only in a child process too.** `pdfPages` counts its pages and `pdfText` (`cloud/model-client.ts`) reads
-  its text for search. The second inflates what a page holds, so its child has the Office reader's permissions and bound on
-  memory in all (512 MB), with 128 MB of heap, 20 seconds and 300 pages. Files are read for search one at a time in a process
+  its text for search, both started as the Office reader's child is (`readerChild`: `/bin/sh` only for `ulimit -t`, node and its
+  arguments passed as arguments), and killed past 5 and 20 seconds of processor time; one past 60 seconds on the clock is killed
+  too, as a busy server's, never the file's verdict. The second inflates what a page holds, so its child has the Office reader's
+  permissions and bound on memory in all (512 MB), with 128 MB of heap and 300 pages. Files are read for search one at a time in a process
   (`data/file-text.ts`), so crafted ones cost one child at once. A plain text file is only decoded, in the server's process.
 - **A Job hands over only a file of its own, and only in its own chat.** `files_save` (`platform/files-save.ts`)
   stores a name and text as a file of the Job, within the Job's limits and the organization's (`storeJobFiles`), or hands
