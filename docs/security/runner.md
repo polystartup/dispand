@@ -134,9 +134,10 @@
 - **A runner is given a run only if whoever registered it may open each restricted item the run uses**, a Workspace
   runner too, read at each use (`holdsRun`, `runners/serves.ts`): its agent, its trigger (a chat's own included) and the
   limits of the run and its conversation (`limitsOpen`), and once the run read a table only managers open, that they
-  manage the workspace now. A tool's answer that leaves the run with a new limit goes to no runner its steps are on, or
-  were on as the call began, that this refuses; the call itself stands in the Audit. Nor does a file's bytes, fetched
-  by a session's runner or handed to a plugin tool (`fileForRunner`, `job-file-give.ts`).
+  manage the workspace now. Every way a run's content leaves for a runner asks it of the runner it may reach: a request
+  with the runner's own token (a session's file, a chat's file), of that runner; a request with the Job's token (a
+  tool's answer, a file handed to a plugin tool), of every runner its steps were on as the token was checked
+  (`jobOfToken`) and are on now (`heldWhereItRuns`). A tool call refused so still stands in the Audit.
   Decided: whose conversation the run is in is not asked. The conversation is the work itself, not an item it uses, and
   a Workspace runner is there to serve everyone's own chats. Whoever holds the machine can read everything that runs on
   it, private conversations included; pairing or widening a Workspace runner takes Manage runners, and whoever wants a

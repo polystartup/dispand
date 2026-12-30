@@ -38,7 +38,7 @@ export async function handleJobFileGive(request: Request, app: PlatformApp, id: 
           const may = rights && (rights.only ? rights.only.includes("files_read") : !rights.stem);
           const [file] = may ? await readableFiles(app.db, job, rights, [id]) : [];
           // Nor to a runner the run is on whose registrant may not open what it holds now (`runners/serves.ts`).
-          const held = file && (await heldWhereItRuns(app.db, job.runId));
+          const held = file && (await heldWhereItRuns(app.db, job.runId, job.runners));
           const body = held && (await app.files.stream(file.ownerId, file.id));
           if (!file || !body) return Response.json({ error: "Not found" }, { status: 404, headers: { "cache-control": "no-store" } });
           result = "ok";

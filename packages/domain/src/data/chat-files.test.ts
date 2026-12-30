@@ -154,6 +154,23 @@ test("a runner's download of a refused organization's chat file answers 403 with
   expect(Buffer.from(await served.arrayBuffer())).toEqual(PNG);
 });
 
+test("a chat file goes to no runner whose registrant can't hold the run: one that read a managers-only table, its registrant gone", async () => {
+  const s = await setup();
+  const runId = await started(s);
+  const held = await s.hold("photo.png");
+  await call(router.runs.sendChat, { runId, text: "What is this?", attachmentIds: [held.id] }, { context: s.context });
+  const fetch = () =>
+    handleRunnerAttachment(
+      new Request(`https://dispand.test/runner/attachments/${held.id}`, { headers: { authorization: `Bearer ${s.token}` } }),
+      s.context,
+      held.id,
+    );
+  await s.context.db.update(runs).set({ managersOnly: true }).where(eq(runs.id, runId));
+  expect((await fetch()).status).toBe(200);
+  await s.context.db.update(runners).set({ ownerId: null });
+  expect((await fetch()).status).toBe(404);
+});
+
 test("a CLI message says how to read an attached Word or Excel file, which its worker can't open, and nothing more of any other", () => {
   const line = (name: string) =>
     chatFiles("hi", [{ id: "att_1", name }])

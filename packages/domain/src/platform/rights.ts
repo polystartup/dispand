@@ -44,6 +44,8 @@ export type JobIdentity = {
   workspaceId: string;
   agentId: string;
   shareVersion?: number;
+  /** The runners its steps were on as its token was checked (`jobOfToken`): those its request may come from. */
+  runners?: readonly string[];
   traceId?: string | null;
   spanId?: string | null;
 };

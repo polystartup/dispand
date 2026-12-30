@@ -764,7 +764,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "platform/token.ts",
     "jobOfToken",
-    "return { runId: run.id, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId, shareVersion: live.shareVersion ?? undefined, scope, traceId: run.traceId, spanId: run.spanId, };",
+    "return { runId: run.id, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId, shareVersion: live.shareVersion ?? undefined, runners: live.runners, scope, traceId: run.traceId, spanId: run.spanId, };",
     1,
     "identity",
   ],

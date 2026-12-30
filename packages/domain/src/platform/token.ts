@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { and, eq, inArray, isNull, min, notExists, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, min, notExists, or, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
 import { inScope, SYSTEM, type Scope } from "../db/scope.ts";
 import { runs, stepRuns, workspaces } from "../db/schema.ts";
@@ -67,7 +67,11 @@ export async function jobOfToken(db: Db, token: string): Promise<(JobIdentity & 
   // unsteered. Its steps' starts are content, never read under SYSTEM. With what this token's session began under.
   const [live] = await inScope(scope, () =>
     db
-      .select({ shareVersion: min(stepRuns.shareVersion) })
+      .select({
+        shareVersion: min(stepRuns.shareVersion),
+        // The runners its steps are on as the token is checked: those a request with it may come from (`runners/serves.ts`).
+        runners: sql<string[]>`coalesce(array_agg(distinct ${stepRuns.runnerId}) filter (where ${stepRuns.runnerId} is not null), '{}')`,
+      })
       .from(runs)
       .leftJoin(stepRuns, eq(stepRuns.runId, runs.id))
       .where(
@@ -95,6 +99,7 @@ export async function jobOfToken(db: Db, token: string): Promise<(JobIdentity & 
     workspaceId: run.workspaceId,
     agentId: run.agentId,
     shareVersion: live.shareVersion ?? undefined,
+    runners: live.runners,
     scope,
     traceId: run.traceId,
     spanId: run.spanId,
