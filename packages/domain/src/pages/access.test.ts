@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { usedBy, usesOf } from "../access/missing.ts";
-import { pageVersions, pages, triggers, user, widgets } from "../db/schema.ts";
+import { audit, pageVersions, pages, triggers, user, widgets } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
@@ -205,4 +205,30 @@ test("pages access › what a page's latest version presses or switches names th
       { kind: "agent", id: s.stem.agentId },
     ]),
   );
+});
+
+test("pages access › a change of who opens a page is in the Audit, as who made it; a refused one isn't", async () => {
+  const s = await setup();
+  const page = await call(router.pages.create, { title: "Plan" }, { context: s.pat });
+  await s.setAccess(s.pat, page.id, "workspace");
+  const rows = () =>
+    s.owner.db.select({ actor: audit.actor, resource: audit.resourceId, details: audit.details }).from(audit).where(eq(audit.action, "page.accessChanged"));
+  expect(await rows()).toMatchObject([{ actor: { type: "user", userId: "pat" }, resource: page.id, details: { access: "workspace" } }]);
+  // Refused: someone it lets in can't open the trigger its form starts. Nothing is recorded.
+  const desk = await call(router.pages.create, { title: "Desk" }, { context: s.owner });
+  const trigger = { ownerId: s.owner.ownerId, agentId: s.stem.agentId, kind: "manual", instructions: "Go.", enabled: true, access: "private" };
+  await s.owner.db.insert(triggers).values({ ...trigger, id: "trg_mine", name: "Mine", config: { kind: "manual", placement: "button" } } as never);
+  const at = { x: 0, y: 0, w: 4, h: 3 };
+  await s.owner.db.insert(widgets).values({
+    id: "widget_mine",
+    ownerId: s.owner.ownerId,
+    pageId: desk.id,
+    triggerId: "trg_mine",
+    type: "trigger-form",
+    title: "Go",
+    layout: { lg: at, md: at, sm: at },
+    config: null,
+  } as never);
+  expect(await s.setAccess(s.owner, desk.id, "workspace")).toMatchObject({ refused: {} });
+  expect(await rows()).toHaveLength(1);
 });

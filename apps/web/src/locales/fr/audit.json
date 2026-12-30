@@ -159,6 +159,7 @@
       "deleted": "Page supprimée",
       "used": "Modification depuis une page",
       "restored": "Page remise à une version précédente",
+      "accessChanged": "Accès à une page modifié",
       "requestWithdrawn": "Demande d'une page retirée",
       "requestsStopped": "Demandes d’une page arrêtées",
       "requestsResumed": "Demandes d’une page reprises"
