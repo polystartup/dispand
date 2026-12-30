@@ -1,0 +1,114 @@
+import { createHash } from "node:crypto";
+import { and, asc, eq, exists, isNotNull, sql } from "drizzle-orm";
+import type { Db, Tx } from "../db/client.ts";
+import { accessGrants, type AccessLevel, organizationMembers, user, workspaceMembers, workspaces } from "../db/schema.ts";
+import { hasRole } from "../workspace/authorize.ts";
+import { accessible, type Caller } from "./check.ts";
+import { type CheckedKind, KINDS } from "./kinds.ts";
+
+// What the "Who has access" dialog reads and writes of an item, whatever its kind: the procedures (`access/procedures.ts`)
+// go through these, and every right in them is `accessible`'s (`check.ts`).
+
+export type Item = { kind: CheckedKind; id: string };
+export type Setting = "private" | "workspace" | "custom";
+export type Subject = { userId: string } | { teamId: string } | { everyone: true };
+export type Grant = { subject: Subject; level: AccessLevel };
+
+/**
+ * What a kind lets the dialog change: nothing yet for any kind (`set` refuses it), the settings it may take, and how one is
+ * written in the transaction that checked it. A kind's own PR registers it, with its refused saves and its tests.
+ */
+type Writes = { settings: readonly Setting[]; write: (tx: Tx, id: string, setting: Setting) => Promise<void> };
+export const WRITES: Partial<Record<CheckedKind, Writes>> = {};
+
+/** The item as the dialog reads it, in its workspace: undefined when there is none of that id there. */
+export async function itemRow(db: Db | Tx, workspaceId: string, item: Item) {
+  const { table, workspaceId: of } = KINDS[item.kind];
+  const [row] = await db
+    .select({ name: table.name, ownerId: table.ownerId, access: table.access })
+    .from(table)
+    .where(and(eq(table.id, item.id), sql`${of} = ${workspaceId}`));
+  return row ? { ...row, access: row.access as Setting } : undefined;
+}
+
+/** Whether `caller` has `level` on the item, by the one check. */
+export async function hasLevel(caller: Caller, workspaceId: string, item: Item, level: AccessLevel): Promise<boolean> {
+  const { table, workspaceId: of } = KINDS[item.kind];
+  const [row] = await caller.db
+    .select({ one: sql`1` })
+    .from(table)
+    .where(and(eq(table.id, item.id), sql`${of} = ${workspaceId}`, accessible(item.kind, caller, level)));
+  return !!row;
+}
+
+/** Everyone of the workspace who has `level` on the item now, by id: each person through the one check, in one statement. */
+export async function holders(db: Db | Tx, workspaceId: string, item: Item, level: AccessLevel): Promise<string[]> {
+  const { table, workspaceId: of } = KINDS[item.kind];
+  const rows = await db
+    .select({ userId: workspaceMembers.userId })
+    .from(workspaceMembers)
+    .where(
+      and(
+        eq(workspaceMembers.workspaceId, workspaceId),
+        isNotNull(workspaceMembers.role),
+        exists(
+          db
+            .select({ one: sql`1` })
+            .from(table)
+            .where(and(eq(table.id, item.id), sql`${of} = ${workspaceId}`, accessible(item.kind, { db, ownerId: workspaceMembers.userId }, level))),
+        ),
+      ),
+    );
+  const owner = await organizationOwner(db, workspaceId);
+  const ids = rows.map((r) => r.userId);
+  // The organization's owner has no membership row of the workspace, and opens it all the same.
+  if (owner && !ids.includes(owner.userId) && (await hasLevel({ db, ownerId: owner.userId }, workspaceId, item, level))) ids.push(owner.userId);
+  return ids;
+}
+
+/** The workspace's organization's owner, by id and name. */
+export async function organizationOwner(db: Db | Tx, workspaceId: string) {
+  const [row] = await db
+    .select({ userId: user.id, name: user.name })
+    .from(workspaces)
+    .innerJoin(organizationMembers, and(eq(organizationMembers.organizationId, workspaces.organizationId), eq(organizationMembers.role, "owner")))
+    .innerJoin(user, eq(user.id, organizationMembers.userId))
+    .where(eq(workspaces.id, workspaceId));
+  return row;
+}
+
+/** Who owns the item now: its owner, or the organization's owner once its owner is gone or can no longer open the workspace (`check.ts`). */
+export async function ownerNow(db: Db | Tx, workspaceId: string, ownerId: string | null) {
+  if (ownerId) {
+    const [named] = await db
+      .select({ userId: user.id, name: user.name })
+      .from(user)
+      .where(and(eq(user.id, ownerId), hasRole(db, user.id, workspaceId)));
+    if (named) return named;
+  }
+  return (await organizationOwner(db, workspaceId)) ?? null;
+}
+
+/** A Custom item's list, in a fixed order. */
+export async function grantsOf(db: Db | Tx, workspaceId: string, item: Item): Promise<Grant[]> {
+  const rows = await db
+    .select({ userId: accessGrants.userId, teamId: accessGrants.teamId, everyone: accessGrants.everyone, level: accessGrants.level })
+    .from(accessGrants)
+    .where(and(eq(accessGrants.workspaceId, workspaceId), eq(accessGrants.itemType, item.kind), eq(accessGrants.itemId, item.id)))
+    .orderBy(asc(accessGrants.id));
+  return rows.map((r) => ({
+    subject: r.userId ? { userId: r.userId } : r.teamId ? { teamId: r.teamId } : { everyone: true as const },
+    level: r.level,
+  }));
+}
+
+const subjectKey = (s: Subject) => ("userId" in s ? `u:${s.userId}` : "teamId" in s ? `t:${s.teamId}` : "e");
+
+/** What a save is checked against: the item's setting, owner and list as they stand, as a hash, so a save over a changed one is refused. */
+export function versionOf(setting: Setting, ownerId: string | null, grants: Grant[]): string {
+  const list = grants.map((g) => `${subjectKey(g.subject)}=${g.level}`).sort();
+  return createHash("sha256")
+    .update(JSON.stringify([setting, ownerId, list]))
+    .digest("base64url")
+    .slice(0, 22);
+}

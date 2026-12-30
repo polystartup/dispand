@@ -1,0 +1,77 @@
+import { and, eq } from "drizzle-orm";
+import type { Db, Tx } from "../db/client.ts";
+import { agentConsults, agents, triggers } from "../db/schema.ts";
+import { holders, type Item } from "./items.ts";
+import type { CheckedKind } from "./kinds.ts";
+
+// Who can't open what an item uses: the one function every refused save, proposal and start asks (`missingAccess`), over
+// one map of what each kind names (`USES`), which "what uses this" reads backwards (`usedBy`).
+
+/** What an item of each kind names: a trigger its agent; an agent the agents it consults by name. Only kinds the check covers. */
+const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = {
+  agent: async (db, id) =>
+    (
+      await db
+        .select({ id: agentConsults.consultedId })
+        .from(agentConsults)
+        .innerJoin(agents, eq(agents.id, agentConsults.agentId))
+        .where(and(eq(agentConsults.agentId, id), eq(agents.consultMode, "whitelist")))
+    ).map((r) => ({ kind: "agent" as const, id: r.id })),
+  trigger: async (db, id) =>
+    (await db.select({ id: triggers.agentId }).from(triggers).where(eq(triggers.id, id))).map((r) => ({ kind: "agent" as const, id: r.id })),
+};
+
+/** What names an item: the agents that consult an agent by name and its triggers. A trigger is named by nothing. */
+const USED_BY: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = {
+  agent: async (db, id) => [
+    ...(
+      await db
+        .select({ id: agentConsults.agentId })
+        .from(agentConsults)
+        .innerJoin(agents, eq(agents.id, agentConsults.agentId))
+        .where(and(eq(agentConsults.consultedId, id), eq(agents.consultMode, "whitelist")))
+    ).map((r) => ({ kind: "agent" as const, id: r.id })),
+    ...(await db.select({ id: triggers.id }).from(triggers).where(eq(triggers.agentId, id))).map((r) => ({ kind: "trigger" as const, id: r.id })),
+  ],
+  trigger: async () => [],
+};
+
+const key = (i: Item) => `${i.kind}:${i.id}`;
+
+/** Everything an item uses, following the agents it runs or consults: each visited once, the item itself left out. */
+export const usesOf = (db: Db | Tx, item: Item): Promise<Item[]> => walk(db, item, USES, new Map([[key(item), item]]));
+
+/** What uses an item, directly or through what uses that: each visited once. */
+export const usedBy = (db: Db | Tx, item: Item): Promise<Item[]> => walk(db, item, USED_BY, new Map([[key(item), item]]));
+
+async function walk(db: Db | Tx, from: Item, next: typeof USES, seen: Map<string, Item>): Promise<Item[]> {
+  const queue = [from];
+  const found: Item[] = [];
+  for (let at = queue.shift(); at; at = queue.shift()) {
+    for (const item of await next[at.kind](db, at.id)) {
+      if (seen.has(key(item))) continue;
+      seen.set(key(item), item);
+      found.push(item);
+      queue.push(item);
+    }
+  }
+  return found;
+}
+
+/**
+ * Who of `people` can't view what the item uses, and which of its uses each lacks: `people` defaults to everyone who can view
+ * the item now. An item is left out when nobody misses it. Read in the caller's transaction, as it stands there.
+ */
+export async function missingAccess(db: Db | Tx, workspaceId: string, item: Item, people?: string[]): Promise<{ people: string[]; items: Item[] }> {
+  const users = people ?? (await holders(db, workspaceId, item, "view"));
+  const missing = new Set<string>();
+  const items: Item[] = [];
+  for (const used of await usesOf(db, item)) {
+    const viewers = new Set(await holders(db, workspaceId, used, "view"));
+    const lacking = users.filter((u) => !viewers.has(u));
+    if (!lacking.length) continue;
+    items.push(used);
+    for (const u of lacking) missing.add(u);
+  }
+  return { people: [...missing], items };
+}

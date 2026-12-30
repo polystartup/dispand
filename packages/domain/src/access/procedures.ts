@@ -1,0 +1,259 @@
+import { ORPCError } from "@orpc/server";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { z } from "zod";
+import type { Db, Tx } from "../db/client.ts";
+import { ACCESS_KINDS, ACCESS_LEVELS, accessGrants, type AccessLevel, teams as teamsTable, user, workspaces } from "../db/schema.ts";
+import { newId } from "../ids.ts";
+import { message } from "../messages/index.ts";
+import { type Admitted, type InitialContext, memberProcedure, notJob } from "../rpc/context.ts";
+import { canRead } from "../workspace/authorize.ts";
+import { workspacePeopleRows } from "../workspace/people.ts";
+import { teamPeople } from "../workspace/teams.ts";
+import type { Caller } from "./check.ts";
+import { grantsOf, hasLevel, holders, type Item, itemRow, ownerNow, type Setting, versionOf, type Grant } from "./items.ts";
+import { type CheckedKind, KINDS } from "./kinds.ts";
+import { missingAccess, usedBy } from "./missing.ts";
+
+// "Who has access" on an item: what it is, who may do what with it, what a change would do, and the change itself. A person's
+// own acts: no Job reaches them (`notJob`), and an agent changes access only through a proposal (slice 5's kinds).
+
+const SETTINGS = ["private", "workspace", "custom"] as const;
+const Subject = z.union([
+  z.object({ userId: z.string().min(1).max(64) }),
+  z.object({ teamId: z.string().min(1).max(64) }),
+  z.object({ everyone: z.literal(true) }),
+]);
+const GrantInput = z.object({ subject: Subject, level: z.enum(ACCESS_LEVELS) });
+const ItemInput = z.object({ kind: z.enum(ACCESS_KINDS), id: z.string().min(1).max(64) });
+const Change = ItemInput.extend({ access: z.enum(SETTINGS), grants: z.array(GrantInput).max(200) });
+const Save = Change.extend({ version: z.string().max(64) });
+
+/** The kinds a setting may take: what each kind's column holds. `custom` comes with each kind's own PR. */
+const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = { agent: ["private", "workspace"], trigger: ["private", "workspace"] };
+/** The kinds `set` changes: none yet. A kind's own PR adds it, with its refused saves, its Audit row and its tests. */
+export const SETTABLE = new Set<CheckedKind>();
+
+type Context = InitialContext & Admitted;
+const callerOf = (context: Context, db: Db | Tx = context.db): Caller => ({ db, ownerId: context.actorId });
+const notFound = () => new ORPCError("NOT_FOUND", message("access.notFound"));
+const checked = (kind: string): kind is CheckedKind => Object.hasOwn(KINDS, kind);
+
+/** The item, while the caller may open it: anything else, of another workspace or none, is the same "not found". */
+async function opened(context: Context, db: Db | Tx, input: { kind: string; id: string }) {
+  if (!checked(input.kind)) throw notFound();
+  const item: Item = { kind: input.kind, id: input.id };
+  const { workspaceId } = context.access;
+  const row = await itemRow(db, workspaceId, item);
+  if (!row || !(await hasLevel(callerOf(context, db), workspaceId, item, "view"))) throw notFound();
+  return { item, row };
+}
+
+/** Names of people by id, in the order given. */
+async function namesOf(db: Db | Tx, ids: string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  const rows = await db.select({ id: user.id, name: user.name }).from(user).where(inArray(user.id, ids));
+  return ids.flatMap((id) => rows.filter((r) => r.id === id).map((r) => r.name));
+}
+
+/** A few names and how many more: what a dialog shows of a list of people. */
+const SHOWN = 5;
+async function someOf(db: Db | Tx, ids: string[]) {
+  return { names: await namesOf(db, ids.slice(0, SHOWN)), others: Math.max(0, ids.length - SHOWN) };
+}
+
+const get = memberProcedure
+  .use(notJob)
+  .input(ItemInput)
+  .handler(async ({ input, context }) => {
+    const { db } = context;
+    const { workspaceId } = context.access;
+    const { item, row } = await opened(context, db, input);
+    const grants = await grantsOf(db, workspaceId, item);
+    const owner = await ownerNow(db, workspaceId, row.ownerId);
+    const [workspace] = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, workspaceId));
+    return {
+      version: versionOf(row.access, row.ownerId, grants),
+      name: row.name,
+      owner: owner ? { userId: owner.userId, name: owner.name } : null,
+      access: row.access,
+      gives: KINDS[item.kind].gives,
+      grants,
+      manage: await hasLevel(callerOf(context), workspaceId, item, "manage"),
+      you: context.actorId,
+      workspace: workspace?.name ?? "",
+    };
+  });
+
+/** Everyone who can open the workspace and its teams, by name: what a list may name. No e-mail, no role but read-only. */
+const directory = memberProcedure.use(notJob).handler(async ({ context }) => {
+  const { db, access } = context;
+  const people = await workspacePeopleRows(db, access, canRead(db, user.id, access.workspaceId));
+  const teamRows = await db
+    .select({ teamId: teamsTable.id, name: teamsTable.name })
+    .from(teamsTable)
+    .where(and(eq(teamsTable.workspaceId, access.workspaceId), isNull(teamsTable.builtin)))
+    .orderBy(asc(sql`lower(${teamsTable.name})`));
+  const members = await teamPeople(db, access.workspaceId);
+  return {
+    people: people.map((p) => ({ userId: p.userId, name: p.name, readOnly: p.organizationRole !== "owner" && p.workspaceRole === "reader" })),
+    teams: teamRows.map((t) => ({ ...t, people: members.filter((m) => m.id === t.teamId).map((m) => m.userId) })),
+  };
+});
+
+/** Thrown to roll back a transaction that only tried a change, with what it found. */
+class Tried<T> extends Error {
+  constructor(readonly found: T) {
+    super("tried");
+  }
+}
+
+/** Runs `work` in a transaction that is never kept, and returns what it found. */
+async function tried<T>(db: Db, work: (tx: Tx) => Promise<T>): Promise<T> {
+  try {
+    await db.transaction(async (tx) => {
+      throw new Tried(await work(tx));
+    });
+  } catch (error) {
+    if (error instanceof Tried) return error.found as T;
+    throw error;
+  }
+  throw new Error("unreachable");
+}
+
+/** Writes a setting and list on an item, in the caller's transaction. Each subject must be of the workspace. */
+async function apply(tx: Tx, workspaceId: string, item: Item, access: Setting, grants: Grant[]): Promise<void> {
+  if (!SETTINGS_OF[item.kind].includes(access)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
+  const { table } = KINDS[item.kind];
+  await tx
+    .update(table)
+    .set({ access: access as never })
+    .where(eq(table.id, item.id));
+  await tx.delete(accessGrants).where(and(eq(accessGrants.workspaceId, workspaceId), eq(accessGrants.itemType, item.kind), eq(accessGrants.itemId, item.id)));
+  if (access !== "custom" || !grants.length) return;
+  await tx.insert(accessGrants).values(
+    grants.map((g) => ({
+      id: newId("grant"),
+      workspaceId,
+      itemType: item.kind,
+      itemId: item.id,
+      userId: "userId" in g.subject ? g.subject.userId : null,
+      teamId: "teamId" in g.subject ? g.subject.teamId : null,
+      everyone: "everyone" in g.subject,
+      level: g.level,
+    })),
+  );
+}
+
+/** Of `items`, those the caller may open by name and kind, and how many others: never the name of one they can't open. */
+async function shown(context: Context, db: Db | Tx, items: Item[]) {
+  const { workspaceId } = context.access;
+  const open: { kind: CheckedKind; id: string; name: string; manage: boolean; manager: string | null }[] = [];
+  let restricted = 0;
+  for (const item of items) {
+    const row = await itemRow(db, workspaceId, item);
+    if (!row || !(await hasLevel(callerOf(context, db), workspaceId, item, "view"))) {
+      restricted++;
+      continue;
+    }
+    const manage = await hasLevel(callerOf(context, db), workspaceId, item, "manage");
+    open.push({ ...item, name: row.name, manage, manager: manage ? null : ((await ownerNow(db, workspaceId, row.ownerId))?.name ?? null) });
+  }
+  return { open, restricted };
+}
+
+/**
+ * What a change would do, tried in a transaction that is never kept: who would lose View, what uses the item and would stop
+ * working for some of its people, how many agents and workflows would stop changing it (a table's), and whether the caller
+ * would lose Manage. Names only people and what the caller may open; the rest are counted.
+ */
+const preview = memberProcedure
+  .use(notJob)
+  .input(Change)
+  .handler(async ({ input, context }) => {
+    const { workspaceId } = context.access;
+    return tried(context.db, async (tx) => {
+      const { item } = await opened(context, tx, input);
+      const before = await holders(tx, workspaceId, item, "view");
+      const managedBefore = await hasLevel(callerOf(context, tx), workspaceId, item, "manage");
+      await apply(tx, workspaceId, item, input.access, input.grants);
+      const after = new Set(await holders(tx, workspaceId, item, "view"));
+      const stopping: Item[] = [];
+      for (const user of await usedBy(tx, item)) if ((await missingAccess(tx, workspaceId, user)).people.length) stopping.push(user);
+      const { open, restricted } = await shown(context, tx, stopping);
+      return {
+        losing: await someOf(
+          tx,
+          before.filter((id) => !after.has(id)),
+        ),
+        using: { names: open.map((o) => o.name), restricted },
+        stopChanging: 0,
+        selfLosesManage: managedBefore && !(await hasLevel(callerOf(context, tx), workspaceId, item, "manage")),
+      };
+    });
+  });
+
+type Refused = {
+  people: { names: string[]; others: number };
+  missing: z.infer<typeof Subject>[];
+  items: { kind: CheckedKind; id: string; name: string; manage: boolean; manager: string | null }[];
+  restricted: number;
+  fit: { access: Setting; grants: Grant[] };
+};
+type Saved = { version: string } | { changed: true } | { refused: Refused };
+
+/**
+ * Changes who has access to an item, and with it, in the same transaction, a second one (`with`: the way out a refusal offered),
+ * each checked for Manage and locked in a fixed order. Refused, nothing written, when someone it lets in can't open what the
+ * item uses: who, what, and the setting that would fit. `takeOver`: the caller becomes its owner. A changed item is `changed`.
+ */
+const set = memberProcedure
+  .use(notJob)
+  .input(Save.extend({ takeOver: z.boolean().default(false), with: Save.optional() }))
+  .handler(async ({ input, context }): Promise<Saved> => {
+    const { workspaceId } = context.access;
+    const saves = [input, ...(input.with ? [input.with] : [])].sort((a, b) => `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`));
+    try {
+      return await context.db.transaction(async (tx): Promise<Saved> => {
+        const items: { item: Item; before: string[] }[] = [];
+        for (const save of saves) {
+          if (!checked(save.kind)) throw notFound();
+          const { table } = KINDS[save.kind];
+          await tx.select({ id: table.id }).from(table).where(eq(table.id, save.id)).for("update");
+          const { item, row } = await opened(context, tx, save);
+          if (!SETTABLE.has(item.kind)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
+          if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
+          if (versionOf(row.access, row.ownerId, await grantsOf(tx, workspaceId, item)) !== save.version) return { changed: true };
+          items.push({ item, before: await holders(tx, workspaceId, item, "view") });
+        }
+        for (const save of saves) await apply(tx, workspaceId, { kind: save.kind as CheckedKind, id: save.id }, save.access, save.grants);
+        const main = items.find((i) => i.item.kind === input.kind && i.item.id === input.id)!.item;
+        if (input.takeOver) await tx.update(KINDS[main.kind].table).set({ ownerId: context.actorId }).where(eq(KINDS[main.kind].table.id, main.id));
+        // Only what the save adds counts: people it lets in, each checked against what the item uses.
+        for (const { item, before } of items) {
+          const added = (await holders(tx, workspaceId, item, "view")).filter((id) => !before.includes(id));
+          const missing = added.length ? await missingAccess(tx, workspaceId, item, added) : { people: [], items: [] };
+          if (!missing.people.length) continue;
+          const { open, restricted } = await shown(context, tx, missing.items);
+          const after = await holders(tx, workspaceId, item, "view");
+          const fit = after.filter((id) => !missing.people.includes(id)).map((userId) => ({ subject: { userId }, level: "view" as AccessLevel }));
+          // Nothing of the save is kept.
+          throw new Tried<Saved>({
+            refused: {
+              people: await someOf(tx, missing.people),
+              missing: missing.people.map((userId) => ({ userId })),
+              items: open,
+              restricted,
+              fit: { access: "custom" as const, grants: fit },
+            },
+          });
+        }
+        const row = (await itemRow(tx, workspaceId, main))!;
+        return { version: versionOf(row.access, row.ownerId, await grantsOf(tx, workspaceId, main)) };
+      });
+    } catch (error) {
+      if (error instanceof Tried) return error.found as Saved;
+      throw error;
+    }
+  });
+
+export const access = { get, directory, preview, set };

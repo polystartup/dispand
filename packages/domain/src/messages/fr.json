@@ -1449,5 +1449,10 @@
   },
   "tokens": {
     "notFound": "Ce jeton d’accès n’existe pas, ou ce n’est pas à vous de le révoquer."
+  },
+  "access": {
+    "notFound": "Cet élément n'existe pas.",
+    "fixed": "Qui a accès à cet élément ne peut pas encore être changé ici.",
+    "notManager": "Seule une personne qui gère l'accès à cet élément peut le changer."
   }
 }

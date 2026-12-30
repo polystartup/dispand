@@ -1449,5 +1449,10 @@
   },
   "tokens": {
     "notFound": "This access token doesn't exist, or isn't yours to revoke."
+  },
+  "access": {
+    "notFound": "This item doesn't exist.",
+    "fixed": "Who has access to this item can't be changed here yet.",
+    "notManager": "Only someone who manages access to this item can change it."
   }
 }
