@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { accessGrants, agentConsults, agents, teamMembers, teams, triggers } from "../db/schema.ts";
+import { accessGrants, agentConsults, agents, teamMembers, teams, triggers, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
 import { SETTABLE, SETTINGS_OF } from "./procedures.ts";
@@ -143,6 +143,39 @@ test("access › a change takes Manage and the version read; a stale one is told
   });
   expect(await call(router.access.set, { ...custom, grants: [], version: first.version }, { context: s.pat })).toEqual({ changed: true });
   expect((await s.read(s.pat, id)).grants).toEqual(custom.grants);
+});
+
+test("access › a list names a person, a team and everyone; an owner gone counts as the organization's owner, who may take it over", async () => {
+  const s = await setup();
+  await settable(s.owner.db);
+  const { db, workspaceId } = s.owner;
+  await db.insert(teams).values({ id: "team_fin", workspaceId, name: "Finance" });
+  const id = await s.agent("pat", "workspace");
+  const grants = [
+    { subject: { everyone: true as const }, level: "view" as const },
+    { subject: { teamId: "team_fin" }, level: "edit" as const },
+    { subject: { userId: "sam" }, level: "manage" as const },
+  ];
+  // Everyone could open it already: the save lets nobody in.
+  const saved = await call(router.access.set, { kind: "agent", id, access: "custom", grants, version: (await s.read(s.pat, id)).version }, { context: s.pat });
+  expect(saved).toEqual({ version: expect.any(String) });
+  const read = (await s.read(s.pat, id)).grants;
+  expect(read).toHaveLength(3);
+  expect(read).toEqual(expect.arrayContaining(grants));
+  // Pat leaves the workspace: the organization's owner owns it now, and takes it over.
+  await db.delete(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, "pat")));
+  const now = await s.read(s.owner, id);
+  expect(now).toMatchObject({ owner: { userId: s.owner.ownerId }, manage: true });
+  const taken = await call(
+    router.access.set,
+    { kind: "agent", id, access: "workspace", grants: [], version: now.version, takeOver: true },
+    { context: s.owner },
+  );
+  expect(taken).toEqual({ version: expect.any(String) });
+  expect((await db.select({ ownerId: agents.ownerId }).from(agents).where(eq(agents.id, id)))[0]).toEqual({ ownerId: s.owner.ownerId });
+  // A change that closes it to nobody says so.
+  const same = await call(router.access.preview, { kind: "agent", id, access: "workspace", grants: [] }, { context: s.owner });
+  expect(same).toEqual({ losing: { names: [], others: 0 }, using: { names: [], restricted: 0 }, stopChanging: 0, selfLosesManage: false });
 });
 
 test("access › letting in someone who can't open what the item uses is refused, nothing written; with the way out, both save", async () => {
