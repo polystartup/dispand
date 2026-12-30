@@ -7,27 +7,26 @@ import { ownWork, type RunFacts } from "./grants.ts";
 // private account on a tool does (`ownWork`), read when used; a Workspace one serves anyone's.
 
 /**
- * The one person whose Private runners and harnesses may serve the run `runId`: whose own work it is, read now (`ownWork`);
- * else null. A Job of their private trigger is, whether or not they opened it for a private account on a tool; one of a
- * Workspace trigger is not, even opened so: that consent is for the tool alone. Stem's is nobody's: it works for everyone.
+ * Whose own work a run is, for their Private runners and harnesses alone: the one answer every check asks (a match, a
+ * slot's handing, a start, a resume, a message, an answer, a model call); null when it is nobody's. `run` is a run made, by
+ * its id, or the facts of a Job not made yet, such as a Take next list's next one (no `id`), read as it will be once made.
+ *
+ * - Their chat they haven't shared, and what it consults: theirs (`ownWork`). Shared: nobody's.
+ * - A Job of their private trigger, whether or not they opened it for a private account on a tool: theirs.
+ * - A Job of a Workspace trigger, even one they opened so (that consent is for the tool alone), or started by hand: nobody's.
+ * - Stem's, which works for everyone: nobody's.
  */
-export async function servedFor(db: Db | Tx, runId: string | undefined): Promise<string | null> {
-  if (!runId) return null;
-  const own = await ownWork(db, runId);
-  if (own.trigger === "workspace") return null;
-  const person = own.person ?? (own.trigger === "private" ? (own.unopened ?? null) : null);
-  if (!person) return null;
-  const [run] = await db.select({ agentId: runs.agentId }).from(runs).where(eq(runs.id, runId));
-  return (await ofStem(db, run?.agentId ?? null)) ? null : person;
-}
-
-/**
- * `servedFor` of `run`, or of a Job not made yet (no `id`), such as a Take next list's next one: its trigger's owner's
- * when it is their private trigger, as `servedFor` will read the Job once made; else null.
- */
-export async function servedForFacts(db: Db | Tx, run: RunFacts): Promise<string | null> {
-  if (run.id) return servedFor(db, run.id);
-  if (!run.triggerId || !run.ownerId) return null;
+export async function servedFor(db: Db | Tx, run: string | RunFacts | undefined): Promise<string | null> {
+  const id = typeof run === "string" ? run : run?.id;
+  if (id) {
+    const own = await ownWork(db, id);
+    if (own.trigger === "workspace") return null;
+    const person = own.person ?? (own.trigger === "private" ? (own.unopened ?? null) : null);
+    if (!person) return null;
+    const [made] = await db.select({ agentId: runs.agentId }).from(runs).where(eq(runs.id, id));
+    return (await ofStem(db, made?.agentId ?? null)) ? null : person;
+  }
+  if (typeof run !== "object" || !run.triggerId || !run.ownerId) return null;
   const [t] = await db
     .select({ access: triggers.access, ownerId: triggers.ownerId, agentId: triggers.agentId })
     .from(triggers)

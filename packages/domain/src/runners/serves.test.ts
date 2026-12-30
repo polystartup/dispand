@@ -6,8 +6,8 @@ import { Engine } from "../engine/engine.ts";
 import { JOB_STEP } from "../engine/job-def.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
-import { ownWork } from "./grants.ts";
-import { servedFor, servedForFacts, serves, servesNow } from "./serves.ts";
+import type { RunFacts } from "./grants.ts";
+import { servedFor, serves, servesNow } from "./serves.ts";
 import { asCli, harnessIn, ownerContext, personContext, runnerWithClis } from "./test-support.ts";
 
 // A Private runner or harness serves only its owner's own work (`ownWork`); a Workspace one anyone's.
@@ -82,41 +82,85 @@ test("a Private harness or runner serves none of the work that isn't its owner's
   expect((await job()).step.status).toBe("running");
 });
 
-test("whose own work a run is: their own conversation's, not a Job started by hand", async () => {
+test("whose own work a run is, for a Private runner or harness: one answer, case by case", async () => {
   const { context, agentId, triggerId: button, job } = await setup();
-  // A Job not made yet (a Take next list's next one) is its owner's own only of their private trigger whose private use holds.
-  const next = {
-    source: "agent",
-    cause: null,
-    trigger: { type: "event", eventId: "", outputs: {} },
-    ownerId: context.ownerId,
-    workspaceId: context.workspaceId,
-    triggerId: button,
-    workflowId: null,
-  } as const;
-  expect(await servedForFacts(context.db, next)).toBeNull();
-  await context.db.update(triggers).set({ access: "private", privateOpenedBy: context.ownerId }).where(eq(triggers.id, button));
-  expect(await servedForFacts(context.db, next)).toBe(context.ownerId);
-  expect(await servedForFacts(context.db, { ...next, ownerId: "mia" })).toBeNull();
-  // A Job of their private trigger is theirs, opened for a private account on a tool or not; of a Workspace one, opened so, it isn't.
-  await context.db.update(triggers).set({ privateOpenedBy: null }).where(eq(triggers.id, button));
-  expect(await servedFor(context.db, (await job()).runId)).toBe(context.ownerId);
-  await context.db.update(triggers).set({ access: "workspace", privateOpenedBy: context.ownerId }).where(eq(triggers.id, button));
-  const opened = (await job()).runId;
-  expect(await ownWork(context.db, opened)).toMatchObject({ person: context.ownerId, trigger: "workspace" });
-  expect(await servedFor(context.db, opened)).toBeNull();
-  await context.db.update(triggers).set({ access: "workspace", privateOpenedBy: null }).where(eq(triggers.id, button));
-  const { triggerId } = await call(router.agents.chat, { agentId }, { context });
-  const { runId: chatId } = await call(router.jobs.start, { triggerId }, { context });
-  expect(await servedFor(context.db, chatId)).toBe(context.ownerId);
-  expect(await servedFor(context.db, (await job()).runId)).toBeNull();
-  expect(await servedFor(context.db, undefined)).toBeNull();
-  // Stem's own chat is nobody's: it works for everyone.
+  const { db, ownerId } = context;
+  const setButton = (values: Partial<typeof triggers.$inferInsert>) => db.update(triggers).set(values).where(eq(triggers.id, button));
+  const chatWith = async (agent: string) => {
+    const { triggerId } = await call(router.agents.chat, { agentId: agent }, { context });
+    return (await call(router.jobs.start, { triggerId }, { context })).runId;
+  };
+  /** The facts of a Take next list's next Job on the button, not made yet. */
+  const next = (person: string) =>
+    ({
+      source: "agent",
+      cause: null,
+      trigger: { type: "event", eventId: "", outputs: {} },
+      ownerId: person,
+      workspaceId: context.workspaceId,
+      triggerId: button,
+      workflowId: null,
+    }) as const;
   const { agentId: stem } = await call(router.agents.ensureAssistant, {}, { context });
-  const { triggerId: stemChat } = await call(router.agents.chat, { agentId: stem }, { context });
-  expect(await servedFor(context.db, (await call(router.jobs.start, { triggerId: stemChat }, { context })).runId)).toBeNull();
-  const mine = { access: "private", ownerId: context.ownerId };
-  expect([serves(mine, context.ownerId), serves(mine, "mia"), serves(mine, null), serves({ access: "workspace", ownerId: "mia" }, null)]).toEqual([
+  const cases: [string, () => Promise<string | RunFacts | undefined>, string | null][] = [
+    ["their own chat", () => chatWith(agentId), ownerId],
+    [
+      "their chat, shared",
+      async () => {
+        const id = await chatWith(agentId);
+        await db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, id));
+        return id;
+      },
+      null,
+    ],
+    [
+      "a consult from their own chat",
+      async () => {
+        const asker = await chatWith(agentId);
+        const id = `run_consult_${asker}`;
+        await db.insert(runs).values({
+          ...{ id, workspaceId: context.workspaceId, version: 0, status: "running", source: "agent", ownerId, conversationId: asker },
+          ...{ cause: { kind: "consult", questionId: "q", jobId: asker, depth: 1 }, trigger: { type: "consult", questionId: "q", outputs: {} } },
+        });
+        return id;
+      },
+      ownerId,
+    ],
+    ["a Job they started by hand on a Workspace button", async () => (await job()).runId, null],
+    [
+      "a Job of a Workspace trigger they opened for their account on a tool",
+      async () => {
+        await setButton({ access: "workspace", privateOpenedBy: ownerId });
+        return (await job()).runId;
+      },
+      null,
+    ],
+    [
+      "a Job of their private trigger, not opened for an account",
+      async () => {
+        await setButton({ access: "private", privateOpenedBy: null });
+        return (await job()).runId;
+      },
+      ownerId,
+    ],
+    ["Take next's next Job on their private trigger", async () => next(ownerId), ownerId],
+    ["Take next's next Job on someone else's private trigger", async () => next("mia"), null],
+    [
+      "Take next's next Job on a Workspace trigger",
+      async () => {
+        await setButton({ access: "workspace", privateOpenedBy: null });
+        return next(ownerId);
+      },
+      null,
+    ],
+    ["their chat with Stem", () => chatWith(stem), null],
+    ["no run", async () => undefined, null],
+  ];
+  const answers: [string, string | null][] = [];
+  for (const [what, run] of cases) answers.push([what, await servedFor(db, await run())]);
+  expect(answers).toEqual(cases.map(([what, , who]) => [what, who]));
+  const mine = { access: "private", ownerId };
+  expect([serves(mine, ownerId), serves(mine, "mia"), serves(mine, null), serves({ access: "workspace", ownerId: "mia" }, null)]).toEqual([
     true,
     false,
     false,

@@ -689,10 +689,10 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
-  ["runners/serves.ts", "servedForFacts", "if (!run.triggerId || !run.ownerId) return null;", 1, "identity"],
+  ["runners/serves.ts", "servedFor", 'if (typeof run !== "object" || !run.triggerId || !run.ownerId) return null;', 1, "identity"],
   [
     "runners/serves.ts",
-    "servedForFacts",
+    "servedFor",
     'return t?.access === "private" && t.ownerId === run.ownerId && !(await ofStem(db, t.agentId)) ? run.ownerId : null;',
     1,
     "identity",

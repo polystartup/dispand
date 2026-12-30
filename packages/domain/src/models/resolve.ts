@@ -10,7 +10,7 @@ import { budgetHolds } from "../spending/holds.ts";
 import { chargesNothing } from "../spending/prices.ts";
 import { loginHold, nobodyWaits, planHold } from "../spending/plan-holds.ts";
 import { emitLog, meter, spanEvent } from "../telemetry/index.ts";
-import { servedFor, servedForFacts, serves, servesRow } from "../runners/serves.ts";
+import { servedFor, serves, servesRow } from "../runners/serves.ts";
 import { classOf } from "./catalog.ts";
 import { matches, type Candidate, type HarnessFacts, type ModelRule } from "./match.ts";
 
@@ -142,7 +142,7 @@ export async function availableNow(db: Db | Tx, run: RunRow, stepId: string, c: 
   // into or out of skipping approvals (matched only when named) is no longer what the rule chose.
   if (h.runnerId !== c.runnerId || (h.permissionMode === "bypassPermissions") !== c.bypass) return null;
   // A Private harness or runner serves only its owner's own work, read again as the slot is handed (`runners/serves.ts`).
-  const person = h.access === "workspace" && (!runner || runner.access === "workspace") ? null : await servedFor(db, run.id);
+  const person = h.access === "workspace" && (!runner || runner.access === "workspace") ? null : await servedFor(db, run);
   if (!serves(h, person) || (runner && !serves(runner, person))) return null;
   const held = async () => (await budgetHolds(db, stepId)) !== null && !(await chargesNothing(db, h.id, c.model));
   if (!runner) return h.type === "cloud" && c.billing === "workspace" && !(await held()) ? WORKSPACE : null;
@@ -240,7 +240,7 @@ async function factsOf(
         eq(harnesses.workspaceId, run.workspaceId),
         or(eq(harnesses.type, "cloud"), and(isNull(runners.revokedAt), eq(runners.workspaceId, run.workspaceId))),
         // Private ones only for their owner's own work (`runners/serves.ts`), a Job not made yet's as it will be.
-        servesRow(await servedForFacts(db, run)),
+        servesRow(await servedFor(db, run)),
       ),
     );
   // Its runner-bound tools run only on their own runner: only a CLI on a runner with a copy of each can take it.
