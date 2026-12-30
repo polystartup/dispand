@@ -376,6 +376,9 @@ test("the owner of a trigger that runs without their account reads so and allows
   fake.triggers.allowAccount.mockResolvedValue(scheduled({ ...open, information: say("triggers.sharedUse") }));
   const user = mount(scheduled({ ...open, withoutAccount: ["tool_gmail"] }));
   expect(await screen.findByText("This trigger runs without your Gmail account until you allow it.")).toBeTruthy();
+  // What allowing means, said before the button: who reads what it brings back, and who may change what it reads.
+  expect(screen.getByText("Everyone in the workspace will read what its Jobs bring back from your Gmail account.")).toBeTruthy();
+  expect(screen.getByText("People in the workspace can change what it reads with your account.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Allow it to use my Gmail account" }));
   expect(fake.triggers.allowAccount.mock.calls[0]![0]).toEqual({ id: "trigger_1", accounts: [GMAIL] });
   const now = await screen.findByText("People in the workspace can change what it reads with your account.");

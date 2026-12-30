@@ -158,6 +158,15 @@ export function TriggerAccess({
         {dropped.length > 0 && <p>{t("own.access.dropsAccount", { tool: named(dropped) })}</p>}
         {now && without.length > 0 && (
           <>
+            {/* With no setting shown, what allowing means for who reads it is said here, before the button. */}
+            {!choose && (
+              <>
+                <p>
+                  <AccountsLine names={without.map((u) => u.serverName)} access={value} />
+                </p>
+                {value === "workspace" && <p>{t("own.access.workspaceChanges")}</p>}
+              </>
+            )}
             <p>{t("own.access.without", { tool: named(without) })}</p>
             <Button
               type="button"

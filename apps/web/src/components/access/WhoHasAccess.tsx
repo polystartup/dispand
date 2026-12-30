@@ -262,7 +262,8 @@ function Editor({ item, api, extra, extraOf, state, onClose, onSaved, saving, se
   const refusedNow = mine?.refused;
   const shown = refusal ?? refusedNow;
   // A save waits for the whole check, and the list for its names.
-  const ready = items !== undefined && (draft.access !== "custom" || dir.data !== undefined) && !refusedNow;
+  // Both changes of a companion save must pass: a refusal of the other one waits as this one's does.
+  const ready = items !== undefined && (draft.access !== "custom" || dir.data !== undefined) && !items.some((i) => i.refused);
 
   const done = () => {
     void client.invalidateQueries({ queryKey: ["access", item.kind, item.id] });

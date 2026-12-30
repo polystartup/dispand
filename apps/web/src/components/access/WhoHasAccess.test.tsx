@@ -304,6 +304,21 @@ test("the other item of a save of both offers no Make it mine: that save changes
   expect(screen.queryByRole("button", { name: "Make it mine" })).toBeNull();
 });
 
+test("a save of both waits while the first item's change is refused, though the other item's passes", async () => {
+  const api = fakeApi();
+  toPayroll(api);
+  api.set.mockResolvedValueOnce({ refused: refusal });
+  open(api);
+  await userEvent.click(await screen.findByRole("radio", { name: /Workspace/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Save access" }));
+  // Checked together from now on, the page's change still refused.
+  api.preview.mockImplementation(answer({ refused: refusal }));
+  await userEvent.click(await screen.findByRole("button", { name: "Give them access to Payroll" }));
+  await screen.findByRole("combobox", { name: "Access for Cleo Ng" });
+  await waitFor(() => expect(api.preview).toHaveBeenLastCalledWith(expect.objectContaining({ with: expect.objectContaining({ id: "t1" }) })));
+  await waitFor(() => expect(screen.getByRole("button", { name: "Save access and the page" }).getAttribute("aria-disabled")).toBe("true"));
+});
+
 test("a save of both refused again offers no second Give: one save carries two items at most", async () => {
   const api = fakeApi();
   toPayroll(api);
