@@ -1,9 +1,9 @@
 ---
 title: Who has access
-description: Private, Workspace or Custom, who can change it, what the dialog warns about, why a save can be refused, and what people who oversee see.
+description: Private, Workspace or Custom on pages, agents and triggers, who changes it, what the dialog warns about, why a save is refused, and what overseers see.
 ---
 
-Each page says who has access to it. This page explains the settings, who can change them, and what happens when you do.
+Each page, agent and trigger says who has access to it. This page explains the settings, who can change them, and what happens when you do.
 
 ## The settings
 
@@ -30,9 +30,21 @@ On **Private**, only its owner lists, opens, runs and changes it, and only they 
 
 People who oversee private items see that another person's Private workflow exists and whose it is, never its name, and may stop its runs or delete it. They find these under the list of workflows, as **Private workflow, Ada's**, with **Stop its runs** while a run is going, and **Delete**. Audit records each deletion of a workflow, and who made it, never its name. A Private workflow whose owner can no longer open the workspace starts nothing on its schedule until they are back. A workspace archive keeps who opens each workflow, a deleted one too: restored, a Private workflow stays Private.
 
+## Agents and triggers
+
+Agents and triggers take the same three settings. On **Custom**, **Can use** opens and uses one: chat with the agent, start the trigger, read its settings. **Can edit** also changes it. **Can manage access** also changes its list, takes it over and deletes it. Someone who can only view reads the form without changing it: "You can use this agent and read its settings. To change them, ask its owner for Can edit." (for a trigger, "You can start this trigger and read its settings. To change them, ask its owner for Can edit.").
+
+- A list can't name a Read-only person: the save is refused. A team on the list may hold Read-only people; they get nothing from it.
+- [Stem](../agents/stem.md), an agent or trigger from a plugin, and a chat's trigger never take **Custom**, and the dialog says why. A trigger that isn't a person's takes only **Workspace**.
+- A chat with a Custom agent is your own and private. The Jobs of its other triggers, and those of a Custom trigger, are read by whoever can open the agent and the trigger.
+- Opening a private agent to a list says what the people on it will read, its memory included, before you save (see [Change who has access](../agents/agents.md#change-who-has-access)).
+- Only the owner of a trigger that uses their private account changes its list.
+- **Duplicate** and **Make a private copy** start the copy **Private** to you, without the list.
+- [Audit](audit.md) and Spending record a Custom one as "A restricted agent" or "A restricted trigger", without its name.
+
 ## Who can change it
 
-Only a page's owner changes who has access to it. They see **Change** in the page's header, next to the owner. Everyone else sees the setting without **Change**.
+Only a page's owner changes who has access to it. On an agent or a trigger, whoever can manage its access does. They see **Change** in the page's header, next to the owner. Everyone else sees the setting without **Change**.
 
 When a Workspace page's owner can no longer open the workspace, the organization's owner changes it instead.
 

@@ -1,3 +1,4 @@
+import { openToAll } from "@dispand/domain/access/settings";
 import type { WorkflowDef } from "@dispand/domain/workflows/model";
 import {
   Bot,
@@ -196,7 +197,7 @@ function NotesFix({ proposal, notes }: { proposal: ProposalView; notes: NonNulla
 
 /** The private accounts the changes open private triggers to, each by its trigger: in view, as approving allows them, though nobody else reads what they bring back. */
 function PrivateAccounts({ proposal }: { proposal: ProposalView }) {
-  const opening = proposal.items.filter((item) => item.accounts && (item.input as { access?: unknown }).access !== "workspace");
+  const opening = proposal.items.filter((item) => item.accounts && !openToAll({ access: String((item.input as { access?: unknown }).access) }));
   if (opening.length === 0) return null;
   return (
     <PlainRefs value>

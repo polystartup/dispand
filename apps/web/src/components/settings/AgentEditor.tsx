@@ -12,6 +12,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { SaveButton } from "@/components/ui/save";
+import { ViewOnly } from "../access/ViewOnly.tsx";
 import { Input } from "@/components/ui/input";
 import { HarnessModelPicker } from "./HarnessModelPicker.tsx";
 import { EMPTY_RULE, isEmptyRule, ModelRuleEditor, type ModelRule } from "./ModelRuleEditor.tsx";
@@ -207,6 +208,8 @@ export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps)
   const [held, setHeld] = useState(defaultValues);
   const [saved, setSaved] = useState(false);
   const assistant = agent?.builtIn === "assistant";
+  // View alone: it is read and used here, never changed (`edits`, the server's check).
+  const locked = agent !== undefined && "edits" in agent && !agent.edits;
   const labels = {
     name: t("editor.name"),
     description: t("editor.description"),
@@ -302,267 +305,269 @@ export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps)
     <>
       {agent && <BannerSlot>{saved && <AgentSaved />}</BannerSlot>}
       <form
-        className="space-y-5 rounded-2xl bg-surface p-6 shadow-card"
+        className="rounded-2xl bg-surface p-6 shadow-card"
         onSubmit={(e) => {
           e.preventDefault();
           setSaved(false);
           void form.handleSubmit();
         }}
       >
-        {assistant && <p className="text-[13px] text-muted">{t("editor.builtIn", { assistant: agent.name })}</p>}
-        <form.Field name="name">
-          {(field) => (
-            <FormField label={labels.name} htmlFor="agent-name" error={field.state.meta.errors[0]}>
-              <Input
-                id="agent-name"
-                value={field.state.value}
-                onChange={(e) => field.handleChange(e.target.value)}
-                maxLength={100}
-                required
-                disabled={assistant}
-                // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the editor the person asked for
-                autoFocus={!agent}
-              />
-            </FormField>
-          )}
-        </form.Field>
-        <form.Field name="description">
-          {(field) => (
-            <FormField label={labels.description} htmlFor="agent-description" hint={t("editor.descriptionHint")} error={field.state.meta.errors[0]}>
-              <Textarea id="agent-description" value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} maxLength={2000} rows={2} />
-            </FormField>
-          )}
-        </form.Field>
-        <WhoHasAccess agent={agent} value={values.access} skills={chosen} onNew={(next) => form.setFieldValue("access", next)} onOpened={listNoPrivate} />
-        <ModelChoice
-          rule={values.modelRule}
-          onRuleChange={(rule) => form.setFieldValue("modelRule", rule)}
-          toolIds={agentTools.map((tool) => tool.toolId)}
-          agentName={values.name}
-        >
-          <ModelSetting
-            labelHidden
-            harnessId={values.harnessId}
-            model={values.model}
-            effort={values.effort}
-            onEffortChange={(level) => form.setFieldValue("effort", level)}
-            onChange={(id, next, level) => {
-              form.setFieldValue("harnessId", id);
-              form.setFieldValue("model", next);
-              form.setFieldValue("effort", level);
-            }}
-          />
-        </ModelChoice>
-        <section aria-labelledby="agent-skills" className="space-y-2">
-          <h3 id="agent-skills" className="text-[13px] font-medium text-muted">
-            {t("editor.skills")}
-          </h3>
-          {packages.data?.length === 0 ? (
-            <p className="text-[13px] text-faint">
-              <Trans
-                t={t}
-                i18nKey="editor.noSkills"
-                components={{ add: <Link to="/settings/skills" target="_blank" className="underline" />, hint: <span className="sr-only" /> }}
-              />
-            </p>
-          ) : (
-            <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
-              {packages.data?.map((p) => (
-                <li key={p.packageId}>
-                  <label className="flex items-start gap-3 px-3 py-2 text-[14px]">
-                    <input
-                      type="checkbox"
-                      className="mt-1"
-                      checked={skillPackageIds.includes(p.packageId)}
-                      onChange={(e) => form.setFieldValue("skillPackageIds", toggled(skillPackageIds, p.packageId, e.target.checked))}
-                    />
-                    <span className="min-w-0">
-                      <span className="block font-medium">{p.name}</span>
-                      <span className="block text-[13px] text-muted">
-                        {p.plugin ? `${t("editor.fromPlugin", { plugin: p.plugin.name })} ` : ""}
-                        {p.description}
-                      </span>
-                    </span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          )}
-          <RestrictedSkills skills={agent?.skills ?? []} chosen={skillPackageIds} onChange={(ids) => form.setFieldValue("skillPackageIds", ids)} />
-          {packages.error && !packages.data && (
-            <p role="alert" className="text-[13px] text-danger">
-              {t("editor.skillsFailed")}
-            </p>
-          )}
-        </section>
-        <section aria-labelledby="agent-tools" className="space-y-2">
-          <h3 id="agent-tools" className="text-[13px] font-medium text-muted">
-            {t("editor.tools")}
-          </h3>
-          {agentTools.length === 0 ? (
-            <p className="text-[13px] text-faint">{t("editor.noTools")}</p>
-          ) : (
-            <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
-              {agentTools.map((tool) => (
-                <li key={tool.toolId} className="space-y-1.5 px-3 py-2 text-[14px]">
-                  <div className="flex items-center justify-between gap-3">
-                    <span className="min-w-0 truncate">{tool.name}</span>
-                    {tool.lockedBy.length > 0 ? (
-                      <span className="flex shrink-0 items-center gap-1.5 text-[13px] text-muted">
-                        <Lock aria-hidden className="size-3.5" />
-                        {t("editor.fromSkill", { skills: format.list(tool.lockedBy) })}
-                      </span>
-                    ) : (
-                      <button
-                        type="button"
-                        aria-label={t("editor.removeTool", { name: tool.name })}
-                        className="-my-2 -mr-2 grid size-11 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover"
-                        onClick={() =>
-                          form.setFieldValue(
-                            "toolIds",
-                            toolIds.filter((id) => id !== tool.toolId),
-                          )
-                        }
-                      >
-                        <X className="size-3.5" />
-                      </button>
-                    )}
-                  </div>
-                  {asks.get(tool.toolId) ? (
-                    <ToolAsk
-                      tool={tool.name}
-                      actions={asks.get(tool.toolId)!}
-                      busy={setPermission.isPending}
-                      limited={{ agentId: agent!.id, toolId: tool.toolId }}
-                      onChange={(action, permission) => setPermission.mutate({ agentId: agent!.id, toolId: tool.toolId, action, permission })}
-                    />
-                  ) : (
-                    tool.lockedBy.length === 0 && agent && toolAsk.isSuccess && <p className="text-[12px] text-faint">{t("editor.saveToChoose")}</p>
-                  )}
-                  {setPermission.error && setPermission.variables.toolId === tool.toolId && (
-                    <ErrorLine>{reason(setPermission.error, t("editor.permissionFailed", { action: setPermission.variables.action }))}</ErrorLine>
-                  )}
-                </li>
-              ))}
-            </ul>
-          )}
-          {agent && agentTools.some((tool) => tools.data?.find((row) => row.id === tool.toolId)?.catalogId === "github") && (
-            <PushDefaultBranch agentId={agent.id} on={agent.pushDefaultBranch} />
-          )}
-          {addable.length > 0 && (
-            <Select value="" onValueChange={(id) => form.setFieldValue("toolIds", [...toolIds, id])}>
-              <SelectTrigger aria-label={t("editor.addTool")} className="w-full">
-                <SelectValue placeholder={t("editor.addTool")} />
-              </SelectTrigger>
-              <SelectContent>
-                {addable.map((row) => (
-                  <SelectItem key={row.id} value={row.id}>
-                    {toolLabel(row, t)}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          )}
-          {tools.data?.length === 0 && (
-            <p className="text-[13px] text-faint">
-              <Trans
-                t={t}
-                i18nKey="editor.noMcp"
-                components={{ add: <Link to="/settings/tools" target="_blank" className="underline" />, hint: <span className="sr-only" /> }}
-              />
-            </p>
-          )}
-          {tools.error && !tools.data && (
-            <p role="alert" className="text-[13px] text-danger">
-              {t("editor.toolsFailed")}
-            </p>
-          )}
-        </section>
-        {agent && <SavedAgentSettings agent={agent} />}
-        <JobRights
-          rights={rights}
-          tables={(tables.data ?? []).map((t) => ({ id: t.id, name: qualifiedName(t.plugin?.name ?? null, t.name), managersOnly: t.managersOnly }))}
-          onChange={(next) => form.setFieldValue("rights", next)}
-        />
-        {agent && <AgentSpending agentId={agent.id} name={agent.name} />}
-        {assistant && <EditInSpending />}
-        <SelfLearning targets={values.selfLearning} onChange={(next) => form.setFieldValue("selfLearning", next)} />
-        <ConsultList
-          {...(agent ? { agentId: agent.id } : {})}
-          bundles={rights.bundles}
-          mode={consultMode}
-          entries={values.consults}
-          agents={consultable}
-          onModeChange={(next) => form.setFieldValue("consultMode", next)}
-          onChange={(next) => form.setFieldValue("consults", next)}
-        />
-        <EscalationList
-          mode={escalateMode}
-          entries={values.escalations}
-          members={people.data ?? []}
-          onModeChange={(next) => form.setFieldValue("escalateMode", next)}
-          onChange={(next) => form.setFieldValue("escalations", next)}
-        />
-        {/* Shown only when it may ask both; hidden, it keeps its value. */}
-        {consultMode !== "disabled" && escalateMode !== "disabled" && (
-          <PreferAgents checked={values.preferAgents} onChange={(next) => form.setFieldValue("preferAgents", next)} />
-        )}
-        {template ? (
-          <>
-            <LockedInstructions plugin={template.plugin} text={values.systemPrompt} />
-            <form.Field name="extraInstructions">
-              {(field) => (
-                <FormField
-                  label={labels.extraInstructions}
-                  htmlFor="agent-extra"
-                  hint={t("template.extraHint", { plugin: template.plugin })}
-                  error={field.state.meta.errors[0]}
-                >
-                  <Textarea
-                    id="agent-extra"
-                    value={field.state.value}
-                    onChange={(e) => field.handleChange(e.target.value)}
-                    maxLength={100_000}
-                    rows={6}
-                    className="min-h-32 rounded-xl font-mono text-[13px]"
-                  />
-                </FormField>
-              )}
-            </form.Field>
-          </>
-        ) : (
-          <form.Field name="systemPrompt">
+        <ViewOnly locked={locked} why={t("editor.viewOnly")} className="space-y-5">
+          {assistant && <p className="text-[13px] text-muted">{t("editor.builtIn", { assistant: agent.name })}</p>}
+          <form.Field name="name">
             {(field) => (
-              <FormField label={labels.systemPrompt} htmlFor="agent-prompt" hint={t("editor.systemPromptHint")} error={field.state.meta.errors[0]}>
-                <Textarea
-                  id="agent-prompt"
+              <FormField label={labels.name} htmlFor="agent-name" error={field.state.meta.errors[0]}>
+                <Input
+                  id="agent-name"
                   value={field.state.value}
                   onChange={(e) => field.handleChange(e.target.value)}
-                  maxLength={100_000}
-                  rows={10}
-                  className="min-h-48 rounded-xl font-mono text-[13px]"
+                  maxLength={100}
+                  required
+                  disabled={assistant}
+                  // eslint-disable-next-line jsx-a11y/no-autofocus -- focus moves into the editor the person asked for
+                  autoFocus={!agent}
                 />
               </FormField>
             )}
           </form.Field>
-        )}
-        {leftOut &&
-          LEFT_OUT_KINDS.map(
-            (kind) =>
-              leftOut[kind].names.length > 0 && (
-                <p key={kind} role="status" className="text-[13px] text-danger">
-                  {tc(`agent.leftOut.${kind}`, { count: leftOut[kind].names.length, max: leftOut[kind].max, names: format.list(leftOut[kind].names) })}
-                </p>
-              ),
+          <form.Field name="description">
+            {(field) => (
+              <FormField label={labels.description} htmlFor="agent-description" hint={t("editor.descriptionHint")} error={field.state.meta.errors[0]}>
+                <Textarea id="agent-description" value={field.state.value} onChange={(e) => field.handleChange(e.target.value)} maxLength={2000} rows={2} />
+              </FormField>
+            )}
+          </form.Field>
+          <WhoHasAccess agent={agent} value={values.access} skills={chosen} onNew={(next) => form.setFieldValue("access", next)} onOpened={listNoPrivate} />
+          <ModelChoice
+            rule={values.modelRule}
+            onRuleChange={(rule) => form.setFieldValue("modelRule", rule)}
+            toolIds={agentTools.map((tool) => tool.toolId)}
+            agentName={values.name}
+          >
+            <ModelSetting
+              labelHidden
+              harnessId={values.harnessId}
+              model={values.model}
+              effort={values.effort}
+              onEffortChange={(level) => form.setFieldValue("effort", level)}
+              onChange={(id, next, level) => {
+                form.setFieldValue("harnessId", id);
+                form.setFieldValue("model", next);
+                form.setFieldValue("effort", level);
+              }}
+            />
+          </ModelChoice>
+          <section aria-labelledby="agent-skills" className="space-y-2">
+            <h3 id="agent-skills" className="text-[13px] font-medium text-muted">
+              {t("editor.skills")}
+            </h3>
+            {packages.data?.length === 0 ? (
+              <p className="text-[13px] text-faint">
+                <Trans
+                  t={t}
+                  i18nKey="editor.noSkills"
+                  components={{ add: <Link to="/settings/skills" target="_blank" className="underline" />, hint: <span className="sr-only" /> }}
+                />
+              </p>
+            ) : (
+              <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
+                {packages.data?.map((p) => (
+                  <li key={p.packageId}>
+                    <label className="flex items-start gap-3 px-3 py-2 text-[14px]">
+                      <input
+                        type="checkbox"
+                        className="mt-1"
+                        checked={skillPackageIds.includes(p.packageId)}
+                        onChange={(e) => form.setFieldValue("skillPackageIds", toggled(skillPackageIds, p.packageId, e.target.checked))}
+                      />
+                      <span className="min-w-0">
+                        <span className="block font-medium">{p.name}</span>
+                        <span className="block text-[13px] text-muted">
+                          {p.plugin ? `${t("editor.fromPlugin", { plugin: p.plugin.name })} ` : ""}
+                          {p.description}
+                        </span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <RestrictedSkills skills={agent?.skills ?? []} chosen={skillPackageIds} onChange={(ids) => form.setFieldValue("skillPackageIds", ids)} />
+            {packages.error && !packages.data && (
+              <p role="alert" className="text-[13px] text-danger">
+                {t("editor.skillsFailed")}
+              </p>
+            )}
+          </section>
+          <section aria-labelledby="agent-tools" className="space-y-2">
+            <h3 id="agent-tools" className="text-[13px] font-medium text-muted">
+              {t("editor.tools")}
+            </h3>
+            {agentTools.length === 0 ? (
+              <p className="text-[13px] text-faint">{t("editor.noTools")}</p>
+            ) : (
+              <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
+                {agentTools.map((tool) => (
+                  <li key={tool.toolId} className="space-y-1.5 px-3 py-2 text-[14px]">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="min-w-0 truncate">{tool.name}</span>
+                      {tool.lockedBy.length > 0 ? (
+                        <span className="flex shrink-0 items-center gap-1.5 text-[13px] text-muted">
+                          <Lock aria-hidden className="size-3.5" />
+                          {t("editor.fromSkill", { skills: format.list(tool.lockedBy) })}
+                        </span>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-label={t("editor.removeTool", { name: tool.name })}
+                          className="-my-2 -mr-2 grid size-11 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover"
+                          onClick={() =>
+                            form.setFieldValue(
+                              "toolIds",
+                              toolIds.filter((id) => id !== tool.toolId),
+                            )
+                          }
+                        >
+                          <X className="size-3.5" />
+                        </button>
+                      )}
+                    </div>
+                    {asks.get(tool.toolId) ? (
+                      <ToolAsk
+                        tool={tool.name}
+                        actions={asks.get(tool.toolId)!}
+                        busy={setPermission.isPending}
+                        limited={{ agentId: agent!.id, toolId: tool.toolId }}
+                        onChange={(action, permission) => setPermission.mutate({ agentId: agent!.id, toolId: tool.toolId, action, permission })}
+                      />
+                    ) : (
+                      tool.lockedBy.length === 0 && agent && toolAsk.isSuccess && <p className="text-[12px] text-faint">{t("editor.saveToChoose")}</p>
+                    )}
+                    {setPermission.error && setPermission.variables.toolId === tool.toolId && (
+                      <ErrorLine>{reason(setPermission.error, t("editor.permissionFailed", { action: setPermission.variables.action }))}</ErrorLine>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {agent && agentTools.some((tool) => tools.data?.find((row) => row.id === tool.toolId)?.catalogId === "github") && (
+              <PushDefaultBranch agentId={agent.id} on={agent.pushDefaultBranch} />
+            )}
+            {addable.length > 0 && (
+              <Select value="" onValueChange={(id) => form.setFieldValue("toolIds", [...toolIds, id])}>
+                <SelectTrigger aria-label={t("editor.addTool")} className="w-full">
+                  <SelectValue placeholder={t("editor.addTool")} />
+                </SelectTrigger>
+                <SelectContent>
+                  {addable.map((row) => (
+                    <SelectItem key={row.id} value={row.id}>
+                      {toolLabel(row, t)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            {tools.data?.length === 0 && (
+              <p className="text-[13px] text-faint">
+                <Trans
+                  t={t}
+                  i18nKey="editor.noMcp"
+                  components={{ add: <Link to="/settings/tools" target="_blank" className="underline" />, hint: <span className="sr-only" /> }}
+                />
+              </p>
+            )}
+            {tools.error && !tools.data && (
+              <p role="alert" className="text-[13px] text-danger">
+                {t("editor.toolsFailed")}
+              </p>
+            )}
+          </section>
+          {agent && <SavedAgentSettings agent={agent} />}
+          <JobRights
+            rights={rights}
+            tables={(tables.data ?? []).map((t) => ({ id: t.id, name: qualifiedName(t.plugin?.name ?? null, t.name), managersOnly: t.managersOnly }))}
+            onChange={(next) => form.setFieldValue("rights", next)}
+          />
+          {agent && <AgentSpending agentId={agent.id} name={agent.name} />}
+          {assistant && <EditInSpending />}
+          <SelfLearning targets={values.selfLearning} onChange={(next) => form.setFieldValue("selfLearning", next)} />
+          <ConsultList
+            {...(agent ? { agentId: agent.id } : {})}
+            bundles={rights.bundles}
+            mode={consultMode}
+            entries={values.consults}
+            agents={consultable}
+            onModeChange={(next) => form.setFieldValue("consultMode", next)}
+            onChange={(next) => form.setFieldValue("consults", next)}
+          />
+          <EscalationList
+            mode={escalateMode}
+            entries={values.escalations}
+            members={people.data ?? []}
+            onModeChange={(next) => form.setFieldValue("escalateMode", next)}
+            onChange={(next) => form.setFieldValue("escalations", next)}
+          />
+          {/* Shown only when it may ask both; hidden, it keeps its value. */}
+          {consultMode !== "disabled" && escalateMode !== "disabled" && (
+            <PreferAgents checked={values.preferAgents} onChange={(next) => form.setFieldValue("preferAgents", next)} />
           )}
-        <div className="flex flex-wrap gap-2">
-          <SaveButton mutation={[create, update]} errorText={t("editor.saveFailed")} disabled={!values.name.trim() || !modelChosen}>
-            {agent ? t("editor.save") : t("editor.create")}
-          </SaveButton>
-          <Button asChild variant="ghost">
-            <Link to="/settings/agents">{t("editor.back")}</Link>
-          </Button>
-        </div>
+          {template ? (
+            <>
+              <LockedInstructions plugin={template.plugin} text={values.systemPrompt} />
+              <form.Field name="extraInstructions">
+                {(field) => (
+                  <FormField
+                    label={labels.extraInstructions}
+                    htmlFor="agent-extra"
+                    hint={t("template.extraHint", { plugin: template.plugin })}
+                    error={field.state.meta.errors[0]}
+                  >
+                    <Textarea
+                      id="agent-extra"
+                      value={field.state.value}
+                      onChange={(e) => field.handleChange(e.target.value)}
+                      maxLength={100_000}
+                      rows={6}
+                      className="min-h-32 rounded-xl font-mono text-[13px]"
+                    />
+                  </FormField>
+                )}
+              </form.Field>
+            </>
+          ) : (
+            <form.Field name="systemPrompt">
+              {(field) => (
+                <FormField label={labels.systemPrompt} htmlFor="agent-prompt" hint={t("editor.systemPromptHint")} error={field.state.meta.errors[0]}>
+                  <Textarea
+                    id="agent-prompt"
+                    value={field.state.value}
+                    onChange={(e) => field.handleChange(e.target.value)}
+                    maxLength={100_000}
+                    rows={10}
+                    className="min-h-48 rounded-xl font-mono text-[13px]"
+                  />
+                </FormField>
+              )}
+            </form.Field>
+          )}
+          {leftOut &&
+            LEFT_OUT_KINDS.map(
+              (kind) =>
+                leftOut[kind].names.length > 0 && (
+                  <p key={kind} role="status" className="text-[13px] text-danger">
+                    {tc(`agent.leftOut.${kind}`, { count: leftOut[kind].names.length, max: leftOut[kind].max, names: format.list(leftOut[kind].names) })}
+                  </p>
+                ),
+            )}
+          <div className="flex flex-wrap gap-2">
+            <SaveButton mutation={[create, update]} errorText={t("editor.saveFailed")} disabled={!values.name.trim() || !modelChosen}>
+              {agent ? t("editor.save") : t("editor.create")}
+            </SaveButton>
+            <Button asChild variant="ghost">
+              <Link to="/settings/agents">{t("editor.back")}</Link>
+            </Button>
+          </div>
+        </ViewOnly>
       </form>
     </>
   );
@@ -639,8 +644,19 @@ function WhoHasAccess(props: {
 }) {
   const { agent, value, skills, onNew, onOpened } = props;
   if (!agent) return <AccessChoice value={value} follows={skills} onChange={onNew} />;
-  if (agent.builtIn === "assistant") return null;
+  if (agent.builtIn === "assistant") return <StemAccess />;
   return <AgentAccess agent={agent} onOpened={onOpened} />;
+}
+
+/** Stem's "Who has access": everyone, with why it takes no other setting. */
+function StemAccess() {
+  const { t } = useTranslation("agents");
+  return (
+    <section className="space-y-1">
+      <h3 className="text-[13px] font-medium text-muted">{t("access.label")}</h3>
+      <p className="text-[14px]">{t("access.stem")}</p>
+    </section>
+  );
 }
 
 /** The agent's harness, model and effort: a button saying them, which opens the chat's lists. */

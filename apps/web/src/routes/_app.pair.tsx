@@ -1,3 +1,4 @@
+import { openToAll } from "@dispand/domain/access/settings";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Loader2 } from "lucide-react";
@@ -146,7 +147,7 @@ function Request({ code }: Readonly<{ code: string }>) {
           </FormField>
           <HeldAccessChoice kind="runner" value={access} onChange={setAccess} shares={shares} workspace={current?.name ?? ""} />
           <Check checked={enroll} onChange={() => setEnroll(!enroll)} label={t("pairing.enroll")} detail={t("pairing.enrollDetail")} />
-          <p className="text-[13px] text-muted">{t(shares && access === "workspace" ? "pairing.onlyYoursShared" : "pairing.onlyYours")}</p>
+          <p className="text-[13px] text-muted">{t(shares && openToAll({ access }) ? "pairing.onlyYoursShared" : "pairing.onlyYours")}</p>
           <p className="text-[13px] text-muted">{t("heldAccess.holds")}</p>
           {error && (
             <p role="alert" className="text-[13px] text-danger">

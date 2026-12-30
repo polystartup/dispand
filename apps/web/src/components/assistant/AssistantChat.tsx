@@ -1,3 +1,4 @@
+import { openToAll } from "@dispand/domain/access/settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Loader2, LockKeyhole, Maximize2, Minimize2, MessageSquarePlus } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -449,7 +450,7 @@ function FirstRun({ agentPicker, onStart }: { agentPicker: ReactNode; onStart: (
   const manages = useCan("harnesses");
   // A member waits for a manager's harness: the page moves on by itself once there is one.
   // Stem runs on a Workspace harness: someone's own Private one doesn't count.
-  const shared = (list: { access: string }[] | undefined) => !!list?.some((h) => h.access === "workspace");
+  const shared = (list: { access: string }[] | undefined) => !!list?.some((h) => openToAll(h));
   const harnesses = useQuery({
     ...orpc.harnesses.list.queryOptions(),
     refetchInterval: (q) => (!manages && q.state.data && !shared(q.state.data) ? 5000 : false),

@@ -657,6 +657,7 @@ test("a shared account's sheet says who may use it; one of private accounts, eac
     access: "workspace",
     settings: ["workspace"],
     gives: "view",
+    fromPlugin: false,
     grants: [],
     manage: true,
     you: "u_ana",

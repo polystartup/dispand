@@ -1,3 +1,4 @@
+import { ownersAlone } from "@dispand/domain/access/settings";
 import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useCan } from "../../lib/can.ts";
@@ -76,7 +77,7 @@ export function HeldBadge({ item }: { item: { access: string; paused?: boolean }
   const { t } = useTranslation("harnesses");
   return (
     <span className="ml-2 text-[12px] text-muted">
-      {t(item.access === "private" ? "heldAccess.badgePrivate" : "heldAccess.badgeWorkspace")}
+      {t(ownersAlone(item) ? "heldAccess.badgePrivate" : "heldAccess.badgeWorkspace")}
       {item.paused && <span className="ml-2 font-medium text-danger">{t("heldAccess.paused")}</span>}
     </span>
   );

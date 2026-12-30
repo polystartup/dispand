@@ -1,13 +1,14 @@
 import { openToAll, ownersAlone } from "@dispand/domain/access/settings";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RadioGroup } from "radix-ui";
-import { useRef, useId, useState } from "react";
+import { type Ref, useRef, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { DeleteTrigger } from "./DeleteTrigger.tsx";
 import { DropWaiting } from "./DropWaiting.tsx";
 import { SaveButton } from "@/components/ui/save";
+import { ViewOnly } from "../access/ViewOnly.tsx";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Overridden } from "../settings/Overridden.tsx";
@@ -414,7 +415,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
         </SheetHeader>
         {trigger?.plugin && <PluginPart trigger={trigger} plugin={trigger.plugin.name} labels={overriddenLabels} onTaken={takePlugins} />}
         <form
-          className="grid gap-5 px-6 pb-6"
+          className="px-6 pb-6"
           noValidate
           onSubmit={(e) => {
             e.preventDefault();
@@ -422,122 +423,117 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
             save(e.currentTarget, e.nativeEvent.submitter?.dataset.off === "true");
           }}
         >
-          <FormField label={t("sheet.name")} htmlFor="trigger-name">
-            <Input id="trigger-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
-          </FormField>
-          <div>
-            <p className="mb-1.5 text-[13px] font-medium text-muted">{t("sheet.starts")}</p>
-            <RadioGroup.Root
-              value={starts}
-              onValueChange={(s) => pickStart(s as Starts)}
-              aria-label={t("sheet.starts")}
-              className={cn("grid gap-1 rounded-xl bg-active p-1", choices.length > 1 && "grid-cols-2", choices.length > 2 && "sm:grid-cols-3")}
-            >
-              {choices.map((s) => (
-                <RadioGroup.Item key={s} value={s} disabled={s === "schedule" && !zone} className={segment}>
-                  {t(`sheet.start.${s}.label`)}
-                </RadioGroup.Item>
-              ))}
-            </RadioGroup.Root>
-            <p className="mt-1.5 text-[12px] text-faint">{t(`sheet.start.${starts}.hint`)}</p>
-          </div>
-          <FormField label={t("sheet.instructions")} htmlFor="trigger-instructions" hint={t("sheet.instructionsHint")}>
-            <Textarea id="trigger-instructions" rows={5} value={instructions} maxLength={100_000} onChange={(e) => setInstructions(e.target.value)} />
-          </FormField>
-          {trigger && (
-            <SpendingLimits subject={{ scope: "trigger", triggerId: trigger.id, schedule: trigger.config.kind === "schedule" }} name={trigger.name} />
-          )}
-          {starts === "webhook" ? (
-            <>
-              <WebhookTriggerPanel trigger={trigger} rateCap={rateCap} onRateCap={setRateCap} makeNow={!!created} events={events} />
-              <DropsWaiting trigger={trigger} config={events.config()} />
-              <FilterFields fields={filterFields} />
-              <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeWebhook" />
-              <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
-              {trigger && <Enabled enabled={enabled} waitsFor={takingOver ? undefined : trigger.waitsFor} onChange={setEnabled} />}
-            </>
-          ) : starts === "poll" ? (
-            <>
-              <PollTriggerPanel agentId={agentId} trigger={trigger} config={poll} rateCap={rateCap} onChange={setPoll} onRateCap={setRateCap} />
-              <DropsWaiting trigger={trigger} config={{ kind: "poll", ...poll }} />
-              <FilterFields fields={filterFields} />
-              <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimePoll" />
-              <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
-              {trigger && <Enabled enabled={enabled} waitsFor={takingOver ? undefined : trigger.waitsFor} onChange={setEnabled} />}
-            </>
-          ) : starts === "change" ? (
-            <>
-              <PrimitiveTriggerPanel
-                config={change}
-                rateCap={rateCap}
-                events={trigger?.lastEvents ?? []}
-                conditionProblem={trigger && "conditionProblem" in trigger ? trigger.conditionProblem : null}
-                held={held}
-                onChange={setChange}
-                onRateCap={setRateCap}
-              />
-              <DropsWaiting trigger={trigger} config={{ kind: "primitive", ...change }} />
-              {trigger?.config.kind === "primitive" && trigger.config.tableId !== "job" && <TryChange trigger={trigger} />}
-              <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeChange" />
-              <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
-              {trigger && <Enabled enabled={enabled} waitsFor={takingOver ? undefined : trigger.waitsFor} onChange={setEnabled} />}
-            </>
-          ) : starts === "schedule" ? (
-            <>
-              <ScheduleTriggerPanel
-                key={configsTaken}
-                field={{ id: "trigger", key: "trigger", type: "schedule", label: name, ...schedule }}
-                schedule={trigger ? { enabled, waitsFor: takingOver ? undefined : trigger.waitsFor } : null}
-                fires={(trigger?.lastFires ?? []).map((f) => ({
-                  scheduledFor: f.scheduledFor,
-                  status: f.status,
-                  runId: f.runId ?? null,
-                  message: f.message ?? null,
-                }))}
-                onChange={({ cron, timezone }) => setSchedule({ cron, timezone })}
-                onPause={setEnabled}
-              />
-              <DropsWaiting trigger={trigger} config={{ kind: "schedule", ...schedule }} />
-              {trigger && <TryTrigger trigger={trigger} label={t("try.now")} />}
-              <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeSchedule" />
-              <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
-            </>
-          ) : (
-            trigger && <Enabled enabled={enabled} onChange={setEnabled} />
-          )}
-          {starts !== "chat" && <DoneWhenPanel {...{ agentId, rowTableId }} value={doneWhen} problem={trigger?.doneWhenProblem} onChange={setDoneWhen} />}
-          {error && (
-            // A refusal takes the focus; a problem of the form leaves it on its field.
-            <p ref={problem ? undefined : focusOnMount} tabIndex={-1} role="alert" className="text-[13px] text-danger">
-              {error}
-            </p>
-          )}
-          {trigger && !inForm && <TriggerItemAccess trigger={trigger} used={used} />}
-          {asksAccess && (inForm || used.length > 0) && (
-            <TriggerAccess used={used} usedBefore={usedBefore} saves={savesAccess} choose={inForm} trigger={trigger} value={access} onChange={setAccess} />
-          )}
-          {starts !== "chat" && starts !== "button" && <Recipient trigger={trigger} takeOver={takingOver} onTakeOver={takeItOver} />}
-          <Drops trigger={trigger} opening={inForm && asksAccess && openToAll({ access })} takeOver={takingOver} />
-          {!trigger && starts !== "chat" && starts !== "button" && (
-            <p id="trigger-create-off-hint" className="text-[13px] text-muted">
-              {t("sheet.createOffHint")}
-            </p>
-          )}
-          <div className="flex flex-wrap items-center gap-3">
-            <SaveButton pending={busy} disabled={busy}>
-              {trigger ? t("sheet.save") : t("sheet.createButton")}
-            </SaveButton>
+          {/* View alone: it is read and pressed, never changed (`edits`, the server's check). */}
+          <ViewOnly locked={trigger?.edits === false} why={t("sheet.viewOnly")} className="grid gap-5">
+            <FormField label={t("sheet.name")} htmlFor="trigger-name">
+              <Input id="trigger-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
+            </FormField>
+            <div>
+              <p className="mb-1.5 text-[13px] font-medium text-muted">{t("sheet.starts")}</p>
+              <RadioGroup.Root
+                value={starts}
+                onValueChange={(s) => pickStart(s as Starts)}
+                aria-label={t("sheet.starts")}
+                className={cn("grid gap-1 rounded-xl bg-active p-1", choices.length > 1 && "grid-cols-2", choices.length > 2 && "sm:grid-cols-3")}
+              >
+                {choices.map((s) => (
+                  <RadioGroup.Item key={s} value={s} disabled={s === "schedule" && !zone} className={segment}>
+                    {t(`sheet.start.${s}.label`)}
+                  </RadioGroup.Item>
+                ))}
+              </RadioGroup.Root>
+              <p className="mt-1.5 text-[12px] text-faint">{t(`sheet.start.${starts}.hint`)}</p>
+            </div>
+            <FormField label={t("sheet.instructions")} htmlFor="trigger-instructions" hint={t("sheet.instructionsHint")}>
+              <Textarea id="trigger-instructions" rows={5} value={instructions} maxLength={100_000} onChange={(e) => setInstructions(e.target.value)} />
+            </FormField>
+            {trigger && (
+              <SpendingLimits subject={{ scope: "trigger", triggerId: trigger.id, schedule: trigger.config.kind === "schedule" }} name={trigger.name} />
+            )}
+            {starts === "webhook" ? (
+              <>
+                <WebhookTriggerPanel trigger={trigger} rateCap={rateCap} onRateCap={setRateCap} makeNow={!!created} events={events} />
+                <DropsWaiting trigger={trigger} config={events.config()} />
+                <FilterFields fields={filterFields} />
+                <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeWebhook" />
+                <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
+                {trigger && <Enabled enabled={enabled} waitsFor={takingOver ? undefined : trigger.waitsFor} onChange={setEnabled} />}
+              </>
+            ) : starts === "poll" ? (
+              <>
+                <PollTriggerPanel agentId={agentId} trigger={trigger} config={poll} rateCap={rateCap} onChange={setPoll} onRateCap={setRateCap} />
+                <DropsWaiting trigger={trigger} config={{ kind: "poll", ...poll }} />
+                <FilterFields fields={filterFields} />
+                <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimePoll" />
+                <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
+                {trigger && <Enabled enabled={enabled} waitsFor={takingOver ? undefined : trigger.waitsFor} onChange={setEnabled} />}
+              </>
+            ) : starts === "change" ? (
+              <>
+                <PrimitiveTriggerPanel
+                  config={change}
+                  rateCap={rateCap}
+                  events={trigger?.lastEvents ?? []}
+                  conditionProblem={trigger && "conditionProblem" in trigger ? trigger.conditionProblem : null}
+                  held={held}
+                  onChange={setChange}
+                  onRateCap={setRateCap}
+                />
+                <DropsWaiting trigger={trigger} config={{ kind: "primitive", ...change }} />
+                {trigger?.config.kind === "primitive" && trigger.config.tableId !== "job" && <TryChange trigger={trigger} />}
+                <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeChange" />
+                <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
+                {trigger && <Enabled enabled={enabled} waitsFor={takingOver ? undefined : trigger.waitsFor} onChange={setEnabled} />}
+              </>
+            ) : starts === "schedule" ? (
+              <>
+                <ScheduleTriggerPanel
+                  key={configsTaken}
+                  field={{ id: "trigger", key: "trigger", type: "schedule", label: name, ...schedule }}
+                  schedule={trigger ? { enabled, waitsFor: takingOver ? undefined : trigger.waitsFor } : null}
+                  fires={(trigger?.lastFires ?? []).map((f) => ({
+                    scheduledFor: f.scheduledFor,
+                    status: f.status,
+                    runId: f.runId ?? null,
+                    message: f.message ?? null,
+                  }))}
+                  onChange={({ cron, timezone }) => setSchedule({ cron, timezone })}
+                  onPause={setEnabled}
+                />
+                <DropsWaiting trigger={trigger} config={{ kind: "schedule", ...schedule }} />
+                {trigger && <TryTrigger trigger={trigger} label={t("try.now")} />}
+                <OneAtATime checked={oneAtATime} onChange={setOneAtATime} hint="oneAtATimeSchedule" />
+                <RunsOn id="trigger-runs-on" current={current} choice={runsOn} onChoice={pick} />
+              </>
+            ) : (
+              trigger && <Enabled enabled={enabled} onChange={setEnabled} />
+            )}
+            {starts !== "chat" && <DoneWhenPanel {...{ agentId, rowTableId }} value={doneWhen} problem={trigger?.doneWhenProblem} onChange={setDoneWhen} />}
+            {error && (
+              // A refusal takes the focus; a problem of the form leaves it on its field.
+              <p ref={problem ? undefined : focusOnMount} tabIndex={-1} role="alert" className="text-[13px] text-danger">
+                {error}
+              </p>
+            )}
+            {trigger && !inForm && <TriggerItemAccess trigger={trigger} used={used} />}
+            {asksAccess && (inForm || used.length > 0) && (
+              <TriggerAccess used={used} usedBefore={usedBefore} saves={savesAccess} choose={inForm} trigger={trigger} value={access} onChange={setAccess} />
+            )}
+            {starts !== "chat" && starts !== "button" && <Recipient trigger={trigger} takeOver={takingOver} onTakeOver={takeItOver} />}
+            <Drops trigger={trigger} opening={inForm && asksAccess && openToAll({ access })} takeOver={takingOver} />
             {!trigger && starts !== "chat" && starts !== "button" && (
-              <SaveButton variant="outline" data-off="true" disabled={busy} aria-describedby="trigger-create-off-hint">
-                {t("sheet.createOff")}
-              </SaveButton>
+              <p id="trigger-create-off-hint" className="text-[13px] text-muted">
+                {t("sheet.createOffHint")}
+              </p>
             )}
-            {trigger && !trigger.plugin && (
-              <Button ref={deleteButton} type="button" variant="ghost" className="ml-auto text-danger" disabled={busy} onClick={() => setDeleting(true)}>
-                {t("sheet.delete")}
-              </Button>
-            )}
-          </div>
+            <SheetButtons
+              trigger={trigger}
+              busy={busy}
+              offOffered={!trigger && starts !== "chat" && starts !== "button"}
+              deleteButton={deleteButton}
+              onDelete={() => setDeleting(true)}
+            />
+          </ViewOnly>
         </form>
         {update.dialog}
         {deleting && trigger && <DeleteTrigger trigger={trigger} opener={deleteButton} onCancel={() => setDeleting(false)} onDone={done} />}
@@ -616,5 +612,39 @@ function OneAtATime({ checked, onChange, hint }: { checked: boolean; onChange: (
         <span className="block text-[12px] text-faint">{t(`sheet.${hint}` as never)}</span>
       </span>
     </label>
+  );
+}
+
+/** Save, or Create and Create off for one that starts by itself, and Delete for one that isn't a plugin's. */
+function SheetButtons({
+  trigger,
+  busy,
+  offOffered,
+  deleteButton,
+  onDelete,
+}: {
+  trigger: Trigger | undefined;
+  busy: boolean;
+  offOffered: boolean;
+  deleteButton: Ref<HTMLButtonElement>;
+  onDelete: () => void;
+}) {
+  const { t } = useTranslation("agents");
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <SaveButton pending={busy} disabled={busy}>
+        {trigger ? t("sheet.save") : t("sheet.createButton")}
+      </SaveButton>
+      {offOffered && (
+        <SaveButton variant="outline" data-off="true" disabled={busy} aria-describedby="trigger-create-off-hint">
+          {t("sheet.createOff")}
+        </SaveButton>
+      )}
+      {trigger && !trigger.plugin && (
+        <Button ref={deleteButton} type="button" variant="ghost" className="ml-auto text-danger" disabled={busy} onClick={onDelete}>
+          {t("sheet.delete")}
+        </Button>
+      )}
+    </div>
   );
 }

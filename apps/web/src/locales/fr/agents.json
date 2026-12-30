@@ -42,7 +42,8 @@
       "approvals": "Les approbations retenues",
       "budget": "Le budget",
       "triggers": "Les déclencheurs",
-      "native": "Les plugins natifs, sauf si quelqu’un qui peut installer des plugins fait la copie"
+      "native": "Les plugins natifs, sauf si quelqu’un qui peut installer des plugins fait la copie",
+      "list": "Qui y a accès : la copie est privée, à vous"
     },
     "previewFailed": "Impossible de lire ce que ce modèle créerait. Réessayez."
   },
@@ -77,6 +78,7 @@
     "noHarnessText": "Un agent tourne sur un harnais : connectez-en un avant de créer l’agent.",
     "toHarnesses": "Aller aux harnais",
     "saveFailed": "Impossible d’enregistrer l’agent. Vérifiez les détails et réessayez.",
+    "viewOnly": "Vous pouvez utiliser cet agent et lire ses réglages. Pour les changer, demandez Peut modifier à son propriétaire.",
     "builtIn": "{{assistant}} est l’agent intégré de l’espace de travail : il ne peut être ni renommé ni supprimé.",
     "resetFailed": "Impossible de rétablir le champ. Réessayez.",
     "permissionFailed": "Impossible de modifier « {{action}} » : elle fonctionne toujours comme affiché. Réessayez.",
@@ -494,6 +496,7 @@
     "save": "Enregistrer",
     "createButton": "Créer le déclencheur",
     "createOff": "Créer, désactivé",
+    "viewOnly": "Vous pouvez lancer ce déclencheur et lire ses réglages. Pour les changer, demandez Peut modifier à son propriétaire.",
     "createOffHint": "Désactivé, il ne lance rien tant que vous ne l’activez pas : essayez-le d’abord.",
     "delete": "Supprimer le déclencheur",
     "oneAtATimeWebhook": "Une livraison qui arrive pendant que le Job de ce déclencheur tourne encore attend qu’il se termine.",
@@ -1036,16 +1039,18 @@
     "label": "Qui y a accès",
     "private": "Privé",
     "workspace": "Espace de travail",
+    "custom": "Personnalisé",
     "privateText": "Vous seul voyez, modifiez et utilisez cet agent, ses déclencheurs et ses Jobs.",
     "workspaceText": "Tout l’espace de travail peut voir, modifier et utiliser cet agent.",
     "narrow": "Ce qui l’utilise le garde : pour toute autre personne, ses déclencheurs, ses workflows et les agents qui le consultent s’arrêtent à leur prochaine utilisation, en disant pourquoi.",
-    "plugin": "Un agent venu d’un plugin reste celui de l’espace de travail : faites-en plutôt une copie privée.",
-    "plugin_unlink": "Un agent venu d’un plugin reste celui de l’espace de travail : faites-en une copie privée, ou déliez-le d’abord de son plugin.",
+    "plugin": "Un agent venu d’un plugin reste ouvert à l’espace de travail, jamais privé ni ouvert à une liste : son plugin le met à jour pour tout le monde. Faites-en plutôt une copie privée.",
+    "plugin_unlink": "Un agent venu d’un plugin reste ouvert à l’espace de travail, jamais privé ni ouvert à une liste : son plugin le met à jour pour tout le monde. Faites-en une copie privée, ou déliez-le d’abord de son plugin.",
+    "stem": "Tout l’espace de travail. Stem travaille pour tout le monde : il n’est jamais privé ni ouvert à une liste.",
     "open": {
       "text": "Tout l’espace de travail verra ses instructions, ses compétences et ses outils, pourra les modifier et l’utiliser. Ses déclencheurs et ses Jobs passés restent privés, mais les gestionnaires verront dans l’Audit ce qu’il a fait pendant qu’il était privé, et un chat à vous qui l’a consulté montre ces consultations à ceux avec qui vous le partagez.",
       "triggers": "Les modifications de vos collègues s’appliqueront aussi à vos déclencheurs privés, avec vos comptes.",
       "memory": "L’espace de travail lira aussi ce qu’il a appris. <look>Le parcourir et l’effacer d’abord</look>",
-      "textCustom": "Les personnes de sa liste verront ses instructions, ses compétences et ses outils et pourront l’utiliser, et celles qui ont Modifier pourront les changer. Ses déclencheurs et ses Jobs passés restent privés, mais les gestionnaires verront dans l’Audit ce qu’il a fait pendant qu’il était privé, et un chat à vous qui l’a consulté montre ces consultations à ceux avec qui vous le partagez.",
+      "textCustom": "Les personnes de sa liste verront ses instructions, ses compétences et ses outils et pourront l’utiliser, et celles qui peuvent le modifier pourront les changer. Ses déclencheurs et ses Jobs passés restent privés, mais les gestionnaires verront dans l’Audit ce qu’il a fait pendant qu’il était privé, et un chat à vous qui l’a consulté montre ces consultations à ceux avec qui vous le partagez.",
       "memoryCustom": "Les personnes de sa liste liront aussi ce qu’il a appris. <look>Le parcourir et l’effacer d’abord</look>"
     },
     "follows": {

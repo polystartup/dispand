@@ -1,6 +1,6 @@
 import { byList, isRestricted, openToAllAt, ownersAlone } from "../access/kinds.ts";
 import { accessible } from "../access/check.ts";
-import { hasLevel } from "../access/items.ts";
+import { hasLevel, withLevel } from "../access/items.ts";
 import { opensFrom } from "../access/settings.ts";
 import { ORPCError } from "@orpc/server";
 import { retireAccessHeld } from "../spending/items.ts";
@@ -487,6 +487,14 @@ async function readsFor(context: Caller, rows: Row[]) {
   };
   return {
     ...reads,
+    // Which of them the caller may change, read for all at once.
+    edits: await withLevel(
+      triggerReader(context),
+      context.access.workspaceId,
+      "trigger",
+      rows.map((r) => r.id),
+      "edit",
+    ),
     // A schedule's fires' Jobs the caller can open: the Jobs of every schedule shown, each looked up by its own fires' runs.
     scheduleOpen: await opens(context, [...reads.fires.values()].flat()),
     // A poll's items' and a webhook's deliveries' Jobs the caller can open; a Job is shown no delivery.
@@ -565,6 +573,8 @@ async function view(context: Caller, row: Row, given?: Reads) {
     /** The plugin it is a trigger of, and the fields its owner changed. */
     plugin: row.pluginId ? ((await db.select({ id: plugins.id, name: plugins.name }).from(plugins).where(eq(plugins.id, row.pluginId)))[0] ?? null) : null,
     overridden,
+    /** Whether the caller may change it: View presses it and reads it, no more. */
+    edits: reads.edits.has(id),
     agentId,
     name,
     kind,

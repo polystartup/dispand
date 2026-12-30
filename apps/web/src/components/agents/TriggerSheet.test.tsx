@@ -99,6 +99,13 @@ test("TriggerSheet creates a trigger that starts by itself off, to try it first;
   expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({ name: "Morning mail", enabled: false, config: { kind: "schedule" } });
 });
 
+test("TriggerSheet › at View alone, a trigger is read, never changed or deleted, and says whom to ask", async () => {
+  mount({ ...(triggerRow() as object), id: "trigger_1", kind: "manual", config: { kind: "manual", placement: "button" }, lastFires: [], edits: false });
+  expect(await screen.findByText("You can start this trigger and read its settings. To change them, ask its owner for Can edit.")).toBeTruthy();
+  expect(screen.getByLabelText("Name").matches(":disabled")).toBe(true);
+  expect(screen.getByRole("button", { name: "Delete trigger" }).matches(":disabled")).toBe(true);
+});
+
 test("TriggerSheet edits a trigger without changing its kind, and deletes it", async () => {
   fake.triggers.update.mockResolvedValue(triggerRow());
   fake.triggers.delete.mockResolvedValue(undefined);

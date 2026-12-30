@@ -1,3 +1,4 @@
+import { openToAll } from "@dispand/domain/access/settings";
 import { visibleDeep } from "@dispand/domain/visible-text";
 import { ProposalGrants } from "./ProposalGrants.tsx";
 import type { Text } from "@dispand/domain";
@@ -911,7 +912,7 @@ export const opensTrigger = (item: Items[number], { status }: ProposalView) =>
 /** The private accounts the item opens a trigger to: private, as a trigger is that uses one, unless it says the workspace. */
 export function ItemAccounts({ item }: { item: Items[number] }) {
   if (!item.accounts) return null;
-  const access = (item.input as { access?: unknown }).access === "workspace" ? "workspace" : "private";
+  const access = openToAll({ access: String((item.input as { access?: unknown }).access) }) ? "workspace" : "private";
   return (
     <p className="mt-1 text-[13px] font-medium">
       <AccountsLine names={item.accounts.map((a) => a.name)} access={access} />

@@ -1,3 +1,4 @@
+import { byList, openToAll, ownersAlone } from "@dispand/domain/access/settings";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { EyeIcon, SearchIcon, TriangleAlertIcon, UsersIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -56,13 +57,13 @@ const changeOf = (item: Item, draft: Pick<Draft, "access" | "grants">): AccessDr
   kind: item.kind,
   id: item.id,
   access: draft.access,
-  grants: draft.access === "custom" ? draft.grants : [],
+  grants: byList(draft) ? draft.grants : [],
 });
 
 /** The item's header line: who has access, its owner, and Change for those who manage its access. */
 export function AccessLine({ state, onChange }: { state: AccessState; onChange: () => void }) {
   const { t } = useTranslation("access");
-  const only = state.access === "custom" && state.grants.length === 0;
+  const only = byList(state) && state.grants.length === 0;
   const mine = isYours(state);
   return (
     <p className="flex flex-wrap items-center gap-2.5 text-[14px]">
@@ -266,9 +267,9 @@ function Editor({ item, api, extra, extraOf, state, onClose, onSaved, saving, se
   const options = useRef<HTMLFieldSetElement>(null);
   // Once loaded, focus is on the option chosen, as a radio group's is.
   useEffect(() => options.current?.querySelector<HTMLInputElement>("input:checked")?.focus(), []);
-  const dir = useQuery({ queryKey: ["access", "directory"], queryFn: api.directory, enabled: draft.access === "custom", retry: false });
+  const dir = useQuery({ queryKey: ["access", "directory"], queryFn: api.directory, enabled: byList(draft), retry: false });
   const initial = draftOf(state);
-  const dirty = draft.access !== initial.access || draft.takeOver || (draft.access === "custom" && !sameList(draft.grants, initial.grants));
+  const dirty = draft.access !== initial.access || draft.takeOver || (byList(draft) && !sameList(draft.grants, initial.grants));
   const change = changeOf(item, draft);
   const first = companion?.first;
   const taking = (of: Item, d: Draft) => ({ ...changeOf(of, d), takeOver: d.takeOver });
@@ -278,7 +279,7 @@ function Editor({ item, api, extra, extraOf, state, onClose, onSaved, saving, se
   const shown = refusal ?? refusedNow;
   // A save waits for the whole check, and the list for its names.
   // Both changes of a companion save must pass: a refusal of the other one waits as this one's does.
-  const ready = items !== undefined && (draft.access !== "custom" || dir.data !== undefined) && !items.some((i) => i.refused);
+  const ready = items !== undefined && (!byList(draft) || dir.data !== undefined) && !items.some((i) => i.refused);
 
   const done = () => {
     void client.invalidateQueries({ queryKey: ["access", item.kind, item.id] });
@@ -323,10 +324,8 @@ function Editor({ item, api, extra, extraOf, state, onClose, onSaved, saving, se
         disabled={!changeable(state) || saving}
         onChange={(access) => setDraft((d) => ({ ...d, access }))}
       />
-      {draft.access === "custom" && !dir.data && (
-        <Problem failed={dir.isError} text={dir.isError ? t("loadFailed") : t("loading")} onRetry={() => void dir.refetch()} />
-      )}
-      {draft.access === "custom" && dir.data && (
+      {byList(draft) && !dir.data && <Problem failed={dir.isError} text={dir.isError ? t("loadFailed") : t("loading")} onRetry={() => void dir.refetch()} />}
+      {byList(draft) && dir.data && (
         <List
           kind={item.kind}
           state={state}
@@ -344,7 +343,7 @@ function Editor({ item, api, extra, extraOf, state, onClose, onSaved, saving, se
       {companion && <AlsoSaved extraOf={extraOf} first={companion.first} state={companion.firstState} notes={items?.[0]?.notes} close={onClose} />}
       {companion && items?.[0]?.refused && !refusedNow && <FirstStill name={companion.firstState.name} />}
       {check.isError && <Problem failed text={refused(check.error, t("previewFailed"), ["BAD_REQUEST", "FORBIDDEN"])} onRetry={() => void check.refetch()} />}
-      {draft.access === "custom" && restrictedList(draft.grants) && (
+      {byList(draft) && restrictedList(draft.grants) && (
         <p className="flex gap-2 text-[13px] text-muted">
           <EyeIcon aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span>{t("oversee")}</span>
@@ -474,13 +473,13 @@ function Options({ ref, kind, state, value, disabled, onChange }: OptionsProps) 
   const { t } = useTranslation("access");
   const ids = useId();
   const help = (access: Access) =>
-    access === "private"
+    ownersAlone({ access })
       ? isYours(state)
         ? t(kind === "skill" ? "help.privateSkill" : kind === "runner" || kind === "harness" ? "help.privateHeld" : "help.private")
         : state.owner
           ? t("help.privateOther", { name: state.owner.name })
           : t(kind === "skill" ? "help.privateNoOwnerSkill" : "help.privateNoOwner")
-      : access === "workspace"
+      : openToAll({ access })
         ? t(kind === "page" ? "help.workspace_page" : `help.workspace_${state.gives === "view" ? viewWord(kind) : "edit"}`, { workspace: state.workspace })
         : t("help.custom");
   return (
@@ -818,7 +817,7 @@ function Refused({ kind, refusal, settings, inline = false, onChange, onGive, on
   // Nobody is short, yet it would start nothing: a trigger on an agent still private.
   const nobody = !refusal.people.names.length && !refusal.people.others && !refusal.counted;
   // A kind that takes no Custom: its ways out are to keep it private, or to open the other item too.
-  const narrows = refusal.fit.access === "private";
+  const narrows = ownersAlone(refusal.fit);
   const people = [
     !refusal.people.names.length
       ? ""

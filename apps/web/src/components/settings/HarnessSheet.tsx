@@ -1,3 +1,4 @@
+import { ownersAlone } from "@dispand/domain/access/settings";
 import { cliTooOld } from "@dispand/runner-protocol";
 import { useForm, useSelector } from "@tanstack/react-form";
 import { useMutation, useQuery } from "@tanstack/react-query";
@@ -91,8 +92,8 @@ export function HarnessSheet({ harness: opened, runners, type: chosen, runnerId,
       : opened;
   // Who manages harnesses deletes any and changes a Workspace one; someone else's Private one only its owner changes.
   const manages = useCan("harnesses");
-  const deletes = !harness || manages || (harness.mine && harness.access === "private");
-  const changes = deletes && !(harness?.access === "private" && !harness.mine);
+  const deletes = !harness || manages || (harness.mine && ownersAlone(harness));
+  const changes = deletes && !(harness && ownersAlone(harness) && !harness.mine);
   // A key at its own address takes Manage harnesses to save (`refuseWider`): its owner may still delete it.
   const edits = changes && (manages || harness?.type !== "cloud" || (harness.kind !== "openai-compatible" && !harness.baseUrl));
   const [type, setType] = useState<Harness["type"] | null>(harness?.type ?? chosen ?? null);
@@ -187,9 +188,7 @@ function HeldInfo({ harness, changes, edits }: { harness: Harness; changes: bool
       {harness.owner && <p className="text-muted">{t("list.addedBy", { name: harness.owner.name })}</p>}
       {harness.paused && <p className="text-danger">{t("heldAccess.pausedDetail")}</p>}
       {!edits && (
-        <p className="text-muted">
-          {t(changes ? "sheet.addressManagers" : harness.access === "private" && !harness.mine ? "sheet.ownerChanges" : "sheet.cantChange")}
-        </p>
+        <p className="text-muted">{t(changes ? "sheet.addressManagers" : ownersAlone(harness) && !harness.mine ? "sheet.ownerChanges" : "sheet.cantChange")}</p>
       )}
     </div>
   );
@@ -240,12 +239,12 @@ function CliHarnessForm({ harness, runners, runnerId: connected, runId, step, se
   const { name, runnerId, kind, permissionMode, model, effort } = useSelector(form.store, (s) => s.values);
   const runner = runners.find((r) => r.id === runnerId);
   // A Private runner serves only its owner's own work: a harness on it is Private too.
-  const held = useHeldChoice("harness", runner?.access !== "private");
+  const held = useHeldChoice("harness", !runner || !ownersAlone(runner));
   const detected = !!reportedVersion(kind, runner);
   const existingRunnerId = harness?.kind === kind ? harness.runnerId : undefined;
-  const theirs = !forStem && (!harness || (harness.access === "private" && harness.mine));
+  const theirs = !forStem && (!harness || (ownersAlone(harness) && harness.mine));
   // A Private runner serves its owner alone (`requireRunner`): only their own Private harness goes there, however it was picked.
-  const serves = (r?: Runner) => r?.access !== "private" || (r.mine && theirs) || r.id === existingRunnerId;
+  const serves = (r?: Runner) => !r || !ownersAlone(r) || (r.mine && theirs) || r.id === existingRunnerId;
   const canSave = (detected || runnerId === existingRunnerId) && serves(runner);
   const models = useQuery({ ...orpc.harnesses.models.queryOptions({ input: { runnerId, kind } }), enabled: detected, retry: false, staleTime: 60_000 });
   const [error, setError] = useState<string | null>(null);
@@ -458,7 +457,7 @@ function PermissionField({
 }) {
   const { t } = useTranslation("harnesses");
   // A wider mode takes Manage harnesses, except on the person's own Private runner (the server's `refuseWider`).
-  const widens = useCan("harnesses") || (runner?.access === "private" && !!runner.mine);
+  const widens = useCan("harnesses") || (!!runner && ownersAlone(runner) && !!runner.mine);
   // Moved to a runner where it can't keep a wider mode: back to Default, as the server would refuse it.
   const shown = useRef(runner?.id);
   useEffect(() => {

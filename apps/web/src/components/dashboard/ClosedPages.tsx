@@ -1,3 +1,4 @@
+import { byList } from "@dispand/domain/access/settings";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { FileText } from "lucide-react";
 import { useRef, useState } from "react";
@@ -34,13 +35,13 @@ export function ClosedPages() {
                 <FileText size={24} className="text-faint" aria-hidden />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block">{t(r.access === "custom" ? "closed.rowRestricted" : "closed.row", { person: personOf(r) })}</span>
+                <span className="block">{t(byList(r) ? "closed.rowRestricted" : "closed.row", { person: personOf(r) })}</span>
                 <span className="block text-[13px] text-muted">{t(r.built ? "closed.built" : "closed.widgets", { date: format.date(r.createdAt) })}</span>
               </span>
               <Button
                 variant="outline"
                 size="sm"
-                aria-label={t(r.access === "custom" ? "closed.deleteNamedRestricted" : "closed.deleteNamed", { person: personOf(r) })}
+                aria-label={t(byList(r) ? "closed.deleteNamedRestricted" : "closed.deleteNamed", { person: personOf(r) })}
                 onClick={() => setDeleting(r)}
               >
                 {t("closed.delete")}
@@ -51,7 +52,7 @@ export function ClosedPages() {
       )}
       {deleting && (
         <DeleteClosed
-          title={t(deleting.access === "custom" ? "closed.deleteTitleRestricted" : "closed.deleteTitle", { person: personOf(deleting) })}
+          title={t(byList(deleting) ? "closed.deleteTitleRestricted" : "closed.deleteTitle", { person: personOf(deleting) })}
           text={t("closed.deleteText", { person: personOf(deleting) })}
           cancel={t("closed.cancel")}
           confirm={t("closed.delete")}

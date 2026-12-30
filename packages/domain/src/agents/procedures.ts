@@ -908,7 +908,9 @@ const opening = memberProcedure
 
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await find(context, input.id);
-  return told(context, [row], await withSkillsAndTools(context.db, row, triggerReader(context), context.actorId));
+  // Whether the caller may change it: View uses it and reads it, no more.
+  const edits = await hasLevel(triggerReader(context), context.access.workspaceId, { kind: "agent", id: row.id }, "edit");
+  return told(context, [row], { ...(await withSkillsAndTools(context.db, row, triggerReader(context), context.actorId)), edits });
 });
 
 /**

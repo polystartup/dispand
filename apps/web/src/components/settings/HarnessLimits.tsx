@@ -1,3 +1,4 @@
+import { ownersAlone } from "@dispand/domain/access/settings";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -87,7 +88,7 @@ export function HarnessLimits({ manages }: { manages: boolean }) {
       <List>
         {limits.data.map((l) => (
           // Someone else's Private one only its owner changes.
-          <LimitRow key={l.id} limit={l} manages={l.access === "private" ? l.mine : manages} />
+          <LimitRow key={l.id} limit={l} manages={ownersAlone(l) ? l.mine : manages} />
         ))}
       </List>
       {!manages && <p className="mt-3 text-[13px] text-muted">{t("managersChange")}</p>}

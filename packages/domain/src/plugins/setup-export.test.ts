@@ -945,7 +945,7 @@ type Of<P extends (...args: never[]) => unknown> = Awaited<ReturnType<P>>;
 
 const FATES = {
   agent: {
-    ...{ id: ID, ownerId: ID, builtIn: "stem", plugin: "plugins", template: "plugins", leftOut: DERIVED, access: "people", yours: DERIVED },
+    ...{ id: ID, ownerId: ID, builtIn: "stem", plugin: "plugins", template: "plugins", leftOut: DERIVED, access: "people", yours: DERIVED, edits: DERIVED },
     ...{ name: "draft", description: "draft", systemPrompt: "draft", extraInstructions: "draft", bundles: "draft", selfLearning: "draft", dataTables: "draft" },
     ...{ consultMode: "draft", escalateMode: "draft", preferAgents: "draft", consults: "consults", escalations: "escalations" },
     ...{ harnessId: "harnesses", model: "models", effort: "models", modelRule: "models", skills: "skills", tools: "urlTools", canWait: "draft" },
@@ -955,7 +955,7 @@ const FATES = {
   } satisfies Record<keyof Of<typeof getAgent>, Fate>,
   permission: { toolId: ID, name: DERIVED, actions: "permissions" } satisfies Record<keyof Of<typeof getPermissions>[number], Fate>,
   trigger: {
-    ...{ id: ID, agentId: "draft", plugin: "plugins", overridden: DERIVED, name: "renamedTriggers", kind: "draft", enabled: "draft" },
+    ...{ id: ID, agentId: "draft", plugin: "plugins", overridden: DERIVED, edits: DERIVED, name: "renamedTriggers", kind: "draft", enabled: "draft" },
     ...{ instructions: "draft", concurrency: "draft", rateCap: "draft", config: "rowConditions", doneWhen: "rowConditions" },
     ...{ owner: "people", workspaceKey: "workspaceKeys", changedBy: HISTORY, nextFireAt: DERIVED, waitingForBudget: DERIVED },
     ...{ tryRefused: DERIVED, conditionProblem: "remake", doneWhenProblem: "remake", webhookUrlAt: "webhooks", webhookSignature: "webhooks" },

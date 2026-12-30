@@ -230,3 +230,25 @@ test("custom trigger › a Job it started while its list named everyone is read 
   await expect(call(router.runs.get, { runId }, { context: s.sam })).resolves.toBeDefined();
   await expect(call(router.runs.get, { runId }, { context: s.mia })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
+
+test("custom agent › each one read says whether the caller may change it, as its level does", async () => {
+  const s = await setup();
+  await s.custom("agent", s.desk.id, [
+    { subject: { userId: "sam" }, level: "view" },
+    { subject: { userId: "mia" }, level: "edit" },
+  ]);
+  const mine = await call(
+    router.triggers.create,
+    { agentId: s.desk.id, name: "Mine", instructions: "Go.", config: { kind: "manual", placement: "button" } },
+    { context: s.pat },
+  );
+  await s.custom("trigger", mine.id, [{ subject: { userId: "sam" }, level: "view" }]);
+  const edits = async (by: typeof s.pat) => (await call(router.agents.get, { id: s.desk.id }, { context: by })).edits;
+  expect([await edits(s.sam), await edits(s.mia), await edits(s.pat)]).toEqual([false, true, true]);
+  const listed = async (by: typeof s.pat) => (await call(router.triggers.list, { agentId: s.desk.id }, { context: by })).map((t) => t.edits);
+  // The Workspace button is anyone's to change who opens the agent; Pat's own, at View, only Sam's to press.
+  expect([await listed(s.sam), await listed(s.pat)]).toEqual([
+    [true, false],
+    [true, true],
+  ]);
+});

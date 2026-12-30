@@ -173,7 +173,7 @@ export function TriggerAccess({
               </p>
             )}
             {/* Open to the workspace, that colleagues may change what it reads with the account, with the settings shown or not. */}
-            {saved === "workspace" && !now.information && <p>{t("own.access.workspaceChanges")}</p>}
+            {openToAll({ access: saved }) && !now.information && <p>{t("own.access.workspaceChanges")}</p>}
             <p>{t("own.access.without", { tool: named(without) })}</p>
             <Button
               type="button"

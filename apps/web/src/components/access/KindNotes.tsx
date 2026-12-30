@@ -1,11 +1,11 @@
-import { opensFrom } from "@dispand/domain/access/settings";
+import { opensFrom, ownersAlone } from "@dispand/domain/access/settings";
 import { Link } from "@tanstack/react-router";
 import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
 import { AccountsLine, DropLines, isYours, ownerOf, type PrivateTool } from "../agents/TriggerAccess.tsx";
 import type { Trigger } from "../agents/TriggerList.tsx";
 import { ItemAccess } from "./ItemAccess.tsx";
-import type { Access, AccessNotes, ExtraOf } from "./types.ts";
+import type { Access, AccessNotes, Extra, ExtraOf } from "./types.ts";
 
 // What each kind says in "Who has access" as a setting is chosen: read from its check alone (`AccessNotes`), the same in its
 // own dialog and in the other item's a refusal opens, whose save writes both.
@@ -47,6 +47,16 @@ export function Opening({ id, to, told, close }: { id: string; to: string; told:
   );
 }
 
+/** A plugin's trigger: why the dialog offers it no list, said under whatever its check says. */
+const fromPlugin = (why: string): Extra => ({
+  notes: (access, state, notes) => (
+    <>
+      {notes && <TriggerLines notes={notes} access={access} changes={access !== state.access} />}
+      <p>{why}</p>
+    </>
+  ),
+});
+
 /** What saving a trigger's access says: to its owner, the accounts it opens and the sign-ins that stopped working; opening a private one, what goes. */
 function TriggerLines({ notes, access, changes }: { notes: AccessNotes; access: Access; changes: boolean }) {
   const { t } = useTranslation("tools");
@@ -56,7 +66,7 @@ function TriggerLines({ notes, access, changes }: { notes: AccessNotes; access: 
     <>
       {accounts && (
         <p>
-          <AccountsLine names={accounts.map((a) => a.name)} access={access === "private" ? "private" : "workspace"} />
+          <AccountsLine names={accounts.map((a) => a.name)} access={ownersAlone({ access }) ? "private" : "workspace"} />
         </p>
       )}
       {changes && dropped.length > 0 && <p>{t("own.access.dropsAccount", { tool: format.list(dropped) })}</p>}
@@ -70,7 +80,7 @@ export function TriggerItemAccess({ trigger, used }: { trigger: Trigger; used: P
   const { t } = useTranslation("tools");
   return (
     <div className="space-y-1">
-      <ItemAccess item={{ kind: "trigger", id: trigger.id }} extraOf={extraOf} />
+      <ItemAccess item={{ kind: "trigger", id: trigger.id }} extraOf={extraOf} extra={trigger.plugin ? fromPlugin(t("own.access.plugin")) : undefined} />
       {!isYours(trigger) && used.length > 0 && (
         <p className="text-[13px] text-muted">{t("own.access.theirs", { person: ownerOf(trigger)?.name ?? t("own.access.someone") })}</p>
       )}

@@ -328,6 +328,7 @@
       "privateNone": "Vous seul voyez ce déclencheur et ses Jobs.",
       "workspaceNone": "Tout l’espace de travail voit ce déclencheur et ses Jobs.",
       "theirs": "Seule la personne concernée, {{person}}, peut rendre ce déclencheur visible à l’espace de travail, car il utilise son compte privé.",
+      "plugin": "Un déclencheur venu d’un plugin est ouvert à l’espace de travail ou privé, jamais à une liste : son plugin le met à jour pour tout le monde.",
       "someone": "quelqu’un",
       "managerRow": "Privé, de {{person}}",
       "managerTrigger": "le déclencheur privé de {{person}}",

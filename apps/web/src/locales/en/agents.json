@@ -42,7 +42,8 @@
       "approvals": "Remembered approvals",
       "budget": "Budget",
       "triggers": "Triggers",
-      "native": "Native plugins, unless someone who can install plugins makes the copy"
+      "native": "Native plugins, unless someone who can install plugins makes the copy",
+      "list": "Who has access: the copy is private to you"
     },
     "previewFailed": "Could not read what this template would make. Try again."
   },
@@ -77,6 +78,7 @@
     "noHarnessText": "An agent runs on a harness, so connect one before creating the agent.",
     "toHarnesses": "Go to harnesses",
     "saveFailed": "Could not save the agent. Check the details and try again.",
+    "viewOnly": "You can use this agent and read its settings. To change them, ask its owner for Can edit.",
     "builtIn": "{{assistant}} is the workspace's built-in agent: it can't be renamed or deleted.",
     "resetFailed": "Could not reset the field. Try again.",
     "permissionFailed": "Could not change “{{action}}”: it still works as shown. Try again.",
@@ -494,6 +496,7 @@
     "save": "Save",
     "createButton": "Create trigger",
     "createOff": "Create, off",
+    "viewOnly": "You can start this trigger and read its settings. To change them, ask its owner for Can edit.",
     "createOffHint": "Off, it starts nothing until you turn it on: try it first.",
     "delete": "Delete trigger",
     "oneAtATimeWebhook": "A delivery that comes while this trigger's Job is still going waits for it to end.",
@@ -1036,16 +1039,18 @@
     "label": "Who has access",
     "private": "Private",
     "workspace": "Workspace",
+    "custom": "Custom",
     "privateText": "Only you see, change and use this agent, its triggers and its Jobs.",
     "workspaceText": "Everyone in the workspace can see, change and use this agent.",
     "narrow": "What uses it keeps it: for anyone else, its triggers, workflows and the agents that consult it stop at their next use, saying why.",
-    "plugin": "An agent from a plugin stays the workspace's: make a private copy of it instead.",
-    "plugin_unlink": "An agent from a plugin stays the workspace's: make a private copy of it, or unlink it from its plugin first.",
+    "plugin": "An agent from a plugin stays open to the workspace, never private or to a list: its plugin updates it for everyone. Make a private copy of it instead.",
+    "plugin_unlink": "An agent from a plugin stays open to the workspace, never private or to a list: its plugin updates it for everyone. Make a private copy of it, or unlink it from its plugin first.",
+    "stem": "Everyone in the workspace. Stem works for everyone, so it is never private or open to a list.",
     "open": {
       "text": "Everyone in the workspace will see its instructions, skills and tools, can change them, and can use it. Its triggers and past Jobs stay private, but managers will see in Audit what it did while it was private, and a chat of yours that consulted it shows those consults to whoever you share it with.",
       "triggers": "Colleagues' changes to it will apply to your private triggers too, with your accounts.",
       "memory": "The workspace will also read what it has learned. <look>Look through and clear it first</look>",
-      "textCustom": "The people on its list will see its instructions, skills and tools and can use it, and those given Edit can change them. Its triggers and past Jobs stay private, but managers will see in Audit what it did while it was private, and a chat of yours that consulted it shows those consults to whoever you share it with.",
+      "textCustom": "The people on its list will see its instructions, skills and tools and can use it, and those who can edit it can change them. Its triggers and past Jobs stay private, but managers will see in Audit what it did while it was private, and a chat of yours that consulted it shows those consults to whoever you share it with.",
       "memoryCustom": "The people on its list will also read what it has learned. <look>Look through and clear it first</look>"
     },
     "follows": {
