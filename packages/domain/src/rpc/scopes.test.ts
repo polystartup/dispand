@@ -463,6 +463,8 @@ test("every use of a reader variant and every direct read of workspace_members i
     "workspace/organization.ts#directory workspaceMembers",
     // An Audit row in each workspace the member opens, readers' included, as the password reset: it admits no one.
     "workspace/organization.ts#disableTwoFactor mine",
+    // The workspaces whose items a person removed from the organization hands over, Read-only ones too: it admits no one.
+    "workspace/organization.ts#rolesOf workspaceMembers",
     "workspace/organization.ts#transferOwnership workspaceMembers",
     // Managers only.
     "workspace/people.ts#managedWorkspaces workspaceMembers",

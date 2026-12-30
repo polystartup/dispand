@@ -405,7 +405,8 @@ const LISTED: Record<string, string[]> = {
   // A trigger's creation holds the agent it names first, after its plugin. A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
   // A webhook URL's replacement, and its signature check's: its row, then its write. A hold and a release: the same (`holdTrigger`). A drop of what a hold
   // keeps: the trigger's row, then its waiting items or changes through `lockFires`, then their write. A deletion: its row, read for a
-  // person's hold, then `deleteTriggers`. A tool pointed elsewhere by an agent: its polls, by id, after its agents (`askAgain`).
+  // person's hold, then `deleteTriggers`. A tool pointed elsewhere by an agent: its polls, by id, after its agents (`askAgain`). A removed
+  // person's trigger handed over (`handTrigger`): its row held by the hand-over, then its items through `lockFires`, then its write.
   // The triggers of who gives an agent its first private tool, made private: by id through the helper, then their write, their agent held by its edit (`agents/procedures.ts`).
   "triggers/private-use.ts": ["lockTriggers", "update triggers"],
   // A test helper: rows made a plugin's elements, and a proposal's Approval, a question naming no agent.
@@ -428,6 +429,7 @@ const LISTED: Record<string, string[]> = {
     "update triggers",
     "update triggers",
     "update triggers",
+    "update triggers",
   ],
   // A webhook's delivery: its trigger held from changing (`key share`), then its item inserted. A filtered one: its trigger's counts,
   // alone. A URL's new hash: the caller holds the row. A delivery kept while its workspace was held: handed over as one that comes now.
@@ -440,6 +442,9 @@ const LISTED: Record<string, string[]> = {
   "workspace/deletion.ts": ["delete agents", "delete runs", "lockAgents", "lockFires", "lockRuns", "lockTriggers"],
   // Someone who loses a workspace: the use they opened on their triggers there, by id through the helper, before their sign-ins and all else that ends.
   "workspace/people.ts": ["lockTriggers", "update triggers"],
+  // A removal's hand-over, before its access ends: the consults, the agents going and every trigger of theirs or of those agents, through the
+  // order's helpers, then the engine's deletion; the triggers handed over, by id through the helper, each written by `handTrigger`.
+  "workspace/hand-over.ts": ["lockAgents", "lockTriggers", "lockTriggers", "update agents"],
   // Another table: the row of the workspace an export starts to read, held.
   "exports/workspace.ts": ["lock ? update"],
   // A cancelled move: the runs it stopped, all over, locked through `lockRuns` first.

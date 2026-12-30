@@ -1,0 +1,250 @@
+import { ORPCError } from "@orpc/server";
+import { and, count, eq, inArray, or, sql } from "drizzle-orm";
+import { z } from "zod";
+import { beforeRemoval } from "../agents/audit.ts";
+import { calledBy } from "../audit/record.ts";
+import { refuseChange, refuseWorkflow, triggerTables } from "../data/managers-only.ts";
+import type { Tx } from "../db/client.ts";
+import { agents, schedules, triggers, workflows, workflowVersions } from "../db/schema.ts";
+import { inScope } from "../db/scope.ts";
+import { lockConsults } from "../engine/consults.ts";
+import type { Engine } from "../engine/engine.ts";
+import { lockAgents, lockTriggers } from "../engine/step-rows.ts";
+import type { Out } from "../engine/views.ts";
+import { message } from "../messages/index.ts";
+import { forgetConflicts } from "../plugins/conflicts.ts";
+import { deleteTriggers } from "../spending/kept.ts";
+import { authorize } from "./authorize.ts";
+import { can } from "./permissions.ts";
+
+// What a removed person owned, as their access ends: handed to someone who stays, themselves included, or their private items
+// deleted and the rest taken by whoever removes them. Each kind with an owner (`access/kinds.ts`: agents and triggers) and the
+// schedules they set; their conversations stay theirs. Other kinds join as they get an owner who decides their access.
+// Their private items are touched only by someone who oversees private items, each deleted as its own delete is allowed; and an
+// item is handed over only as the remover may change it. The others stay as they were, the private ones closed and stopped, and are
+// counted left. A removal is never refused for them.
+
+/** The choice: every item to `to`, or the private ones deleted and the others to whoever removes them. */
+export const HandOver = z.union([z.strictObject({ to: z.string().min(1) }), z.strictObject({ deletePrivate: z.literal(true) })]);
+export type HandOver = z.infer<typeof HandOver>;
+
+/** What a hand-over did in a workspace, for the removal's Audit row; `left…`: what it left with the person, the private ones closed. */
+export type HandedOver = {
+  handOver: "to" | "delete";
+  to: string;
+  agents: number;
+  triggers: number;
+  schedules: number;
+  deletedAgents: number;
+  deletedTriggers: number;
+  leftAgents: number;
+  leftTriggers: number;
+  leftSchedules: number;
+  /** Of those left, the private ones a remover without Oversee couldn't touch: the others name a table the remover may not open. */
+  leftPrivateAgents: number;
+  leftPrivateTriggers: number;
+};
+
+/** Who removes the person: they take what isn't handed to someone else. */
+type Remover = { engine: Engine; actorId: string };
+type Here = Remover & { access: { workspaceId: string } };
+
+/**
+ * Hands over what `from` owns in `workspaceIds` as `choice` says, in the removal's transaction, before its access ends; each workspace
+ * in its own scope. Whoever takes them keeps a role other than Read-only in every one of them, and isn't `from`. Gives what it did by
+ * workspace; `out` gets what the engine reports once committed.
+ */
+export async function handOver(
+  tx: Tx,
+  remover: Remover,
+  { organizationId, workspaceIds, from, choice }: { organizationId: string; workspaceIds: string[]; from: string; choice: HandOver },
+  out: Out[],
+): Promise<Map<string, HandedOver>> {
+  const to = "to" in choice ? choice.to : remover.actorId;
+  // Whoever takes them stays: a manager removing themselves names someone else.
+  for (const workspaceId of workspaceIds)
+    if (to === from || !(await authorize(tx, to, organizationId, workspaceId))) throw new ORPCError("BAD_REQUEST", message("workspace.handOverRecipient"));
+  const done = new Map<string, HandedOver>();
+  for (const workspaceId of workspaceIds) {
+    const here: Here = { ...remover, access: { workspaceId } };
+    done.set(
+      workspaceId,
+      await inScope({ userId: remover.actorId, organizationId, workspaceId }, async () => {
+        const oversees = await can(tx, workspaceId, remover.actorId, "oversee");
+        const deleted = oversees && "deletePrivate" in choice ? await deletePrivate(tx, here, from, out) : { agents: 0, triggers: 0 };
+        const given = await giveAway(tx, here, { from, to, withPrivate: oversees && "to" in choice });
+        const left = await stillTheirs(tx, workspaceId, from);
+        return {
+          handOver: "to" in choice ? ("to" as const) : ("delete" as const),
+          to,
+          ...given,
+          deletedAgents: deleted.agents,
+          deletedTriggers: deleted.triggers,
+          leftAgents: left.agents,
+          leftTriggers: left.triggers,
+          leftSchedules: left.schedules,
+          // Whoever oversees tried the private ones too: what stayed of them names a table they may not open.
+          leftPrivateAgents: oversees ? 0 : left.privateAgents,
+          leftPrivateTriggers: oversees ? 0 : left.privateTriggers,
+        };
+      }),
+    );
+  }
+  return done;
+}
+
+/**
+ * Gives `to` what `from` owns in the workspace that the remover may change: its Workspace agents, triggers and schedules, and,
+ * `withPrivate`, its private ones, each trigger as a take-over gives it (`handTrigger`). None that names a table the remover may not open
+ * (`refuseChange`, `refuseWorkflow`): those stay, counted left. On the workspace's key: none spends its new owner's subscription until
+ * they take it over (`ownershipAfter`). Their private use already ended with their access (`endPersonSignIns`).
+ */
+async function giveAway(tx: Tx, here: Here, { from, to, withPrivate }: { from: string; to: string; withPrivate: boolean }) {
+  const { workspaceId } = here.access;
+  // Loaded when used: its module imports the removal paths that import this one.
+  const { handTrigger } = await import("../triggers/procedures.ts");
+  const ownAgents = await tx
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.workspaceId, workspaceId), eq(agents.ownerId, from), withPrivate ? undefined : eq(agents.access, "workspace")));
+  const agentIds: string[] = [];
+  for (const { id } of ownAgents) if (await allows(refuseChange(tx, here, { agentIds: [id] }))) agentIds.push(id);
+  if (agentIds.length) await tx.update(agents).set({ ownerId: to }).where(inArray(agents.id, agentIds));
+  // Held as a take-over holds it: a webhook's delivery falls wholly before or after the change of owner.
+  const there = tx.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId));
+  const reach = and(eq(triggers.ownerId, from), inArray(triggers.agentId, there), withPrivate ? undefined : eq(triggers.access, "workspace"));
+  await lockTriggers(tx, reach);
+  const theirs = await tx
+    .select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config, doneWhen: triggers.doneWhen })
+    .from(triggers)
+    .where(reach);
+  let handed = 0;
+  for (const t of theirs)
+    if (await allows(refuseChange(tx, here, { agentIds: [t.agentId], tableIds: triggerTables(t.config, t.doneWhen) }))) {
+      await handTrigger(tx, here, t.id, to, new Date());
+      handed++;
+    }
+  const ownSchedules = await tx
+    .select({ id: schedules.workflowId, def: workflowVersions.def })
+    .from(schedules)
+    .innerJoin(workflows, eq(workflows.id, schedules.workflowId))
+    .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
+    .where(and(eq(schedules.ownerId, from), eq(workflows.workspaceId, workspaceId)));
+  const flowIds: string[] = [];
+  for (const { id, def } of ownSchedules) if (await allows(refuseWorkflow(tx, here, def, null))) flowIds.push(id);
+  if (flowIds.length) await tx.update(schedules).set({ ownerId: to, workspaceKey: true }).where(inArray(schedules.workflowId, flowIds));
+  return { agents: agentIds.length, triggers: handed, schedules: flowIds.length };
+}
+
+/** How many agents, triggers and schedules `from` still owns in the workspace: left as they were, the private ones closed and stopped. */
+async function stillTheirs(tx: Tx, workspaceId: string, from: string) {
+  const there = tx.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId));
+  const [a] = await tx
+    .select({ n: count(), closed: count(sql`case when ${agents.access} = 'private' then 1 end`) })
+    .from(agents)
+    .where(and(eq(agents.workspaceId, workspaceId), eq(agents.ownerId, from)));
+  const [t] = await tx
+    .select({ n: count(), closed: count(sql`case when ${triggers.access} = 'private' then 1 end`) })
+    .from(triggers)
+    .where(and(inArray(triggers.agentId, there), eq(triggers.ownerId, from)));
+  const [s] = await tx
+    .select({ n: count() })
+    .from(schedules)
+    .innerJoin(workflows, eq(workflows.id, schedules.workflowId))
+    .where(and(eq(schedules.ownerId, from), eq(workflows.workspaceId, workspaceId)));
+  return { agents: a!.n, triggers: t!.n, schedules: s!.n, privateAgents: a!.closed, privateTriggers: t!.closed };
+}
+
+/** Whether `check` lets the remover make the change: a refusal leaves the item as it is. */
+const allows = (check: Promise<void>) =>
+  check.then(
+    () => true,
+    (error: unknown) => (error instanceof ORPCError ? false : Promise.reject(error)),
+  );
+
+/**
+ * Deletes `from`'s private agents (with their triggers) and private triggers in the workspace that the remover may delete as their own
+ * deletes allow: none that names a table the remover may not open (`refuseChange`), nor a trigger that came with a plugin, which goes
+ * with it for everyone. The rest stay. The remover oversees private items.
+ */
+async function deletePrivate(tx: Tx, here: Here, from: string, out: Out[]): Promise<{ agents: number; triggers: number }> {
+  const { workspaceId } = here.access;
+  const by = calledBy(here);
+  const { recordTrigger } = await import("../triggers/procedures.ts");
+  // First, as the deletion takes it, then the agents, then theirs and every trigger of those agents: held before any is read as private.
+  await lockConsults(tx, workspaceId);
+  const privateAgents = (await lockAgents(tx, and(eq(agents.workspaceId, workspaceId), eq(agents.ownerId, from), eq(agents.access, "private")))).map(
+    (a) => a.id,
+  );
+  const there = tx.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId));
+  const reach = or(
+    and(inArray(triggers.agentId, there), eq(triggers.ownerId, from)),
+    privateAgents.length ? inArray(triggers.agentId, privateAgents) : undefined,
+  );
+  await lockTriggers(tx, reach);
+  const rows = await tx
+    .select({
+      id: triggers.id,
+      agentId: triggers.agentId,
+      name: triggers.name,
+      kind: triggers.kind,
+      access: triggers.access,
+      pluginId: triggers.pluginId,
+      config: triggers.config,
+      doneWhen: triggers.doneWhen,
+    })
+    .from(triggers)
+    .where(reach);
+  const agentIds: string[] = [];
+  for (const id of privateAgents) {
+    const tableIds = rows.filter((t) => t.agentId === id).flatMap((t) => triggerTables(t.config, t.doneWhen));
+    if (await allows(refuseChange(tx, here, { agentIds: [id], tableIds }))) agentIds.push(id);
+  }
+  const going: typeof rows = [];
+  for (const t of rows)
+    if (
+      t.access === "private" &&
+      !privateAgents.includes(t.agentId) &&
+      t.pluginId === null &&
+      (await allows(refuseChange(tx, here, { agentIds: [t.agentId], tableIds: triggerTables(t.config, t.doneWhen) })))
+    )
+      going.push(t);
+  if (agentIds.length) {
+    const recordLoss = await beforeRemoval(tx, { agents: agentIds });
+    await forgetConflicts(
+      tx,
+      rows.filter((t) => agentIds.includes(t.agentId)).map((t) => t.id),
+    );
+    out.push(...(await here.engine.deleteAgents(tx, by, agentIds)));
+    await recordLoss(by);
+  }
+  const gone = await deleteTriggers(
+    tx,
+    workspaceId,
+    going.map((t) => t.id),
+  );
+  for (const t of gone) await recordTrigger(tx, here, "trigger.deleted", { ...going.find((g) => g.id === t.id)!, ...t });
+  return { agents: agentIds.length, triggers: gone.length };
+}
+
+/** What a removal left with the person, by reason. */
+export type Left = {
+  /** Private ones, closed and stopped: only someone who oversees private items hands them over. */
+  private: { agents: number; triggers: number };
+  /** Ones that name a table only managers open: a manager takes them over. */
+  restricted: { agents: number; triggers: number; schedules: number };
+};
+
+/** What a removal tells its caller it left with the person, by reason and kind, across its workspaces: never which, nor their names. Nothing without a choice. */
+export function leftOf(handed: Iterable<HandedOver | undefined>): { left: Left } | Record<string, never> {
+  const all = [...handed].filter((h): h is HandedOver => h !== undefined);
+  if (!all.length) return {};
+  const sum = (key: "leftAgents" | "leftTriggers" | "leftSchedules" | "leftPrivateAgents" | "leftPrivateTriggers") => all.reduce((n, h) => n + h[key], 0);
+  const closed = { agents: sum("leftPrivateAgents"), triggers: sum("leftPrivateTriggers") };
+  return {
+    left: {
+      private: closed,
+      restricted: { agents: sum("leftAgents") - closed.agents, triggers: sum("leftTriggers") - closed.triggers, schedules: sum("leftSchedules") },
+    },
+  };
+}

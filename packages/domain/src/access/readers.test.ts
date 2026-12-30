@@ -33,6 +33,7 @@ const EXCUSED: Record<string, string> = {
   "runners/grants.ts": CARRIED,
   "spending/kept.ts": CARRIED,
   "spending/rows.ts": OWN,
+  "workspace/hand-over.ts": "a removed person's own private ones, which their removal deletes when it is chosen",
 };
 
 test("access readers › every file that reads an agent's or a trigger's access is listed with what it asks", () => {

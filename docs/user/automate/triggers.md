@@ -347,7 +347,7 @@ A delivery whose event isn't on the list, or that names none, is filtered: it ge
 
 If you remove the check, or switch to HMAC, while a list is set, every delivery is filtered, and the sheet says so. Check GitHub, Stripe or Standard Webhooks signatures again, or clear the list.
 
-**Replace URL** makes a new URL; the old one stops working at once, so update every service that calls it. Turning the trigger off makes its URL answer `404` until you turn it on again; deliveries already waiting are refused.
+**Replace URL** makes a new URL; the old one stops working at once, so update every service that calls it. A trigger handed to someone else when its owner is removed keeps its URL: replace it if what the former owner connected should stop reaching it. Turning the trigger off makes its URL answer `404` until you turn it on again; deliveries already waiting are refused.
 
 **Latest deliveries** shows the last 20: when, how big, and **Started a Job**, **Waiting: the hour's cap is reached, or a Job is still going**, **Refused** or **Stopped**. It never shows what was sent: open the Job to read it.
 
