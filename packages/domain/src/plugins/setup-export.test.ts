@@ -5,7 +5,7 @@ import { z } from "zod";
 import { ensureAssistant } from "../agents/builtin.ts";
 import { FIELD_TYPES } from "../data/fields.ts";
 import type { TableView } from "../data/tables.ts";
-import { agents, audit, pages, type ProposalItem, tools, workspaceSettings } from "../db/schema.ts";
+import { agents, audit, pages, pageVersions, type ProposalItem, tools, workspaceSettings } from "../db/schema.ts";
 import { MAX_ITEMS, resolveRefs } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, secondWorkspace } from "../runners/test-support.ts";
@@ -328,7 +328,9 @@ test("nothing private goes out: what a draft doesn't carry is left behind by nam
   await call(router.memories.write, { where: { scope: "workspace" }, entry: entry("shared") } as never, { context: owner });
   await call(router.memories.write, { where: { scope: "person", agentId: agent.id }, entry: entry("private") } as never, { context: owner });
   await call(router.spending.setBudget, { scope: "agent", agentId: agent.id, budget: { cents: 1234, period: "month" } } as never, { context: owner });
-  await db.insert(pages).values({ id: "page_1", workspaceId, ownerId: null, title: "Overview" });
+  await db.insert(pages).values({ id: "page_1", workspaceId, ownerId: null, title: "Overview", access: "workspace" });
+  // Built: a page counts as one when it has a version.
+  await db.insert(pageVersions).values({ pageId: "page_1", version: 1, code: "<p>", powers: {}, agentId: agent.id, approvedBy: owner.ownerId });
 
   const result = await exported(owner);
   expect(result.problems).toEqual([]);

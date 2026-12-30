@@ -5,14 +5,14 @@ import { agents, conversationReads, runLimits, runs, triggers } from "../db/sche
 import { openAgent, openTrigger } from "../triggers/access.ts";
 import { AGENTS, TRIGGERS } from "../workspace/private-reads.ts";
 import type { Caller } from "./check.ts";
-import { type CheckedKind, everyone, KINDS, restricted } from "./kinds.ts";
+import { everyone, KINDS, LIMITED, type LimitedKind, restricted } from "./kinds.ts";
 
 // What a run keeps as its limits (`run_limits`, read by `limits.ts`): each restricted agent and trigger it used.
 
-const CHECKED = Object.keys(KINDS) as CheckedKind[];
+const CHECKED = LIMITED;
 
 /** Whether `caller` may open an item of `kind`, as a condition on its row: a trigger, its agent too. */
-const openTo = (kind: CheckedKind, caller: Caller): SQL => (kind === "agent" ? openAgent(caller) : openTrigger(caller));
+const openTo = (kind: LimitedKind, caller: Caller): SQL => (kind === "agent" ? openAgent(caller) : openTrigger(caller));
 
 type JobRef = { runId: string; ownerId: string; workspaceId: string };
 
@@ -55,7 +55,7 @@ export async function limitUsed(db: Db, job: JobRef, used: { input: string[]; an
 }
 
 /** An item's name for whoever may open it: the agent's or the trigger's. */
-const NAMES = { agent: agents.name, trigger: triggers.name } satisfies Record<CheckedKind, Column>;
+const NAMES = { agent: agents.name, trigger: triggers.name } satisfies Record<LimitedKind, Column>;
 
 /**
  * What holds back sharing a conversation with everyone who can open the workspace: the first limit of its runs not
@@ -90,7 +90,7 @@ export async function closedLimit(db: Db | Tx, conversationId: string, ownerId: 
  * was already checked: whoever reads the run then needs access to each, as to anything else it used.
  */
 export async function limitStart(tx: Tx, runId: string, agentId: string, triggerId: string | null): Promise<void> {
-  const of = (kind: CheckedKind, id: string) => {
+  const of = (kind: LimitedKind, id: string) => {
     const { table } = KINDS[kind];
     return sql`select ${runId}::text, ${kind}::text, ${table.id} from ${table} where ${and(eq(table.id, id), restricted(kind))}`;
   };
@@ -116,7 +116,7 @@ export async function inheritLimits(tx: Tx, runId: string, from: string | SQL): 
 }
 
 /** Before agents or triggers are deleted: each restricted one kept as a limit of every Job of theirs, in one statement. */
-export async function limitJobsOf(tx: Tx, gone: Partial<Record<CheckedKind, string[]>>): Promise<void> {
+export async function limitJobsOf(tx: Tx, gone: Partial<Record<LimitedKind, string[]>>): Promise<void> {
   const parts = CHECKED.filter((kind) => gone[kind]?.length).map((kind) => {
     const { table } = KINDS[kind];
     const of = kind === "agent" ? runs.agentId : runs.triggerId;

@@ -15,10 +15,12 @@ import { readPlugin } from "../plugins/read-plugin.ts";
 import { MAX_REQUIRED_TOOLS, rebaseFiles } from "../skills/procedures.ts";
 import { CELL_LIMITS } from "../data/fields.ts";
 import { TRIGGER_KINDS } from "../db/schema.ts";
+import { MAX_PAGES } from "../pages/procedures.ts";
 import { english, type Message, SayError } from "../messages/index.ts";
 import { MAX_ACTIONS } from "../tools/inbound.ts";
 import { MAX_ITEM_BYTES } from "../tools/poll.ts";
 import { splitSecretUrl } from "../tools/store.ts";
+import { upgraded } from "./upgrades.ts";
 import { MAX_POLL_ARGUMENTS } from "../triggers/model.ts";
 import { MAX_WEBHOOK_BODY_BYTES } from "../triggers/webhooks.ts";
 import { type MemoryArchive, memoryArchive } from "./entries.ts";
@@ -65,6 +67,7 @@ import {
   setup,
   type Setup,
   T,
+  withHistory,
   written,
 } from "./test-fixture.ts";
 import { all, decode, each, editManifest, encode, forge, forgeRecord, manifestOf, onLine, problems } from "./test-support.ts";
@@ -97,6 +100,28 @@ test("a GitHub tool of a format-1 archive comes with its file writes and its ser
   expect(back.filter((t) => t.id !== "tl1")).toEqual(tools.filter((t) => t.id !== "tl1"));
   // Of this format, the tool's switches load as they were saved: file writes a manager turned back on stay on.
   expect((await readBack(await written({ tools }))).tools.find((t) => t.id === "tl1")!.disabled).toEqual(["send"]);
+});
+
+test("a page of a format-3 archive has who opens it as it was: a built one the workspace's with no owner, a person's own theirs alone", async () => {
+  const older = await withHistory();
+  editManifest(older, (m) => Object.assign(m, { format: 3 }));
+  forgeRecord(older, "pages", "pg1", (p) => (delete p.ownerId, delete p.access));
+  forgeRecord(older, "ownPages", "op1", (p) => delete p.access);
+  expect((await readBack(older)).pages[0]).toMatchObject({ id: "pg1", ownerId: null, access: "workspace" });
+  expect((await readHistory(older)).ownPages).toEqual([{ id: "op1", ownerId: "p2", access: "private", title: "Mine", createdAt: T(3) }]); // A record in parts takes them on its last part alone, which the parts' joiner takes once.
+  expect(upgraded("pages", { id: "pg1", more: true, approvals: [] }, 3)).toEqual({ id: "pg1", more: true, approvals: [] });
+  expect(upgraded("ownPages", { id: "op1", title: "Mine" }, 3)).toEqual({ id: "op1", title: "Mine", access: "private" });
+});
+
+test("pages of widgets whose owners are gone count for nobody: more than one person may have", async () => {
+  const ownPages = Array.from({ length: MAX_PAGES + 1 }, (_, i) => ({
+    id: `op${i + 1}`,
+    ownerId: null,
+    access: "workspace" as const,
+    title: `P${i}`,
+    createdAt: T(3),
+  }));
+  expect((await readHistory(await withHistory({ ownPages }))).ownPages).toHaveLength(MAX_PAGES + 1);
 });
 
 test("a tool keeps every action switched off or allowed to poll, past as many as a server may list", async () => {

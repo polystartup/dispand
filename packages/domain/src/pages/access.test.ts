@@ -1,0 +1,208 @@
+import { call } from "@orpc/server";
+import { eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { usedBy, usesOf } from "../access/missing.ts";
+import { pageVersions, pages, triggers, user, widgets } from "../db/schema.ts";
+import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
+import { router } from "../rpc/router.ts";
+import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
+
+// Who may see and change a page is the shared check's (`access/check.ts`): a page an agent built is its Job's person's,
+// open to the workspace until they make it Private; a person's own page is Private until they open it to the workspace.
+
+const CODE = `<p>Stock</p>`;
+
+async function setup() {
+  const owner = await ownerContext();
+  const pat = await personContext(owner, "pat", "member");
+  const sam = await personContext(owner, "sam", "member");
+  const rae = await personContext(owner, "rae", "reader");
+  const { runnerId } = await runnerWithClis(owner);
+  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: owner }));
+  const stem = await stemOf(owner, harness.id);
+  const start = async (context: typeof owner): Promise<JobIdentity> => ({
+    runId: (await call(router.jobs.start, { triggerId: stem.triggerId }, { context })).runId,
+    ownerId: context.ownerId,
+    workspaceId: owner.workspaceId,
+    agentId: stem.agentId,
+  });
+  /** A page a Job of `by` (the owner's by default) builds, once they approved it. */
+  const build = async (title: string, by = owner) => {
+    const job = await start(by);
+    const tool = (name: string, input: unknown) => callPlatformTool(owner, job, name, input);
+    const { artifactId } = ((await tool("artifact_show", { title, format: "html", code: CODE })) as { output: { artifactId: string } }).output;
+    const proposed = await tool("propose", { outcome: "A page", difference: "A page.", items: [{ tool: "pages_build", input: { artifactId, title } }] });
+    const { proposalId } = (proposed as { output: { proposalId: string } }).output;
+    await approveAs(owner.db, proposalId, by.ownerId);
+    const applied = await tool("proposal_apply", { proposalId });
+    expect(applied, JSON.stringify(applied)).toMatchObject({ ok: true });
+    return (applied as { output: { items: { id: string }[] } }).output.items[0]!.id;
+  };
+  /** Sets who has access to a page, as `context`. */
+  const setAccess = async (context: typeof owner, id: string, access: "private" | "workspace" | "custom") => {
+    const { version } = await call(router.access.get, { kind: "page", id }, { context });
+    return call(router.access.set, { kind: "page", id, access, grants: [], version }, { context });
+  };
+  const listed = async (context: typeof owner) => (await call(router.pages.list, undefined, { context })).map((p) => p.title);
+  const found = async (context: typeof owner, query: string) => (await call(router.search.resources, { query }, { context })).pages.map((p) => p.name);
+  return { owner, pat, sam, rae, stem, start, build, setAccess, listed, found };
+}
+
+const notFound = { code: "NOT_FOUND", data: { key: "pages.notFound" } };
+
+test("pages access › a built page is its Job's person's; made Private, it leaves everyone else's list, search, page and Jobs", async () => {
+  const s = await setup();
+  const id = await s.build("Stock");
+  expect((await s.owner.db.select({ ownerId: pages.ownerId, access: pages.access }).from(pages).where(eq(pages.id, id)))[0]).toEqual({
+    ownerId: s.owner.ownerId,
+    access: "workspace",
+  });
+  const patJob = await s.start(s.pat);
+  const jobList = async () => ((await callPlatformTool(s.owner, patJob, "pages_list", {})) as { output: { id: string }[] }).output.map((p) => p.id);
+  expect(await s.listed(s.pat)).toContain("Stock");
+  expect(await s.found(s.pat, "Stock")).toEqual(["Stock"]);
+  expect(await jobList()).toEqual([id]);
+
+  expect(await s.setAccess(s.owner, id, "private")).toMatchObject({ version: expect.any(String) });
+  expect(await s.listed(s.pat)).not.toContain("Stock");
+  expect(await s.found(s.pat, "Stock")).toEqual([]);
+  await expect(call(router.pages.get, { id }, { context: s.pat })).rejects.toMatchObject(notFound);
+  expect(await jobList()).toEqual([]);
+  expect(await callPlatformTool(s.owner, patJob, "pages_get", { id })).toMatchObject({ ok: false });
+  // Its owner still has it.
+  expect(await s.listed(s.owner)).toContain("Stock");
+});
+
+test("pages access › a person's own page opened to the workspace is everyone's to see and open", async () => {
+  const s = await setup();
+  const { id } = await call(router.pages.create, { title: "Desk" }, { context: s.pat });
+  expect(await s.listed(s.sam)).not.toContain("Desk");
+  await expect(call(router.pages.get, { id }, { context: s.sam })).rejects.toMatchObject(notFound);
+
+  await s.setAccess(s.pat, id, "workspace");
+  expect(await s.listed(s.sam)).toContain("Desk");
+  expect(await call(router.pages.get, { id }, { context: s.sam })).toMatchObject({ id, title: "Desk", built: null, widgets: [] });
+});
+
+test("pages access › the dialog reads a page by its title, and a page is never Custom", async () => {
+  const s = await setup();
+  const { id } = await call(router.pages.create, { title: "Desk" }, { context: s.pat });
+  expect(await call(router.access.get, { kind: "page", id }, { context: s.pat })).toMatchObject({
+    name: "Desk",
+    owner: { userId: "pat" },
+    access: "private",
+    manage: true,
+  });
+  await expect(s.setAccess(s.pat, id, "custom")).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "access.fixed" } });
+  expect((await s.owner.db.select({ access: pages.access }).from(pages).where(eq(pages.id, id)))[0]!.access).toBe("private");
+});
+
+test("pages access › a reader sees only the built pages open to the workspace", async () => {
+  const s = await setup();
+  await s.build("Stock");
+  const closed = await s.build("Payroll");
+  await s.setAccess(s.owner, closed, "private");
+  const { id: desk } = await call(router.pages.create, { title: "Desk" }, { context: s.pat });
+  await s.setAccess(s.pat, desk, "workspace");
+  expect(await s.listed(s.rae)).toEqual(["Stock"]);
+  expect(await s.found(s.rae, "o")).toEqual(["Stock"]);
+  expect(await s.found(s.rae, "Desk")).toEqual([]);
+  await expect(call(router.pages.get, { id: desk }, { context: s.rae })).rejects.toMatchObject(notFound);
+});
+
+test("pages access › a purged person's Private pages go with them; their Workspace pages stay with no owner, and a Private one with none opens for nobody", async () => {
+  const s = await setup();
+  await call(router.pages.create, { title: "Notes" }, { context: s.pat });
+  const shared = await call(router.pages.create, { title: "Board" }, { context: s.pat });
+  await s.setAccess(s.pat, shared.id, "workspace");
+  const built = await s.build("Stock", s.pat);
+  const hidden = await s.build("Payroll", s.pat);
+  await s.setAccess(s.pat, hidden, "private");
+  // A widget Pat added to the page the workspace opens stays on it.
+  const at = { x: 0, y: 0, w: 4, h: 3 };
+  const { id: tableId } = await call(router.tables.create, { name: "Orders" }, { context: s.owner });
+  await s.owner.db.insert(widgets).values({
+    id: "widget_pat",
+    ownerId: "pat",
+    pageId: shared.id,
+    tableId,
+    type: "number",
+    title: "Count",
+    layout: { lg: at, md: at, sm: at },
+    config: {},
+  } as never);
+  await s.owner.db.delete(user).where(eq(user.id, "pat"));
+  expect(await s.owner.db.select({ id: widgets.id, ownerId: widgets.ownerId }).from(widgets)).toEqual([{ id: "widget_pat", ownerId: null }]);
+  const left = await s.owner.db.select({ id: pages.id, ownerId: pages.ownerId, access: pages.access }).from(pages).orderBy(pages.title);
+  expect(left).toEqual([
+    { id: shared.id, ownerId: null, access: "workspace" },
+    { id: built, ownerId: null, access: "workspace" },
+  ]);
+  expect((await s.listed(s.sam)).sort()).toEqual(["Board", "Stock"]);
+
+  // Private with no owner: nobody's, the organization's owner included.
+  await s.owner.db.update(pages).set({ access: "private" }).where(eq(pages.id, shared.id));
+  for (const context of [s.sam, s.owner]) {
+    expect(await s.listed(context)).toEqual(["Stock"]);
+    await expect(call(router.pages.get, { id: shared.id }, { context })).rejects.toMatchObject(notFound);
+  }
+  // Made Private by whoever owns it now, the organization's owner, it becomes theirs, and opens for them alone.
+  await s.setAccess(s.owner, built, "private");
+  expect((await s.owner.db.select({ ownerId: pages.ownerId }).from(pages).where(eq(pages.id, built)))[0]).toEqual({ ownerId: s.owner.ownerId });
+  expect(await s.listed(s.owner)).toEqual(["Stock"]);
+  expect(await s.listed(s.sam)).toEqual([]);
+});
+
+test("pages access › a page opened to the workspace is refused while some of it can't open a trigger its form starts", async () => {
+  const s = await setup();
+  const page = await call(router.pages.create, { title: "Desk" }, { context: s.owner });
+  const trigger = { ownerId: s.owner.ownerId, agentId: s.stem.agentId, kind: "manual", instructions: "Go.", enabled: true, access: "private" };
+  await s.owner.db.insert(triggers).values({ ...trigger, id: "trg_own", name: "Mine", config: { kind: "manual", placement: "button" } } as never);
+  const at = { x: 0, y: 0, w: 4, h: 3 };
+  await s.owner.db.insert(widgets).values({
+    id: "widget_form",
+    ownerId: s.owner.ownerId,
+    pageId: page.id,
+    triggerId: "trg_own",
+    type: "trigger-form",
+    title: "Go",
+    layout: { lg: at, md: at, sm: at },
+    config: null,
+  } as never);
+  const refused = await s.setAccess(s.owner, page.id, "workspace");
+  expect(refused).toMatchObject({ refused: { items: [{ kind: "trigger", id: "trg_own", name: "Mine" }] } });
+  expect(await s.listed(s.sam)).toEqual([]);
+  // Opened without it, the form can't be added after.
+  await s.owner.db.delete(widgets).where(eq(widgets.id, "widget_form"));
+  expect(await s.setAccess(s.owner, page.id, "workspace")).toEqual({ version: expect.any(String) });
+  await expect(call(router.widgets.create, { type: "trigger-form", pageId: page.id, triggerId: "trg_own" }, { context: s.owner })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    data: { key: "pages.triggerFormClosed" },
+  });
+  expect(await s.owner.db.select().from(widgets)).toEqual([]);
+});
+
+test("pages access › what a page's latest version presses or switches names the page back; an older version's doesn't", async () => {
+  const s = await setup();
+  const page = await call(router.pages.create, { title: "Desk" }, { context: s.owner });
+  const trigger = { ownerId: s.owner.ownerId, agentId: s.stem.agentId, kind: "manual", instructions: "Go.", enabled: true, access: "private" };
+  await s.owner.db.insert(triggers).values([
+    { ...trigger, id: "trg_old", name: "Old", config: { kind: "manual", placement: "button" } },
+    { ...trigger, id: "trg_new", name: "New", config: { kind: "manual", placement: "button" } },
+  ] as never);
+  await s.owner.db.insert(pageVersions).values([
+    { pageId: page.id, version: 1, code: CODE, powers: { startAgents: ["trg_old"] } },
+    { pageId: page.id, version: 2, code: CODE, powers: { startAgents: ["trg_new"], switchTriggers: { agents: [s.stem.agentId], triggers: [] } } },
+  ] as never);
+  const asPage = { kind: "page" as const, id: page.id };
+  expect(await usedBy(s.owner.db, { kind: "trigger", id: "trg_new" })).toContainEqual(asPage);
+  expect(await usedBy(s.owner.db, { kind: "trigger", id: "trg_old" })).not.toContainEqual(asPage);
+  expect(await usedBy(s.owner.db, { kind: "agent", id: s.stem.agentId })).toContainEqual(asPage);
+  expect(await usedBy(s.owner.db, asPage)).toEqual([]);
+  expect(await usesOf(s.owner.db, asPage)).toEqual(
+    expect.arrayContaining([
+      { kind: "trigger", id: "trg_new" },
+      { kind: "agent", id: s.stem.agentId },
+    ]),
+  );
+});

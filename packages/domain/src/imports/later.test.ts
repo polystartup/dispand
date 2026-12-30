@@ -349,3 +349,17 @@ test("a Job whose content was removed brings none of its helpers back, whatever 
   await load(at, await fixture((given) => void (given.jobs.find((j) => j.id === "j1")!.contentRemovedAt = "2026-03-05T00:00:00.000Z")));
   expect(await at.db.select().from(db.jobHelpers)).toEqual([]);
 });
+
+test("a Workspace page of someone who isn't here yet is loaded as everyone's, and theirs once they accept; a Private one waits for them", async () => {
+  const at = await withOthers();
+  const file = await fixture((given) => {
+    given.ownPages.push({ ...given.ownPages[0]!, id: "op2", access: "workspace", title: "Shared" });
+  });
+  const done = await load(at, file);
+  const pages = async () => await at.db.select({ title: db.pages.title, ownerId: db.pages.ownerId }).from(db.pages).where(eq(db.pages.access, "workspace"));
+  expect((await pages()).filter((p) => p.title !== "Companies")).toEqual([{ title: "Shared", ownerId: at.ownerId }]);
+  expect(await at.db.select().from(db.pages).where(eq(db.pages.title, "Mine"))).toEqual([]);
+  await call(router.workspace.acceptInvitation, { token: linkOf(done, BOB) }, { context: await arrives(at, "bob") });
+  expect((await pages()).filter((p) => p.title !== "Companies")).toEqual([{ title: "Shared", ownerId: "bob" }]);
+  expect(await at.db.select({ ownerId: db.pages.ownerId }).from(db.pages).where(eq(db.pages.title, "Mine"))).toEqual([{ ownerId: "bob" }]);
+});

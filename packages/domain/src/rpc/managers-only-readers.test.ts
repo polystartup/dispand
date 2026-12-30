@@ -350,7 +350,7 @@ async function setup() {
     edges: [{ from: "start", to: "write" }],
   };
   const { id: workflow } = await call(router.workflows.save, { name: "Filing", def }, { context: member });
-  await owner.db.insert(pages).values({ id: "page_built", workspaceId: owner.workspaceId, title: "Files" });
+  await owner.db.insert(pages).values({ id: "page_built", workspaceId: owner.workspaceId, title: "Files", access: "workspace" });
   await owner.db
     .insert(pageVersions)
     .values({ pageId: "page_built", version: 1, code: "<p>Zebra</p>", powers: { read: [table] }, agentId: agent, approvedBy: owner.ownerId });

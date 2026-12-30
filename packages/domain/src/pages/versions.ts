@@ -1,6 +1,7 @@
+import { accessible, type Caller } from "../access/check.ts";
 import { everyone } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
-import { and, desc, eq, inArray, isNull, lte, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import { z } from "zod";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -10,7 +11,9 @@ import { refuseNaming } from "../data/managers-only.ts";
 import { inScope, type TableMark, tableMark } from "../data/table-access.ts";
 import { itemsView } from "../platform/proposals.ts";
 import { memberProcedure } from "../rpc/context.ts";
+import { triggerReader } from "../triggers/access.ts";
 import { JOB } from "../triggers/model.ts";
+import { isBuilt } from "./built.ts";
 import { declared, pagePermissions, PAGE_POWERS, type PageShown, type Powers, tableIdsOf, withoutAddresses } from "./powers.ts";
 import { withdrawOpen } from "./requests.ts";
 import { can, holdsAll } from "../workspace/permissions.ts";
@@ -20,12 +23,15 @@ import { can, holdsAll } from "../workspace/permissions.ts";
 /** The versions of a page that are kept, its latest included. */
 export const KEPT_VERSIONS = 20;
 
-/** Holds a built page until the end of the transaction, so one version is added at a time: its title and its latest version, or nothing once it is gone. */
-export async function holdPage(tx: Tx, workspaceId: string, id: string): Promise<{ title: string; version: number } | undefined> {
+/**
+ * Holds a built page until the end of the transaction, so one version is added at a time: its title and its latest version,
+ * or nothing once it is gone, or `caller` may no longer change it.
+ */
+export async function holdPage(tx: Tx, workspaceId: string, id: string, caller?: Caller): Promise<{ title: string; version: number } | undefined> {
   const [row] = await tx
     .select({ title: pages.title })
     .from(pages)
-    .where(and(eq(pages.id, id), isNull(pages.ownerId), eq(pages.workspaceId, workspaceId)))
+    .where(and(eq(pages.id, id), isBuilt, eq(pages.workspaceId, workspaceId), caller ? accessible("page", caller, "edit") : undefined))
     .for("update");
   if (!row) return undefined;
   const [now] = await tx
@@ -92,7 +98,7 @@ export const versions = memberProcedure.input(z.object({ id: z.string() })).hand
     .from(pageVersions)
     .innerJoin(pages, eq(pages.id, pageVersions.pageId))
     .leftJoin(user, eq(user.id, pageVersions.approvedBy))
-    .where(and(eq(pages.id, input.id), isNull(pages.ownerId), eq(pages.workspaceId, access.workspaceId)))
+    .where(and(eq(pages.id, input.id), eq(pages.workspaceId, access.workspaceId), accessible("page", triggerReader(context), "view")))
     .orderBy(desc(pageVersions.version));
   if (found.length === 0) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
   // The addresses a page would invite are for who invites people.
@@ -144,7 +150,7 @@ export const restore = memberProcedure
   .handler(async ({ input, context }) => {
     const out = await context.db.transaction(async (tx) => {
       const { id } = input;
-      const page = await holdPage(tx, context.access.workspaceId, id);
+      const page = await holdPage(tx, context.access.workspaceId, id, triggerReader({ ...context, db: tx }));
       if (!page) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
       if (page.version !== input.latest) throw new ORPCError("CONFLICT", message("pages.newVersion"));
       const [old] = await tx

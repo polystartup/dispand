@@ -49,7 +49,7 @@ test("deleting a plugin cascades to none of the owner's data", async () => {
   await assertNoCascadeToOwnerData(db);
 });
 
-/** What deleting a person still deletes: their own identity, memberships, devices and pages. */
+/** What deleting a person still deletes: their own identity, memberships and devices. Their Private pages go too, by `dispand_person_deleted()`. */
 const PERSONAL = [
   "account",
   "session",
@@ -70,12 +70,10 @@ const PERSONAL = [
   "artifact_consents",
   // Their private memory with each agent (`person_id`); what they wrote in the shared ones stays (`owner_id`).
   "memories",
-  "pages",
   "page_pins",
   // What they asked from a page, and its Approval with it: a request nobody stands behind anymore.
   "page_requests",
   "page_request_stops",
-  "widgets",
   "subscription_challenges",
   "subscription_enrollments",
   // Their own subscriptions' plan limits, which only they read.

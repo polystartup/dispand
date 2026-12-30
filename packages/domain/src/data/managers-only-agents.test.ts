@@ -256,7 +256,7 @@ test("managers only › a Job's Audit leaves out the rows of it and of marked ru
 
 test("managers only › a page and a proposal that name it tell a Job nothing it may not open", async () => {
   const s = await setup();
-  await s.owner.db.insert(pages).values({ id: "page_pay", workspaceId: s.owner.workspaceId, title: "Pay" });
+  await s.owner.db.insert(pages).values({ id: "page_pay", workspaceId: s.owner.workspaceId, title: "Pay", access: "workspace" });
   await s.owner.db
     .insert(pageVersions)
     .values({ pageId: "page_pay", version: 1, code: "<p>Boss</p>", powers: { read: [s.salaries.id] }, agentId: s.clerk.id, approvedBy: s.owner.ownerId });
@@ -292,7 +292,7 @@ test("managers only › what a deletion refused for it says to a Job doesn't nam
 
 test("managers only › once it is deleted, a Job is told of what still names it only for a manager, marked first, and Stem never", async () => {
   const s = await setup();
-  await s.owner.db.insert(pages).values({ id: "page_pay", workspaceId: s.owner.workspaceId, title: "Pay" });
+  await s.owner.db.insert(pages).values({ id: "page_pay", workspaceId: s.owner.workspaceId, title: "Pay", access: "workspace" });
   await s.owner.db
     .insert(pageVersions)
     .values({ pageId: "page_pay", version: 1, code: "<p>Boss</p>", powers: { read: [s.salaries.id] }, agentId: s.clerk.id, approvedBy: s.owner.ownerId });

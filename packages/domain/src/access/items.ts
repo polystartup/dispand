@@ -16,9 +16,9 @@ export type Grant = { subject: Subject; level: AccessLevel };
 
 /** The item as the dialog reads it, in its workspace: undefined when there is none of that id there, or `viewer` may not open it. */
 export async function itemRow(db: Db | Tx, workspaceId: string, item: Item, viewer?: Caller) {
-  const { table, workspaceId: of } = KINDS[item.kind];
+  const { table, name, workspaceId: of } = KINDS[item.kind];
   const [row] = await db
-    .select({ name: table.name, ownerId: table.ownerId, access: table.access })
+    .select({ name, ownerId: table.ownerId, access: table.access })
     .from(table)
     .where(and(eq(table.id, item.id), sql`${of} = ${workspaceId}`, viewer ? accessible(item.kind, viewer, "view") : undefined));
   return row ? { ...row, access: row.access as Setting } : undefined;

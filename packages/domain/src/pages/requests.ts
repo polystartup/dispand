@@ -1,3 +1,4 @@
+import { accessible, type Caller } from "../access/check.ts";
 import { call, ORPCError } from "@orpc/server";
 import { type Answer, type QuestionPayload } from "@dispand/runner-protocol";
 import { and, countDistinct, desc, eq, inArray, isNull, ne, type SQL, sql, type SQLWrapper } from "drizzle-orm";
@@ -332,6 +333,17 @@ async function hiddenFrom(db: Db | Tx, caller: Parameters<typeof hiddenTables>[1
   );
 }
 
+/** What a page the reader may not open is called in a record that outlives their check. */
+export const PRIVATE_PAGE = "Private page";
+
+/** The shared check's caller for a table caller: a Job by its run, an agent by its person, if any. */
+const pageCaller = (db: Db | Tx, caller: Parameters<typeof hiddenTables>[1]): Caller =>
+  caller.type === "user"
+    ? { db, ownerId: caller.userId }
+    : caller.type === "job"
+      ? { db, ownerId: "", job: { runId: caller.runId } }
+      : { db, ownerId: caller.personId ?? "" };
+
 /**
  * What the Inbox shows `caller` of the requests `of` selects: who asked, from which page as it is named now, what and with which
  * note. Of one whose changes touch a table they may not open now, not the changes: only that they can't see them (`hidden`).
@@ -351,7 +363,8 @@ export async function requestsFor(db: Db, caller: Parameters<typeof hiddenTables
         requesterId: pageRequests.requesterId,
         requesterName: requester.name,
         pageId: pageRequests.pageId,
-        pageTitle: pages.title,
+        // Named only while they may open it: one made Private since is `PRIVATE_PAGE`.
+        pageTitle: sql<string>`case when ${accessible("page", pageCaller(db, caller), "view")} then ${pages.title} else ${PRIVATE_PAGE} end`,
         // The team it asks the caller among, by its name now; and who settled it, when someone else of it did.
         teamName: teams.name,
         answeredByName: sql<

@@ -163,6 +163,16 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "caller",
   ],
   // The person a proposal goes to: what it shows is counted among what they may read.
+  // A page an agent built is the person's whose Job built it: written on the page, never read back to find rows.
+  [
+    "pages/build.ts",
+    "buildPageTool",
+    "return { ok: true, output: await buildPage(tx, { workspaceId, title, code: found.code, powers, agentId, approvedBy, ownerId: job.ownerId }) };",
+    1,
+    "copy",
+  ],
+  // A Job's page change is checked as its person, with whoever approved it (`accessible`): who the Job acts as.
+  ["pages/build.ts", "changePage", "const now = await holdPage(tx, workspaceId, pageId, { db: tx, ownerId: job.ownerId, job, approvedBy });", 1, "identity"],
   ["platform/tools.ts", "deletedTriggerBudget", "const person = job.ownerId;", 1, "identity"],
   ["platform/tools.ts", "deletedAgentHolds", "const person = job.ownerId;", 1, "identity"],
   // Whose a schedule is, off the schedule's own row (not a run's): named on its card, and compared with whom the proposal asks.

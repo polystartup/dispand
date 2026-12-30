@@ -4,11 +4,11 @@ import { agents, runLimits, runs, triggers } from "../db/schema.ts";
 import { openAgent } from "../triggers/access.ts";
 import { privatePerson } from "../workspace/private-person.ts";
 import { accessible, type Caller } from "./check.ts";
-import { type CheckedKind, KINDS, restricted } from "./kinds.ts";
+import { KINDS, LIMITED, type LimitedKind, restricted } from "./kinds.ts";
 
 // Run limits: the restricted items a run used (`run_limits`), kept so that whoever reads the run may open each of them.
 
-const CHECKED = Object.keys(KINDS) as CheckedKind[];
+const CHECKED = LIMITED;
 
 /**
  * Whether `caller` may open every restricted item the run `run` used, as a condition on its row, as every procedure
@@ -23,7 +23,7 @@ export function limitsOpen(caller: Caller, run: { id: Column; ownerId: Column; c
   // A Job counts as its person only as their own conversation they haven't shared, as for their private items.
   const person = caller.job ? sql`(${privatePerson(db, caller.job.runId)})` : caller.ownerId;
   // Anything short of a yes closes an item: a person since deleted, whose id is null, is nobody's yes.
-  const open = (kind: CheckedKind) => (kind === "agent" ? openAgent(caller) : accessible("trigger", caller, "view"));
+  const open = (kind: LimitedKind) => (kind === "agent" ? openAgent(caller) : accessible("trigger", caller, "view"));
   // An item since deleted holds the run for anyone but its own person.
   return heldBy(db, run, workspaces, open, sql`(${run.ownerId} = ${person}) is not true`);
 }
@@ -38,8 +38,8 @@ export function limitsOpenToAll(db: Db | Tx, run: { id: Column; conversationId: 
 }
 
 /** No limit of `run` closed: its item `open` to nobody it says, or gone and `gone` holds. */
-function heldBy(db: Db | Tx, run: { id: Column; conversationId: Column }, workspaces: SQLWrapper, open: (kind: CheckedKind) => SQL, gone: SQL): SQL {
-  const closed = (kind: CheckedKind) => {
+function heldBy(db: Db | Tx, run: { id: Column; conversationId: Column }, workspaces: SQLWrapper, open: (kind: LimitedKind) => SQL, gone: SQL): SQL {
+  const closed = (kind: LimitedKind) => {
     const { table, workspaceId } = KINDS[kind];
     return db
       .select({ id: table.id })

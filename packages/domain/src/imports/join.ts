@@ -36,7 +36,7 @@ const PLACES: Record<string, Place[]> = {
     Object.entries({
       ...{ runners: schema.runners, harnesses: schema.harnesses, marketplaces: schema.marketplaces, plugins: schema.plugins, tables: schema.tables },
       ...{ fields: schema.fields, tools: schema.tools, skills: schema.skillPackages, agents: schema.agents, triggers: schema.triggers },
-      ...{ workflows: schema.workflows },
+      ...{ workflows: schema.workflows, pages: schema.pages, ownPages: schema.pages },
       ...{ deletedWorkflows: schema.workflows, memories: schema.memories, privateMemories: schema.memories, roots: schema.roots, jobs: schema.runs },
       ...{ questions: schema.questions, proposals: schema.proposals, conflicts: schema.pluginConflicts, changes: schema.events, events: schema.events },
       ...{ eventFires: schema.eventFires, polls: schema.polls, audit: schema.audit, rows: schema.rows },

@@ -1,8 +1,9 @@
 import { ORPCError } from "@orpc/server";
-import { and, asc, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, not, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import {
+  type AccessLevel,
   agents,
   fields as fieldsTable,
   pagePins,
@@ -14,6 +15,9 @@ import {
   workflows,
   workflowVersions,
 } from "../db/schema.ts";
+import { accessible } from "../access/check.ts";
+import { holders } from "../access/items.ts";
+import { missingAccess } from "../access/missing.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { HIDDEN_TABLE } from "../data/fields.ts";
 import { refuseNaming } from "../data/managers-only.ts";
@@ -26,6 +30,7 @@ import { type Admitted, memberProcedure, readerProcedure } from "../rpc/context.
 import { StorableText } from "../text.ts";
 import { ChartConfig, GridConfig, NumberConfig, TableConfig, type WidgetConfig } from "./config.ts";
 import { BREAKPOINTS, fits, GridPos, placeBelow } from "./layout.ts";
+import { isBuilt } from "./built.ts";
 import { use } from "./use.ts";
 import { closesExits, managerPage, pagePermissions, tableIdsOf } from "./powers.ts";
 import { missingTable, restore, versions } from "./versions.ts";
@@ -57,37 +62,56 @@ function toWidget(w: typeof widgetsTable.$inferSelect, hidden: Set<string> = new
   return { ...shown, type: "table" as const, config: (closed ? { fieldIds: [] } : w.config) as TableConfig };
 }
 
-/** The pages a person sees in a workspace: their own, and the workspace's, which every member opens, renames and deletes. With no person (a reader), the workspace's alone. */
-const visible = (userId: string | null, workspaceId: string) =>
-  and(eq(pagesTable.workspaceId, workspaceId), or(userId === null ? undefined : eq(pagesTable.ownerId, userId), isNull(pagesTable.ownerId)));
+/** Who calls a page procedure. */
+type PageCaller = Parameters<typeof triggerReader>[0] & Admitted<ReadingRole>;
 
-/** Whose own pages the caller sees: none for a reader, who opens only built ones. */
-const own = ({ actorId, access }: Admitted<ReadingRole>) => (access.role === "reader" ? null : actorId);
+/** The pages of the workspace the caller has `level` on (`accessible`): a reader opens only those agents built. */
+const visible = (context: PageCaller, level: AccessLevel) =>
+  and(
+    eq(pagesTable.workspaceId, context.access.workspaceId),
+    accessible("page", triggerReader(context), level),
+    context.access.role === "reader" ? isBuilt : undefined,
+  );
 
-async function requirePage(db: Db, userId: string | null, workspaceId: string, id: string) {
-  const [row] = await db
-    .select()
+/** The page, with whether an agent built it, while the caller has `level` on it. */
+async function requirePage(context: PageCaller, id: string, level: AccessLevel) {
+  const [row] = await context.db
+    .select({ page: pagesTable, built: isBuilt })
     .from(pagesTable)
-    .where(and(eq(pagesTable.id, id), visible(userId, workspaceId)));
+    .where(and(eq(pagesTable.id, id), visible(context, level)));
   if (!row) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
-  return row;
+  return { ...row.page, built: row.built };
 }
 
-/** A page that holds widgets: one of the person's own. */
-async function requireWidgetPage(db: Db, userId: string, workspaceId: string, id: string) {
-  const page = await requirePage(db, userId, workspaceId, id);
-  if (page.ownerId === null) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
+/** A page that holds widgets, which the caller may change: one no agent built. */
+async function requireWidgetPage(context: PageCaller, id: string) {
+  const page = await requirePage(context, id, "edit");
+  if (page.built) throw new ORPCError("NOT_FOUND", message("pages.notFound"));
   return page;
 }
 
-async function requireWidget(db: Db, ownerId: string, workspaceId: string, id: string) {
-  const [row] = await db
+/** A widget, while the caller may change its page. */
+async function requireWidget(context: PageCaller, id: string) {
+  const [row] = await context.db
     .select({ widget: widgetsTable })
     .from(widgetsTable)
     .innerJoin(pagesTable, eq(pagesTable.id, widgetsTable.pageId))
-    .where(and(eq(widgetsTable.id, id), eq(widgetsTable.ownerId, ownerId), eq(pagesTable.workspaceId, workspaceId)));
+    .where(and(eq(widgetsTable.id, id), visible(context, "edit")));
   if (!row) throw new ORPCError("NOT_FOUND", message("pages.widgetNotFound"));
   return row.widget;
+}
+
+/** The page, locked as `access.set` locks it, while the caller may still edit it: a change made in `tx` reads the access that stays. */
+async function lockedPage(tx: Tx, context: PageCaller, id: string) {
+  await tx.select({ id: pagesTable.id }).from(pagesTable).where(eq(pagesTable.id, id)).for("update");
+  return requirePage({ ...context, db: tx }, id, "edit");
+}
+
+/** A widget, its page locked as `lockedPage` locks it, while the caller may still edit the page. */
+async function lockedWidget(tx: Tx, context: PageCaller, id: string) {
+  const [of] = await tx.select({ pageId: widgetsTable.pageId }).from(widgetsTable).where(eq(widgetsTable.id, id));
+  if (of) await tx.select({ id: pagesTable.id }).from(pagesTable).where(eq(pagesTable.id, of.pageId)).for("update");
+  return requireWidget({ ...context, db: tx }, id);
 }
 
 /** The most pages an owner makes, and the most built ones a workspace has. */
@@ -107,14 +131,14 @@ const list = readerProcedure.handler(({ context }) =>
     .select({
       id: pagesTable.id,
       title: pagesTable.title,
-      built: sql<boolean>`${pagesTable.ownerId} is null`,
+      built: isBuilt,
       builtBy: context.access.role === "reader" ? sql<null>`null` : builder(agents.name, triggerReader(context)),
       builtById: context.access.role === "reader" ? sql<null>`null` : builder(agents.id, triggerReader(context)),
       pinnedAt: pagePins.createdAt,
     })
     .from(pagesTable)
     .leftJoin(pagePins, and(eq(pagePins.pageId, pagesTable.id), eq(pagePins.userId, context.actorId)))
-    .where(visible(own(context), context.access.workspaceId))
+    .where(visible(context, "view"))
     .orderBy(asc(pagesTable.createdAt), asc(pagesTable.id)),
 );
 
@@ -123,8 +147,8 @@ const list = readerProcedure.handler(({ context }) =>
  * without its code when it names one the caller may not open (`managersOnly`).
  */
 const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  const { id, ownerId, title } = await requirePage(context.db, own(context), context.access.workspaceId, input.id);
-  if (ownerId === null) {
+  const { id, ownerId, title, built: isBuiltPage } = await requirePage(context, input.id, "view");
+  if (isBuiltPage) {
     const [built] = await context.db
       .select({ version: pageVersions.version, code: pageVersions.code, powers: pageVersions.powers })
       .from(pageVersions)
@@ -166,11 +190,12 @@ const createPage = memberProcedure.input(z.object({ title: PageTitle })).handler
     const [n] = await tx
       .select({ n: count() })
       .from(pagesTable)
-      .where(and(eq(pagesTable.ownerId, context.actorId), eq(pagesTable.workspaceId, workspaceId)));
+      // Their pages of widgets: the built ones they own count with the workspace's (`buildPage`).
+      .where(and(eq(pagesTable.ownerId, context.actorId), eq(pagesTable.workspaceId, workspaceId), not(isBuilt)));
     if (n!.n >= MAX_PAGES) throw new ORPCError("BAD_REQUEST", message("pages.tooMany", { max: MAX_PAGES }));
     const [page] = await tx
       .insert(pagesTable)
-      .values({ id: newId("page"), ownerId: context.actorId, workspaceId, title: input.title })
+      .values({ id: newId("page"), ownerId: context.actorId, workspaceId, title: input.title, access: "private" })
       .returning({ id: pagesTable.id, title: pagesTable.title });
     await tx.insert(pagePins).values({ pageId: page!.id, userId: context.actorId });
     return page!;
@@ -178,17 +203,18 @@ const createPage = memberProcedure.input(z.object({ title: PageTitle })).handler
 });
 
 const renamePage = memberProcedure.input(z.object({ id: z.string(), title: PageTitle })).handler(async ({ input, context }) => {
-  const page = await requirePage(context.db, context.actorId, context.access.workspaceId, input.id);
   await context.db.transaction(async (tx) => {
+    const page = await lockedPage(tx, context, input.id);
     await tx.update(pagesTable).set({ title: input.title }).where(eq(pagesTable.id, page.id));
-    // The workspace's page: the Audit says who. A person's own is theirs alone.
-    if (page.ownerId === null) await recordAudit(tx, { ...calledBy(context), action: "page.renamed", resource: { type: "page", id: page.id } });
+    // A page an agent built: the Audit says who. A person's own is theirs alone.
+    if (page.built) await recordAudit(tx, { ...calledBy(context), action: "page.renamed", resource: { type: "page", id: page.id } });
   });
 });
 
 /** Puts a page in the caller's own sidebar, or takes it out; pinning one again keeps its place. */
 const setPinned = memberProcedure.input(z.object({ id: z.string(), pinned: z.boolean() })).handler(async ({ input, context }) => {
-  const page = await requirePage(context.db, context.actorId, context.access.workspaceId, input.id);
+  // A pin is the caller's own: opening the page is enough.
+  const page = await requirePage(context, input.id, "view");
   const pin = { pageId: page.id, userId: context.actorId };
   if (input.pinned) await context.db.insert(pagePins).values(pin).onConflictDoNothing();
   else await context.db.delete(pagePins).where(and(eq(pagePins.pageId, pin.pageId), eq(pagePins.userId, pin.userId)));
@@ -196,10 +222,10 @@ const setPinned = memberProcedure.input(z.object({ id: z.string(), pinned: z.boo
 
 /** Deletes a page and, by cascade, its widgets, versions and pins. */
 const removePage = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  const page = await requirePage(context.db, context.actorId, context.access.workspaceId, input.id);
   await context.db.transaction(async (tx) => {
+    const page = await lockedPage(tx, context, input.id);
     await tx.delete(pagesTable).where(eq(pagesTable.id, page.id));
-    if (page.ownerId === null) await recordAudit(tx, { ...calledBy(context), action: "page.deleted", resource: { type: "page", id: page.id } });
+    if (page.built) await recordAudit(tx, { ...calledBy(context), action: "page.deleted", resource: { type: "page", id: page.id } });
   });
 });
 
@@ -250,7 +276,7 @@ export async function checkConfig(db: Db | Tx, workspaceId: string, tableId: str
 const create = memberProcedure
   .input(z.discriminatedUnion("type", [createForm, createTriggerForm, createGrid, createTable, createNumber, createChart]))
   .handler(async ({ input, context }) => {
-    const page = await requireWidgetPage(context.db, context.actorId, context.access.workspaceId, input.pageId);
+    const page = await requireWidgetPage(context, input.pageId);
     if (input.type === "trigger-form") {
       const [trigger] = await context.db
         .select({ name: triggers.name, config: triggers.config })
@@ -263,6 +289,8 @@ const create = memberProcedure
       // One form per trigger on a page, serialized per page like workflow forms.
       const row = await context.db.transaction(async (tx) => {
         await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:widgets:${input.pageId}`}))`);
+        // Read again under the lock `access.set` takes: shared meanwhile, it is checked as shared.
+        const locked = await lockedPage(tx, context, input.pageId);
         const existing = await tx.select().from(widgetsTable).where(eq(widgetsTable.pageId, input.pageId));
         const already = existing.find((w) => w.triggerId === input.triggerId);
         if (already) return already;
@@ -281,12 +309,18 @@ const create = memberProcedure
             ),
           })
           .returning();
+        // Shared, the page opens only for people who can open what its forms start: as `access.set` refuses it, nothing kept.
+        const item = { kind: "page" as const, id: input.pageId };
+        const viewers = locked.access === "private" ? [] : await holders(tx, page.workspaceId, item, "view");
+        if (viewers.length && (await missingAccess(tx, page.workspaceId, item, viewers)).people.length)
+          throw new ORPCError("BAD_REQUEST", message("pages.triggerFormClosed"));
         return inserted!;
       });
       return toWidget(row);
     }
     if (input.type !== "workflow-form") {
       const row = await context.db.transaction(async (tx) => {
+        await lockedPage(tx, context, input.pageId);
         await refuseNaming(tx, context, [input.tableId], "data.table.managersOnlyPage");
         const table = await checkConfig(tx, page.workspaceId, input.tableId, input.config);
         const existing = await tx.select({ layout: widgetsTable.layout }).from(widgetsTable).where(eq(widgetsTable.pageId, input.pageId));
@@ -321,6 +355,7 @@ const create = memberProcedure
     // Serialized per page, so two concurrent creates can't both insert (older duplicates stay as they are).
     const row = await context.db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:widgets:${input.pageId}`}))`);
+      await lockedPage(tx, context, input.pageId);
       const existing = await tx.select().from(widgetsTable).where(eq(widgetsTable.pageId, input.pageId));
       const already = existing.find((w) => w.workflowId === input.workflowId);
       if (already) return already;
@@ -356,8 +391,8 @@ const update = memberProcedure
   .input(z.object({ id: z.string(), title: Title.optional(), config: UpdateConfig.optional() }))
   .handler(async ({ input, context }) => {
     const workspaceId = context.access.workspaceId;
-    const widget = await requireWidget(context.db, context.actorId, workspaceId, input.id);
     const row = await context.db.transaction(async (tx) => {
+      const widget = await lockedWidget(tx, context, input.id);
       await refuseNaming(tx, context, widget.tableId ? [widget.tableId] : [], "data.table.managersOnlyPage");
       let config: WidgetConfig | undefined;
       if (input.config) {
@@ -383,8 +418,10 @@ const update = memberProcedure
   });
 
 const removeWidget = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  await requireWidget(context.db, context.actorId, context.access.workspaceId, input.id);
-  await context.db.delete(widgetsTable).where(eq(widgetsTable.id, input.id));
+  await context.db.transaction(async (tx) => {
+    await lockedWidget(tx, context, input.id);
+    await tx.delete(widgetsTable).where(eq(widgetsTable.id, input.id));
+  });
 });
 
 const Item = GridPos.extend({ i: z.string() });
@@ -392,7 +429,7 @@ const Layouts = z.object({ lg: z.array(Item).max(200), md: z.array(Item).max(200
 
 /** Saves the positions of the page's widgets at each breakpoint given; items of other pages are ignored. */
 const saveLayout = memberProcedure.input(z.object({ pageId: z.string(), layouts: Layouts })).handler(async ({ input, context }) => {
-  await requirePage(context.db, context.actorId, context.access.workspaceId, input.pageId);
+  await requirePage(context, input.pageId, "edit");
   for (const bp of BREAKPOINTS) {
     for (const item of input.layouts[bp] ?? []) {
       if (!fits(bp, item)) throw new ORPCError("BAD_REQUEST", message("pages.widgetTooWide", { grid: bp }));
@@ -401,6 +438,7 @@ const saveLayout = memberProcedure.input(z.object({ pageId: z.string(), layouts:
   const ids = [...new Set(BREAKPOINTS.flatMap((bp) => (input.layouts[bp] ?? []).map((item) => item.i)))];
   if (ids.length === 0) return;
   await context.db.transaction(async (tx) => {
+    await lockedPage(tx, context, input.pageId);
     const rows = await tx
       .select()
       .from(widgetsTable)

@@ -2,8 +2,10 @@ import { ORPCError } from "@orpc/server";
 import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ID } from "@dispand/runner-protocol";
+import { accessible } from "../access/check.ts";
 import type { Db, Tx } from "../db/client.ts";
 import {
+  type AccessLevel,
   agents,
   artifacts,
   fields,
@@ -29,6 +31,7 @@ import { pagePermissions, type PageShown, Powers, tableIdsOf, withoutAddresses }
 import { roleIn } from "../workspace/authorize.ts";
 import { holdsAll } from "../workspace/permissions.ts";
 import { MAX_PAGES, PageTitle } from "./procedures.ts";
+import { isBuilt } from "./built.ts";
 import { addVersion, holdPage, missingTable, startedBy } from "./versions.ts";
 import { jobReader, openTrigger } from "../triggers/access.ts";
 import { switchable, type Switched } from "./acts.ts";
@@ -56,20 +59,20 @@ export const BUILD_DESCRIPTION =
 
 export const ReadPageInput = z.strictObject({ id: z.string().max(ID).describe("The page's id, from pages_list") });
 
-/** The pages agents built in the workspace, at their latest version. */
-const latest = (db: Db | Tx, workspaceId: string) =>
+/** The pages agents built in the workspace that the Job has `level` on as its person (`accessible`), at their latest version. */
+const latest = (db: Db, job: JobIdentity, level: AccessLevel = "view") =>
   db
     .selectDistinctOn([pages.id], { id: pages.id, title: pages.title, version: pageVersions.version, code: pageVersions.code, powers: pageVersions.powers })
     .from(pages)
     .innerJoin(pageVersions, eq(pageVersions.pageId, pages.id))
-    .where(and(isNull(pages.ownerId), eq(pages.workspaceId, workspaceId)))
+    .where(and(eq(pages.workspaceId, job.workspaceId), accessible("page", jobReader(db, job), level)))
     .orderBy(pages.id, desc(pageVersions.version))
     .as("latest");
 
 /** `pages_list`: a person's own pages, of widgets, aren't told. */
 export function listPagesTool(app: PlatformApp, job: JobIdentity): Promise<ToolResult> {
   return inSpan(traces, "pages.tool_list", { "dispand.job.id": job.runId }, errorKind, async () => {
-    const l = latest(app.db, job.workspaceId);
+    const l = latest(app.db, job);
     return { ok: true, output: await app.db.select({ id: l.id, title: l.title, version: l.version }).from(l).orderBy(l.title, l.id) };
   });
 }
@@ -77,7 +80,7 @@ export function listPagesTool(app: PlatformApp, job: JobIdentity): Promise<ToolR
 /** `pages_get`: a page with its code and powers, for the agent that is to change it. */
 export function readPageTool(app: PlatformApp, job: JobIdentity, input: unknown): Promise<ToolResult> {
   return inSpan(traces, "pages.tool_get", { "dispand.job.id": job.runId }, errorKind, async () => {
-    const l = latest(app.db, job.workspaceId);
+    const l = latest(app.db, job);
     const [page] = await app.db
       .select()
       .from(l)
@@ -127,7 +130,7 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
   const { artifactId, powers, changes } = input as z.infer<typeof BuildInput>;
   const found = await pageCode(app.db, job, artifactId);
   if ("refused" in found) return found.refused;
-  const l = latest(app.db, job.workspaceId);
+  const l = latest(app.db, job, "edit");
   if (changes) {
     const [now] = await app.db.select({ version: l.version }).from(l).where(eq(l.id, changes.pageId));
     if (!now) return NO_PAGE;
@@ -249,8 +252,8 @@ export function buildPageTool(app: PlatformApp, job: JobIdentity, input: unknown
       // To name a table only managers open is a manager's act: its approver's.
       const hidden = await hiddenTables(tx, { type: "user", userId: approvedBy, workspaceId }, tableIdsOf(powers));
       if (hidden.size > 0) return { ok: false, error: sentence(say("data.table.managersOnlyPage")) };
-      if (changes) return changePage(tx, { ...changes, workspaceId, code: found.code, powers, agentId, approvedBy });
-      return { ok: true, output: await buildPage(tx, { workspaceId, title, code: found.code, powers, agentId, approvedBy }) };
+      if (changes) return changePage(tx, job, { ...changes, workspaceId, code: found.code, powers, agentId, approvedBy });
+      return { ok: true, output: await buildPage(tx, { workspaceId, title, code: found.code, powers, agentId, approvedBy, ownerId: job.ownerId }) };
     });
     // A new version withdrew the requests of the page that still waited (`addVersion`): the Inbox counts again.
     if (changes && result.ok) app.engine.questionChanged(job.workspaceId);
@@ -268,17 +271,20 @@ export async function tellPageMade(app: PlatformApp, proposalId: string): Promis
   if (asked?.q.runId) app.engine.settled([{ type: "question", question: questionView(runBound(asked.q), asked.step) }]);
 }
 
-/** Makes a page of what a person approved, in the workspace's pages and their own sidebar. */
-export async function buildPage(tx: Tx, page: { workspaceId: string; title: string; code: string; powers: Powers; agentId: string; approvedBy: string }) {
-  const { workspaceId, title, code, powers, agentId, approvedBy } = page;
+/** Makes a page of what a person approved, open to the workspace, in its pages and their own sidebar. Its owner is the Job's person. */
+export async function buildPage(
+  tx: Tx,
+  page: { workspaceId: string; title: string; code: string; powers: Powers; agentId: string; approvedBy: string; ownerId?: string },
+) {
+  const { workspaceId, title, code, powers, agentId, approvedBy, ownerId } = page;
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:pages:${workspaceId}`}))`);
   const [n] = await tx
     .select({ n: count() })
     .from(pages)
-    .where(and(isNull(pages.ownerId), eq(pages.workspaceId, workspaceId)));
+    .where(and(isBuilt, eq(pages.workspaceId, workspaceId)));
   if (n!.n >= MAX_PAGES) throw new ORPCError("BAD_REQUEST", message("pages.tooMany", { max: MAX_PAGES }));
   const id = newId("page");
-  await tx.insert(pages).values({ id, workspaceId, title });
+  await tx.insert(pages).values({ id, workspaceId, title, ownerId, access: "workspace" });
   await tx.insert(pageVersions).values({ pageId: id, version: 1, code, powers, agentId, approvedBy });
   await tx.insert(pagePins).values({ pageId: id, userId: approvedBy });
   return { id, title };
@@ -287,10 +293,12 @@ export async function buildPage(tx: Tx, page: { workspaceId: string; title: stri
 /** Makes what a person approved the page's next version, if it is still at the one that was changed (`version`). */
 async function changePage(
   tx: Tx,
+  job: JobIdentity,
   page: { pageId: string; version: number; workspaceId: string; code: string; powers: Powers; agentId: string; approvedBy: string },
 ): Promise<ToolResult> {
   const { pageId, workspaceId, code, powers, agentId, approvedBy } = page;
-  const now = await holdPage(tx, workspaceId, pageId);
+  // As whoever approved it: it changes the page only while they may still edit it.
+  const now = await holdPage(tx, workspaceId, pageId, { db: tx, ownerId: job.ownerId, job, approvedBy });
   if (!now) return { ok: false, error: "The page was deleted since: propose it as a new one if the person still wants it" };
   if (now.version !== page.version) return { ok: false, error: CHANGED_SINCE };
   await addVersion(tx, workspaceId, { pageId, version: now.version + 1, code, powers, agentId, approvedBy });

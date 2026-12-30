@@ -617,6 +617,8 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
   pages: [
     {
       id: "pg1",
+      ownerId: "p1",
+      access: "workspace",
       title: "Companies",
       createdAt: T(1),
       approvals: [
@@ -1784,7 +1786,7 @@ const HISTORY: Omit<History, InstallKind> = {
       createdAt: T(4),
     },
   ],
-  ownPages: [{ id: "op1", ownerId: "p2", title: "Mine", createdAt: T(3) }],
+  ownPages: [{ id: "op1", ownerId: "p2", access: "private", title: "Mine", createdAt: T(3) }],
   widgets: [
     { ...widget, id: "wi1", title: "Every step", type: "workflow-form", workflowId: "w1" },
     { ...widget, id: "wi2", title: "Chat", type: "trigger-form", triggerId: "tr1" },

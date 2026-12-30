@@ -1,13 +1,19 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agentConsults, agents, triggers } from "../db/schema.ts";
+import { agentConsults, agents, pageVersions, triggers, widgets } from "../db/schema.ts";
 import { holders, type Item } from "./items.ts";
 import type { CheckedKind } from "./kinds.ts";
 
 // Who can't open what an item uses: the one function every refused save, proposal and start asks (`missingAccess`), over
 // one map of what each kind names (`USES`), which "what uses this" reads backwards (`usedBy`).
 
-/** What an item of each kind names: a trigger its agent; an agent the agents it consults by name. Only kinds the check covers. */
+/** The latest version of each page: what the page is. */
+const latest = sql`${pageVersions.version} = (select max(v.version) from ${pageVersions} v where v.page_id = ${pageVersions.pageId})`;
+/** The trigger ids a version's powers press or switch, and the agent ids whose triggers it switches. */
+const pressed = sql`coalesce(${pageVersions.powers}->'startAgents', '[]'::jsonb) || coalesce(${pageVersions.powers}->'switchTriggers'->'triggers', '[]'::jsonb)`;
+const switched = sql`coalesce(${pageVersions.powers}->'switchTriggers'->'agents', '[]'::jsonb)`;
+
+/** What an item of each kind names: a trigger its agent; an agent the agents it consults by name; a page the triggers and agents its powers and forms start or switch. Only kinds the check covers. */
 const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = {
   agent: async (db, id) =>
     (
@@ -19,9 +25,27 @@ const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = 
     ).map((r) => ({ kind: "agent" as const, id: r.id })),
   trigger: async (db, id) =>
     (await db.select({ id: triggers.agentId }).from(triggers).where(eq(triggers.id, id))).map((r) => ({ kind: "agent" as const, id: r.id })),
+  page: async (db, id) => {
+    const [version] = await db
+      .select({ triggers: sql<string[]>`${pressed}`, agents: sql<string[]>`${switched}` })
+      .from(pageVersions)
+      .where(and(eq(pageVersions.pageId, id), latest));
+    const forms = await db
+      .select({ id: widgets.triggerId })
+      .from(widgets)
+      .where(and(eq(widgets.pageId, id), isNotNull(widgets.triggerId)));
+    return [
+      ...[...new Set([...(version?.triggers ?? []), ...forms.map((f) => f.id!)])].map((triggerId) => ({ kind: "trigger" as const, id: triggerId })),
+      ...(version?.agents ?? []).map((agentId) => ({ kind: "agent" as const, id: agentId })),
+    ];
+  },
 };
 
-/** What names an item: the agents that consult an agent by name and its triggers. A trigger is named by nothing. */
+/** The pages whose latest version names it (`condition` on its powers). */
+const pagesNaming = async (db: Db | Tx, condition: ReturnType<typeof sql>): Promise<Item[]> =>
+  (await db.select({ id: pageVersions.pageId }).from(pageVersions).where(and(latest, condition))).map((r) => ({ kind: "page" as const, id: r.id }));
+
+/** What names an item: the agents that consult an agent by name, its triggers and the pages that switch them; the pages that press or switch a trigger. */
 const USED_BY: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = {
   agent: async (db, id) => [
     ...(
@@ -32,8 +56,14 @@ const USED_BY: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>>
         .where(and(eq(agentConsults.consultedId, id), eq(agents.consultMode, "whitelist")))
     ).map((r) => ({ kind: "agent" as const, id: r.id })),
     ...(await db.select({ id: triggers.id }).from(triggers).where(eq(triggers.agentId, id))).map((r) => ({ kind: "trigger" as const, id: r.id })),
+    ...(await pagesNaming(db, sql`${switched} ? ${id}`)),
   ],
-  trigger: async () => [],
+  trigger: async (db, id) => [
+    ...(await pagesNaming(db, sql`${pressed} ? ${id}`)),
+    ...(await db.selectDistinct({ id: widgets.pageId }).from(widgets).where(eq(widgets.triggerId, id))).map((r) => ({ kind: "page" as const, id: r.id })),
+  ],
+  // Nothing names a page.
+  page: async () => [],
 };
 
 const key = (i: Item) => `${i.kind}:${i.id}`;

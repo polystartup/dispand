@@ -176,6 +176,24 @@ test("a private account's call stays private with its person gone before the exp
   expect(effects.filter((e) => e.action !== "create_issue").every((e) => e.ownUserId === null)).toBe(true);
   expect(await differences(first, await exported(at))).toEqual({ assertions: { lost: [expect.any(String)], made: [] } });
 });
+
+test("a page keeps its owner and who opens it: a built one made private, and a page of widgets the workspace's after its person was deleted", async () => {
+  const at = answering(await setUp());
+  const first = await fixture((given) => {
+    Object.assign(given.pages[0]!, { ownerId: "p2", access: "private" });
+    given.ownPages.push({ id: "op2", ownerId: null, access: "workspace", title: "Everyone's", createdAt: given.ownPages[0]!.createdAt });
+  });
+  await load(at, first);
+  const [bob] = await at.db.select().from(db.user).where(eq(db.user.email, "bob@example.com"));
+  const pages = await at.db.select({ title: db.pages.title, ownerId: db.pages.ownerId, access: db.pages.access }).from(db.pages);
+  expect(pages.toSorted((a, b) => a.title.localeCompare(b.title))).toEqual([
+    { title: "Companies", ownerId: bob!.id, access: "private" },
+    { title: "Everyone's", ownerId: null, access: "workspace" },
+    { title: "Mine", ownerId: bob!.id, access: "private" },
+  ]);
+  expect(await differences(first, await exported(at))).toEqual({ assertions: { lost: [expect.any(String)], made: [] } });
+});
+
 test("where nothing else is, a complete account that had two-factor on keeps it: its password alone doesn't sign in, its code does", async () => {
   const at = answering(await setUp());
   const password = await (await at.auth.$context).password.hash("bob's own password");

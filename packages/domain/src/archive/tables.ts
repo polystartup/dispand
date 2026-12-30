@@ -87,7 +87,7 @@ export const TABLES: Record<string, Place[]> = {
     { to: "history", as: ["versions"], which: "The earlier versions, and those of a deleted workflow" },
   ],
   pages: [
-    { to: "setup", as: ["pages"], which: "The workspace's, which have no owner" },
+    { to: "setup", as: ["pages"], which: "Those agents built, which have versions" },
     { to: "history", as: ["ownPages"], which: "A person's own" },
   ],
   page_versions: setup("pages"),

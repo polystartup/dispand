@@ -97,6 +97,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     "schedule.ownerId": "people",
   },
   pages: {
+    ownerId: "people",
     "approvals[].powers.deleteTables[]": "tables",
     "approvals[].powers.deleteRows[]": "tables",
     "approvals[].powers.changeTables[]": "tables",

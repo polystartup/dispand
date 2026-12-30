@@ -280,7 +280,7 @@ export class Writer {
   }
   #owner = (kind: Kind, r: { id: string; ownerId: string | null }) => this.#by(kind, r.id, "ownerId", r.ownerId);
   /** A private one's owner: until someone the file names accepts, nobody's, so that nobody else opens it (`openAgent`). */
-  #privateOwner = (kind: "agents" | "triggers", r: { id: string; ownerId: string | null; access: "private" | "workspace" }) =>
+  #privateOwner = (kind: "agents" | "triggers" | "pages" | "ownPages", r: { id: string; ownerId: string | null; access: "private" | "workspace" }) =>
     this.#by(kind, r.id, "ownerId", r.ownerId, r.access === "private" ? null : this.#at.into.ownerId);
 
   async #sources() {
@@ -569,7 +569,8 @@ export class Writer {
       await this.#add(schema.workflowVersions, { workflowId, version, ownerId, def: values.definitionOf(def), createdAt });
     });
     await this.#all("pages", async (p) => {
-      await this.#add(schema.pages, { id: p.id, workspaceId, title: p.title, createdAt: p.createdAt });
+      const ownerId = await this.#privateOwner("pages", p);
+      await this.#add(schema.pages, { id: p.id, workspaceId, ownerId, title: p.title, access: p.access, createdAt: p.createdAt });
       for (const { version, code, powers, agentId, approvedById, approvedAt } of p.approvals) {
         const approvedBy = await this.#by("pages", `${p.id} ${version}`, "approvals[].approvedById", approvedById);
         await this.#add(schema.pageVersions, { pageId: p.id, version, code, powers: this.#asking(p.id, powers), agentId, approvedBy, createdAt: approvedAt });
@@ -1290,15 +1291,18 @@ export class Writer {
       from (select distinct on (memory_id) memory_id, revision, author from ${memoryRevisions}
         where memory_id in (select id from ${memories} where ${written}) order by memory_id, revision desc) r
       where r.memory_id = ${memories.id} and ${written}`);
-    const owners = new Map<string, string>();
-    await this.#all("ownPages", ({ id, ownerId, title, createdAt }) => {
+    const owners = new Map<string, string | null>();
+    // A Workspace one whose owner isn't here yet is whoever loads it until they accept, as a built page.
+    await this.#all("ownPages", async (p) => {
+      const { id, access, title, createdAt } = p;
+      const ownerId = await this.#privateOwner("ownPages", p);
       owners.set(id, ownerId);
-      return this.#add(schema.pages, { id, workspaceId, ownerId, title, createdAt });
+      return this.#add(schema.pages, { id, workspaceId, ownerId, title, access, createdAt });
     });
     await this.#all("widgets", (w) => {
       const { id, pageId, type, title, layout, createdAt } = w;
       return this.#add(schema.widgets, {
-        ...{ id, ownerId: owners.get(pageId)!, pageId, type, title, layout, createdAt, config: values.widgetConfigOf(w) as never },
+        ...{ id, ownerId: owners.get(pageId) ?? into.ownerId, pageId, type, title, layout, createdAt, config: values.widgetConfigOf(w) as never },
         ...{ workflowId: "workflowId" in w ? w.workflowId : null, triggerId: "triggerId" in w ? w.triggerId : null },
         tableId: "tableId" in w ? w.tableId : null,
       });
