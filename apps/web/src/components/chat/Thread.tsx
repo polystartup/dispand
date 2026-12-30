@@ -614,13 +614,18 @@ function ReadyMadeStarters() {
   );
 }
 
+/** What a press can be the click of. */
+const CONTROL =
+  "button, a[href], summary, label, [role=button], [role=link], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=menuitem], [role=option]";
+
 /** Only settle a reply whose turn we saw running. An old end time in a loaded chat stays still. */
 /**
  * Inside the viewport: while a message asks (`HoldFollow`) or a press lasts, the thread doesn't follow the bottom (`onHeld`),
  * and after, it takes it up again if it followed it before and the person didn't scroll meanwhile: turning it off stops the
  * library's. A press also keeps what it pressed under the pointer: whatever moves it meanwhile (steps folding, a line landing
  * above or below, a card growing), the thread scrolls it back, so the release lands on it and the click is its own. A release
- * that still lands elsewhere goes to an element around both, never to another control.
+ * that still lands elsewhere goes to an element around both, never to another control. One that lands on the control pressed
+ * is its click even when the browser drops it: it does when the control, or what holds it, is taken out and put back meanwhile.
  */
 function FollowHolder({ onHeld, children }: { onHeld: (held: boolean) => void; children: ReactNode }) {
   const viewport = useThreadViewportStore();
@@ -640,7 +645,7 @@ function FollowHolder({ onHeld, children }: { onHeld: (held: boolean) => void; c
   useEffect(() => {
     const element = viewport.getState().element.viewport;
     if (!element) return;
-    let press: { target: Element; top: number; x: number; y: number } | null = null;
+    let press: { target: Element; control: HTMLElement | null; clicked: boolean; top: number; x: number; y: number } | null = null;
     let cap = 0;
     // Measured where it is now, so what the browser's own scroll anchoring already made up for isn't made up twice.
     const keep = () => {
@@ -664,15 +669,26 @@ function FollowHolder({ onHeld, children }: { onHeld: (held: boolean) => void; c
     }
     const down = (event: PointerEvent) => {
       if (press || !event.isPrimary || event.button !== 0 || !(event.target instanceof Element)) return;
-      press = { target: event.target, top: event.target.getBoundingClientRect().top, x: event.clientX, y: event.clientY };
+      const control = event.target.closest<HTMLElement>(CONTROL);
+      press = { target: event.target, control, clicked: false, top: event.target.getBoundingClientRect().top, x: event.clientX, y: event.clientY };
       hold(true);
       changes.observe(element, { subtree: true, childList: true, characterData: true, attributes: true });
       for (const child of element.children) sizes.observe(child);
       // A press held long, or a pointer that never says it left, can't keep the conversation still for good.
       cap = window.setTimeout(release, 1000);
     };
-    // After the click the release makes: the bottom followed again then moves nothing under it.
-    const up = () => window.setTimeout(release, 0);
+    // After the click the release makes: the bottom followed again then moves nothing under it. A mouse's click comes right
+    // after its release, so one that didn't come was dropped; a touch's comes from its tap, later, and isn't waited for.
+    const up = (event: PointerEvent) => {
+      const owed = press?.control && event.pointerType === "mouse" && event.target instanceof Node && press.control.contains(event.target) ? press : null;
+      window.setTimeout(() => {
+        if (owed && press === owed && !owed.clicked && owed.control!.isConnected) owed.control!.click();
+        release();
+      }, 0);
+    };
+    const clicked = (event: MouseEvent) => {
+      if (press?.control && event.target instanceof Node && press.control.contains(event.target)) press.clicked = true;
+    };
     // A drag or a text selection: the person moves on, and so does the thread.
     const move = (event: PointerEvent) => {
       if (press && Math.hypot(event.clientX - press.x, event.clientY - press.y) > 4) release();
@@ -683,6 +699,7 @@ function FollowHolder({ onHeld, children }: { onHeld: (held: boolean) => void; c
     // The person scrolls on purpose: the thread is theirs to move.
     element.addEventListener("wheel", release, { passive: true });
     window.addEventListener("pointerup", up, true);
+    window.addEventListener("click", clicked, true);
     // A touch that starts a scroll cancels its pointer: the scroll is the person's.
     window.addEventListener("pointercancel", release, true);
     window.addEventListener("pointermove", move, true);
@@ -693,6 +710,7 @@ function FollowHolder({ onHeld, children }: { onHeld: (held: boolean) => void; c
       element.removeEventListener("scroll", keep);
       element.removeEventListener("wheel", release);
       window.removeEventListener("pointerup", up, true);
+      window.removeEventListener("click", clicked, true);
       window.removeEventListener("pointercancel", release, true);
       window.removeEventListener("pointermove", move, true);
       window.removeEventListener("blur", release);
