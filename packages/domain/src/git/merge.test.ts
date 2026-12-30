@@ -9,7 +9,7 @@ import { router } from "../rpc/router.ts";
 import { asCli, launchedStep, ownerContext, runnerWithClis } from "../runners/test-support.ts";
 import { InstalledTools } from "../tools/executor.ts";
 import type { ToolConnector } from "../tools/mcp.ts";
-import { QUEUE_MERGE } from "./actions.ts";
+import { APPROVE_PULL_REQUEST, QUEUE_MERGE } from "./actions.ts";
 import { mergeCard } from "./card.ts";
 import { countChecks } from "./merge.ts";
 
@@ -425,4 +425,17 @@ test("queue_merge says why for each other state GitHub shows, and merges with th
   s.api.pr.methods = { squash: false, merge: true, rebase: false };
   expect(await s.merge(ARGS)).toMatchObject({ result: { isError: false } });
   expect(s.api.writes[0]?.variables).toMatchObject({ method: "MERGE" });
+});
+
+test("approve_pull_request asks by default, even for an agent with every other GitHub action set to run", async () => {
+  const s = await setup();
+  const asks = async () => (await call(router.agents.toolAsk, { id: s.agentId }, { context: s.context })).find((t) => t.toolId === s.toolId)!.actions;
+  for (const a of await asks())
+    if (a.name !== APPROVE_PULL_REQUEST)
+      await call(router.agents.setToolPermission, { agentId: s.agentId, toolId: s.toolId, action: a.name, permission: "run" }, { context: s.context });
+  expect((await asks()).find((a) => a.name === APPROVE_PULL_REQUEST)).toMatchObject({ permission: "ask" });
+  const [run] = await s.context.db.select().from(runs).where(eq(runs.id, s.runId));
+  const tool = (await toolingOf(s.context.db, run!, s.agentId)).httpTools.find((t) => t.id === s.toolId)!;
+  expect(judgeCall(tool, APPROVE_PULL_REQUEST, { repository: "acme/api", pull_request: 7, head: HEAD }).do).toBe("ask");
+  expect(judgeCall(tool, QUEUE_MERGE, ARGS).do).not.toBe("ask");
 });
