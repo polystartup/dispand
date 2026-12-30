@@ -285,7 +285,13 @@ test("before the question, what the person owns, by kind: counts alone, and whet
     { ...chat, id: "chat_1", conversationId: "chat_1" },
     { ...chat, id: "chat_2", conversationId: "chat_2", sharedAt: new Date() },
   ]);
-  const owned = { agents: { workspace: 1, private: 1 }, triggers: { workspace: 1, private: 2 }, schedules: 0, waiting: 0, conversations: 1 };
+  const owned = {
+    agents: { workspace: 1, private: 1 },
+    triggers: { workspace: 1, private: 2 },
+    schedules: 0,
+    waiting: { workspace: 0, private: 0 },
+    conversations: 1,
+  };
   const where = { organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId, userId: "pat" };
   expect(await call(router.workspace.ownedBy, where, { context: s.owner })).toEqual({ ...owned, oversees: true });
   await expect(call(router.workspace.ownedBy, where, { context: s.sam })).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -306,5 +312,5 @@ test("a trigger that reads the person's own account is counted as waiting for it
   const s = await calling();
   await s.make(s.pat, s.poll("mail"), { access: "workspace" });
   const where = { organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId };
-  expect(await call(router.workspace.ownedBy, { ...where, userId: "pat" }, { context: s.owner })).toMatchObject({ waiting: 1 });
+  expect(await call(router.workspace.ownedBy, { ...where, userId: "pat" }, { context: s.owner })).toMatchObject({ waiting: { workspace: 1, private: 0 } });
 });

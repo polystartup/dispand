@@ -255,13 +255,19 @@ export type Owned = {
   agents: { workspace: number; private: number };
   triggers: { workspace: number; private: number };
   schedules: number;
-  /** Their triggers that use a tool of private accounts: handed over, each waits until its new owner allows their own account. */
-  waiting: number;
+  /** Their triggers that use a tool of private accounts, Workspace and private: handed over, each waits until its new owner allows their own account. */
+  waiting: { workspace: number; private: number };
   /** Their conversations nobody else reads: they stop and stay closed. */
   conversations: number;
 };
 
-const NONE: Owned = { agents: { workspace: 0, private: 0 }, triggers: { workspace: 0, private: 0 }, schedules: 0, waiting: 0, conversations: 0 };
+const NONE: Owned = {
+  agents: { workspace: 0, private: 0 },
+  triggers: { workspace: 0, private: 0 },
+  schedules: 0,
+  waiting: { workspace: 0, private: 0 },
+  conversations: 0,
+};
 
 /** What `userId` owns in `workspaceIds` (`Owned`), each workspace read in its own scope, as `readerId`. */
 export async function ownedBy(
@@ -276,7 +282,7 @@ export async function ownedBy(
       agents: { workspace: all.agents.workspace + here.agents.workspace, private: all.agents.private + here.agents.private },
       triggers: { workspace: all.triggers.workspace + here.triggers.workspace, private: all.triggers.private + here.triggers.private },
       schedules: all.schedules + here.schedules,
-      waiting: all.waiting + here.waiting,
+      waiting: { workspace: all.waiting.workspace + here.waiting.workspace, private: all.waiting.private + here.waiting.private },
       conversations: all.conversations + here.conversations,
     };
   }
@@ -297,8 +303,8 @@ async function ownedIn(db: Db | Tx, workspaceId: string, userId: string): Promis
   const theirs = and(inArray(triggers.agentId, there), eq(triggers.ownerId, userId));
   const ownTriggers = await db.select({ access: triggers.access, n: count() }).from(triggers).where(theirs).groupBy(triggers.access);
   // Each that uses a tool of private accounts now: handed over, it waits until its new owner allows theirs.
-  let waiting = 0;
-  for (const t of await db.select().from(triggers).where(theirs)) if ((await privateUse(db, t)).any) waiting++;
+  const waiting = { workspace: 0, private: 0 };
+  for (const t of await db.select().from(triggers).where(theirs)) if ((await privateUse(db, t)).any) waiting[t.access]++;
   const flows = db.select({ id: workflows.id }).from(workflows).where(eq(workflows.workspaceId, workspaceId));
   const [scheduled] = await db
     .select({ n: count() })
