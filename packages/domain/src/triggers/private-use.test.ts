@@ -161,3 +161,12 @@ test("a proposed trigger open to the workspace says that others will read what i
   expect(await warned(made(s.CONFIGS.schedule, {}))).toBe(false);
   expect(await warned(made(CHAT))).toBe(false);
 });
+
+test("the dialog offers who has access to a trigger that reads a private account to its owner alone", async () => {
+  const s = await privateMail();
+  const { id } = await s.make(s.pat, s.CONFIGS.schedule);
+  const settings = async (context: typeof s.pat) => (await call(router.access.get, { kind: "trigger", id }, { context })).settings;
+  expect(await settings(s.pat)).toEqual(["private", "workspace"]);
+  await s.update(s.pat, id, { access: "workspace" });
+  expect(await settings(s.owner)).toEqual([]);
+});

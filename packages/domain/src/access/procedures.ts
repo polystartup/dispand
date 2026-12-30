@@ -11,7 +11,7 @@ import type { Out } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, memberProcedure, notJob } from "../rpc/context.ts";
-import { AccountsShown, isChat } from "../triggers/private-use.ts";
+import { AccountsShown, isChat, usesPrivate } from "../triggers/private-use.ts";
 import { updateIn } from "../triggers/procedures.ts";
 import { canRead, hasRole } from "../workspace/authorize.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
@@ -68,6 +68,16 @@ async function settingsOf(db: Db | Tx, workspaceId: string, item: Item): Promise
   if (isChat(trigger.config)) return [];
   const person = trigger.ownerId !== null && (await ownerNow(db, workspaceId, trigger.ownerId))?.userId === trigger.ownerId;
   return person ? all : open;
+}
+
+/** A trigger that reads its owner's private account, to anyone else: only they change who has access to it (`privateUseAfter`), so the dialog is read-only. */
+async function ownersAlone(db: Db | Tx, item: Item, actorId: string): Promise<boolean> {
+  if (item.kind !== "trigger") return false;
+  const [trigger] = await db
+    .select({ ownerId: triggers.ownerId, agentId: triggers.agentId, config: triggers.config })
+    .from(triggers)
+    .where(eq(triggers.id, item.id));
+  return !!trigger && trigger.ownerId !== actorId && (await usesPrivate(db, trigger.agentId, trigger.config));
 }
 
 /** Whether a trigger is open to the workspace on an agent that isn't. */
@@ -146,7 +156,7 @@ const get = memberProcedure
       owner: owner ? { userId: owner.userId, name: owner.name } : null,
       access: row.access,
       gives: KINDS[item.kind].gives,
-      settings: [...(await settingsOf(db, workspaceId, item))],
+      settings: (await ownersAlone(db, item, context.actorId)) ? [] : [...(await settingsOf(db, workspaceId, item))],
       grants,
       manage: await hasLevel(callerOf(context), workspaceId, item, "manage"),
       you: context.actorId,
