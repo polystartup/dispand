@@ -325,9 +325,12 @@ test("pages access › a Custom page opens to whom its list names, at the level 
   expect(await s.listed(s.rae)).toContain("Desk");
   expect(await s.listed(s.owner)).not.toContain("Desk");
   await expect(call(router.pages.get, { id }, { context: s.owner })).rejects.toMatchObject(notFound);
-  // View opens it, never changes it.
+  // View opens it, never changes it, and the page says so (`edits`).
+  expect(await call(router.pages.get, { id }, { context: s.sam })).toMatchObject({ edits: false });
+  expect((await call(router.pages.list, undefined, { context: s.sam })).find((p) => p.id === id)).toMatchObject({ edits: false });
   await expect(call(router.pages.rename, { id, title: "Mine" }, { context: s.sam })).rejects.toMatchObject(notFound);
   await custom([{ subject: { userId: "sam" }, level: "edit" }]);
+  expect(await call(router.pages.get, { id }, { context: s.sam })).toMatchObject({ edits: true });
   await call(router.pages.rename, { id, title: "Board" }, { context: s.sam });
   expect(await s.listed(s.rae)).not.toContain("Board");
 
@@ -371,6 +374,6 @@ test("pages access › a reader views a widget page open to the workspace, and c
   const { id } = await call(router.pages.create, { title: "Desk" }, { context: s.pat });
   await s.setAccess(s.pat, id, "workspace");
   expect(await s.listed(s.rae)).toEqual(["Desk"]);
-  expect(await call(router.pages.get, { id }, { context: s.rae })).toMatchObject({ id, title: "Desk", widgets: [] });
+  expect(await call(router.pages.get, { id }, { context: s.rae })).toMatchObject({ id, title: "Desk", edits: false, widgets: [] });
   await expect(call(router.pages.rename, { id, title: "Mine" }, { context: s.rae })).rejects.toMatchObject({ code: "FORBIDDEN" });
 });

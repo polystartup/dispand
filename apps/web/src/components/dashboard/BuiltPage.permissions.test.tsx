@@ -23,7 +23,11 @@ const shown = (permissions: Permission[]) => {
   held = permissions;
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <BuiltPage page={{ id: "page_1", title: "Audit" }} latest={{ version: 1, code: "", tableGone: false, permissions: ["audit"] }} heading={() => null} />
+      <BuiltPage
+        page={{ id: "page_1", title: "Audit", edits: true }}
+        latest={{ version: 1, code: "", tableGone: false, permissions: ["audit"] }}
+        heading={() => null}
+      />
     </QueryClientProvider>,
   );
   return screen.queryByText(line);

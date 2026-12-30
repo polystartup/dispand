@@ -21,7 +21,7 @@ export function PageTitle(props: TitleProps) {
 }
 
 type TitleProps = {
-  page: { id: string; title: string };
+  page: { id: string; title: string; edits: boolean };
   built: boolean;
   pinButton?: boolean;
   inputClass?: string;

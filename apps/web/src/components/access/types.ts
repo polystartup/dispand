@@ -37,6 +37,8 @@ export type AccessState = {
 export type Directory = {
   people: { userId: string; name: string; readOnly: boolean }[];
   teams: { teamId: string; name: string; people: string[] }[];
+  /** The built-in teams, without their people: who is a manager isn't the directory's to say. */
+  builtins: { teamId: string; builtin: "admins" | "managers" | "members" }[];
 };
 
 /** A change, before it is checked. */

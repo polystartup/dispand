@@ -55,7 +55,7 @@ beforeEach(() => {
 
 test("a deleted widget is said, and focus moves to the next widget, then to Add widget", async () => {
   let widgets = [widget("w1", "Clients"), widget("w2", "Invoices")];
-  fake.pages.get.mockImplementation(async () => ({ id: "p", widgets }) as never);
+  fake.pages.get.mockImplementation(async () => ({ id: "p", edits: true, widgets }) as never);
   fake.widgets.delete.mockImplementation(async ({ id }) => {
     widgets = widgets.filter((w) => w.id !== id);
     return undefined as never;
@@ -72,7 +72,7 @@ test("a deleted widget is said, and focus moves to the next widget, then to Add 
 
 test("a widget deleted while the person types another's title is said, and leaves the focus there", async () => {
   let widgets = [widget("w1", "Clients"), widget("w2", "Invoices"), widget("w3", "Notes")];
-  fake.pages.get.mockImplementation(async () => ({ id: "p", widgets }) as never);
+  fake.pages.get.mockImplementation(async () => ({ id: "p", edits: true, widgets }) as never);
   fake.widgets.update.mockResolvedValue(undefined as never);
   let land!: () => void;
   fake.widgets.delete.mockImplementation(({ id }) => {

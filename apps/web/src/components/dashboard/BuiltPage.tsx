@@ -10,6 +10,7 @@ import { isReadOnlyRefusal } from "../../lib/role-change.ts";
 import { isReader } from "../../lib/roles.ts";
 import { type Permission, useWorkspaces } from "../../lib/workspace.tsx";
 import { ArtifactFrame } from "../ArtifactFrame.tsx";
+import { ItemAccess } from "../access/ItemAccess.tsx";
 import { PageVersions } from "./PageVersions.tsx";
 
 type Built = { version: number; code: string; tableGone: boolean; managersOnly?: true; permissions?: Permission[] };
@@ -24,7 +25,7 @@ export function BuiltPage({
   latest,
   heading,
 }: {
-  page: { id: string; title: string };
+  page: { id: string; title: string; edits: boolean };
   latest: Built;
   heading: (onRestored: (version: number) => void) => ReactNode;
 }) {
@@ -78,8 +79,15 @@ export function BuiltPage({
       data-fills-screen
       className="flex h-[calc(100dvh-3rem-var(--top-gap)-var(--notice-height,0px))] flex-col pb-[env(safe-area-inset-bottom)] md:h-[calc(100dvh-var(--notice-height,0px))]"
     >
-      <header ref={header} tabIndex={-1} data-focus-inset className="outline-none md:px-4 md:py-0.5">
-        {heading(restored)}
+      <header ref={header} tabIndex={-1} data-focus-inset className="outline-none md:flex md:items-center md:gap-4 md:px-4 md:py-0.5">
+        <div className="min-w-0 md:flex-1">{heading(restored)}</div>
+        {/* Who has access, as on a widget page, in the title's row so the page keeps the screen below it; a reader is never
+            told (the dialog is a member's). On a phone, whose title is a compact line, the list of pages says it. */}
+        {!reader && (
+          <div className="shrink-0 max-md:hidden">
+            <ItemAccess item={{ kind: "page", id }} />
+          </div>
+        )}
       </header>
       {/* It informs, never asks: someone without these permissions opening the same page sees those parts refused. */}
       {built.permissions?.some((p) => held.includes(p)) && (
@@ -105,23 +113,26 @@ export function BuiltPage({
           <p role="status" className="py-2">
             {t(latest.tableGone ? "page.tableGone" : "page.broken")}
           </p>
-          <div className="flex flex-wrap max-sm:-ml-3">
-            <Button variant="ghost" onClick={() => void askAgent(t("page.fixDraft", { title: page.title }), id)}>
-              {t("page.askFix")}
-            </Button>
-            {latest.version > 1 && (
-              <Button
-                ref={back}
-                variant="ghost"
-                onClick={() => {
-                  wentBack.current = false;
-                  setGoingBack(true);
-                }}
-              >
-                {t("page.usePrevious")}
+          {/* Ways to fix it, for whoever may change the page. */}
+          {page.edits && (
+            <div className="flex flex-wrap max-sm:-ml-3">
+              <Button variant="ghost" onClick={() => void askAgent(t("page.fixDraft", { title: page.title }), id)}>
+                {t("page.askFix")}
               </Button>
-            )}
-          </div>
+              {latest.version > 1 && (
+                <Button
+                  ref={back}
+                  variant="ghost"
+                  onClick={() => {
+                    wentBack.current = false;
+                    setGoingBack(true);
+                  }}
+                >
+                  {t("page.usePrevious")}
+                </Button>
+              )}
+            </div>
+          )}
         </div>
       )}
       {goingBack && (

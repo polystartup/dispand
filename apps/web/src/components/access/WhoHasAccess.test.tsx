@@ -33,6 +33,7 @@ const directory: Directory = {
     { userId: "mia", name: "Mia Chen", readOnly: true },
   ],
   teams: [{ teamId: "fin", name: "Finance", people: ["ana", "ben", "cleo", "dan"] }],
+  builtins: [],
 };
 type Said = Omit<AccessPreview, "kind" | "id" | "version">;
 const quiet: Said = {
@@ -607,4 +608,21 @@ test("a save the server refuses for a rule of its kind reads the dialog's state 
   await waitFor(() => expect(offered()).toBe(true));
   await userEvent.click(saveButton());
   await waitFor(() => expect(api.set.mock.calls.at(-1)![0]).toMatchObject({ version: `p1-check${checks}` }));
+});
+
+test("the built-in teams are offered by their names, Managers and Members following roles, with no count of their people", async () => {
+  const api = fakeApi({ ...base, grants: [] });
+  api.directory.mockResolvedValue({
+    ...directory,
+    builtins: [
+      { teamId: "t_managers", builtin: "managers" },
+      { teamId: "t_members", builtin: "members" },
+    ],
+  });
+  const user = userEvent.setup();
+  open(api);
+  const add = await screen.findByRole("combobox", { name: "Add a person or a team" });
+  await user.type(add, "Manag");
+  await user.click(await screen.findByRole("option", { name: "Managers" }));
+  expect(within(await list()).getByText("Managers")).toBeTruthy();
 });

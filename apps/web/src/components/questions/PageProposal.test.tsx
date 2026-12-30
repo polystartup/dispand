@@ -273,7 +273,16 @@ test("a page among other changes runs in its own item", async () => {
 });
 
 test("a page that was made is opened from its card, under its name now, and says what was decided once it is deleted", async () => {
-  const page = { id: "page_1", title: "Stock", access: "workspace" as const, built: true, builtBy: "Stem", builtById: "agent_stem", pinnedAt: new Date() };
+  const page = {
+    id: "page_1",
+    title: "Stock",
+    access: "workspace" as const,
+    built: true,
+    builtBy: "Stem",
+    builtById: "agent_stem",
+    edits: true,
+    pinnedAt: new Date(),
+  };
   fake.pages.list.mockResolvedValue([page]);
   show(<PageReady id="page_1" />);
   expect((await screen.findByRole("link", { name: "Open page" })).getAttribute("href")).toBe("/p/page_1");

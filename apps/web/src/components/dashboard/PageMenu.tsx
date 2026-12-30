@@ -9,7 +9,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { orpc } from "../../lib/api.ts";
 import { PageVersions } from "./PageVersions.tsx";
 
-/** A page's "…" menu: of a built page, Ask for a change (`onAsk`) opens a conversation and Versions goes back to an earlier one (`onRestored`); Rename starts the title's inline edit, Delete asks first, then goes to the list of pages. */
+/** A page's "…" menu: its pin, then, for someone who may change the page (`edits`): of a built page, Ask for a change (`onAsk`) opens a conversation and Versions goes back to an earlier one (`onRestored`); Rename starts the title's inline edit, Delete asks first, then goes to the list of pages. */
 export function PageMenu({
   page,
   built,
@@ -21,7 +21,7 @@ export function PageMenu({
   className,
   ref,
 }: {
-  page: { id: string; title: string };
+  page: { id: string; title: string; edits: boolean };
   built: boolean;
   pinned: boolean;
   onPin: () => void;
@@ -72,22 +72,26 @@ export function PageMenu({
           <DropdownMenuItem onSelect={onPin} className="text-[13px]">
             {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />} {t(pinned ? "page.unpin" : "page.pinToSidebar")}
           </DropdownMenuItem>
-          {built && (
+          {page.edits && built && (
             <DropdownMenuItem onSelect={onAsk} className="text-[13px]">
               <MessageSquareText aria-hidden /> {t("page.askChange")}
             </DropdownMenuItem>
           )}
-          {built && (
+          {page.edits && built && (
             <DropdownMenuItem onSelect={() => setVersions(true)} className="text-[13px]">
               <History aria-hidden /> {t("page.versions")}
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem onSelect={() => (renaming.current = true)} className="text-[13px]">
-            <Pencil aria-hidden /> {t("page.rename")}
-          </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => setConfirming(true)} className="text-[13px] text-danger focus:text-danger">
-            <Trash2 aria-hidden /> {t("page.delete")}
-          </DropdownMenuItem>
+          {page.edits && (
+            <DropdownMenuItem onSelect={() => (renaming.current = true)} className="text-[13px]">
+              <Pencil aria-hidden /> {t("page.rename")}
+            </DropdownMenuItem>
+          )}
+          {page.edits && (
+            <DropdownMenuItem onSelect={() => setConfirming(true)} className="text-[13px] text-danger focus:text-danger">
+              <Trash2 aria-hidden /> {t("page.delete")}
+            </DropdownMenuItem>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
       {versions && <PageVersions page={page} onClose={() => setVersions(false)} onRestored={onRestored} onCloseAutoFocus={backToButton} />}

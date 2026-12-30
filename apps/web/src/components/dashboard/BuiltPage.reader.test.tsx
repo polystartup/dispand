@@ -26,7 +26,7 @@ afterEach(cleanup);
 test("a Read-only person is told so when their page's change is refused for it, not when a call fails otherwise", async () => {
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <BuiltPage page={{ id: "page_1", title: "Refunds" }} latest={{ version: 1, code: "", tableGone: false }} heading={() => null} />
+      <BuiltPage page={{ id: "page_1", title: "Refunds", edits: false }} latest={{ version: 1, code: "", tableGone: false }} heading={() => null} />
     </QueryClientProvider>,
   );
   const fails = async (error: Error) => {
@@ -44,7 +44,11 @@ test("a page that uses a table only managers open says so and runs no code", () 
   ask = undefined as never;
   render(
     <QueryClientProvider client={createQueryClient()}>
-      <BuiltPage page={{ id: "page_1", title: "Payroll" }} latest={{ version: 1, code: "", tableGone: false, managersOnly: true }} heading={() => null} />
+      <BuiltPage
+        page={{ id: "page_1", title: "Payroll", edits: false }}
+        latest={{ version: 1, code: "", tableGone: false, managersOnly: true }}
+        heading={() => null}
+      />
     </QueryClientProvider>,
   );
   expect(screen.getByText("This page uses a table only managers can open.")).toBeTruthy();
@@ -56,7 +60,7 @@ function shown(first: Parameters<typeof BuiltPage>[0]["latest"]) {
   const client = createQueryClient();
   const view = (latest: typeof first) => (
     <QueryClientProvider client={client}>
-      <BuiltPage page={{ id: "page_1", title: "Payroll" }} latest={latest} heading={() => null} />
+      <BuiltPage page={{ id: "page_1", title: "Payroll", edits: false }} latest={latest} heading={() => null} />
     </QueryClientProvider>
   );
   ask = undefined as never;
