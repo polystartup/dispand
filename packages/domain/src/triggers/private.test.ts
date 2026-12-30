@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { asc, eq, sql } from "drizzle-orm";
+import { asc, eq, inArray, sql } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { audit, polls, runs, spendingCalls, triggers } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
@@ -75,8 +75,16 @@ test("only its owner makes a trigger private, or opens it to the workspace again
   expect(await set(s.pat, "private")).toMatchObject({ access: "private" });
   await expect(set(s.mia, "workspace")).rejects.toMatchObject(NOT_FOUND);
   expect(await set(s.pat, "workspace")).toMatchObject({ access: "workspace" });
-  const changes = await s.db.select().from(audit).where(eq(audit.action, "trigger.updated")).orderBy(asc(audit.id));
-  expect(changes.map((r) => (r.details as { status?: string }).status)).toEqual([undefined, "private", "workspace"]);
+  // Each change its own row, and none for a save that changed nothing.
+  const changes = await s.db
+    .select()
+    .from(audit)
+    .where(inArray(audit.action, ["trigger.updated", "trigger.accessChanged"]))
+    .orderBy(asc(audit.id));
+  expect(changes.map((r) => [r.action, (r.details as { access?: string }).access])).toEqual([
+    ["trigger.accessChanged", "private"],
+    ["trigger.accessChanged", "workspace"],
+  ]);
 });
 
 test("a manager is told that a private trigger is there, whose and on which agent, and may delete it; a member neither", async () => {

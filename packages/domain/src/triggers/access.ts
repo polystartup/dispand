@@ -2,7 +2,7 @@ import { and, eq, exists, inArray, or, type SQL, sql } from "drizzle-orm";
 import { accessible, type Caller } from "../access/check.ts";
 import { everyone, restricted } from "../access/kinds.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, type TriggerAccess, triggers } from "../db/schema.ts";
+import { agents, runs, type TriggerAccess, triggers } from "../db/schema.ts";
 import { hasRole } from "../workspace/authorize.ts";
 
 // Who an agent or a trigger is open to: the one check every procedure, list and tool that tells of one goes through.
@@ -30,6 +30,23 @@ export const runReader = (db: Db | Tx, run: { id: string; ownerId: string | null
 
 /** Whether `reader` may see, read, change, consult and run an agent, as a condition on its row (`accessible`). */
 export const openAgent = (reader: TriggerReader): SQL => accessible("agent", reader, "view");
+
+/**
+ * Whether a Job may still open its own agent, as its conversation does: a consult from its owner's private conversation runs in
+ * that conversation. One made private since the Job began is closed to it from then on.
+ */
+export async function opensOwnAgent(db: Db | Tx, job: { runId: string; ownerId: string | null }, agentId: string): Promise<boolean> {
+  const [run] = await db.select({ conversationId: runs.conversationId }).from(runs).where(eq(runs.id, job.runId));
+  const reader = runReader(db, { id: run?.conversationId ?? job.runId, ownerId: job.ownerId });
+  return (
+    (
+      await db
+        .select({ id: agents.id })
+        .from(agents)
+        .where(and(eq(agents.id, agentId), openAgent(reader)))
+    ).length > 0
+  );
+}
 
 /** Whether `reader` may see, read, change and start a trigger, as a condition on its row (`accessible`): its agent open to them too. */
 export const openTrigger = (reader: TriggerReader): SQL => and(accessible("trigger", reader, "view"), onAgent(reader.db, openAgent(reader)))!;

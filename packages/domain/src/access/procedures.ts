@@ -1,20 +1,25 @@
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
+import { agentAccessChanged, countAgentAccess, mayBePrivate } from "../agents/access.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction, AuditResource } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { ACCESS_KINDS, ACCESS_LEVELS, accessGrants, BUILTIN_TEAMS, type AccessLevel, teams as teamsTable, user, workspaces } from "../db/schema.ts";
+import { ACCESS_KINDS, ACCESS_LEVELS, accessGrants, BUILTIN_TEAMS, type AccessLevel, agents, teams as teamsTable, triggers, user, workspaces } from "../db/schema.ts";
+import { lockConsults } from "../engine/consults.ts";
+import type { Out } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
 import { type Admitted, type InitialContext, memberProcedure, notJob } from "../rpc/context.ts";
+import { AccountsShown, isChat } from "../triggers/private-use.ts";
+import { updateIn } from "../triggers/procedures.ts";
 import { canRead, hasRole } from "../workspace/authorize.ts";
 import { workspacePeopleRows } from "../workspace/people.ts";
 import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 import { teamPeople } from "../workspace/teams.ts";
 import type { Caller } from "./check.ts";
 import { grantsOf, hasLevel, holders, type Item, itemRow, ownerNow, type Setting, versionOf, type Grant } from "./items.ts";
-import { type CheckedKind, KINDS } from "./kinds.ts";
+import { type CheckedKind, everyone, KINDS } from "./kinds.ts";
 import { missingAccess, usedBy } from "./missing.ts";
 
 // "Who has access" on an item: what it is, who may do what with it, what a change would do, and the change itself. A person's
@@ -29,19 +34,58 @@ const Subject = z.union([
 const GrantInput = z.object({ subject: Subject, level: z.enum(ACCESS_LEVELS) });
 const ItemInput = z.object({ kind: z.enum(ACCESS_KINDS), id: z.string().min(1).max(64) });
 const Change = ItemInput.extend({ access: z.enum(SETTINGS), grants: z.array(GrantInput).max(200) });
-const Save = Change.extend({ version: z.string().max(64) });
+// A trigger that reads its owner's private account opens for the accounts their dialog showed them (`privateUseAfter`).
+const Save = Change.extend({ version: z.string().max(64), accounts: AccountsShown.optional() });
 
 /**
  * The settings `set` accepts for each kind, which `get` tells the dialog: none, while a kind can't be changed. A kind's own
  * PR fills its list, with its refused saves, its Audit row and its tests. The one list both read.
  */
-// Pages: Private or Workspace; Custom comes later.
-export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = { agent: [], trigger: [], page: ["private", "workspace"], runner: [], harness: [] };
+// Private or Workspace; Custom comes later.
+export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = {
+  agent: ["private", "workspace"],
+  trigger: ["private", "workspace"],
+  page: ["private", "workspace"],
+  runner: [],
+  harness: [],
+};
 
-const settingsOf = (kind: CheckedKind): readonly Setting[] => SETTINGS_OF[kind];
+/**
+ * The settings an item may take: its kind's, but never Private for Stem or a plugin's agent (`mayBePrivate`), nor for a trigger
+ * with no person to be private to; none for a conversation's trigger, where whoever writes uses their own access.
+ */
+async function settingsOf(db: Db | Tx, workspaceId: string, item: Item): Promise<readonly Setting[]> {
+  const all = SETTINGS_OF[item.kind];
+  const open = all.filter((s) => s !== "private");
+  if (item.kind === "agent") {
+    const [agent] = await db.select({ builtIn: agents.builtIn, pluginId: agents.pluginId }).from(agents).where(eq(agents.id, item.id));
+    return agent && !mayBePrivate(agent) ? open : all;
+  }
+  if (item.kind !== "trigger") return all;
+  const [trigger] = await db.select({ ownerId: triggers.ownerId, config: triggers.config }).from(triggers).where(eq(triggers.id, item.id));
+  if (!trigger) return all;
+  if (isChat(trigger.config)) return [];
+  const person = trigger.ownerId !== null && (await ownerNow(db, workspaceId, trigger.ownerId))?.userId === trigger.ownerId;
+  return person ? all : open;
+}
 
-/** The Audit action of a change to who has access to an item, for each kind `set` changes: a kind's own PR names it with its list. */
-const AUDITED: Record<CheckedKind, AuditAction | null> = { agent: null, trigger: null, page: "page.accessChanged", runner: null, harness: null };
+/** Whether a trigger is open to the workspace on an agent that isn't. */
+const triggerOnPrivate = async (db: Db | Tx, id: string) =>
+  (
+    await db
+      .select({ id: triggers.id })
+      .from(triggers)
+      .where(
+        and(
+          eq(triggers.id, id),
+          everyone("trigger"),
+          sql`not exists (select 1 from ${agents} where ${agents.id} = ${triggers.agentId} and ${everyone("agent")})`,
+        ),
+      )
+  ).length > 0;
+
+/** The Audit action of a change to who has access to an item: a trigger's is written by its one path (`updateIn`). */
+const AUDITED: Record<CheckedKind, AuditAction | null> = { agent: "agent.accessChanged", trigger: null, page: "page.accessChanged", runner: null, harness: null };
 
 type Context = InitialContext & Admitted;
 const callerOf = (context: Context, db: Db | Tx = context.db): Caller => ({ db, ownerId: context.actorId });
@@ -91,7 +135,7 @@ const get = memberProcedure
       owner: owner ? { userId: owner.userId, name: owner.name } : null,
       access: row.access,
       gives: KINDS[item.kind].gives,
-      settings: [...settingsOf(item.kind)],
+      settings: [...(await settingsOf(db, workspaceId, item))],
       grants,
       manage: await hasLevel(callerOf(context), workspaceId, item, "manage"),
       you: context.actorId,
@@ -227,11 +271,12 @@ const preview = memberProcedure
   .handler(async ({ input, context }) => {
     const { workspaceId } = context.access;
     return tried(context.db, async (tx) => {
-      const { item } = await opened(context, tx, input);
+      const { item, row } = await opened(context, tx, input);
       // Refused as `set` refuses it, before anything is written: only its manager tries a change, and only one `set` would take.
-      if (!settingsOf(item.kind).includes(input.access)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
+      if (!(await settingsOf(tx, workspaceId, item)).includes(input.access)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
       if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
       const before = await holders(tx, workspaceId, item, "view");
+      const owner = await ownerNow(tx, workspaceId, row.ownerId);
       await apply(tx, workspaceId, item, input.access, input.grants);
       const after = new Set(await holders(tx, workspaceId, item, "view"));
       const stopping: Item[] = [];
@@ -245,6 +290,8 @@ const preview = memberProcedure
         using: { names: open.map((o) => o.name), restricted },
         stopChanging: 0,
         selfLosesManage: !(await hasLevel(callerOf(context, tx), workspaceId, item, "manage")),
+        // Made Private by someone else, it is private to whoever owns it, not to them.
+        privateTo: input.access === "private" && owner && owner.userId !== context.actorId ? owner.name : null,
       };
     });
   });
@@ -262,37 +309,72 @@ type Saved = { version: string } | { changed: true } | { refused: Refused };
  * Changes who has access to an item, and with it, in the same transaction, a second one (`with`: the way out a refusal offered),
  * each checked for Manage and locked in a fixed order. Refused, nothing written, when someone it lets in can't open what the
  * item uses: who, what, and the setting that would fit. `takeOver`: the caller becomes its owner. A changed item is `changed`.
+ * The one path that changes an agent's or a trigger's: each kind's own rules go with it (`agentAccessChanged`, `updateIn`).
  */
 const set = memberProcedure
   .use(notJob)
-  .input(Save.extend({ takeOver: z.boolean().default(false), with: Save.optional() }))
+  .input(
+    Save.extend({ takeOver: z.boolean().default(false), with: Save.optional() }).refine(
+      (input) => !input.with || input.with.kind !== input.kind || input.with.id !== input.id,
+      "The second save is of another item.",
+    ),
+  )
   .handler(async ({ input, context }): Promise<Saved> => {
     const { workspaceId } = context.access;
     const saves = [input, ...(input.with ? [input.with] : [])].sort((a, b) => `${a.kind}:${a.id}`.localeCompare(`${b.kind}:${b.id}`));
+    const now = (context.now ?? (() => new Date()))();
+    // What goes once the change commits: the Jobs and consults it ends, and every open Inbox, as whose items are changes.
+    const out: Out[] = [];
+    let moved = false;
+    const agentsTo: Setting[] = [];
     try {
-      return await context.db.transaction(async (tx): Promise<Saved> => {
-        const items: { item: Item; before: string[] }[] = [];
+      const saved = await context.db.transaction(async (tx): Promise<Saved> => {
+        const items: { item: Item; before: string[]; from: Setting; ownerId: string | null }[] = [];
         // Refused before any lock: an item the caller can't open, or whose access they don't manage, is never locked.
         for (const save of saves) {
           const { item } = await opened(context, tx, save);
-          if (!settingsOf(item.kind).includes(save.access)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
+          if (!(await settingsOf(tx, workspaceId, item)).includes(save.access)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
           if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
         }
+        // Before any row lock, as every change of what an agent may consult takes it (`lockConsults`).
+        if (saves.some((save) => save.kind === "agent")) await lockConsults(tx, workspaceId);
         for (const save of saves) {
           const { table } = KINDS[save.kind as CheckedKind];
           await tx.select({ id: table.id }).from(table).where(eq(table.id, save.id)).for("update");
           const { item, row } = await opened(context, tx, save);
+          // Locked, as it is now: a trigger made a conversation's meanwhile takes none.
+          if (!(await settingsOf(tx, workspaceId, item)).includes(save.access)) throw new ORPCError("BAD_REQUEST", message("access.fixed"));
           if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
           if (versionOf(row.access, row.ownerId, await grantsOf(tx, workspaceId, item)) !== save.version) return { changed: true };
-          items.push({ item, before: await holders(tx, workspaceId, item, "view") });
+          items.push({ item, before: await holders(tx, workspaceId, item, "view"), from: row.access, ownerId: row.ownerId });
         }
-        for (const save of saves) await apply(tx, workspaceId, { kind: save.kind as CheckedKind, id: save.id }, save.access, save.grants);
         const main = items.find((i) => i.item.kind === input.kind && i.item.id === input.id)!.item;
-        if (input.takeOver) await tx.update(KINDS[main.kind].table).set({ ownerId: context.actorId }).where(eq(KINDS[main.kind].table.id, main.id));
+        const isMain = (item: Item) => item.kind === main.kind && item.id === main.id;
+        for (const save of saves) {
+          const { item, from } = items.find((i) => i.item.kind === save.kind && i.item.id === save.id)!;
+          if (item.kind === "trigger") {
+            // Its own path, with its rules: what its private period took goes, and the owner alone opens the use of their accounts.
+            // As it is, nothing: which accounts it may use is its own page's to change (`allowAccount`).
+            const takeOver = input.takeOver && isMain(item) ? { takeOver: true as const } : {};
+            if (from === save.access && !("takeOver" in takeOver)) continue;
+            const access = save.access as "private" | "workspace";
+            moved = (await updateIn(tx, context, { id: item.id, access, accounts: save.accounts, ...takeOver }, now, { managed: true })).moves || moved;
+            continue;
+          }
+          await apply(tx, workspaceId, item, save.access, save.grants);
+          if (item.kind !== "agent") continue;
+          out.push(...(await agentAccessChanged(tx, context, item.id, from, save.access)));
+          if (from !== save.access) agentsTo.push(save.access);
+        }
+        if (input.takeOver && main.kind !== "trigger")
+          await tx.update(KINDS[main.kind].table).set({ ownerId: context.actorId }).where(eq(KINDS[main.kind].table.id, main.id));
         // Only what the save adds counts: people it lets in, each checked against what the item uses.
         for (const { item, before } of items) {
           const added = (await holders(tx, workspaceId, item, "view")).filter((id) => !before.includes(id));
           const missing = added.length ? await missingAccess(tx, workspaceId, item, added) : { people: [], items: [] };
+          // Opened on an agent still private, with nobody let in: it would start nothing, not even for its owner.
+          if (!missing.people.length && item.kind === "trigger" && (await triggerOnPrivate(tx, item.id)))
+            throw new ORPCError("BAD_REQUEST", message("triggers.agentPrivate"));
           if (!missing.people.length) continue;
           const { open, restricted } = await shown(context, tx, missing.items);
           const after = await holders(tx, workspaceId, item, "view");
@@ -309,16 +391,21 @@ const set = memberProcedure
           });
         }
         const row = (await itemRow(tx, workspaceId, main))!;
-        // Each change, as who made it, once nothing refused it.
-        for (const save of saves) {
-          const action = AUDITED[save.kind as CheckedKind];
+        // Each change, as who made it, once nothing refused it; a save that changed nothing writes none.
+        for (const { item, from, ownerId } of items) {
+          const action = AUDITED[item.kind];
+          const save = saves.find((s) => s.kind === item.kind && s.id === item.id)!;
           const access = save.access as "private" | "workspace";
-          const taken = input.takeOver && save.kind === main.kind && save.id === main.id ? { userId: context.actorId } : {};
-          if (action)
-            await recordAudit(tx, { ...calledBy(context), action, resource: { type: save.kind as AuditResource, id: save.id }, details: { access, ...taken } });
+          const taken = input.takeOver && isMain(item) && ownerId !== context.actorId ? { userId: context.actorId } : {};
+          if (action && (from !== access || "userId" in taken))
+            await recordAudit(tx, { ...calledBy(context), action, resource: { type: item.kind as AuditResource, id: item.id }, details: { access, ...taken } });
         }
         return { version: versionOf(row.access, row.ownerId, await grantsOf(tx, workspaceId, main)) };
       });
+      context.engine.settled(out);
+      for (const to of agentsTo) countAgentAccess(to);
+      if (moved || agentsTo.length) context.engine.questionChanged(workspaceId);
+      return saved;
     } catch (error) {
       if (error instanceof Tried) return error.found as Saved;
       throw error;

@@ -964,9 +964,10 @@ export class Engine {
     const stem = firing.type === "stem" || firing.type === "notes";
     if (firing.type === "consult" ? triggerId || !given : stem ? !!triggerId : !trigger || (!trigger.enabled && firing.type !== "connector" && !trial))
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));
-    // Every Job of a private agent is its owner's, in a conversation of theirs.
+    // Every Job of a private agent is its owner's, in a conversation of theirs: whatever still names one made private since
+    // (a colleague's trigger, a workflow, a page) is refused here, saying why and nothing of it.
     if (agent.access !== "workspace" && (agent.access !== "private" || !ownerId || ownerId !== agent.ownerId))
-      throw new EngineError("NOT_FOUND", message("agent.notFound"));
+      throw new EngineError("NOT_FOUND", message("agent.closed"));
     // A private trigger's Jobs are its owner's: made private since its caller looked, it starts none for anyone else, nor once they left, nor from a page.
     if (trigger && trigger.access !== "workspace" && (cause.kind === "page" || !ownerId || ownerId !== trigger.ownerId || !(await stands(tx, trigger))))
       throw new EngineError("NOT_FOUND", message("triggers.notFound"));

@@ -200,7 +200,6 @@ const ACTS: Record<string, (s: Setup) => object[] | Promise<object[]>> = {
     { ...s.clerk, id: s.agent.id, consultMode: "whitelist", consults: [{ agentId: s.id }] },
   ],
   "agents.delete": (s) => [{ id: s.id }],
-  "agents.setAccess": (s) => [{ id: s.id, access: "workspace" }],
   "access.get": (s) => [{ kind: "agent", id: s.id }],
   "access.preview": (s) => [{ kind: "agent", id: s.id, access: "workspace", grants: [] }],
   "access.set": (s) => [{ kind: "agent", id: s.id, access: "workspace", grants: [], version: "" }],

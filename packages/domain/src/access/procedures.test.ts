@@ -8,8 +8,8 @@ import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 import { SETTINGS_OF } from "./procedures.ts";
 
 // "Who has access" on an item: read by whoever may open it, previewed without being kept, changed only by whoever manages
-// its access, and refused, with nothing written, when someone it lets in can't open what it uses. No kind can be changed
-// yet, so the tests that change one register agents for themselves, Custom included (its column's check lifted).
+// its access, and refused, with nothing written, when someone it lets in can't open what it uses. No kind takes Custom
+// yet, so the tests that set one let agents take it for themselves (its column's check lifted).
 
 async function setup() {
   const owner = await ownerContext();
@@ -28,7 +28,7 @@ async function setup() {
   return { owner, pat, sam, rae, agent, read };
 }
 
-/** Lets `set` change agents, Custom included, for this test alone. */
+/** Lets `set` give agents Custom, for this test alone. */
 async function settable(db: Awaited<ReturnType<typeof ownerContext>>["db"]) {
   await db.execute(sql`alter table agents drop constraint if exists agents_access_check`);
   const before = SETTINGS_OF.agent;
@@ -50,7 +50,7 @@ test("access › an item is read by whoever may open it, its list and who manage
     owner: { userId: "pat", name: "pat" },
     access: "workspace",
     gives: "edit",
-    settings: [],
+    settings: ["private", "workspace"],
     grants: [],
     manage: true,
     you: "pat",
@@ -110,15 +110,15 @@ test("access › a preview says who would lose the item and what would stop for 
   });
 });
 
-test("access › no kind is changed yet", async () => {
+test("access › no kind takes Custom yet", async () => {
   const s = await setup();
   const id = await s.agent("pat", "private");
   const { version } = await s.read(s.pat, id);
-  await expect(call(router.access.set, { kind: "agent", id, version, access: "workspace", grants: [] }, { context: s.pat })).rejects.toMatchObject({
+  await expect(call(router.access.set, { kind: "agent", id, version, access: "custom", grants: [] }, { context: s.pat })).rejects.toMatchObject({
     code: "BAD_REQUEST",
     data: { key: "access.fixed" },
   });
-  await expect(call(router.access.preview, { kind: "agent", id, access: "workspace", grants: [] }, { context: s.pat })).rejects.toMatchObject({
+  await expect(call(router.access.preview, { kind: "agent", id, access: "custom", grants: [] }, { context: s.pat })).rejects.toMatchObject({
     code: "BAD_REQUEST",
     data: { key: "access.fixed" },
   });
@@ -161,6 +161,9 @@ test("access › a list names a person, a team and everyone; an owner gone count
   const read = (await s.read(s.pat, id)).grants;
   expect(read).toHaveLength(3);
   expect(read).toEqual(expect.arrayContaining(grants));
+  // Sam manages it, and is told that made Private it is Pat's, not theirs.
+  const narrowed = await call(router.access.preview, { kind: "agent", id, access: "private", grants: [] }, { context: s.sam });
+  expect(narrowed).toMatchObject({ privateTo: "pat", selfLosesManage: true });
   // Pat leaves the workspace: the organization's owner owns it now, and takes it over.
   await db.delete(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, "pat")));
   const now = await s.read(s.owner, id);
@@ -174,7 +177,7 @@ test("access › a list names a person, a team and everyone; an owner gone count
   expect((await db.select({ ownerId: agents.ownerId }).from(agents).where(eq(agents.id, id)))[0]).toEqual({ ownerId: s.owner.ownerId });
   // A change that closes it to nobody says so.
   const same = await call(router.access.preview, { kind: "agent", id, access: "workspace", grants: [] }, { context: s.owner });
-  expect(same).toEqual({ losing: { names: [], others: 0 }, using: { names: [], restricted: 0 }, stopChanging: 0, selfLosesManage: false });
+  expect(same).toEqual({ losing: { names: [], others: 0 }, using: { names: [], restricted: 0 }, stopChanging: 0, selfLosesManage: false, privateTo: null });
 });
 
 test("access › letting in someone who can't open what the item uses is refused, nothing written; with the way out, both save", async () => {

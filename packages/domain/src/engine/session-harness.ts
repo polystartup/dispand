@@ -16,6 +16,7 @@ import { resolveRule, type Matched, type Waiting } from "../models/resolve.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import { withAdditional } from "../agents/template.ts";
 import { servedFor, serves } from "../runners/serves.ts";
+import { openAgent, runReader } from "../triggers/access.ts";
 
 const WORKSPACE: Placement = { kind: "workspace" };
 
@@ -65,7 +66,8 @@ export async function sessionHarness(
 > {
   // A snapshot no writer makes (a bug, a migration) fails the step rather than run on a guess.
   if (run.snapshot && !AgentSnapshot.safeParse(run.snapshot).success) return { problem: STATE_UNREADABLE };
-  // A Job runs the agent as it was when the Job was created; a workflow run, as it is now.
+  // A Job runs the agent as it was when the Job was created; a workflow run, as it is now, while its person may open it,
+  // read in the one statement that checks it.
   const [current] = run.snapshot
     ? []
     : await db
@@ -78,7 +80,8 @@ export async function sessionHarness(
           modelRule: agents.modelRule,
         })
         .from(agents)
-        .where(and(eq(agents.id, node.agentId ?? ""), eq(agents.workspaceId, run.workspaceId)));
+        .where(and(eq(agents.id, node.agentId ?? ""), eq(agents.workspaceId, run.workspaceId), openAgent(runReader(db, run))));
+  if (!run.snapshot && !current && node.agentId && (await agentThere(db, run.workspaceId, node.agentId))) return { problem: stored("agent.closed") };
   // A Job of a deleted agent never runs again: its step fails as one whose agent is gone.
   const baseAgent =
     run.source === "agent" && !run.agentId
@@ -171,3 +174,12 @@ function chosenFor<A extends { harnessId: string }>(agent: A, pin: Matched | und
   if (pin) return { ...agent, harnessId: pin.harnessId, model: pin.model ?? undefined, effort: pin.effort ?? undefined };
   return selection ? { ...agent, ...selection } : agent;
 }
+
+/** Whether the agent is there, whoever may open it. */
+const agentThere = async (db: Db | Tx, workspaceId: string, agentId: string) =>
+  (
+    await db
+      .select({ id: agents.id })
+      .from(agents)
+      .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)))
+  ).length > 0;

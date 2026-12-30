@@ -4,7 +4,7 @@ import { call } from "@orpc/server";
 import { and, eq, sql } from "drizzle-orm";
 import ts from "@typescript/typescript6";
 import { expect, test } from "vitest";
-import { SETTINGS_OF } from "../access/procedures.ts";
+import { setAccess } from "../access/test-support.ts";
 import { agents, questions, runs, toolSignInAgents, toolSignIns, tools, triggers, workspaceMembers } from "../db/schema.ts";
 import { exposedTools } from "../platform/exposed.ts";
 import { router } from "../rpc/router.ts";
@@ -124,7 +124,7 @@ const openAgent = async (s: Setup) => {
     await s.db.select().from(toolSignInAgents).orderBy(toolSignInAgents.signInId, toolSignInAgents.agentId),
   ];
   const before = await stored();
-  await call(router.agents.setAccess, { id: s.agent.id, access: "workspace" }, { context: s.pat });
+  await setAccess(s.pat, "agent", s.agent.id, "workspace");
   expect(await stored()).toEqual(before);
   expect((await s.db.select().from(triggers)).map((t) => t.access)).toEqual(["private"]);
 };
@@ -583,10 +583,10 @@ const TOKENS = "The tokens of a sign-in and whether they work, under the id it h
 const GIVEN = "A tool the agent has, the gift of every path here: a trigger uses it only if its owner was shown it, and none it lost.";
 const PIECE = "A piece of SQL, no statement:";
 const WRITERS: Record<string, string[] | string> = {
-  // Neither an agent nor a trigger is a kind `set` changes (its `SETTINGS_OF` list is empty), so neither is written; made one, it is listed here.
-  "access/procedures.ts | apply | update an unknown table": "An item of a kind `set` changes: no agent nor trigger.",
-  "access/procedures.ts | set | update an unknown table": "An item of a kind `set` changes, locked by id: no agent nor trigger.",
-  "agents/access.ts | openToWorkspace | update agents": pathsOf("its agent, private, is opened"),
+  // An agent's setting is written here (a trigger's through its own path, `updateIn`): opening one is the paths above.
+  "access/procedures.ts | apply | update an unknown table": pathsOf("its agent, private, is opened"),
+  "access/procedures.ts | set | update an unknown table":
+    "An agent's or a page's owner, taken over by who manages its access: never a trigger's, which takes its own path (`ownershipAfter`).",
   "agents/builtin.ts | ensureAssistant | insert agents": "Stem, the workspace's, as it is made, when no trigger is on it.",
   // A copy: its maker's own, private from the start, no trigger on it, and no yes to an account written (`agents/copy.test.ts`).
   "agents/copy.ts | copyAgent | insert agents": "A new agent of its maker's, which no trigger is on yet, and nobody else can use.",
@@ -677,8 +677,8 @@ const WRITERS: Record<string, string[] | string> = {
   "triggers/procedures.ts | create | privateUseAfter()": CREATED,
   "triggers/procedures.ts | dropLost | update an unknown table": "What waits on it, dropped: its fires or a poll's items.",
   "triggers/procedures.ts | dropWaiting | update an unknown table": "What waits on it, dropped: its fires or a poll's items.",
-  "triggers/procedures.ts | update | privateUseAfter()": SAVED,
-  "triggers/procedures.ts | update | update triggers": SAVED,
+  "triggers/procedures.ts | updateIn | privateUseAfter()": SAVED,
+  "triggers/procedures.ts | updateIn | update triggers": SAVED,
   "workflows/sharing.ts | setShared | update runs":
     "Its person's own chat, by them alone, never a trigger's Job: shared, it uses none of their accounts; no longer shared, it is as it was before.",
   "workspace/people.ts | endPersonSignIns | update triggers": pathsOf("leaves"),
@@ -704,10 +704,6 @@ test("every writer of what allows a person's private account is listed, with the
   expect(times.sort(), "a new writer of what allows a private account: list it in WRITERS with the paths that go through it").toEqual(
     Object.keys(WRITERS).sort(),
   );
-  expect(
-    (["agent", "trigger"] as const).filter((kind) => SETTINGS_OF[kind].length),
-    "a kind `set` changes, which allows a private account",
-  ).toEqual([]);
   for (const [writer, paths] of Object.entries(WRITERS)) {
     expect(paths.length, writer).toBeGreaterThan(0);
     if (typeof paths !== "string") for (const path of paths) expect([...Object.keys(PATHS), ...Object.keys(ANSWERS)], writer).toContain(path);

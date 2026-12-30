@@ -3,6 +3,7 @@ import { and, asc, eq, exists, isNotNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { accessGrants, type AccessLevel, organizationMembers, user, workspaceMembers, workspaces } from "../db/schema.ts";
 import { hasRole } from "../workspace/authorize.ts";
+import { openTrigger } from "../triggers/access.ts";
 import { accessible, type Caller } from "./check.ts";
 import { type CheckedKind, KINDS } from "./kinds.ts";
 
@@ -14,13 +15,16 @@ export type Setting = "private" | "workspace" | "custom";
 export type Subject = { userId: string } | { teamId: string } | { everyone: true };
 export type Grant = { subject: Subject; level: AccessLevel };
 
+/** Whether `viewer` may open an item of `kind`: a trigger, only with its agent (`openTrigger`). */
+const opens = (kind: CheckedKind, viewer: Caller) => (kind === "trigger" ? openTrigger(viewer) : accessible(kind, viewer, "view"));
+
 /** The item as the dialog reads it, in its workspace: undefined when there is none of that id there, or `viewer` may not open it. */
 export async function itemRow(db: Db | Tx, workspaceId: string, item: Item, viewer?: Caller) {
   const { table, name, workspaceId: of } = KINDS[item.kind];
   const [row] = await db
     .select({ name, ownerId: table.ownerId, access: table.access })
     .from(table)
-    .where(and(eq(table.id, item.id), sql`${of} = ${workspaceId}`, viewer ? accessible(item.kind, viewer, "view") : undefined));
+    .where(and(eq(table.id, item.id), sql`${of} = ${workspaceId}`, viewer ? opens(item.kind, viewer) : undefined));
   return row ? { ...row, access: row.access as Setting } : undefined;
 }
 

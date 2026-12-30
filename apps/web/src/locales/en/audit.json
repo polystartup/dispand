@@ -131,6 +131,7 @@
     },
     "agent": {
       "updated": "Agent changed",
+      "accessChanged": "Who opens an agent changed",
       "deleted": "Agent deleted"
     },
     "harness": {
@@ -146,6 +147,7 @@
     "trigger": {
       "created": "Trigger created",
       "updated": "Trigger changed",
+      "accessChanged": "Who opens a trigger changed",
       "deleted": "Trigger deleted",
       "urlReplaced": "Webhook URL replaced",
       "workflowSchedule": "Workflow schedule changed",

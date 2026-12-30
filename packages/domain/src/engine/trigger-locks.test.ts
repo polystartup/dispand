@@ -112,10 +112,9 @@ test("the scan finds what a statement locks or writes, and the order's helpers",
 const LISTED: Record<string, string[]> = {
   // A Job's use of an item (`limitUsed`): its conversation's own row alone, shared, in a transaction of its own.
   "access/limit-writes.ts": ["lock runs share"],
-  // Who has access to an item: a table chosen at run time, its rows locked by id in a fixed order first (`set`), or a change tried in a transaction never kept (`preview`).
+  // Who has access to an item: a table chosen at run time, its rows locked by id in a fixed order first (`set`), after the consult lock when
+  // an agent is among them, or a change tried in a transaction never kept (`preview`); a trigger's goes on through its own path (`updateIn`).
   "access/procedures.ts": ["update ?", "update ?"],
-  // An agent opened: the consult lock, then the agent alone, and its write.
-  "agents/access.ts": ["lock agents no key update", "update agents"],
   // Stem: its skill, its triggers and its budget, rows of the agent it just made.
   "agents/builtin.ts": ["insert agentSkills", "insert spendingLimits", "insert triggers"],
   // A person's direct chat with an agent: that agent first, alone, then its new chat trigger (`ensureChat`).

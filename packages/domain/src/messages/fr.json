@@ -45,6 +45,7 @@
     "effortUnavailable": "Ce harnais ne permet pas de régler l’effort de raisonnement.",
     "tablesFull": "Cet agent travaille déjà sur {{max}} tables, le maximum : demandez au propriétaire d'en retirer une avant d'en créer une autre.",
     "notFound": "Cet agent n’existe pas.",
+    "closed": "Cet agent est désormais privé : il ne fonctionne que pour la personne à qui il est réservé.",
     "harnessNotFound": "Ce harnais n’existe pas.",
     "skillNotFound": "Cette compétence n’existe pas.",
     "toolNotFound": "Cet outil n’existe pas.",

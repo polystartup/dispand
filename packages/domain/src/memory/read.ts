@@ -5,6 +5,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { runs, tables } from "../db/schema.ts";
 import { rightsOf } from "../platform/rights.ts";
 import { meter, recordError, tracer } from "../telemetry/index.ts";
+import { opensOwnAgent } from "../triggers/access.ts";
 import { privacyOf, type Privacy } from "../workspace/access.ts";
 import { MEMORY_TYPES, type MemoryScope } from "./model.ts";
 import { listMemory, type MemoryEntry, memoryIndex } from "./store.ts";
@@ -56,7 +57,10 @@ export async function memoryForJob(db: Db | Tx, run: RunRow): Promise<JobMemory>
   const caller = { type: "job" as const, runId: run.id, workspaceId: run.workspaceId };
   const where: { where: MemoryScope; label: string; table?: TableMark }[] = [
     { where: { scope: "workspace" }, label: "Workspace" },
-    { where: { scope: "agent", agentId: run.agentId }, label: "This agent" },
+    // Made private since the Job began, its memory is its owner's alone.
+    ...((await opensOwnAgent(db, { runId: run.id, ownerId: run.ownerId }, run.agentId))
+      ? [{ where: { scope: "agent" as const, agentId: run.agentId }, label: "This agent" }]
+      : []),
   ];
   const privacy = await privacyOf(db, run.id);
   if (privacy.kind === "private")

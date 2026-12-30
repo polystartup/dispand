@@ -150,7 +150,7 @@ test("private agent told › a Job of a private agent, or of a private trigger o
         firing: { type: "consult", questionId: "q_1", outputs: { question: "Which?", asking_agent: "Clerk" } },
       }),
     );
-  for (const ownerId of ["sam", null]) await expect(consult(ownerId)).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "agent.notFound" } });
+  for (const ownerId of ["sam", null]) await expect(consult(ownerId)).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "agent.closed" } });
   await expect(consult("pat")).resolves.toBeDefined();
   await expect(s.engine.startJob(onClerk.id, "sam")).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "triggers.notFound" } });
   await expect(s.engine.startJob(onClerk.id, "pat")).resolves.toBeDefined();
