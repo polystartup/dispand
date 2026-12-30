@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, asc, eq, inArray, isNull, ne, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, eventFires, events, harnesses, roots, runs, tables, triggers, workspaces } from "../db/schema.ts";
+import { agents, eventFires, events, harnesses, roots, runLimits, runs, tables, triggers, workspaces } from "../db/schema.ts";
 import { forced, settled, waitingSessions } from "../db/test-support.ts";
 import { writeRow } from "../data/rows.ts";
 import { callPlatformTool } from "../platform/call.ts";
@@ -759,6 +759,33 @@ test("managers only › a Job started by a row change of a managers' record, a J
       expect(JSON.stringify(job.trigger)).toContain(`${kind} ${marked}`);
       expect(job.managersOnly, `${kind} ${marked}`).toBe(marked);
     }
+});
+
+test("run limits › a Job a row change starts keeps what each Job whose values the row holds used, whoever made the change", async () => {
+  const s = await setup();
+  const trigger = await s.watch(s.clerk.id);
+  const ada = await s.create({ [s.name.id]: "Ada" });
+  await s.scheduler.tick();
+  const writer = await s.agent("Writer");
+  const button = await call(
+    router.triggers.create,
+    { agentId: writer.id, name: "Go", instructions: "Go.", config: { kind: "manual", placement: "button" } },
+    { context: s.context },
+  );
+  const { ownerId, workspaceId } = s.context;
+  const runId = await s.engine.startJob(button.id, ownerId);
+  await s.context.db.insert(runLimits).values({ runId, itemType: "agent", itemId: "agent_gone" });
+  const write = (values: Parameters<typeof writeRow>[1]["values"], actor: Parameters<typeof writeRow>[1]["actor"]) =>
+    s.context.db.transaction((tx) => writeRow(tx, { ownerId, workspaceId, tableId: s.clients.id, rowId: ada.id, values, actor }));
+  await write({ [s.city.id]: "Paris" }, { type: "job", runId });
+  await s.scheduler.tick();
+  // A person's change of another field: the row still holds the Job's city.
+  await write({ [s.name.id]: "Ada L." }, { type: "user", userId: ownerId });
+  await s.scheduler.tick();
+  const limitsOf = async (id: string) => (await s.context.db.select().from(runLimits).where(eq(runLimits.runId, id))).map((l) => l.itemId);
+  const [byJob, byPerson] = (await s.jobsOf(trigger.id)).slice(-2);
+  expect(await limitsOf(byJob!.id)).toContain("agent_gone");
+  expect(await limitsOf(byPerson!.id)).toContain("agent_gone");
 });
 
 test("managers only › a change still waiting when its table is deleted starts a managers' record, and only for a trigger's owner who manages the workspace", async () => {

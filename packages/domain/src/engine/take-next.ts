@@ -37,6 +37,7 @@ import { recordedName, standing, stands } from "../triggers/access.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import { EngineError, STOPPED } from "./errors.ts";
 import { eventOutputs } from "./job-def.ts";
+import { stillIn, writersOf } from "./row-writers.ts";
 import { automationsHeld, triggerOnHold } from "./discovery.ts";
 import { hourRoom } from "./kept-input.ts";
 import { newRoot } from "./roots.ts";
@@ -276,11 +277,6 @@ export type Task = {
 const settled = (tableId: string, rowId: SQL) =>
   sql`not exists (select 1 from ${events} u where u.table_id = ${tableId} and u.row_id = ${rowId} and u.processed_at is null)`;
 
-/** The row's changes (as `d`) whose values are still in it: a field of each one no later change (by version) wrote. */
-const stillIn = sql`exists (select 1 from jsonb_array_elements_text(d.changed_field_ids) f(id)
-  where not exists (select 1 from ${events} n where n.table_id = d.table_id and n.row_id = d.row_id
-    and (coalesce(n.row_version, 0), n.created_at, n.id) > (coalesce(d.row_version, 0), d.created_at, d.id) and n.changed_field_ids ? f.id))`;
-
 /**
  * Whether the row holds a value a Job wrote, no later change replacing it, whose chain is in this state: such a value is
  * still of that Job's chain, whatever change came after. A person's own values are theirs, whatever came of the Jobs they
@@ -296,11 +292,6 @@ function carriesMark(tableId: string, rowId: string): SQL {
   // The writer's mark by its column: a deleted writer's counts (fail-closed).
   return sql`exists (select 1 from ${events} d left join ${runs} on ${runs.id} = d.actor_run_id
     where d.table_id = ${tableId} and d.row_id = ${rowId} and d.actor_run_id is not null and coalesce(${runs.managersOnly}, true) and ${stillIn})`;
-}
-
-/** The Jobs whose values the row still holds, no later change replacing them. */
-function writersOf(tableId: string, rowId: string): SQL {
-  return sql`(select d.actor_run_id from ${events} d where d.table_id = ${tableId} and d.row_id = ${rowId} and d.actor_run_id is not null and ${stillIn})`;
 }
 
 /** The row's latest change, by version: the one whose chain its Job goes on. */
