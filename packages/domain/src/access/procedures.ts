@@ -1,6 +1,8 @@
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
+import { calledBy, recordAudit } from "../audit/record.ts";
+import type { AuditAction, AuditResource } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { ACCESS_KINDS, ACCESS_LEVELS, accessGrants, type AccessLevel, teams as teamsTable, user, workspaces } from "../db/schema.ts";
 import { newId } from "../ids.ts";
@@ -36,6 +38,9 @@ const Save = Change.extend({ version: z.string().max(64) });
 export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = { agent: [], trigger: [], page: ["private", "workspace"] };
 
 const settingsOf = (kind: CheckedKind): readonly Setting[] => SETTINGS_OF[kind];
+
+/** The Audit action of a change to who has access to an item, for each kind `set` changes: a kind's own PR names it with its list. */
+const AUDITED: Record<CheckedKind, AuditAction | null> = { agent: null, trigger: null, page: "page.accessChanged" };
 
 type Context = InitialContext & Admitted;
 const callerOf = (context: Context, db: Db | Tx = context.db): Caller => ({ db, ownerId: context.actorId });
@@ -263,6 +268,14 @@ const set = memberProcedure
           });
         }
         const row = (await itemRow(tx, workspaceId, main))!;
+        // Each change, as who made it, once nothing refused it.
+        for (const save of saves) {
+          const action = AUDITED[save.kind as CheckedKind];
+          const access = save.access as "private" | "workspace";
+          const taken = input.takeOver && save.kind === main.kind && save.id === main.id ? { userId: context.actorId } : {};
+          if (action)
+            await recordAudit(tx, { ...calledBy(context), action, resource: { type: save.kind as AuditResource, id: save.id }, details: { access, ...taken } });
+        }
         return { version: versionOf(row.access, row.ownerId, await grantsOf(tx, workspaceId, main)) };
       });
     } catch (error) {
