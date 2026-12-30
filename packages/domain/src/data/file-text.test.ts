@@ -12,7 +12,7 @@ import { jobIdentity, ownerContext, secondWorkspace } from "../runners/test-supp
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import type { FileStore } from "./file-store.ts";
-import { pdfLimits } from "../cloud/model-client.ts";
+import { pdfLimits, pdfText } from "../cloud/model-client.ts";
 import { foldText, MAX_KEPT_CHARS, MAX_TEXT_TRIES, MAX_TEXTS_PER_PASS, readNewTexts, textScopes } from "./file-text.ts";
 import { sweepAttachments, storeJobFiles } from "./files.ts";
 import { readLimits } from "./office.ts";
@@ -226,34 +226,40 @@ test("a hostile PDF that inflates past the child's memory ends unreadable, this 
   // 1 GiB of spaces: one MiB deflated once, flushed so that it repeats as it is.
   const mib = deflateRawSync(Buffer.alloc(1024 * 1024, " "), { finishFlush: constants.Z_FULL_FLUSH });
   const bytes = Buffer.concat([Buffer.from([0x78, 0x9c]), ...Array.from({ length: 1024 }, () => mib), deflateRawSync(Buffer.alloc(0))]);
-  const id = await s.upload(pdf([""], { entries: "/Filter /FlateDecode", bytes }));
+  const file = pdf([""], { entries: "/Filter /FlateDecode", bytes });
+  const id = await s.upload(file);
   const before = process.memoryUsage().rss;
   const started = performance.now();
   await s.pass();
   expect(await kept(s.context, id)).toMatchObject({ state: "unreadable", text: "" });
   expect(performance.now() - started).toBeLessThan(21_000);
   expect(process.memoryUsage().rss - before).toBeLessThan(100 * 1024 * 1024);
+  // Stopped at its memory, not refused as broken.
+  expect(await pdfText(file, MAX_KEPT_CHARS)).toBe("too-complex");
 });
 
 test("a hostile PDF that never ends is stopped at 20 seconds, the server free meanwhile", async () => {
   const s = await setup();
+  expect(pdfLimits.text.cpuSeconds).toBe(20);
+  // Lowered, so the test doesn't hang on a core it may not get.
+  lowered(pdfLimits.text, { cpuSeconds: 2 });
   // One stream of a million operations that show nothing, read again for each of 300 pages.
   const ops = Buffer.from("q Q\n".repeat(1_000_000));
-  const id = await s.upload(
-    pdf(
-      Array.from({ length: 300 }, () => ""),
-      { entries: "/Filter /FlateDecode", bytes: deflateSync(ops) },
-    ),
+  const file = pdf(
+    Array.from({ length: 300 }, () => ""),
+    { entries: "/Filter /FlateDecode", bytes: deflateSync(ops) },
   );
+  const id = await s.upload(file);
   let turns = 0;
   const timer = setInterval(() => turns++, 100);
   onTestFinished(() => clearInterval(timer));
   const started = performance.now();
   await s.pass();
   expect(await kept(s.context, id)).toMatchObject({ state: "unreadable" });
-  // 20 seconds of processor time: over all the child's threads, so the clock may show less, and a busy machine more.
-  expect(performance.now() - started).toBeLessThan(40_000);
+  expect(performance.now() - started).toBeLessThan(30_000);
   expect(turns).toBeGreaterThan(5);
+  // Stopped at its processor time, not refused as broken.
+  expect(await pdfText(file, MAX_KEPT_CHARS)).toBe("too-complex");
 });
 
 test("the text goes with its file: deleting the attachment, or the sweep, removes it", async () => {
