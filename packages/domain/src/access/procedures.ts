@@ -453,10 +453,12 @@ const set = memberProcedure
             const takeOver = input.takeOver && isMain(item) ? { takeOver: true as const } : {};
             if (from === save.access && !("takeOver" in takeOver)) continue;
             const access = save.access as "private" | "workspace";
-            // Opened for the accounts its check named, and refused if more items wait than it said would go (`refuseMoreWaiting`).
+            // Opened for the accounts its check named, and refused if more items wait than it said would go (`refuseMoreWaiting`):
+            // as it opens, or as a poll whose account's use it ends starts from the present (`resetsPoll`).
             const accounts = notes.accounts?.map(({ tool, signIn }) => ({ tool, signIn }));
             const [kind] = await tx.select({ kind: triggers.kind }).from(triggers).where(eq(triggers.id, item.id));
-            const expected = from === "private" && access === "workspace" && takesItems(kind!.kind) ? (notes.drops?.waiting ?? 0) : undefined;
+            const counted = (from === "private" && access === "workspace" && takesItems(kind!.kind)) || notes.resetsPoll;
+            const expected = counted ? (notes.drops?.waiting ?? 0) : undefined;
             moved = (await updateIn(tx, context, { id: item.id, access, accounts, expected, ...takeOver }, now, { managed: true })).moves || moved;
             continue;
           }

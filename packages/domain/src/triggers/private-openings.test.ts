@@ -129,6 +129,26 @@ test("opening a private poll in Who has access: its check names the account and 
   expect((await s.db.select({ access: triggers.access }).from(triggers).where(eq(triggers.id, s.id)))[0]).toEqual({ access: "workspace" });
 });
 
+test("making a Workspace poll Private as its owner's sign-in stopped working: its check says what waits goes, and a save checked before more arrived is told it changed", async () => {
+  const s = await privateMail();
+  const { id } = await s.make(s.pat, s.poll("mail"));
+  const opening = { kind: "trigger" as const, id, access: "workspace" as const, grants: [] };
+  await call(router.access.set, await checked(s.pat, opening), { context: s.pat });
+  const wait = (itemId: string) =>
+    s.db.insert(pollItems).values({ id: itemId, triggerId: id, itemId, content: "", firstSeen: s.time.now(), status: "deferred" });
+  await wait("w1");
+  await s.db.update(toolSignIns).set({ oauthStatus: "reauthorize" }).where(eq(toolSignIns.toolId, s.toolIds.mail));
+  // Private, it ends the use of that account: the poll starts from the present, and what waits goes.
+  const change = { ...opening, access: "private" as const };
+  expect((await previewOf(s.pat, change)).notes).toMatchObject({ dropped: [expect.any(String)], drops: { waiting: 1 }, resetsPoll: true });
+  const save = await checked(s.pat, change);
+  await wait("w2");
+  expect(await call(router.access.set, save, { context: s.pat })).toEqual({ changed: true });
+  expect(await s.itemsOf(id)).toMatchObject({ w1: "deferred", w2: "deferred" });
+  expect(await call(router.access.set, await checked(s.pat, change), { context: s.pat })).toHaveProperty("version");
+  expect(Object.values(await s.itemsOf(id))).not.toContain("deferred");
+});
+
 test("a poll's item that waited behind the rate cap while the trigger was private starts no Job of the workspace", async () => {
   const s = await waiting();
   s.time.add(MINUTE);
