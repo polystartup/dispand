@@ -6,7 +6,18 @@ import { agentAccessChanged, countAgentAccess, mayBePrivate } from "../agents/ac
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { AuditAction, AuditResource } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { ACCESS_KINDS, ACCESS_LEVELS, accessGrants, BUILTIN_TEAMS, type AccessLevel, agents, teams as teamsTable, triggers, user, workspaces } from "../db/schema.ts";
+import {
+  ACCESS_KINDS,
+  ACCESS_LEVELS,
+  accessGrants,
+  BUILTIN_TEAMS,
+  type AccessLevel,
+  agents,
+  teams as teamsTable,
+  triggers,
+  user,
+  workspaces,
+} from "../db/schema.ts";
 import { lockConsults } from "../engine/consults.ts";
 import type { Out } from "../engine/views.ts";
 import { newId } from "../ids.ts";
