@@ -5,10 +5,10 @@ import { migrateTo } from "../db/upgrade-fixture.ts";
 
 const rowsOf = (result: unknown) => (Array.isArray(result) ? result : (result as { rows: unknown[] }).rows);
 
-test("0380: a Run or a run-when rule stored on a GitHub tool's queue_merge before it could run unasked comes back as asking", async () => {
+test("0381: a Run or a run-when rule stored on a GitHub tool's queue_merge before it could run unasked comes back as asking", async () => {
   const db = await openDb("pglite://memory");
   onTestFinished(() => closeDb(db));
-  await migrateTo(db, "0379_pull_request_waits");
+  await migrateTo(db, "0380_page_access");
   await db.execute(sql`insert into "user" (id, name, email) values ('u', 'Owner', 'owner@example.com')`);
   await db.execute(sql`insert into organizations (id) values ('o')`);
   await db.execute(sql`insert into workspaces (id, organization_id) values ('w', 'o')`);
