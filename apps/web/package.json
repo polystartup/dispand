@@ -58,7 +58,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "d3-scale": "^4.0.3",
-    "generative-frame": "0.0.13",
+    "generative-frame": "0.0.18",
     "i18next": "^27.2.16",
     "lucide-react": "^1.94.0",
     "mdast-util-from-markdown": "^2.1.0",

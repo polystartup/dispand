@@ -354,8 +354,8 @@ importers:
         specifier: ^4.0.3
         version: 4.0.3
       generative-frame:
-        specifier: 0.0.13
-        version: 0.0.13(@assistant-ui/core@0.3.47(@assistant-ui/store@0.3.26(@assistant-ui/tap@0.9.29(@types/react@19.3.4)(react@19.3.1))(@types/react@19.3.4)(react@19.3.1))(@assistant-ui/tap@0.9.29(@types/react@19.3.4)(react@19.3.1))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@types/react@19.3.4)(react@19.3.1))(@assistant-ui/react@0.15.44(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(@types/react@19.3.4)(react@19.3.1)
+        specifier: 0.0.18
+        version: 0.0.18(@assistant-ui/core@0.3.47(@assistant-ui/store@0.3.26(@assistant-ui/tap@0.9.29(@types/react@19.3.4)(react@19.3.1))(@types/react@19.3.4)(react@19.3.1))(@assistant-ui/tap@0.9.29(@types/react@19.3.4)(react@19.3.1))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@types/react@19.3.4)(react@19.3.1))(@assistant-ui/react@0.15.44(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(@types/react@19.3.4)(react@19.3.1)
       i18next:
         specifier: ^27.2.16
         version: 27.2.17(typescript@7.1.2)
@@ -4496,13 +4496,13 @@ packages:
   function-bind@1.1.2:
     resolution: {integrity: sha512-7XHNxH7qX9xG5mIwxkhumTox/MIRNcOgDrxWsMt2pAr23WHp6MrRlN7FBSFpCpr+oVO0F744iUgR82nJMfG2SA==}
 
-  generative-frame@0.0.13:
-    resolution: {integrity: sha512-JKCwygDJGUWtw+704lk4L/kDDHuXJTDnCOn5Ra2tdsGopqsxu/ZvGMvrtNNJQtRVvl64L7lTdtrK2xzB0riNVg==}
+  generative-frame@0.0.18:
+    resolution: {integrity: sha512-OkCc3RuuIClfxOYQyz+lJAjgy6EAfVSc86S8CaxcIRRgppawuRrHFJNKbM+D21gK0wPHrPnm1WS+UO+MmIt3dg==}
     peerDependencies:
       '@assistant-ui/core': ^0.3.26
-      '@assistant-ui/react': ^0.15.0
+      '@assistant-ui/react': ^0.15.0 || ^0.16.0
       '@assistant-ui/react-native': ^0.1.47
-      '@assistant-ui/vue': ^0.0.9
+      '@assistant-ui/vue': ^0.0.10
       '@types/react': '*'
       react: ^18 || ^19
       react-native: '*'
@@ -9712,7 +9712,7 @@ snapshots:
 
   function-bind@1.1.2: {}
 
-  generative-frame@0.0.13(@assistant-ui/core@0.3.47(@assistant-ui/store@0.3.26(@assistant-ui/tap@0.9.29(@types/react@19.3.4)(react@19.3.1))(@types/react@19.3.4)(react@19.3.1))(@assistant-ui/tap@0.9.29(@types/react@19.3.4)(react@19.3.1))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@types/react@19.3.4)(react@19.3.1))(@assistant-ui/react@0.15.44(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(@types/react@19.3.4)(react@19.3.1):
+  generative-frame@0.0.18(@assistant-ui/core@0.3.47(@assistant-ui/store@0.3.26(@assistant-ui/tap@0.9.29(@types/react@19.3.4)(react@19.3.1))(@types/react@19.3.4)(react@19.3.1))(@assistant-ui/tap@0.9.29(@types/react@19.3.4)(react@19.3.1))(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@types/react@19.3.4)(react@19.3.1))(@assistant-ui/react@0.15.44(@opentelemetry/api@1.10.0)(@opentelemetry/exporter-trace-otlp-http@0.303.0(@opentelemetry/api@1.10.0))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1)))(@types/react@19.3.4)(react@19.3.1):
     dependencies:
       safe-content-frame: 0.0.34
     optionalDependencies:
