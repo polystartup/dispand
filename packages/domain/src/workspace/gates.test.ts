@@ -38,6 +38,7 @@ const GATES: Record<string, Gate> = {
   "imports/start.ts#importPart": "owner",
   "imports/start.ts#importReview": "owner",
   "imports/start.ts#importStatus": "owner",
+  "pages/procedures.ts#closed": "oversee",
   "plugins/auto-update.ts#setAutoUpdate": "plugins",
   "plugins/marketplace-procedures.ts#addMarketplace": "plugins",
   "plugins/marketplace-procedures.ts#removeMarketplace": "plugins",

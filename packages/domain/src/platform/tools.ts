@@ -1760,9 +1760,10 @@ export const NOT_TOOLS: string[] = [
   // Putting a failed row back on a list, and the count a switch to Take next would list: a person's, in the trigger sheet.
   "triggers.takeAgain",
   "triggers.listCount",
-  // That other people have private triggers: a manager's to know, never a Job's.
+  // That other people have private triggers, agents and pages: whoever oversees them is to know, never a Job.
   "triggers.closed",
   "agents.closed",
+  "pages.closed",
   // That Jobs still going are there that nobody may open: their overseer's to know and stop, never a Job's.
   "runs.closed",
   // Whether an agent's Jobs may wait: a manager's switch, never an agent's (a proposal may only turn it off, as it makes one: `agents.create`).

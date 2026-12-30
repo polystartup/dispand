@@ -29,6 +29,7 @@ type Context = Awaited<ReturnType<typeof ownerContext>>;
 /** These read something, never of a run: by why. */
 const OTHERS: Record<string, string[]> = {
   "the Jobs in no conversation that their overseer can't open, by id, status and cost alone": ["runs.closed"],
+  "other people's Private pages, by id, kind, owner and date alone, which no run writes into": ["pages.closed"],
   "a thing of the workspace, named by its own id, that no run writes into": [
     ...[
       "agents.nativePlugins",
