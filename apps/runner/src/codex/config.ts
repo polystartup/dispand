@@ -4,7 +4,6 @@ import { existsSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
 import { realOf } from "../boundary.ts";
-import { MAX_WORKING_HELPERS } from "../helpers.ts";
 import type { JsonValue } from "./protocol/serde_json/JsonValue.ts";
 
 /** The permission profile Codex sessions run under, unless the machine allows bypass. */
@@ -135,8 +134,6 @@ export function codexConfig(o: {
   const shell = {
     ...provider,
     features: OUTSIDE,
-    // Codex's helpers (its subagents) at once, nested ones included: the same cap as Claude Code's. A restricted session has none.
-    agents: { max_threads: MAX_WORKING_HELPERS },
     shell_environment_policy: { exclude: ["DISPAND_*"] },
     ...(o.mcpServers && Object.keys(o.mcpServers).length > 0 ? { mcp_servers: o.mcpServers } : {}),
   };

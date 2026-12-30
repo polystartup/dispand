@@ -479,16 +479,12 @@
   their other sessions may have written (`autoMemoryEnabled: false`). `SendMessage` and `Workflow` are off whole: the first reaches
   a subagent and another session alike, the second's script can ask for a cloud agent. An agent starts a new subagent
   instead of writing to one that ended.
-  The runner also caps a Job's subagents (its helpers): `toolVerdict` refuses an `Agent` or `Task` call, in every mode
-  and with a reason the agent reads, when 8 helpers are already working or the caller is itself 2 deep
-  (`MAX_WORKING_HELPERS` and `MAX_HELPER_DEPTH` in `apps/runner/src/helpers.ts`). A paused helper counts as working, and
-  so does a call let through whose helper hasn't started yet. The cap bounds spending and grants or removes no access. A
-  skill declared with `context: fork` starts a subagent without an `Agent` call, so the cap doesn't see it.
+  The runner sets no number limit on a Job's subagents (its helpers): the Job's spending and time limits and its
+  container's memory, CPU and process limits bound them, and the CLI's own limits apply.
   **Codex** takes no such list: `OUTSIDE` in `apps/runner/src/codex/config.ts` turns off its apps (the account's
   connectors, cloud automations and shared pages), the user's browser and desktop, and memories of other sessions. Its
-  subagent tools see only the session's own thread tree, and Codex itself refuses a subagent past 8 working at once,
-  nested ones included (`agents.max_threads`, `MAX_WORKING_HELPERS`), and lets a subagent start none (its default depth
-  on the version the images install); a restricted session has no subagents.
+  subagent tools see only the session's own thread tree, under Codex's own limits on how many work at once and how
+  deep; a restricted session has no subagents.
   On both CLIs, each call of a tool the session keeps is a step in its chat with the tool's name and what it was given
   (protocol 48): the command, the path, the query, a subagent's task, an MCP action's arguments, never what came back (an
   approval shows what it asks about). They are the conversation's content: whoever reads it reads them, and they never go
@@ -506,9 +502,9 @@
   In the container image the same holds, and the account is out of reach anyway: a worker's only way to the provider is
   a forwarder or relay that sends model calls alone (above), and its home is fresh.
   Tests: `claude-parts.test.ts` (the list and the settings), `claude-verdict.test.ts` ("a subagent (%s) runs inside the
-  session…", "a subagent (%s) past the helpers' caps is refused in every mode…", and the refused tools in every mode),
-  `helpers.test.ts` ("8 helpers work at once at most…"), `codex/config.test.ts` ("no session (%o) reaches the machine user's
-  account, browser, desktop or other sessions", "a session (%o) runs at most MAX_WORKING_HELPERS of Codex's helpers…"), and `codex/restricted-tools.test.ts`, which fails on a tool Codex offers
+  session…" and the refused tools in every mode),
+  `codex/config.test.ts` ("no session (%o) reaches the machine user's
+  account, browser, desktop or other sessions", "a session (%o) leaves Codex's helpers to Codex's own limits"), and `codex/restricted-tools.test.ts`, which fails on a tool Codex offers
   that nobody has classified, and on a type of item or a subagent call missing from those two lists: in CI it runs on the
   Codex the runner's images install, signed out and signed in to a stand-in ChatGPT account. The account adds image
   generation: we decided an ordinary session keeps it, as one of Codex's own abilities on the account that already pays

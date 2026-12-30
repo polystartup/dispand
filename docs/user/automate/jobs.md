@@ -68,7 +68,7 @@ A Job that started before the Audit period of your [retention](../workspace/rete
 
 On Claude Code and Codex, the agent can start helpers: subagents that work on part of the Job inside its session. A helper is part of its Job, not an agent of your workspace. It uses the Job's tools and asks the same approvals, its network is the Job's, and its cost counts in the Job's spending and budget. It ends with the Job.
 
-The runner lets at most 8 helpers work at once in a Job's session. On Claude Code, a helper started by another helper starts none of its own; on Codex, a helper starts none. Past that, the agent is told it can't start another one now, and goes on with the helpers it has or does that part itself.
+Dispand sets no number limit on helpers: a Job's spending limit, time limit and the limits of its runner's container bound them, along with whatever the CLI itself limits.
 
 On Claude Code, a helper can also work in the background while the agent goes on. A Job that runs without a conversation waits for its background helpers before it ends, and the agent reads what they found. The Job's limits apply while it waits: its time limit, spending limit and budget can pause or end it, and **Stop** ends it with its helpers.
 
