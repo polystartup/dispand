@@ -395,7 +395,7 @@ test("a publish_branch Approval shows the staged commits, files and flags it lan
   const withCheck = [...publish.summary.flags, { flag: "check" as const, path: "src/a.test.ts" }];
   const checked = { ...publish, checkedAt: "2026-12-30T10:00:00.000Z", summary: { ...publish.summary, flags: withCheck } };
   rerender(<QuestionForm question={{ payload, about, publish: checked, remember }} onAnswer={onAnswer} />);
-  expect(screen.getByText(/^Tests pass on this commit \(checked by Dispand, /)).toBeTruthy();
+  expect(screen.getByText(/^The Job's check passed on this commit \(checked by Dispand, /)).toBeTruthy();
   expect(screen.getByText("This commit changes the tests or the check itself: read those files before you approve.")).toBeTruthy();
   expect(screen.getAllByRole("note")[1]!.textContent).toContain("Test, or what runs the check: src/a.test.ts");
   rerender(<QuestionForm question={{ payload, about, publish: { gone: true } }} onAnswer={onAnswer} />);

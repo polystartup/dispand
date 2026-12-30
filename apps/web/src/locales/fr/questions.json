@@ -1524,7 +1524,7 @@
     "stack_other": "Publie {{count}} branches de {{repository}} ensemble, de bas en haut : toutes arrivent, ou aucune.",
     "layer": "Ce que ce push apporte sur {{branch}}",
     "includesBelow": "Ses commits sont comptés depuis ce qui est sur l’hôte : s’il part des branches en dessous, leurs commits sont comptés ici aussi.",
-    "checked": "Les tests passent sur ce commit (vérifié par Dispand, {{when}})",
+    "checked": "La vérification du Job a réussi sur ce commit (vérifiée par Dispand, {{when}})",
     "notChecked": "Non vérifié pour ce commit",
     "new_one": "Crée la branche {{branch}} sur {{repository}} avec {{count}} nouveau commit.",
     "new_other": "Crée la branche {{branch}} sur {{repository}} avec {{count}} nouveaux commits.",
