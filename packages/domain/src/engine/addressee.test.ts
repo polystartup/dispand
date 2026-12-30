@@ -1,9 +1,12 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test, vi } from "vitest";
 import { agents, audit, organizationMembers, questions, roots, runLimits, runs, user, workspaceMembers } from "../db/schema.ts";
 import { jobIdentity, ownerContext } from "../runners/test-support.ts";
 import { addresseeOf } from "./addressee.ts";
+import { escalationScopes } from "./discovery.ts";
+import { LIMITS_SWEEP_MS, Scheduler } from "./scheduler.ts";
+import { inScope, setTenancy, shared } from "../db/scope.ts";
 import { ensureAssistant } from "../agents/builtin.ts";
 import { router } from "../rpc/router.ts";
 import { waitingOf } from "../questions/waiting.ts";
@@ -151,8 +154,16 @@ test("a run's question goes only to whom may open every restricted item it used,
     payload: { kind: "choice", questions: [] } as never,
     status: "pending",
   });
+  // Discovery names the workspace from ids alone (the run used restricted items), on the ticks that look at them; who may open it is checked there.
+  const scopes = (limits: boolean) => inScope({ organizationId, workspaceId }, () => escalationScopes(db, new Date(), limits));
+  expect((await scopes(true)).map((s) => s.workspaceId)).toEqual([workspaceId]);
+  expect(await scopes(false)).toEqual([]);
   expect(await context.engine.sweepEscalations(new Date())).toBe(1);
   const addressee = async () => (await db.select({ addresseeId: questions.addresseeId }).from(questions).where(eq(questions.id, "q_bo")))[0]!.addresseeId;
+  expect(await addressee()).toBe("user_cy");
+  // Cy may open it: still named, and the sweep there leaves it with them.
+  expect((await scopes(true)).map((s) => s.workspaceId)).toEqual([workspaceId]);
+  expect(await context.engine.sweepEscalations(new Date())).toBe(0);
   expect(await addressee()).toBe("user_cy");
   // Cy gone from the workspace, nobody nearer may open it: the organization's owner, once, and there it stays.
   await db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "user_cy"));
@@ -161,6 +172,74 @@ test("a run's question goes only to whom may open every restricted item it used,
   expect(await addressee()).toBe(context.ownerId);
   expect(await context.engine.sweepEscalations(new Date())).toBe(0);
   expect(await db.select().from(audit).where(eq(audit.action, "question.rerouted"))).toHaveLength(2);
+});
+
+test("a question of a run that used restricted items, waiting with whom may open them, is looked at again every few minutes, not every tick", async () => {
+  const context = await ownerContext();
+  const { db } = context;
+  const { runId, agentId } = await jobIdentity(context);
+  await db.update(agents).set({ access: "private" }).where(eq(agents.id, agentId));
+  await db.insert(runLimits).values({ runId, itemType: "agent", itemId: agentId });
+  await db.insert(questions).values({
+    id: "q_owner",
+    ownerId: context.ownerId,
+    addresseeId: context.ownerId,
+    runId,
+    placement: "notifications",
+    kind: "question",
+    payload: { kind: "choice", questions: [] } as never,
+    status: "pending",
+  });
+  // Each pass in the workspaces its listing names, as an adapter that splits work runs it.
+  setTenancy(db, {
+    async each(d, scopes, work) {
+      for (const scope of await scopes(d)) await inScope(scope, work);
+    },
+    forRun: (_d, _id, work) => work(),
+  });
+  onTestFinished(() => setTenancy(db, shared));
+  const sweeps = vi.spyOn(context.engine, "sweepEscalations");
+  let now = new Date("2026-11-05T10:00:00Z");
+  const scheduler = new Scheduler(db, context.engine, { now: () => now });
+  const tickAt = async (ms: number) => {
+    now = new Date(Date.parse("2026-11-05T10:00:00Z") + ms);
+    await scheduler.tick();
+    return sweeps.mock.calls.length;
+  };
+  expect(await tickAt(0)).toBe(1);
+  expect(await tickAt(15_000)).toBe(1);
+  expect(await tickAt(LIMITS_SWEEP_MS - 1)).toBe(1);
+  expect(await tickAt(LIMITS_SWEEP_MS)).toBe(2);
+  expect((await db.select({ addresseeId: questions.addresseeId }).from(questions).where(eq(questions.id, "q_owner")))[0]!.addresseeId).toBe(context.ownerId);
+});
+
+test("discovery names the workspace of a routed question asked apart by a run that used restricted items, which the sweep there moves on", async () => {
+  const context = await ownerContext();
+  const { db, organizationId, workspaceId } = context;
+  const { runId, agentId } = await jobIdentity(context);
+  await db.insert(user).values({ id: "user_bo", name: "Bo", email: "bo@example.com" });
+  await db.insert(organizationMembers).values({ organizationId, userId: "user_bo", role: "member" });
+  await db.insert(workspaceMembers).values({ workspaceId, userId: "user_bo", role: "member" });
+  await db.update(agents).set({ access: "private" }).where(eq(agents.id, agentId));
+  await db.insert(runLimits).values({ runId, itemType: "agent", itemId: agentId });
+  // Asked apart along the Job's chain (a call whose answer was lost), of Bo, who may not open the agent.
+  await db.insert(questions).values({
+    id: "q_apart",
+    ownerId: "user_bo",
+    addresseeId: "user_bo",
+    runId,
+    placement: "notifications",
+    kind: "question",
+    apart: true,
+    answerBy: new Date(Date.now() + 3_600_000),
+    payload: { kind: "choice", questions: [] } as never,
+    status: "pending",
+  });
+  const scopes = (limits: boolean) => inScope({ organizationId, workspaceId }, () => escalationScopes(db, new Date(), limits));
+  expect((await scopes(true)).map((s) => s.workspaceId)).toEqual([workspaceId]);
+  expect(await scopes(false)).toEqual([]);
+  expect(await context.engine.sweepEscalations(new Date())).toBe(1);
+  expect((await db.select({ addresseeId: questions.addresseeId }).from(questions).where(eq(questions.id, "q_apart")))[0]!.addresseeId).not.toBe("user_bo");
 });
 
 test("a question whose run's person lost access to what it used goes to the organization's owner, who sees nothing of it if they may not open it either", async () => {

@@ -15,6 +15,8 @@
   a scheduler tick, a recovery and the startup send under SYSTEM as a role granted only those
   columns). It reads no JSON column, whose keys can hold content: a key it needs is a column the
   database generates from that JSON (`step_runs.pending_kind`, `runs.cause_item_id`, `events.actor_run_id`).
+  Nor who is in a team, nor whom an access list names: discovery names workspaces from ids, and who may open a run is checked in
+  the workspace (`escalationScopes` names one with a question of a run that used restricted items, every 5 minutes, `LIMITS_SWEEP_MS`).
 - **A run reads its workspace's catalog, never its starter's**, with one exception: on a tool of private accounts, a person's own unshared conversation, and the Jobs of a trigger they opened that use of, act with their sign-in ([services.md](services.md)). A Job or a workflow run finds
   its agent, harness, runner, tools, skill packages, poll rules, remembered permissions, tables,
   rows, files, memory, consults, proposals and rights by its run's workspace, whoever in the

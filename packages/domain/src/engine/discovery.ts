@@ -203,14 +203,18 @@ const ofConversation = sql`exists (select 1 from ${runs} where ${runs.id} = ${qu
 /**
  * Whose addressee may no longer open its run's workspace (archived, removed from it, or deleted), or manages it no more where only
  * managers have it, or where only they decide past the Job's person (`triesPastPerson`), or, but in a conversation (whose own rules
- * keep it private) for a checkpoint's Approval, may not open every restricted item its run used (`run_limits`).
+ * keep it private) for a checkpoint's Approval, may not open every restricted item its run used (`limits`).
  */
-const goneAddressee = (db: Db | Tx) =>
+const goneAddressee = (db: Db | Tx, limits: SQL) =>
   or(
     not(hasRole(db, questions.addresseeId, runWorkspace)),
     and(or(forManagers, triesPastPerson), not(isManager(db, questions.addresseeId, runWorkspace))),
-    and(or(isNotNull(questions.rootId), not(ofConversation)), not(limitsOpenTo(db, questions.addresseeId, questions.runId))),
+    and(or(isNotNull(questions.rootId), not(ofConversation)), limits),
   );
+/** Asked by a run that used restricted items (`run_limits`, its own or its conversation's), told from ids alone: which of its questions move is left to `lapsedEscalation`. */
+const ofLimitedRun = sql`exists (select 1 from ${runs} join ${runLimits} on ${runLimits.runId} in (${runs.id}, ${runs.conversationId}) where ${runs.id} = ${questions.runId})`;
+/** In the workspace's scope: its addressee may not open every restricted item its run used (`run_limits`). */
+const closedToAddressee = (db: Db | Tx) => not(limitsOpenTo(db, questions.addresseeId, questions.runId));
 // What a conversation asks is private: a question with no deadline (unrouted) waits for its person, or ends with it
 // once they left (`leftConversation`). A routed one ends unanswered (`nextMove`).
 const inConversation = and(isNull(questions.answerBy), ofConversation)!;
@@ -219,7 +223,7 @@ const inConversation = and(isNull(questions.answerBy), ofConversation)!;
  * addressee is gone (a consult's goes to its agent, never a person). A checkpoint's Approval moves on wherever it was
  * asked (`readdress`): the workspace's Jobs wait on it. An item with no run is never routed.
  */
-export const lapsedEscalation = (db: Db | Tx, now: Date) =>
+export const lapsedEscalation = (db: Db | Tx, now: Date, limits: SQL = closedToAddressee(db)) =>
   and(
     notHeld(sql`(select ${runs.workspaceId} from ${runs} where ${runs.id} = ${questions.runId})`),
     eq(questions.status, "pending"),
@@ -227,7 +231,7 @@ export const lapsedEscalation = (db: Db | Tx, now: Date) =>
     // About someone's own account: nobody else's to answer. One asked apart along the Job's chain moves on as any routed one
     // (whether a call whose answer was lost happened, `tools/effect-settling.ts`).
     or(eq(questions.apart, false), isNotNull(questions.answerBy)),
-    or(lte(questions.answerBy, now), and(goneAddressee(db), ne(questions.kind, "consult"), or(isNotNull(questions.rootId), not(inConversation)))),
+    or(lte(questions.answerBy, now), and(goneAddressee(db, limits), ne(questions.kind, "consult"), or(isNotNull(questions.rootId), not(inConversation)))),
   );
 const conversation = alias(runs, "left_conversation");
 /** A run of a conversation, shared or not, whose person may no longer open its workspace (`Engine.endLeft`): it stops, and one they shared stays readable. */
@@ -330,10 +334,17 @@ export async function claimOrganizations(db: Db, now: Date): Promise<string[]> {
 
 /**
  * Workspaces with a question that must move on (`Engine.sweepEscalations`): found from the
- * question's status and deadline and its run's workspace, never from its route.
+ * question's status and deadline and its run's workspace, never from its route. Who may open a run is checked in the workspace:
+ * here, with `limits`, any question of a run that used restricted items names its workspace (`ofLimitedRun`), from ids alone,
+ * and the sweep there moves only those whose addressee may not open them; without, none does.
  */
-export function escalationScopes(db: Db, now: Date): Promise<Scope[]> {
-  return listed(() => ofRuns(db).innerJoin(questions, eq(questions.runId, runs.id)).where(lapsedEscalation(db, now)));
+export function escalationScopes(db: Db, now: Date, limits = true): Promise<Scope[]> {
+  const limited = limits ? ofLimitedRun : sql`false`;
+  return listed(() =>
+    ofRuns(db)
+      .innerJoin(questions, eq(questions.runId, runs.id))
+      .where(lapsedEscalation(db, now, limited)),
+  );
 }
 
 /** Workspaces with a conversation of someone who left that goes on, or that a question still waits in (`Engine.endLeft`). */
