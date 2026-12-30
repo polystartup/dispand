@@ -479,4 +479,40 @@ test("account access › a Job told an account's details keeps it as a limit; it
     ]);
     expect(await limitsOf(runId)).toEqual(kept);
   }
+  // A row with its id alone (a sign-in's) tells nothing of it, even to one who may use it.
+  await db.insert(audit).values({
+    id: "audit_signed",
+    workspaceId,
+    actor: { type: "user", userId: "pat" },
+    action: "tool.signedIn",
+    resourceType: "tool",
+    resourceId: listed,
+    result: "ok",
+    details: {},
+  } as never);
+  const signed = await call(router.audit.list, { action: "tool.signedIn", resourceId: listed }, { context: { ...mia, job: await job("run_signed", "mia") } });
+  expect(signed.rows.map((r) => r.id)).toEqual(["audit_signed"]);
+  expect(await limitsOf("run_signed")).toEqual([]);
+  // What a Job did, read by another (`jobs_did`): its calls name the account and the action to one who may use it alone.
+  for (const [reader, kept] of [
+    [max, []],
+    [mia, [listed]],
+  ] as const) {
+    const source = await job(`run_used_${reader.ownerId}`, reader.ownerId);
+    await db.insert(audit).values({
+      id: `audit_call_${reader.ownerId}`,
+      workspaceId,
+      actor: { type: "job", runId: source.runId },
+      action: "tool.call",
+      resourceType: "tool",
+      resourceId: listed,
+      result: "ok",
+      jobId: source.runId,
+      details: { toolId: listed, toolName: "Payroll", action: "search" },
+    } as never);
+    const reading = await job(`run_did_${reader.ownerId}`, reader.ownerId);
+    const did = await call(router.jobs.did, { runId: source.runId }, { context: { ...reader, job: reading } });
+    expect(JSON.stringify(did).includes("Payroll")).toBe(kept.length > 0);
+    expect(await limitsOf(reading.runId)).toEqual(kept);
+  }
 });
