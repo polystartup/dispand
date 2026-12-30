@@ -40,7 +40,7 @@ export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = { agent: [],
 const settingsOf = (kind: CheckedKind): readonly Setting[] => SETTINGS_OF[kind];
 
 /** The Audit action of a change to who has access to an item, for each kind `set` changes: a kind's own PR names it with its list. */
-const AUDITED: Record<CheckedKind, AuditAction | null> = { agent: null, trigger: null, page: "page.accessChanged" };
+const AUDITED: Record<CheckedKind, AuditAction | null> = { agent: null, trigger: null, page: "page.accessChanged", runner: null, harness: null };
 
 type Context = InitialContext & Admitted;
 const callerOf = (context: Context, db: Db | Tx = context.db): Caller => ({ db, ownerId: context.actorId });
