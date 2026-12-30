@@ -1359,7 +1359,7 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
   const questions = ownerQuestions(emit);
   const ask = questions.ask;
   const answeredInputs = turnInputs(emit);
-  const outcome = sessionOutcome(start, { emit, ask, finish, say: input.say });
+  const outcome = sessionOutcome(start, { emit, ask, finish, say: input.say, working: () => state.tasks.size > 0 });
   const metering = claudeMetering(start, deps, emit);
   const { submitOutputs, expectApproval, turnApproved, requestApprovalTool, asks, askingTool } = dispandTools({ start, state, outcome, ask });
   // Restricted (a Stem Job): its answer only, no approval request or ask of its own.
