@@ -56,12 +56,15 @@ export async function requireManager(db: Db | Tx, actorId: string, scope: z.infe
 }
 
 /**
- * A directory procedure: the caller's role is checked under the person alone, then `work` runs in
+ * A directory procedure: the caller's permission is checked in the workspace's scope, then `work` runs in
  * the workspace's scope, where it reads and writes the workspace's people, invitations and runners.
  * Once admitted, an organization the install refuses answers its refusal.
  */
 export async function asManager<T>(db: Db, actorId: string, scope: z.infer<typeof Scope>, permission: Permission, work: () => Promise<T>): Promise<T> {
-  await inScope({ userId: actorId }, () => requireManager(db, actorId, scope, permission));
+  // In the workspace's own scope, where its teams are read; someone not of it is refused there as anywhere.
+  await inScope({ userId: actorId, organizationId: scope.organizationId, workspaceId: scope.workspaceId }, () =>
+    requireManager(db, actorId, scope, permission),
+  );
   refuseOrganization(db, scope.organizationId);
   return inScope({ userId: actorId, organizationId: scope.organizationId, workspaceId: scope.workspaceId }, work);
 }

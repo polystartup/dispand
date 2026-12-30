@@ -1,11 +1,12 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { currentScope, SYSTEM } from "../db/scope.ts";
-import { organizationMembers, runners, user, workspaceInvitations, workspaceMembers } from "../db/schema.ts";
+import { currentScope, inScope, SYSTEM } from "../db/scope.ts";
+import { organizationMembers, runners, teamMembers, teamPermissions, teams, user, workspaceInvitations, workspaceMembers } from "../db/schema.ts";
 import { recordScopes } from "../db/test-support.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext } from "../runners/test-support.ts";
+import { ownerContext, personContext } from "../runners/test-support.ts";
+import { ensureBuiltinTeams, permissionsOf } from "./permissions.ts";
 
 /** The owner's install with Pat a member, seeded on the plain database, then served from the guarded one. */
 async function directory() {
@@ -77,4 +78,54 @@ test("a directory write re-checks the role in its transaction, with no lock", { 
   const writes = statements.findIndex((s) => /^insert into "workspace_invitations"/.test(s.sql));
   expect(statements.slice(0, writes).filter((s) => /from "workspaces" inner join "organization_members"/.test(s.sql)).length).toBeGreaterThanOrEqual(2);
   expect(statements.filter((s) => /pg_advisory_xact_lock|\bfor update\b/i.test(s.sql))).toEqual([]);
+});
+
+test("the people list checks the permission in the workspace's scope: what the teams say, both ways", async () => {
+  const owner = await ownerContext();
+  const { db, organizationId, workspaceId } = owner;
+  const scope = { organizationId, workspaceId };
+  await db.delete(teams).where(eq(teams.workspaceId, workspaceId));
+  await ensureBuiltinTeams(db, workspaceId);
+  const mia = await personContext(owner, "mia", "manager");
+  const pat = await personContext(owner, "pat", "member");
+  const [managers] = await db
+    .select({ id: teams.id })
+    .from(teams)
+    .where(and(eq(teams.workspaceId, workspaceId), eq(teams.builtin, "managers")));
+  await db.delete(teamPermissions).where(and(eq(teamPermissions.teamId, managers!.id), eq(teamPermissions.permission, "people")));
+  await db.insert(teams).values({ id: "team_hr", workspaceId, name: "HR" });
+  await db.insert(teamMembers).values({ teamId: "team_hr", userId: "pat" });
+  await db.insert(teamPermissions).values({ teamId: "team_hr", permission: "people" });
+  const missing = { code: "NOT_FOUND", data: { key: "workspace.membershipNotFound" } };
+  // A manager whose team lost People is refused both.
+  await expect(call(router.workspace.people, scope, { context: mia })).rejects.toMatchObject(missing);
+  await expect(call(router.workspace.invitations, scope, { context: mia })).rejects.toMatchObject(missing);
+  // A member given People reads both.
+  expect((await call(router.workspace.people, scope, { context: pat })).map((p) => p.userId)).toContain("mia");
+  expect(await call(router.workspace.invitations, scope, { context: pat })).toEqual([]);
+});
+
+test("a permission read outside its workspace's scope throws, so it can't give the role's starting rights in place of the teams'", async () => {
+  const owner = await ownerContext();
+  const { db, organizationId, workspaceId } = owner;
+  await personContext(owner, "mia", "manager");
+  const read = () => permissionsOf(db, workspaceId, "mia");
+  await expect(inScope({ userId: "mia" }, read)).rejects.toThrow(/outside its scope/);
+  await expect(inScope(SYSTEM, read)).rejects.toThrow(/outside its scope/);
+  await expect(inScope({ userId: "mia", organizationId, workspaceId: "ws_other" }, read)).rejects.toThrow(/outside its scope/);
+  expect(await inScope({ userId: "mia", organizationId, workspaceId }, read)).toContain("people");
+});
+
+test("a workspace whose built-in teams have no rows yet gives each role exactly what untouched rows give", async () => {
+  const owner = await ownerContext();
+  const { db, organizationId, workspaceId } = owner;
+  await db.delete(teams).where(eq(teams.workspaceId, workspaceId));
+  await personContext(owner, "mia", "manager");
+  await personContext(owner, "pat", "member");
+  await personContext(owner, "rey", "reader");
+  const all = () => inScope({ organizationId, workspaceId }, () => Promise.all(["mia", "pat", "rey"].map((p) => permissionsOf(db, workspaceId, p))));
+  const without = await all();
+  await ensureBuiltinTeams(db, workspaceId);
+  expect(await all()).toEqual(without);
+  expect(without[0]!.length).toBeGreaterThan(0);
 });
