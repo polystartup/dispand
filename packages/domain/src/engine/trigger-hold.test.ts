@@ -844,6 +844,24 @@ test("access wait › a trigger turned off while it waits for access ends its ho
   });
 });
 
+test("access wait › once everything that waited for access is dropped, its owner's item goes, and its hold ends in Audit", async () => {
+  const { s, trigger, send, close, items, audited } = await lostAgent("webhook");
+  await close();
+  expect(await send!("a")).toBe("stored");
+  await s.scheduler.tick();
+  expect(await items()).toHaveLength(1);
+  await s.hold(trigger.id);
+  await s.drop(trigger.id, 1);
+  // No tick visits a trigger with nothing waiting: the item goes with the last of it.
+  expect(await items()).toEqual([]);
+  // The hold for access, a person's own hold, then the end of the first.
+  expect(await audited()).toEqual([
+    ["trigger.held", "accessLost"],
+    ["trigger.held", undefined],
+    ["trigger.released", "accessLost"],
+  ]);
+});
+
 test("access wait › a schedule whose owner lost its agent fires nothing meanwhile, then once for its latest missed time", async () => {
   const { s, trigger, close, open, items } = await lostAgent("schedule");
   await close();
