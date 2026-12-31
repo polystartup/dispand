@@ -45,11 +45,13 @@ const Title = z.string().trim().min(1).max(100);
 /**
  * A widget as the client sees it: a workflow form, an agent trigger's form, or a widget over a table (Grid, Table, Number, Chart) with its config.
  * One of a table in `hidden`, which its person may no longer open, keeps its place alone: its title may be the table's name.
+ * So does the form of a workflow in `hidden`, one they may not open: its title may be the workflow's name.
  */
 function toWidget(w: typeof widgetsTable.$inferSelect, hidden: Set<string> = new Set()) {
   const { id, pageId, title, layout } = w;
   const base = { id, pageId, title, layout };
-  if (w.type === "workflow-form") return { ...base, type: "workflow-form" as const, workflowId: w.workflowId! };
+  if (w.type === "workflow-form")
+    return { ...base, ...(hidden.has(w.workflowId!) ? { title: "" } : {}), type: "workflow-form" as const, workflowId: w.workflowId! };
   if (w.type === "trigger-form") return { ...base, type: "trigger-form" as const, triggerId: w.triggerId! };
   const closed = hidden.has(w.tableId!);
   const shown = { ...base, ...(closed ? { title: "", managersOnly: true as const } : {}), tableId: closed ? HIDDEN_TABLE : w.tableId! };
@@ -202,6 +204,15 @@ const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({
     tableCaller(context),
     rows.flatMap((w) => w.tableId ?? []),
   );
+  // The forms of workflows the reader may not open, as each reader is told it now.
+  const flowIds = rows.flatMap((w) => w.workflowId ?? []);
+  const open = flowIds.length
+    ? await context.db
+        .select({ id: workflows.id })
+        .from(workflows)
+        .where(and(inArray(workflows.id, flowIds), accessible("workflow", triggerReader(context), "view")))
+    : [];
+  for (const flowId of flowIds) if (!open.some((w) => w.id === flowId)) hidden.add(flowId);
   return { id, ownerId, title, edits, built: null, widgets: rows.map((w) => toWidget(w, hidden)) };
 });
 

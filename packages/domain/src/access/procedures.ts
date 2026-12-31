@@ -21,6 +21,7 @@ import {
   workflowVersions,
   workspaces,
 } from "../db/schema.ts";
+import { refuseWorkflow } from "../data/managers-only.ts";
 import { lockConsults } from "../engine/consults.ts";
 import type { Out } from "../engine/views.ts";
 import { newId } from "../ids.ts";
@@ -458,6 +459,16 @@ async function refusalOf(context: Context, tx: Tx, item: Item, before: string[],
   };
 }
 
+/** A workflow's current definition. */
+async function currentDef(tx: Tx, workflowId: string) {
+  const [row] = await tx
+    .select({ def: workflowVersions.def })
+    .from(workflowVersions)
+    .innerJoin(workflows, and(eq(workflows.id, workflowVersions.workflowId), eq(workflows.currentVersion, workflowVersions.version)))
+    .where(eq(workflows.id, workflowId));
+  return row!.def;
+}
+
 /**
  * Changes who has access to an item, and with it, in the same transaction, a second one (`with`: the way out a refusal offered),
  * each checked for Manage and locked in a fixed order. Refused, nothing written, when someone it lets in can't open what the
@@ -522,6 +533,8 @@ const set = memberProcedure
             continue;
           }
           await apply(tx, workspaceId, item, save.access, save.grants);
+          // As any change of a workflow: one that reaches a table only managers open is a manager's to change (`refuseWorkflow`).
+          if (item.kind === "workflow") await refuseWorkflow(tx, context, await currentDef(tx, item.id), null);
           if (item.kind !== "agent") continue;
           out.push(...(await agentAccessChanged(tx, context, item.id, from, save.access)));
           if (from !== save.access) agentsTo.push(save.access);

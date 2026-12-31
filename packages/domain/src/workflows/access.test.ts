@@ -4,7 +4,8 @@ import { expect, test } from "vitest";
 import { agents, audit, runLimits, runners, runs, schedules, workflowVersions, workflows as workflowsTable } from "../db/schema.ts";
 import { setAccess } from "../access/test-support.ts";
 import { router } from "../rpc/router.ts";
-import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { asCli, jobIdentity, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
+import { listAudit } from "../audit/list.ts";
 import { addStep, type AgentStep, type WorkflowDef } from "./model.ts";
 
 // Who may see, run and change a workflow is the shared check's (`access/check.ts`): Workspace, as every workflow starts,
@@ -295,4 +296,28 @@ test('a member\'s failure of a workflow made Private since says "Private workflo
   await setAccess(owner, "workflow", created.id, "private");
   await call(router.workflows.update, { id: created.id, name: "Bonuses", def: created.def }, { context: owner });
   expect((await call(router.runs.failures, undefined, { context: bo })).map((f) => f.workflow?.name)).toEqual(["Private workflow"]);
+});
+
+test("a page's form of a workflow made Private since keeps its place, untitled, for whoever may no longer open it", async () => {
+  const { owner, bo } = await setup();
+  const created = await call(router.workflows.create, { name: "Ship" }, { context: owner });
+  const { id: pageId } = await call(router.pages.create, { title: "Desk" }, { context: owner });
+  await call(router.widgets.create, { pageId, type: "workflow-form", workflowId: created.id }, { context: owner });
+  await setAccess(owner, "page", pageId, "workspace");
+  expect((await call(router.pages.get, { id: pageId }, { context: bo })).widgets.map((w) => w.title)).toEqual(["Ship"]);
+
+  await setAccess(owner, "workflow", created.id, "private");
+  expect((await call(router.pages.get, { id: pageId }, { context: bo })).widgets.map((w) => w.title)).toEqual([""]);
+  expect((await call(router.pages.get, { id: pageId }, { context: owner })).widgets.map((w) => w.title)).toEqual(["Ship"]);
+});
+
+test("a Job reads no Audit row about a workflow it may not open; its person, who oversees nothing, the rows of their own", async () => {
+  const { owner, bo } = await setup();
+  const created = await call(router.workflows.create, { name: "Bo's plan" }, { context: bo });
+  await setAccess(bo, "workflow", created.id, "private");
+  const changed = (rows: { action: string; resourceId: string | null }[]) =>
+    rows.filter((r) => r.action === "workflow.accessChanged" && r.resourceId === created.id);
+  const job = await jobIdentity(owner);
+  expect(changed((await listAudit(owner.db, { id: owner.ownerId, job }, owner.workspaceId, {})).rows)).toEqual([]);
+  expect(changed((await listAudit(bo.db, bo.ownerId, bo.workspaceId, {})).rows)).toHaveLength(1);
 });

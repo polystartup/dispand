@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import { agentTables, artifacts, messages, pages, pageVersions, proposals, questions, runs, triggers as triggersTable, widgets } from "../db/schema.ts";
 import { say } from "../messages/index.ts";
 import { itemsView } from "../platform/proposals.ts";
+import { setAccess } from "../access/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, jobIdentity, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { callPlatformTool } from "../platform/call.ts";
@@ -175,6 +176,8 @@ test("managers only › what reaches it is a manager's to change and delete, who
   ];
   for (const [name, procedure, input] of acts)
     await expect(call(procedure as never, input as never, { context: s.member }), name).rejects.toMatchObject(LOCKED);
+  // Who opens it is a change of it too.
+  await expect(setAccess(s.member, "workflow", s.workflow.id, "private"), "access.set").rejects.toMatchObject(LOCKED);
   await call(router.triggers.update, { id: s.button.id, name: "Went" }, { context: s.manager });
   await call(router.triggers.delete, { id: s.trigger.id }, { context: s.manager });
   await call(router.workflows.delete, { id: onAgent.id }, { context: s.manager });

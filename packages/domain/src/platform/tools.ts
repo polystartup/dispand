@@ -76,6 +76,7 @@ import { SHOW_DESCRIPTION as SHOW_JOB_DESCRIPTION, showJob, ShowInput as ShowJob
 import { readMemory, ReadInput, refuseProposedWrite, RemoveInput, removeMemoryTool, tablesOf, WriteInput, writeMemoryTool } from "../memory/tools.ts";
 import { rightsOf, type Rights } from "./rights.ts";
 import { isMessageKey, type Message, sentence, storedSentence, type Text } from "../messages/index.ts";
+import { opensWorkflow } from "../workflows/names.ts";
 import { decide, type Refused } from "../plugins/resolve.ts";
 import { marketplaceUrl } from "../plugins/marketplace-procedures.ts";
 import { cardTooLarge, communityCard, directorySkillsAt, recordDirectorySkills } from "../plugins/community.ts";
@@ -561,7 +562,9 @@ async function definitionChecked(app: PlatformApp, job: JobIdentity, input: unkn
   const [current] = await app.db
     .select({ version: workflowsTable.currentVersion, name: workflowsTable.name })
     .from(workflowsTable)
-    .where(and(eq(workflowsTable.id, id), eq(workflowsTable.workspaceId, job.workspaceId)));
+    .where(and(eq(workflowsTable.id, id), eq(workflowsTable.workspaceId, job.workspaceId), opensWorkflow(jobReader(app.db, job))));
+  // One the Job may not open is none, its name and version told to nobody: its save would refuse it the same (`workflows.find`).
+  if (!current) return sentence({ key: "workflows.notFound" });
   return { ...(runsOn as object | undefined), current };
 }
 
