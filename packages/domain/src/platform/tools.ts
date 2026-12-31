@@ -557,14 +557,15 @@ async function definitionChecked(app: PlatformApp, job: JobIdentity, input: unkn
   const { id, def } = input as { id?: string; def: WorkflowDef };
   const problem = definitionProblem(def, await loadTableSchemas(app.db, job.workspaceId, tableIdsOf(def)));
   if (problem) return sentence(problem);
-  const runsOn = await runsOnShown(app, job, input, "workflow");
-  if (!id || typeof runsOn === "string") return runsOn;
+  if (!id) return runsOnShown(app, job, input, "workflow");
   const [current] = await app.db
     .select({ version: workflowsTable.currentVersion, name: workflowsTable.name })
     .from(workflowsTable)
     .where(and(eq(workflowsTable.id, id), eq(workflowsTable.workspaceId, job.workspaceId), opensWorkflow(jobReader(app.db, job))));
-  // One the Job may not open is none, its name and version told to nobody: its save would refuse it the same (`workflows.find`).
+  // One the Job may not open is none, its name, version and schedule told to nobody: its save would refuse it the same (`workflows.find`).
   if (!current) return sentence({ key: "workflows.notFound" });
+  const runsOn = await runsOnShown(app, job, input, "workflow");
+  if (typeof runsOn === "string") return runsOn;
   return { ...(runsOn as object | undefined), current };
 }
 

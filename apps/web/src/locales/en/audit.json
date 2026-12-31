@@ -168,7 +168,8 @@
       "requestsResumed": "Requests from a page taken again"
     },
     "workflow": {
-      "accessChanged": "Who opens a workflow changed"
+      "accessChanged": "Who opens a workflow changed",
+      "deleted": "Workflow deleted"
     },
     "plugin": {
       "installed": "Plugin installed",

@@ -1,11 +1,13 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, audit, runLimits, runners, runs, schedules, workflowVersions, workflows as workflowsTable } from "../db/schema.ts";
+import { agents, audit, runLimits, runners, runs, scheduleFires, schedules, workflowVersions, workflows as workflowsTable } from "../db/schema.ts";
 import { setAccess } from "../access/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, jobIdentity, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { listAudit } from "../audit/list.ts";
+import { Scheduler } from "../engine/scheduler.ts";
+import { stored } from "../messages/index.ts";
 import { addStep, type AgentStep, type WorkflowDef } from "./model.ts";
 
 // Who may see, run and change a workflow is the shared check's (`access/check.ts`): Workspace, as every workflow starts,
@@ -192,6 +194,9 @@ test("who oversees private items sees that a Private workflow is there and whose
   expect(await owner.db.select({ status: runs.status }).from(runs).where(eq(runs.id, run.runId))).not.toEqual([{ status: "running" }]);
   await call(router.workflows.delete, { id: created.id }, { context: owner });
   expect(await call(router.workflows.list, undefined, { context: bo })).toEqual([]);
+  // Who deleted it, by its id alone.
+  const deleted = await owner.db.select({ ownerId: audit.ownerId, details: audit.details }).from(audit).where(eq(audit.action, "workflow.deleted"));
+  expect(deleted).toEqual([{ ownerId: owner.ownerId, details: { access: "private" } }]);
 });
 
 test("who oversees stops only the runs of a workflow they can't open, and sees an imported Private one no one has taken yet", async () => {
@@ -222,12 +227,36 @@ test("a Private workflow's schedule is its owner's: made Private, the schedule m
 
   await setAccess(bo, "workflow", created.id, "private");
   expect(await scheduleOwner()).toBe("bo");
+  // Recorded as a save of its schedule records it.
+  const moved = await owner.db.select({ ownerId: audit.ownerId, details: audit.details }).from(audit).where(eq(audit.action, "trigger.workflowSchedule"));
+  expect(moved.at(-1)).toMatchObject({ ownerId: "bo", details: { owner: "changed" } });
+  // Missed, it is in the waiting list of whoever may open it alone, who manages the workspace included.
+  const lastWeek = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000);
+  await owner.db.update(schedules).set({ nextFireAt: lastWeek, lastCheckedAt: lastWeek });
+  const waits = async (context: typeof owner) => (await call(router.spending.waits, { subject: { scope: "automations" } }, { context })).schedules;
+  expect(await waits(owner)).toEqual([]);
+  expect(await waits(bo)).toEqual([expect.objectContaining({ id: created.id })]);
   // Its owner saves it as theirs; nobody else reaches it.
   await call(router.workflows.update, { id: created.id, name: "Weekly", def }, { context: bo });
   expect(await scheduleOwner()).toBe("bo");
   await expect(call(router.workflows.update, { id: created.id, name: "Weekly", def, takeOver: true }, { context: owner })).rejects.toMatchObject({
     code: "NOT_FOUND",
   });
+});
+
+test("a removed person's Private workflow left with them starts nothing on its schedule, as their private triggers fire nothing", async () => {
+  const { owner, bo } = await setup();
+  const created = await call(router.workflows.create, { name: "Weekly" }, { context: bo });
+  await call(router.workflows.update, { id: created.id, name: "Weekly", def: onSchedule(created.def, "0 9 * * *") }, { context: bo });
+  await setAccess(bo, "workflow", created.id, "private");
+  await call(router.workspace.removePerson, { organizationId: owner.organizationId, workspaceId: owner.workspaceId, userId: "bo" }, { context: owner });
+  const yesterday = new Date(Date.now() - 25 * 60 * 60 * 1000);
+  await owner.db.update(schedules).set({ nextFireAt: yesterday, lastCheckedAt: yesterday });
+  await new Scheduler(owner.db, owner.engine).tick();
+  expect(await owner.db.select({ status: scheduleFires.status, message: scheduleFires.message }).from(scheduleFires)).toEqual([
+    { status: "refused", message: stored("workflows.ownerLeft") },
+  ]);
+  expect(await owner.db.select().from(runs)).toEqual([]);
 });
 
 test("a page's workflow form is refused when someone who opens the page can't open the workflow", async () => {
@@ -309,6 +338,9 @@ test("a page's form of a workflow made Private since keeps its place, untitled, 
   await setAccess(owner, "workflow", created.id, "private");
   expect((await call(router.pages.get, { id: pageId }, { context: bo })).widgets.map((w) => w.title)).toEqual([""]);
   expect((await call(router.pages.get, { id: pageId }, { context: owner })).widgets.map((w) => w.title)).toEqual(["Ship"]);
+  // Nor told back by a change of its own.
+  const [form] = (await call(router.pages.get, { id: pageId }, { context: owner })).widgets;
+  expect(await call(router.widgets.update, { id: form!.id, title: "Run it" }, { context: bo })).toMatchObject({ title: "" });
 });
 
 test("a Job reads no Audit row about a workflow it may not open; its person, who oversees nothing, the rows of their own", async () => {

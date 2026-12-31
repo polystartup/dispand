@@ -34,6 +34,7 @@ import { newId } from "../ids.ts";
 import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.ts";
 import { errorKind, logError } from "../log.ts";
 import { say, stored } from "../messages/index.ts";
+import { hasRole } from "../workspace/authorize.ts";
 import { heldRefusal, organizationRefusal } from "../workspace/gate.ts";
 import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
 import { sourcesClaimed } from "./source-waits.ts";
@@ -1751,12 +1752,20 @@ export class Scheduler {
       return { runId: null, result: "skipped-overlap" };
     }
     const [current] = await tx
-      .select({ def: workflowVersions.def, workspaceId: workflows.workspaceId, access: workflows.access, ownerId: workflows.ownerId })
+      .select({
+        ...{ def: workflowVersions.def, workspaceId: workflows.workspaceId, access: workflows.access, ownerId: workflows.ownerId },
+        // A Private workflow whose owner left starts nothing until they are back, as a private trigger fires nothing (`standing`).
+        stands: sql<boolean>`${workflows.access} <> 'private' or ${hasRole(tx, workflows.ownerId, workflows.workspaceId)}`,
+      })
       .from(workflows)
       .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
       .where(and(eq(workflows.id, workflowId), isNull(workflows.archivedAt)));
     // Kept for every member to read (`workflows.get`).
-    const refusal = current ? await runRefusal(tx, current.workspaceId, current.def, privateTo(current)) : say("workflows.notFound");
+    const refusal = !current
+      ? say("workflows.notFound")
+      : current.stands
+        ? await runRefusal(tx, current.workspaceId, current.def, privateTo(current))
+        : say("workflows.ownerLeft");
     if (refusal) {
       await record("refused", { message: stored(refusal.key, refusal.values) });
       return { runId: null, result: "refused" };

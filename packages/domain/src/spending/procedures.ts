@@ -40,6 +40,7 @@ import {
   workspaceSpending,
 } from "./settings.ts";
 import { closedTriggers, openAgent, openTrigger, PRIVATE_AGENT, PRIVATE_NAME, privateAgents, triggerReader } from "../triggers/access.ts";
+import { opensWorkflow } from "../workflows/names.ts";
 
 // Settings › Spending: members read what the workspace may spend; only a person who manages it
 // changes it, from their own session. Every write refuses a Job (`notJob`), whoever it acts for, and
@@ -63,6 +64,7 @@ const reader = (context: InitialContext & Admitted) => ({
   id: context.actorId,
   readable: readableRun({ db: context.db, job: context.job, ownerId: context.actorId }),
   open: openTrigger(triggerReader(context)),
+  openFlow: opensWorkflow(triggerReader(context)),
 });
 
 /**
@@ -495,7 +497,7 @@ const waits = memberProcedure
   .handler(async ({ input, context }): Promise<WhatWaits> => {
     const { told, known } = await privateTriggers(context);
     if (input.subject.scope === "automations") {
-      const waiting = await automationsWait(context.db, context.access.workspaceId, reader(context).open, now(context));
+      const waiting = await automationsWait(context.db, context.access.workspaceId, reader(context).open, reader(context).openFlow, now(context));
       // A schedule is named by its trigger's id (or its workflow's): told as a trigger's item is.
       const schedules = told(waiting.schedules.map((s) => ({ ...s, triggerId: s.id }))).map(({ id, name, since }) => ({ id, name, since }));
       return { started: null, triggers: [], workflowRuns: null, consults: null, otherJobs: 0, items: told(waiting.items), schedules };

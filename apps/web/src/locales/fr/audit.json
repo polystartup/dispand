@@ -168,7 +168,8 @@
       "requestsResumed": "Demandes d’une page reprises"
     },
     "workflow": {
-      "accessChanged": "Accès à un workflow modifié"
+      "accessChanged": "Accès à un workflow modifié",
+      "deleted": "Workflow supprimé"
     },
     "plugin": {
       "installed": "Plugin installé",

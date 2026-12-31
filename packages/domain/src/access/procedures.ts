@@ -4,6 +4,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { agentAccessChanged, countAgentAccess, mayBePrivate } from "../agents/access.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
+import { ownershipChanges } from "../runners/grants.ts";
 import type { AuditAction, AuditResource } from "../audit/model.ts";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -171,10 +172,19 @@ const AUDITED: Record<CheckedKind, AuditAction | null> = {
   workflow: "workflow.accessChanged",
 };
 
-/** A Private workflow's schedule, given to the workflow's owner when it is someone else's. */
-const scheduleToOwner = (tx: Tx, workflowId: string) =>
-  tx.execute(sql`update ${schedules} set owner_id = w.owner_id, workspace_key = true from ${workflows} w
-    where ${schedules.workflowId} = w.id and w.id = ${workflowId} and w.access = 'private' and ${schedules.ownerId} is distinct from w.owner_id`);
+/** A Private workflow's schedule, given to the workflow's owner when it is someone else's, recorded as a save of its schedule records it. */
+async function scheduleToOwner(tx: Tx, context: Context, workflowId: string): Promise<void> {
+  const [before] = await tx
+    .select({ ownerId: schedules.ownerId, workspaceKey: schedules.workspaceKey, to: workflows.ownerId })
+    .from(schedules)
+    .innerJoin(workflows, eq(workflows.id, schedules.workflowId))
+    .where(and(eq(workflows.id, workflowId), eq(workflows.access, "private"), sql`${schedules.ownerId} is distinct from ${workflows.ownerId}`));
+  if (!before) return;
+  const own = { ownerId: before.to, workspaceKey: true };
+  await tx.update(schedules).set(own).where(eq(schedules.workflowId, workflowId));
+  const details = ownershipChanges(before, own);
+  await recordAudit(tx, { ...calledBy(context), action: "trigger.workflowSchedule", resource: { type: "workflow", id: workflowId }, details });
+}
 
 type Context = InitialContext & Admitted;
 const callerOf = (context: Context, db: Db | Tx = context.db): Caller => ({ db, ownerId: context.actorId });
@@ -542,7 +552,7 @@ const set = memberProcedure
         if (input.takeOver && main.kind !== "trigger")
           await tx.update(KINDS[main.kind].table).set({ ownerId: context.actorId }).where(eq(KINDS[main.kind].table.id, main.id));
         // A Private workflow's schedule is its owner's, whoever set it: moved with it, on the workspace's key until they take it over.
-        for (const { item } of items) if (item.kind === "workflow") await scheduleToOwner(tx, item.id);
+        for (const { item } of items) if (item.kind === "workflow") await scheduleToOwner(tx, context, item.id);
         // Only what the save adds counts: people it lets in, each checked against what the item uses.
         for (const { item, before, from } of items) {
           const to = saves.find((s) => s.kind === item.kind && s.id === item.id)!.access;

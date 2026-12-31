@@ -1,5 +1,5 @@
 import { and, count, eq, isNull, max, min, type SQL, sql } from "drizzle-orm";
-import { recordedWorkflowName } from "../workflows/names.ts";
+import { opensWorkflow, recordedWorkflowName } from "../workflows/names.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { Db } from "../db/client.ts";
 import { agents, eventFires, events, pollItems, schedules, triggers, user, workflows, workspaces } from "../db/schema.ts";
@@ -25,12 +25,14 @@ const watched = sql`${triggers.config}->>'tableId' = ${events.tableId}
 
 /**
  * What a workspace's enabled triggers and schedules have waiting, by trigger, oldest first: a schedule is one, however many times it missed.
- * Of the triggers `open` to the reader (`openTrigger`) alone: nothing of another person's private one, to who manages the workspace either.
+ * Of the triggers `open` to the reader (`openTrigger`) alone, and the workflows `openFlow` to them (`opensWorkflow`): nothing of another
+ * person's private one, to who manages the workspace either.
  */
 export async function automationsWait(
   db: Db,
   workspaceId: string,
   open: SQL,
+  openFlow: SQL,
   now = new Date(),
 ): Promise<Pick<WhatWaits, "items"> & Required<Pick<WhatWaits, "schedules">>> {
   const ours = and(eq(agents.workspaceId, workspaceId), eq(triggers.enabled, true), open);
@@ -81,7 +83,7 @@ export async function automationsWait(
     }
   return {
     items: [...items.values()].sort((a, b) => a.firstSeen.getTime() - b.firstSeen.getTime()),
-    schedules: await schedulesMissed(db, workspaceId, now, open),
+    schedules: await schedulesMissed(db, workspaceId, now, open, openFlow),
   };
 }
 
@@ -113,8 +115,8 @@ export const waitingCounted = (workspaceId: string, open: SQL = sql`true`) => {
   ) waiting order by at limit ${enough}) counted`;
 };
 
-/** The enabled schedules (of the triggers `open` to a reader, when given) with a time missed since they were last looked at, and the first one, since when each waits: due alone isn't enough, as a budget's change makes every one due (`BudgetHolds.budgetChanged`). */
-async function schedulesMissed(db: Db, workspaceId: string, now: Date, open?: SQL): Promise<NonNullable<WhatWaits["schedules"]>> {
+/** The enabled schedules (of the triggers `open` and the workflows `openFlow` to a reader, when given) with a time missed since they were last looked at, and the first one, since when each waits: due alone isn't enough, as a budget's change makes every one due (`BudgetHolds.budgetChanged`). */
+async function schedulesMissed(db: Db, workspaceId: string, now: Date, open?: SQL, openFlow?: SQL): Promise<NonNullable<WhatWaits["schedules"]>> {
   const due = [
     ...(await db
       .select({ id: triggers.id, name: recordedNameSql, config: triggers.config, checked: triggers.lastCheckedAt })
@@ -130,7 +132,7 @@ async function schedulesMissed(db: Db, workspaceId: string, now: Date, open?: SQ
       })
       .from(schedules)
       .innerJoin(workflows, eq(workflows.id, schedules.workflowId))
-      .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt), dueSchedule(now)))),
+      .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt), dueSchedule(now), openFlow))),
   ];
   const missed = due.flatMap(({ id, name, config, checked }) => {
     if (!("cron" in config) || !checked) return [];
@@ -159,7 +161,7 @@ export async function automationsHold(db: Db, workspaceId: string, reader: Trigg
       rows: { n: number; oldest: number | null; partial: boolean }[];
     }
   ).rows;
-  const missed = await schedulesMissed(db, workspaceId, now, openTrigger(reader));
+  const missed = await schedulesMissed(db, workspaceId, now, openTrigger(reader), opensWorkflow(reader));
   const stopped = await db
     .select({ name: triggers.name })
     .from(triggers)

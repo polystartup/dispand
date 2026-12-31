@@ -47,6 +47,18 @@ const Title = z.string().trim().min(1).max(100);
  * One of a table in `hidden`, which its person may no longer open, keeps its place alone: its title may be the table's name.
  * So does the form of a workflow in `hidden`, one they may not open: its title may be the workflow's name.
  */
+/** Of these widgets, the workflows of forms the reader may not open, as each reader is told it now (`toWidget`). */
+async function closedFlows(context: Parameters<typeof triggerReader>[0], rows: { workflowId: string | null }[]): Promise<Set<string>> {
+  const flowIds = rows.flatMap((w) => w.workflowId ?? []);
+  const open = flowIds.length
+    ? await context.db
+        .select({ id: workflows.id })
+        .from(workflows)
+        .where(and(inArray(workflows.id, flowIds), accessible("workflow", triggerReader(context), "view")))
+    : [];
+  return new Set(flowIds.filter((id) => !open.some((w) => w.id === id)));
+}
+
 function toWidget(w: typeof widgetsTable.$inferSelect, hidden: Set<string> = new Set()) {
   const { id, pageId, title, layout } = w;
   const base = { id, pageId, title, layout };
@@ -204,15 +216,7 @@ const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({
     tableCaller(context),
     rows.flatMap((w) => w.tableId ?? []),
   );
-  // The forms of workflows the reader may not open, as each reader is told it now.
-  const flowIds = rows.flatMap((w) => w.workflowId ?? []);
-  const open = flowIds.length
-    ? await context.db
-        .select({ id: workflows.id })
-        .from(workflows)
-        .where(and(inArray(workflows.id, flowIds), accessible("workflow", triggerReader(context), "view")))
-    : [];
-  for (const flowId of flowIds) if (!open.some((w) => w.id === flowId)) hidden.add(flowId);
+  for (const flowId of await closedFlows(context, rows)) hidden.add(flowId);
   return { id, ownerId, title, edits, built: null, widgets: rows.map((w) => toWidget(w, hidden)) };
 });
 
@@ -496,7 +500,7 @@ const update = memberProcedure
         .returning();
       return updated!;
     });
-    return toWidget(row);
+    return toWidget(row, await closedFlows(context, [row]));
   });
 
 const removeWidget = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {

@@ -698,6 +698,7 @@
     "runGoing": "Une exécution de ce workflow est encore en cours.",
     "changed": "Ce workflow a changé entre-temps.",
     "ownerSkill": "Seul le propriétaire invoque une compétence dans une conversation.",
+    "ownerLeft": "La personne à qui il appartient ne peut plus ouvrir cet espace de travail : ce workflow privé ne lance rien jusqu’à son retour.",
     "schedule": {
       "fields": "Utilisez 5 champs : minute heure jour mois jour de la semaine.",
       "noH": "Utilisez des nombres, pas H.",

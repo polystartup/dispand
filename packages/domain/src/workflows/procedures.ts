@@ -502,6 +502,8 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
     await tx.update(workflowsTable).set({ archivedAt: new Date() }).where(eq(workflowsTable.id, input.id));
     await tx.delete(schedules).where(eq(schedules.workflowId, input.id));
     await tx.delete(widgets).where(eq(widgets.workflowId, input.id));
+    // By id alone: who deleted it, someone who oversees another person's Private one included, never its name.
+    await recordAudit(tx, { ...calledBy(context), action: "workflow.deleted", resource: { type: "workflow", id: input.id }, details: { access: workflow.access } });
   });
 });
 

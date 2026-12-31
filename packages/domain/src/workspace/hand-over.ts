@@ -95,7 +95,7 @@ export async function handOver(
       workspaceId,
       await inScope({ userId: remover.actorId, organizationId, workspaceId }, async () => {
         const oversees = await can(tx, workspaceId, remover.actorId, "oversee");
-        const deleted = oversees && "deletePrivate" in choice ? await deletePrivate(tx, here, from, out) : { agents: 0, triggers: 0, pages: 0, workflows: 0 };
+        const deleted = oversees && "deletePrivate" in choice ? await deletePrivate(tx, here, from, out) : { agents: 0, triggers: 0, pages: 0, workflows: 0, busyWorkflows: 0 };
         const given = await giveAway(tx, here, { from, to, withPrivate: oversees && "to" in choice });
         const left = await stillTheirs(tx, workspaceId, from);
         return {
@@ -115,7 +115,8 @@ export async function handOver(
           leftPrivateAgents: oversees ? 0 : left.privateAgents,
           leftPrivateTriggers: oversees ? 0 : left.privateTriggers,
           leftPrivatePages: oversees ? 0 : left.privatePages,
-          leftPrivateWorkflows: oversees ? 0 : left.privateWorkflows,
+          // Private ones with a run going stay, closed as any left private item, never as naming a managers-only table.
+          leftPrivateWorkflows: oversees ? deleted.busyWorkflows : left.privateWorkflows,
         };
       }),
     );
@@ -267,7 +268,7 @@ const allows = (check: Promise<void>) =>
  * a trigger that came with a plugin, which goes with it for everyone, nor a workflow with a run going. The rest stay. The remover oversees
  * private items.
  */
-async function deletePrivate(tx: Tx, here: Here, from: string, out: Out[]): Promise<{ agents: number; triggers: number; pages: number; workflows: number }> {
+async function deletePrivate(tx: Tx, here: Here, from: string, out: Out[]) {
   const { workspaceId } = here.access;
   const by = calledBy(here);
   const { recordTrigger } = await import("../triggers/procedures.ts");
@@ -341,7 +342,8 @@ async function deletePrivate(tx: Tx, here: Here, from: string, out: Out[]): Prom
       .where(and(eq(accessGrants.workspaceId, workspaceId), eq(accessGrants.itemType, "page"), inArray(accessGrants.itemId, pageIds)));
   }
   for (const { id } of built) await recordAudit(tx, { ...by, action: "page.deleted", resource: { type: "page", id } });
-  return { agents: agentIds.length, triggers: gone.length, pages: pageIds.length, workflows: await deletePrivateWorkflows(tx, here, from) };
+  const flows = await deletePrivateWorkflows(tx, here, from);
+  return { agents: agentIds.length, triggers: gone.length, pages: pageIds.length, workflows: flows.deleted, busyWorkflows: flows.busy };
 }
 
 /** `from`'s workflows' schedules, locked before the workflows, in the order a workflow's own changes lock them (`lockSchedule`). */
@@ -355,7 +357,7 @@ async function lockTheirSchedules(tx: Tx, workspaceId: string, from: string) {
 }
 
 /** Deletes (archives) `from`'s private workflows the remover may delete, as `workflows.delete` does: its schedule and widgets go, its runs stay. */
-async function deletePrivateWorkflows(tx: Tx, here: Here, from: string): Promise<number> {
+async function deletePrivateWorkflows(tx: Tx, here: Here, from: string): Promise<{ deleted: number; busy: number }> {
   await lockTheirSchedules(tx, here.access.workspaceId, from);
   const theirs = await tx
     .select({ id: workflows.id, def: workflowVersions.def })
@@ -363,7 +365,7 @@ async function deletePrivateWorkflows(tx: Tx, here: Here, from: string): Promise
     .innerJoin(workflowVersions, currentOf)
     .where(and(eq(workflows.workspaceId, here.access.workspaceId), eq(workflows.ownerId, from), eq(workflows.access, "private"), isNull(workflows.archivedAt)))
     .for("update", { of: workflows });
-  if (!theirs.length) return 0;
+  if (!theirs.length) return { deleted: 0, busy: 0 };
   // Read once they are locked, as `workflows.delete` does: a run that started meanwhile is seen, and keeps its workflow.
   const going = await tx
     .selectDistinct({ id: runs.workflowId })
@@ -380,11 +382,14 @@ async function deletePrivateWorkflows(tx: Tx, here: Here, from: string): Promise
   const busy = new Set(going.map((r) => r.id));
   const ids: string[] = [];
   for (const { id, def } of theirs) if (!busy.has(id) && (await allows(refuseWorkflow(tx, here, def, null)))) ids.push(id);
-  if (!ids.length) return 0;
-  await tx.update(workflows).set({ archivedAt: new Date() }).where(inArray(workflows.id, ids));
-  await tx.delete(schedules).where(inArray(schedules.workflowId, ids));
-  await tx.delete(widgets).where(inArray(widgets.workflowId, ids));
-  return ids.length;
+  if (ids.length) {
+    await tx.update(workflows).set({ archivedAt: new Date() }).where(inArray(workflows.id, ids));
+    await tx.delete(schedules).where(inArray(schedules.workflowId, ids));
+    await tx.delete(widgets).where(inArray(widgets.workflowId, ids));
+  }
+  // By id alone: a Private workflow's name is its owner's.
+  for (const id of ids) await recordAudit(tx, { ...calledBy(here), action: "workflow.deleted", resource: { type: "workflow", id }, details: { access: "private" } });
+  return { deleted: ids.length, busy: busy.size };
 }
 
 /** What a removal left with the person, by reason. */
