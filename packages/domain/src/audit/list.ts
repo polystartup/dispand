@@ -349,7 +349,7 @@ export async function listAudit(
       .filter((r) => !r.held && shows(r.row.details as never))
       .flatMap(({ row }) => [row.resourceType === "tool" ? row.resourceId : null, (row.details as { toolId?: unknown }).toolId])
       .filter((id): id is string => typeof id === "string");
-    await limitAccount(db as Db, job.runId, [...new Set(told)]);
+    await limitAccount(db, job.runId, [...new Set(told)]);
   }
   return {
     rows: page.map((r) => ({

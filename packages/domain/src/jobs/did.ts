@@ -100,7 +100,7 @@ export async function jobDid(
   if (viewer.job) {
     const shown = (value: string | null) => value !== null && value !== RESTRICTED_ITEM;
     const told = groups.filter((g) => g.action === "tool.call" && g.toolId && (shown(g.toolName) || shown(g.toolAction))).map((g) => g.toolId!);
-    await limitAccount(db as Db, viewer.job.runId, [...new Set(told)]);
+    await limitAccount(db, viewer.job.runId, [...new Set(told)]);
   }
   const writes = await changingTools();
 
