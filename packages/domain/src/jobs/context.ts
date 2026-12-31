@@ -67,7 +67,8 @@ export async function unreadBytes(db: Db | Tx, runId: string, readerId: string):
     .select({ bytes: sql<number>`coalesce(sum(greatest(octet_length(${messages.text}), ${MIN_UNREAD_BYTES})), 0)::int` })
     .from(messages)
     .where(unread(runId, readerId));
-  return row?.bytes ?? 0;
+  // An aggregate: always one row.
+  return row!.bytes;
 }
 
 /**

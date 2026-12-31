@@ -810,6 +810,15 @@ test("chat turn activity remains separate from questions and becomes unknown aft
   expect((await runOf(engine, runId)).steps.n_chat).toMatchObject({ status: "succeeded", turnStatus: "idle" });
 });
 
+test("a session's result where outputs are expected fails its step: only their acceptance completes it", async () => {
+  const { adapter, engine, emit, workflow } = await setup(chatThenStep);
+  const runId = await engine.startRun(workflow.id);
+  const sessionId = adapter.starts[0]!.start.sessionId;
+  await startDelivered(engine, sessionId);
+  await emit(sessionId, { type: "result", text: "Done." });
+  expect((await runOf(engine, runId)).steps.n_chat).toMatchObject({ status: "failed", error: stored("engine.fail.noOutputs") });
+});
+
 test("interrupt targets only the active supported turn and expires questions only after acknowledgment", async () => {
   const { adapter, engine, emit, workflow } = await setup(chatThenStep);
   const runId = await engine.startRun(workflow.id);
