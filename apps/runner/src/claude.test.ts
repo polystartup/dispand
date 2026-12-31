@@ -1,5 +1,5 @@
 import type { McpServerConfig, Options, PermissionUpdate, query, SDKMessage, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
-import { consultAnswer, consultFailure } from "@dispand/runner-protocol";
+import { consultAnswer, consultFailure, MAX_ANSWERED } from "@dispand/runner-protocol";
 import type { Answer, ClaudeSessionStart as SessionStart, HarnessEvent } from "@dispand/runner-protocol";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { BypassRefused, type ClaudeDeps, type ClaudeSession, DISPAND_TOOL_TIMEOUT_MS, pluginFailure, startClaudeSession, TASK_WAKE_MS } from "./claude.ts";
 import { cutTurn, mainCall, resultWith, resumedTurn, subagentTurn, threeCalls } from "./fixtures/claude-usage.ts";
+import { MAX_WAITING_BYTES, MIN_WAITING_BYTES } from "./outcome.ts";
 import type { ClaudeTotals } from "./usage.ts";
 import { claudeEnv } from "./config.ts";
 import { TOOL_SHAPES } from "./boundary.ts";
@@ -1316,6 +1317,42 @@ test("however many messages wait for the agent, the session goes on while their 
   expect(events.filter((e) => e.type === "error")).toEqual([]);
   session.stop("done");
   await session.done;
+});
+
+test("each message waiting counts for 1 KiB at least: a flood of tiny ones stops the session too", async () => {
+  const fake = fakeQuery(async function* ({ next, options }) {
+    await next();
+    yield init;
+    await new Promise((resolve) => options.abortController!.signal.addEventListener("abort", resolve));
+  });
+  const { events, session } = run(start, fake.query);
+  await vi.waitFor(() => expect(events).toHaveLength(2));
+  // The start's own prompt waits too: a few short of the bound fit.
+  for (let i = 0; i < MAX_WAITING_BYTES / MIN_WAITING_BYTES - 8; i++) session.send("k");
+  expect(events.filter((e) => e.type === "error")).toEqual([]);
+  for (let i = 0; i < 16; i++) session.send("k");
+  expect(events.filter((e) => e.type === "error")).toHaveLength(1);
+  session.stop("done");
+  await session.done;
+});
+
+test("a turn that answered more inputs than one event lists reports them all, in batches", async () => {
+  const count = MAX_ANSWERED + 500;
+  const fake = fakeQuery(async function* (io) {
+    await io.next();
+    yield init;
+    for (let i = 0; i < count; i++) await io.next();
+    yield resultFor(io.uuids.slice(0, count + 1));
+    await new Promise(() => {});
+  });
+  const { events, session } = run({ ...start, expectedOutputs: [] }, fake.query, undefined, { startInput: 1 });
+  await vi.waitFor(() => expect(events).toHaveLength(2));
+  for (let n = 2; n <= count + 1; n++) session.send(`m${n}`, n);
+  await vi.waitFor(() => expect(events.filter((e) => e.type === "answered")).toHaveLength(2));
+  const batches = events.filter((e) => e.type === "answered").map((e) => (e as { n: number[] }).n);
+  expect(batches.map((n) => n.length)).toEqual([MAX_ANSWERED, count + 1 - MAX_ANSWERED]);
+  expect(batches.flat()).toEqual(Array.from({ length: count + 1 }, (_, i) => i + 1));
+  session.abort();
 });
 
 test("one message past the 4 MiB waiting stops the session", async () => {

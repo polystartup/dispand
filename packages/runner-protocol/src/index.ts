@@ -34,6 +34,7 @@ export {
   HelperStatus,
   HoldReason,
   InputNumber,
+  MAX_ANSWERED,
   MAX_HELPER_MODELS,
   HELPER_STOP_PROTOCOL,
   MAX_HELPER_MS,

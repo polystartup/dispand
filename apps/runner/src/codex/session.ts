@@ -37,6 +37,7 @@ import {
   requestApproval,
   sessionOutcome,
   type TurnEnd,
+  waitingSize,
 } from "../outcome.ts";
 import { CONNECTOR_PLUGIN, CONNECTOR_SERVER, connectorLoadedError, isConnectorUrl, RESERVED_SERVERS } from "../mcp.ts";
 import { toolPolicy } from "../tool-policy.ts";
@@ -356,8 +357,8 @@ function codexInput(ctx: {
   /** Whether the session may take `text` on top of what waits: past its bytes, it ends. */
   function admit(text: string): boolean {
     const texts = [...waiting, ...[...steers.values()].map((s) => s.text)];
-    const bytes = texts.reduce((sum, t) => sum + Buffer.byteLength(t), 0);
-    if (bytes + Buffer.byteLength(text) <= MAX_WAITING_BYTES) return true;
+    const bytes = texts.reduce((sum, t) => sum + waitingSize(t), 0);
+    if (bytes + waitingSize(text) <= MAX_WAITING_BYTES) return true;
     // Every error is terminal for the engine, so the session ends with it.
     finish({ type: "error", message: "too much text waiting for the agent: the session was stopped" });
     return false;

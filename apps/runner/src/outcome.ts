@@ -70,10 +70,18 @@ export class BypassRefused extends Told {
 }
 
 /**
- * The bytes of messages sent to a session whose turn hasn't ended yet (read by the CLI or not), on top of the
- * one running: past them, a send is refused. They are held in the runner's memory; how many there are isn't bounded.
+ * The size of messages sent to a session whose turn hasn't ended yet (read by the CLI or not), on top of the
+ * one running: past it, a send is refused. They are held in the runner's memory, which other sessions share.
  */
 export const MAX_WAITING_BYTES = 4 * 1024 * 1024;
+/**
+ * What a message waiting counts for at least: each costs the runner its own bookkeeping, whatever its text, so a flood of tiny
+ * ones fills the bound too (about 4,000 of them), which no person typing reaches.
+ */
+export const MIN_WAITING_BYTES = 1024;
+
+/** The size a message waiting counts for (`MAX_WAITING_BYTES`). */
+export const waitingSize = (text: string) => Math.max(Buffer.byteLength(text), MIN_WAITING_BYTES);
 
 /** Questions the session asked the owner and is waiting on, by question id. */
 export function ownerQuestions(emit: (e: HarnessEvent) => void) {

@@ -3,6 +3,7 @@ import {
   cutToolArgs,
   type HarnessEvent,
   ID,
+  MAX_ANSWERED,
   MAX_CLI_RULE_LENGTH,
   MAX_HELPER_MODELS,
   MAX_HELPER_MS,
@@ -126,9 +127,9 @@ function clean(e: HarnessEvent, maxBytes: number): HarnessEvent {
     case "session-ended":
     case "received":
       return e;
-    // At most the protocol's count: a CLI that answered more in one result reports the latest of them.
+    // At most the protocol's count, as sessions report them in batches (`MAX_ANSWERED`).
     case "answered":
-      return { type: e.type, n: e.n.slice(-1000) };
+      return { type: e.type, n: e.n.slice(-MAX_ANSWERED) };
     case "turn-start":
       return { type: e.type, turnId: protocolString(e.turnId, ID), interruptible: e.interruptible };
     case "turn-end":

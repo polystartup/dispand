@@ -24,6 +24,7 @@ import {
   mcpActionName,
   type ClaudeSessionStart,
   type HarnessEvent,
+  MAX_ANSWERED,
   offersAsk,
   type QuestionPayload,
   REQUEST_APPROVAL,
@@ -51,6 +52,7 @@ import { codexDenied, type PermissionBoundary, permissionBoundary, PROTECTED_DEN
 import {
   askChoices,
   MAX_WAITING_BYTES,
+  waitingSize,
   BypassRefused,
   askTool,
   type ChoiceQuestion,
@@ -423,7 +425,7 @@ function claudeInput(ctx: { queryReady: Promise<ReturnType<typeof query>>; gate:
     const uuid = input.push(text, priority);
     if (uuid) {
       unanswered.push(uuid);
-      unansweredBytes.set(uuid, Buffer.byteLength(text));
+      unansweredBytes.set(uuid, waitingSize(text));
       if (n !== undefined) numbers.set(uuid, n);
     }
     return uuid;
@@ -432,7 +434,7 @@ function claudeInput(ctx: { queryReady: Promise<ReturnType<typeof query>>; gate:
   /** Whether the session may take `text` on top of what waits: past its bytes, it ends. */
   function admit(text: string): boolean {
     const waiting = [...unansweredBytes.values()].reduce((a, b) => a + b, 0);
-    if (waiting + Buffer.byteLength(text) <= MAX_WAITING_BYTES) return true;
+    if (waiting + waitingSize(text) <= MAX_WAITING_BYTES) return true;
     // Every error is terminal for the engine, so the session ends with it.
     finish({ type: "error", message: "too much text waiting for the agent: the session was stopped" });
     return false;
@@ -1307,7 +1309,8 @@ function turnInputs(emit: (e: HarnessEvent) => void) {
     /** The inputs it answered are in the CLI's transcript now, which a resume of it has. */
     report(messages: number[]) {
       const all = [...messages, ...answers.splice(0)].sort((a, b) => a - b);
-      if (all.length) emit({ type: "answered", n: all });
+      // In batches the protocol takes (`HarnessEvent`), so that none is cut.
+      for (let i = 0; i < all.length; i += MAX_ANSWERED) emit({ type: "answered", n: all.slice(i, i + MAX_ANSWERED) });
     },
   };
 }

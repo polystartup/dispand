@@ -6,7 +6,7 @@ import { Engine } from "../engine/engine.ts";
 import { agentStep, FakeAdapter } from "../engine/test-support.ts";
 import { WAITING_TEXT } from "../engine/waits.ts";
 import { callPlatformTool } from "../platform/call.ts";
-import { MAX_UNREAD_CONTEXT_BYTES } from "./context.ts";
+import { MAX_UNREAD_CONTEXT_BYTES, MIN_UNREAD_BYTES } from "./context.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, personContext, refusing, runnerWithClis } from "../runners/test-support.ts";
 
@@ -130,10 +130,29 @@ test("what its agent hasn't read yet is bounded in bytes: past it, a new message
   const refused = await add(long(3)).catch((err: unknown) => err as ORPCError<string, unknown>);
   expect(refused).toMatchObject({ code: "BAD_REQUEST", message: "Wait until the agent has read your last messages, then send this one." });
   expect(s.adapter.stops).toEqual([]);
-  // Once it has read them, it takes more.
-  await s.emit(sessionId, { type: "text", delta: "Read them." });
+  // Its agent writing as its turn runs reads nothing yet: its runner may still hold them.
+  await s.emit(sessionId, { type: "text", delta: "Working." });
   await s.engine.idle();
+  expect(await refusal(add(long(3)))).toBe("BAD_REQUEST");
+  // Once a finished turn answered them, as its runner reports (`Delivery.reported`, which sets `transcriptInput`), it takes more.
+  await s.context.db
+    .update(messages)
+    .set({ deliveredAt: new Date(), transcriptInput: 1 })
+    .where(and(eq(messages.runId, runId), eq(messages.role, "user")));
   expect(await refusal(add(long(3)))).toBeNull();
+});
+
+test("each unread message counts for 1 KB at least: a flood of tiny ones fills the bound too, never the session's end", async () => {
+  const s = await setup();
+  const { runId } = await s.job();
+  const add = (text: string) => call(router.runs.addContext, { runId, text }, { context: s.as });
+  const fits = MAX_UNREAD_CONTEXT_BYTES / MIN_UNREAD_BYTES;
+  await s.context.db
+    .insert(messages)
+    .values(Array.from({ length: fits - 1 }, (_, i) => ({ id: `msg_tiny_${i}`, ownerId: s.context.ownerId, runId, role: "user" as const, text: "k" })));
+  expect(await refusal(add("one more"))).toBeNull();
+  expect(await refusal(add("and another"))).toBe("BAD_REQUEST");
+  expect(s.adapter.stops).toEqual([]);
 });
 
 test("a Job that ended before its agent took a message of its person's: its page gives them back, to them alone", async () => {
