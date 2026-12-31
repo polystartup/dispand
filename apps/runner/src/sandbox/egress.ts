@@ -482,7 +482,7 @@ export function modelForwarder(keys: ModelKeys, aborts: Set<AbortController>, or
       }
       const body = Buffer.concat(chunks, size);
       if (meter?.held() || (meter && name === "openai" && background(body))) return void res.writeHead(403).end();
-      counted?.sent(body.length);
+      counted?.sent(body);
       uncharged = false;
       const upstream = await fetch(`${origin}${path}${url.search}`, {
         method: "POST",
