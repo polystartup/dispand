@@ -289,13 +289,20 @@ const installFromCatalog = permittedTo("tools")
     if (entry.oauth) return { tool: await createTool(context, { ...fromEntry(entry, input.name), oauth: true, signInMode: input.signInMode }) };
     const { url, headers, name } = entryTarget(entry, input.settings);
     // A mailbox signs in before it is added: a refused password or server is said on the form, and nothing is left half made.
-    if (entry.id === IMAP_ENTRY) await context.tools.listActions({ url, transport: entry.transport, headers, catalogId: entry.id }).catch(refused);
+    const listed =
+      entry.id === IMAP_ENTRY ? await context.tools.listActions({ url, transport: entry.transport, headers, catalogId: entry.id }).catch(refused) : [];
     // The workspace's one tool of private mailboxes, holding no mailbox: the installer's own is theirs, as each member's will be.
     if (input.signInMode === "private") {
       const row = await context.db.transaction(async (tx) => {
         const taken = await tx.select({ name: toolsTable.name }).from(toolsTable).where(eq(toolsTable.workspaceId, context.access.workspaceId));
         const named = input.name ?? freeName(new Set(taken.map((t) => t.name.toLowerCase())), entry.name, "private");
-        const made = await insertTool(tx, context.secrets, context.actorId, context.access.workspaceId, { ...fromEntry(entry, named), signInMode: "private" });
+        // What the mailbox just listed, as a shared one's first listing stores it: sending off where the install turns it off.
+        const actions = listed.filter((a) => !a.leftOut);
+        const made = await insertTool(tx, context.secrets, context.actorId, context.access.workspaceId, {
+          ...fromEntry(entry, named),
+          actions,
+          signInMode: "private",
+        });
         await recordToolLife(tx, context, "tool.created", made);
         await saveOwnMailbox(tx, context, made, { url, headers });
         return made;
@@ -528,7 +535,10 @@ const update = memberProcedure
         // transport, the tool starts without them, and only those given with the change are kept.
         const elsewhere = originOf(url) !== originOf(current.url!) || transport !== current.transport;
         const oauth = (input.auth ?? current.auth) === "oauth";
-        if (!oauth && current.signInMode === "private") bad("tools.privateOauth");
+        // A tool of private mailboxes keeps its scheme alone and no header: only its name changes.
+        const mailboxes =
+          current.catalogId === IMAP_ENTRY && current.auth !== "oauth" && kept && transport === current.transport && !Object.keys(input.headers ?? {}).length;
+        if (!oauth && current.signInMode === "private" && !mailboxes) bad("tools.privateOauth");
         // An OAuth tool sends no header (they would reach its authorization server too); "none" drops them.
         const headersSealed = elsewhere || oauth || input.auth === "none" ? {} : { ...current.headersSealed };
         for (const [name, value] of Object.entries(normalize(input.headers ?? {}))) {
@@ -927,8 +937,9 @@ function ownMailboxes(row: Row): HttpEntry {
 }
 
 /**
- * Saves the caller's own mailbox on `row`, a tool of private mailboxes `tx` holds, in place of the one they had: the same address is the same
- * sign-in, and keeps what they allowed on it; another is another account, as an OAuth one made to another account (`replaceOwn`).
+ * Saves the caller's own mailbox on `row`, a tool of private mailboxes `tx` holds, in place of the one they had: the same address, server and
+ * user is the same sign-in, and keeps what they allowed on it; anything else is another account, as an OAuth one made to another account
+ * (`replaceOwn`). Says whether one was replaced.
  */
 async function saveOwnMailbox(tx: Tx, context: Parameters<typeof calledBy>[0] & Pick<InitialContext, "secrets">, row: Row, mailbox: Mailbox) {
   const userId = context.actorId;
@@ -938,8 +949,12 @@ async function saveOwnMailbox(tx: Tx, context: Parameters<typeof calledBy>[0] & 
     .values({ id: newId("signin"), workspaceId: row.workspaceId, toolId: row.id, userId, oauthStatus: "authorize" })
     .onConflictDoNothing({ target: [toolSignIns.toolId, toolSignIns.userId] });
   const [mine] = await tx.select().from(toolSignIns).where(own).for("update");
-  const before = mine!.settingsSealed ? openMailbox(context.secrets, row.id, userId, mine!.settingsSealed).headers.address : undefined;
-  const same = mine!.oauthStatus !== "authorize" && before !== undefined && before === mailbox.headers.address;
+  const before = mine!.settingsSealed ? openMailbox(context.secrets, row.id, userId, mine!.settingsSealed) : undefined;
+  const same =
+    mine!.oauthStatus !== "authorize" &&
+    before !== undefined &&
+    before.url === mailbox.url &&
+    (["address", "user"] as const).every((key) => before.headers[key] === mailbox.headers[key]);
   const id = same ? mine!.id : await replaceOwn(tx, mine!);
   await tx
     .update(toolSignIns)
@@ -951,6 +966,7 @@ async function saveOwnMailbox(tx: Tx, context: Parameters<typeof calledBy>[0] & 
     })
     .where(eq(toolSignIns.id, id));
   await recordSignedIn(tx, calledBy(context), row.id, { userId });
+  return mine!.oauthStatus !== "authorize" && !same;
 }
 
 /**
@@ -961,12 +977,13 @@ const connectMailbox = memberProcedure.input(z.object({ id: z.string(), settings
   const entry = ownMailboxes(await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db)));
   const { url, headers } = entryTarget(entry, input.settings);
   await context.tools.listActions({ url, transport: entry.transport, headers, catalogId: entry.id }).catch(refused);
-  const row = await context.db.transaction(async (tx) => {
+  const { row, replaced } = await context.db.transaction(async (tx) => {
     const row = await find(tx, context.access.workspaceId, input.id, true, seen(context, tx));
     ownMailboxes(row);
-    await saveOwnMailbox(tx, context, row, { url, headers });
-    return row;
+    return { row, replaced: await saveOwnMailbox(tx, context, row, { url, headers }) };
   });
+  // What their chats run unasked was allowed on the one replaced: they ask again (`renewChats`), as after an OAuth account's.
+  if (replaced) await renewChats(context.db, { toolId: row.id, userId: context.actorId });
   return view(context, row);
 });
 

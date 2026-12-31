@@ -20,7 +20,7 @@ async function setup() {
     listActions: async (target: ToolTarget) => {
       signIns.push(target);
       if (target.headers.password === "wrong") throw new ToolError("tools.fail.listFailed");
-      return [];
+      return [{ name: "search_messages", description: "Search messages", inputSchema: { type: "object", properties: { query: { type: "string" } } } }];
     },
   } as unknown as ToolConnector;
   const owner = { ...(await ownerContext()), tools: connector };
@@ -63,8 +63,15 @@ test("own mailbox › a manager adds the tool with their own mailbox: the tool h
   expect(mine).toMatchObject({ oauthStatus: "connected", oauthSealed: null });
   expect(mine!.settingsSealed).not.toContain("owner-app-password");
   expect(await reached(s, tool.id, s.owner.ownerId)).toEqual({ url: FASTMAIL, user: "ada@fastmail.com", password: "owner-app-password" });
-  // It signed in before anything was saved.
+  // It signed in before anything was saved, and keeps what the mailbox listed.
   expect(s.signIns.map((t) => t.url)).toEqual([FASTMAIL]);
+  expect(row!.actions.map((a) => [a.name, a.inputSchema])).toEqual([["search_messages", { type: "object", properties: { query: { type: "string" } } }]]);
+  // A manager renames it; its scheme and sign-in stay.
+  await call(router.tools.update, { id: tool.id, name: "Our mail", auth: "headers", headers: {} }, { context: s.owner });
+  expect((await s.owner.db.select().from(tools).where(eq(tools.id, tool.id)))[0]).toMatchObject({ name: "Our mail", url: MAIL_SCHEME, auth: "none" });
+  await expect(call(router.tools.update, { id: tool.id, url: "https://mail.example.com/mcp" }, { context: s.owner })).rejects.toMatchObject({
+    data: { key: "tools.privateOauth" },
+  });
 });
 
 test("own mailbox › a member adds no tool, and connects their own mailbox to the manager's: each call uses its person's", async () => {
@@ -114,8 +121,27 @@ test("own mailbox › the same address again is the same sign-in, another is ano
   await connect("pat@gmx.net", "second");
   expect((await own(s, tool.id, "pat"))!.id).toBe(first);
   expect(await reached(s, tool.id, "pat")).toMatchObject({ password: "second" });
+  // The same address with another user name is another account.
+  await call(
+    router.tools.connectMailbox,
+    {
+      id: tool.id,
+      settings: {
+        address: "pat@gmx.net",
+        password: "x",
+        imapHost: "imap.gmx.net",
+        imapPort: "993",
+        smtpHost: "mail.gmx.net",
+        smtpPort: "465",
+        user: "pat-alias",
+      },
+    },
+    { context: s.pat },
+  );
+  const alias = (await own(s, tool.id, "pat"))!.id;
+  expect(alias).not.toBe(first);
   await connect("pat@fastmail.com", "third");
-  expect((await own(s, tool.id, "pat"))!.id).not.toBe(first);
+  expect((await own(s, tool.id, "pat"))!.id).not.toBe(alias);
   await expect(call(router.tools.shareMine, { id: tool.id, name: "Pat's mail" }, { context: s.pat })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   await call(router.tools.disconnectMine, { id: tool.id }, { context: s.pat });
   expect(await own(s, tool.id, "pat")).toMatchObject({ oauthStatus: "authorize", settingsSealed: null });

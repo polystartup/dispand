@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { SaveButton } from "@/components/ui/save";
 import type { api } from "../../lib/api.ts";
 import { orpc } from "../../lib/api.ts";
+import { AgentsAllowed } from "./OwnAccount.tsx";
 import { FormField } from "./parts.tsx";
 import { refusal } from "../../lib/refusal.ts";
 import type { Tool } from "./ToolSheet.tsx";
@@ -295,6 +296,7 @@ export function OwnMailbox({ tool, onSaved }: { tool: Tool; onSaved: (tool: Tool
           {errorMessage(disconnect.error, t("own.disconnectFailed"))}
         </p>
       )}
+      {connected && <AgentsAllowed row={tool} />}
       {(!connected || changing) && (
         <ImapForm
           toolId={tool.id}

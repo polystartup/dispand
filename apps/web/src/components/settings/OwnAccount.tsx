@@ -453,7 +453,7 @@ function ShareDialog({
 }
 
 /** The agents that use the person's account, allowed or by one of their polls, each with a Remove that names it. Removing is announced. */
-function AgentsAllowed({ row }: { row: Tool }) {
+export function AgentsAllowed({ row }: { row: Tool }) {
   const { t } = useTranslation("tools");
   const id = useId();
   const client = useQueryClient();
