@@ -9,7 +9,7 @@ import { storableText } from "../text.ts";
 import { stoppedByHand } from "./errors.ts";
 import { JOB_STEP } from "./job-def.ts";
 import { ROOT_STOPPED } from "./roots.ts";
-import { takesSteering } from "./steering.ts";
+import { takesSteering, toolsAskAlways } from "./steering.ts";
 import { isManagersOnly } from "./managers-mark.ts";
 import { manages } from "../workspace/authorize.ts";
 
@@ -24,7 +24,7 @@ type RunRow = typeof runs.$inferSelect;
 
 export const NOT_LISTED = "Your agent may not consult this agent";
 export const IN_CHAIN = "This agent already waits higher in this chain of consults: consulting it would wait on itself";
-/** A steered Job asks before every change, and consults nobody (`engine/steering.ts`). */
+/** A steered Job asks before every change, and consults nobody, unless only consults steered it and its agent keeps its own settings (`toolsAskAlways`). */
 export const STEERED = "This conversation received text from outside the workspace's settings, so it consults no agent from now on";
 /** An answer of a Job that used a table only managers open, for a Job whose person doesn't manage the workspace any more. */
 export const MANAGERS_ONLY = "This answer uses a table only managers can open, and the person this Job works for doesn't manage the workspace";
@@ -107,8 +107,9 @@ export async function chainAgents(db: Db | Tx, runId: string): Promise<string[]>
 export async function consultProblem(db: Db | Tx, askingRunId: string, consultedId: string): Promise<string | null> {
   const [run] = await db.select().from(runs).where(eq(runs.id, askingRunId));
   if (!run || run.source !== "agent") return NOT_LISTED;
-  // Checked here, at the ask, and never at delivery: the answer that steered it is not taken back.
-  if (run.steeredAt) return STEERED;
+  // Checked here, at the ask (and as a held one opens), never at delivery: the answer that steered it is not taken back. One
+  // steered by consults alone whose agent keeps its own settings may ask: the Job made for it starts steered (`openConsult`).
+  if (run.steeredAt && (!run.agentId || (await toolsAskAlways(db, run, run.agentId)))) return STEERED;
   const rights = await rightsProblem(db, run, consultedId);
   if (rights) return rights;
   if ((await chainAgents(db, askingRunId)).includes(consultedId)) return IN_CHAIN;

@@ -325,10 +325,11 @@
   became private may have read it: after that upgrade (migration 0182) it consults nobody, unless its person had let it
   consult any agent, and no question the former Approval still held is ever sent. A conversation whose person had chosen "Don't
   consult" still consults nobody, once continued too.
-- **A steered Job asks before every change, and consults nobody.** A Job is steered from the
+- **A steered Job asks before every change, and consults nobody, unless only consults steered it and its agent keeps its own
+  settings: its question then starts the consulted Job steered, unless that agent meets the same rule.** A Job is steered from the
   moment it receives outside text: today, an answer to its consult from a Job whose snapshot lacks
   `configure` while its own has it (the answering Job's snapshot, not its agent's bundles now),
-  or any answer from a steered Job; and a result of `skills_search`, `plugins_discover`,
+  or any answer from a steered Job; a steered Job's question, for the Job made for it; and a result of `skills_search`, `plugins_discover`,
   `plugins_preview` or `marketplaces_add`, third-party text read from a directory or a
   marketplace (`PlatformTool.steers`, [plugins](plugins.md)); and a community skill
   ([plugins](plugins.md)) its session gets: an agent carrying one is steered in every Job from its
@@ -381,11 +382,14 @@
   started unsteered, in the same transaction), such a session receives nothing more and resumes in a steered start that
   asks (`owesSteeredStart`): switching off applies to Dispand tools at once and to the CLI's own commands from the next
   message, so a command the session runs before then isn't stopped; to stop now, a person stops the Job. Everything else above still holds for it: changes through Dispand need an
-  approved item, it consults nobody, and nothing is remembered. Only a person sets it
+  approved item, and nothing is remembered. It may consult: the Job made for its question is marked steered
+  (`consult-question`, its own `job.steered` row) in the transaction that makes it, before it starts, with the asker's
+  consult-only flag, so it starts steered unless its own agent meets the same rule (one on a runner too old for steered starts
+  fails at its start, as a trial does), and its agent's other Jobs' inboxes leave that question out (`ownInbox`). Only a person sets it
   (`agents.setConsultSteering`: a member, a manager for an agent that names a Managers only table, never a Job, a
   proposal or a page; never a tool); `agents.create` and `agents.update` don't take it, so no draft, template or import
-  carries it, and losing `configure` turns it off. Consults: `consultProblem` refuses every ask, and
-  only at the ask, so the answer that steered it is never taken back. On a runner, steering text
+  carries it, and losing `configure` turns it off. Consults: `consultProblem` refuses every other steered Job's ask, at the ask and as a held ask opens, and
+  never at delivery, so the answer that steered it is never taken back. On a runner, steering text
   reaches only a session started steered, the strictest the runner has, so nothing granted before
   outlives the switch ([sessions.md](sessions.md)): every start of a steered Job's runner session is
   steered but under the consult exception above (`launchHere`), a session started before receives nothing more, neither answers, messages

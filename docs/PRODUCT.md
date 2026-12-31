@@ -293,7 +293,7 @@ Status: Prototype
     predates steered sessions, the first consults only agents that can change it too.) Nobody is
     asked first: what an agent does when asked from a conversation is as private as the conversation,
     and its own questions go to that person. Once an agent without `configure` has answered it, the conversation is steered:
-    every change it makes waits for its person's approval, it consults no one more, it is told to ask
+    every change it makes waits for its person's approval, it consults no one more (unless its agent keeps its own settings: then the Job it consults works steered too), it is told to ask
     for all the changes left in one proposal (so is any agent that may configure the workspace), and
     on Claude Code or Codex it goes on in a new session that asks before every command and file edit.
   - The app opens on a new conversation with Stem. Until the workspace has a Stem,
