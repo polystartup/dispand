@@ -1770,6 +1770,8 @@ export const NOT_TOOLS: string[] = [
   "runs.closed",
   // Whether an agent's Jobs may wait: a manager's switch, never an agent's (a proposal may only turn it off, as it makes one: `agents.create`).
   "agents.setCanWait",
+  // Whether an agent may push to a default branch: a person's switch on its page, never an agent's nor a proposal's.
+  "agents.setPushDefaultBranch",
   // Who may open an agent: its owner's own act, on its form, never an agent's.
   "agents.opening",
   // A private agent, which none makes: a person's own.
