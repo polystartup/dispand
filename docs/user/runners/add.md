@@ -61,7 +61,11 @@ sudo docker exec -it dispand-runner dispand-runner pair --server https://dispand
 - `--root` is the folder where sessions run. In the container, use the path shown.
 - The command shows a link and a short code. It collects its token with a secret it never shows, once you approve it.
 - A runner shows who approved it and for which workspace before it saves the pairing. It prints the approver's name and email and the workspace, each on its own labeled line (`Approved by:`, `Email:`, `Workspace:`), and asks `Save this pairing? [y/N]`. Any answer but `y` or `yes` discards the approval: nothing is saved, and the runner doesn't appear in Dispand.
-- Without a terminal to answer on (a script or a service), set `DISPAND_PAIR_APPROVER` on the machine first, to the email of the person who will approve it. The pairing is then saved only when that person approved it, and nothing is asked. With neither, it is saved only when the approver may manage the workspace's runners.
+- Without a terminal to answer on (a script or a service), give the pair command `DISPAND_PAIR_APPROVER`, the email of the person who will approve it. The pairing is then saved only when that person approved it, and nothing is asked. With neither, it is saved only when the approver may manage the workspace's runners. The runner reads it in its container, so pass it to `docker exec`, or add it to the container's environment:
+
+  ```sh
+  sudo docker exec -e DISPAND_PAIR_APPROVER=pat@example.com dispand-runner dispand-runner pair --server https://dispand.example.com --root /var/lib/dispand-runner/work
+  ```
 - Every local check runs before it asks Dispand, so a mistake in the roots or server address does not use up a code.
 - A container runner that is not paired yet waits. It connects as soon as `pair` finishes, with no restart.
 
