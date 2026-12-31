@@ -6,7 +6,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import { type ChatItem } from "../cloud/model-client.ts";
 import { fakeModel, say, type Script, use } from "../cloud/test-model.ts";
-import { agentToolDecisions, audit, messages, questions, runs, stepRuns, tools as toolsTable, workspaceSettings } from "../db/schema.ts";
+import { agents, agentToolDecisions, audit, messages, questions, runs, stepRuns, tools as toolsTable, workspaceSettings } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
 import { markSteered } from "../engine/steering.ts";
 import { platformToolCaller } from "../platform/cloud.ts";
@@ -667,6 +667,25 @@ test("limits › on a CLI session, a call 'run when' fits still asks or is refus
   expect(fits.content[0]!.text).toMatch(/needs the owner's approval/);
   expect((await s.prompt({ amount: 10, to: "x@example.com" })).answer).toMatchObject({ decision: "deny" });
   expect(s.calls).toEqual([]);
+});
+
+test("limits › on a CLI session steered by consults alone, 'run when' still lets a call run if its agent keeps its own settings, and asks if it keeps asking", async () => {
+  const s = await cli();
+  await s.limit({ runWhen: [SMALL], neverWhen: [THEIRS] });
+  await s.context.db
+    .update(agents)
+    .set({ bundles: ["configure"], keepsOwnSettings: true })
+    .where(eq(agents.id, s.agent.id));
+  await s.context.db.transaction((tx) => markSteered(tx, s.runId, "consult-answer", {}, true));
+  // Its own settings, limits included: the prompt is answered at once, the call runs, and "never when" still refuses.
+  expect((await s.prompt(OK)).answer).toMatchObject({ decision: "allow" });
+  expect((await s.pay(OK)).isError).toBeFalsy();
+  expect((await s.prompt({ amount: 10, to: "x@example.com" })).answer).toMatchObject({ decision: "deny" });
+  // Keep asking: every prompt asks, and the session started unsteered calls nothing more.
+  await s.context.db.update(agents).set({ keepsOwnSettings: false }).where(eq(agents.id, s.agent.id));
+  expect((await s.prompt(OK)).status).toBe("pending");
+  await expect(s.pay(OK)).rejects.toThrow(/invalid_token/);
+  expect(s.calls).toEqual([OK]);
 });
 
 test("limits › on a CLI session, an action on Run is refused by 'never when' at the server, and one it can't judge doesn't run", async () => {
