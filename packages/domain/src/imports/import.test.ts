@@ -420,6 +420,7 @@ test("what this install holds decides the accounts, never the file: complete one
   setTenancy(context.db, shared);
   // Another organization's workspace, which this owner sees nothing of.
   await context.db.execute(sql`alter table workspaces disable trigger workspaces_limit`);
+  onTestFinished(() => context.db.execute(sql`alter table workspaces enable trigger workspaces_limit`).then(() => {}));
   await context.db.insert(db.organizations).values({ id: "org_other", name: "Other" });
   await context.db.insert(db.workspaces).values({ id: "ws_other", name: "Other", organizationId: "org_other" });
   expect(await accounts()).toEqual(invited);

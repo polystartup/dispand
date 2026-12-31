@@ -761,6 +761,7 @@ test("an open page request stays on the install: the file says how many, and not
 test("a workspace's file holds nothing of another's, nor how someone who left it signs in", async () => {
   const other = { organizationId: "org_other", workspaceId: "ws_other" };
   await context.db.execute(sql`alter table workspaces disable trigger workspaces_limit`);
+  onTestFinished(() => context.db.execute(sql`alter table workspaces enable trigger workspaces_limit`).then(() => {}));
   await context.db.insert(db.organizations).values({ id: other.organizationId, name: `${MARK}-other` });
   await context.db.insert(db.workspaces).values({ id: other.workspaceId, name: `${MARK}-other`, organizationId: other.organizationId });
   await context.db.insert(db.user).values({ id: "olga", name: "Olga", email: "olga@example.com" });
@@ -1020,6 +1021,7 @@ test("of what the install holds for everyone, a copy from one several organizati
   const { ownerId, organizationId, workspaceId } = context;
   const other = { organizationId: "org_other", workspaceId: "ws_other" };
   await context.db.execute(sql`alter table workspaces disable trigger workspaces_limit`);
+  onTestFinished(() => context.db.execute(sql`alter table workspaces enable trigger workspaces_limit`).then(() => {}));
   await context.db.insert(db.organizations).values({ id: other.organizationId });
   await context.db.insert(db.workspaces).values({ id: other.workspaceId, name: "Other", organizationId: other.organizationId });
   await context.db.insert(db.user).values({ id: "olga", name: "Olga", email: "olga@example.com" });
