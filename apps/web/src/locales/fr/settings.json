@@ -714,6 +714,8 @@
     "listAgents_other": "{{count}} agents ouverts à une liste",
     "listTriggers_one": "{{count}} déclencheur ouvert à une liste",
     "listTriggers_other": "{{count}} déclencheurs ouverts à une liste",
+    "listWorkflows_one": "{{count}} workflow ouvert à une liste",
+    "listWorkflows_other": "{{count}} workflows ouverts à une liste",
     "listPages_one": "{{count}} page ouverte à une liste",
     "listPages_other": "{{count}} pages ouvertes à une liste",
     "including": "Dont {{items}}.",

@@ -127,6 +127,23 @@ test("a Private workflow's button says that its run is its owner's alone to read
   expect(screen.queryByText("Everyone in this workspace can read the run it starts.")).toBeNull();
 });
 
+test("a Custom workflow's button says that whoever can open the workflow reads its run", async () => {
+  fake.workflows.get.mockResolvedValue(workflowView({ name: "W", access: "custom", def: button }));
+  fake.runs.list.mockResolvedValue([]);
+  const widget = { id: "w1", pageId: "p", type: "workflow-form", title: "W", workflowId: "wf_1", layout: {} } as never;
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={client}>
+      <ChatSessionsProvider>
+        <WorkflowFormWidget widget={widget} editing={false} />
+      </ChatSessionsProvider>
+    </QueryClientProvider>,
+  );
+  expect((await screen.findByRole("button", { name: "Go" })).getAttribute("aria-describedby")).toBe(
+    screen.getByText("Whoever can open this workflow can read the run it starts.").id,
+  );
+});
+
 test("a button workflow follows the latest run after navigation and releases selection when it becomes a chat", async () => {
   fake.workflows.get.mockResolvedValue(workflowView({ name: "W", def: button }));
   fake.runs.list.mockResolvedValue([]);

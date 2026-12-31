@@ -96,7 +96,14 @@ function ButtonField({
 }) {
   const start = useMutation(orpc.runs.start.mutationOptions());
   return (
-    <StartButton label={def.trigger.field.label} access={access} runId={runId} start={() => start.mutateAsync({ workflowId })} onRunStarted={onRunStarted} />
+    <StartButton
+      label={def.trigger.field.label}
+      access={access}
+      of="workflow"
+      runId={runId}
+      start={() => start.mutateAsync({ workflowId })}
+      onRunStarted={onRunStarted}
+    />
   );
 }
 
@@ -108,10 +115,13 @@ export function StartButton({
   onRunStarted,
   disabled,
   access,
+  of = "trigger",
 }: {
   label: string;
-  /** Who opens what the button starts: a Private one's runs are read by its owner alone, a Custom trigger's by who opens it and its agent. */
+  /** Who opens what the button starts: a Private one's runs are read by its owner alone, a Custom one's by who opens it (a trigger's, and its agent). */
   access?: "private" | "workspace" | "custom";
+  /** What it starts: a workflow's run, or a trigger's Job. */
+  of?: "trigger" | "workflow";
   runId: string | null;
   start: () => Promise<{ runId: string }>;
   onRunStarted: (id: string) => void;
@@ -139,7 +149,15 @@ export function StartButton({
           </Button>
           {/* The page is its person's alone, the run isn't: a run a button starts is in no conversation, so whoever opens what it started reads it (`readableRun`). */}
           <p id={hint} className="text-[12px] text-faint">
-            {t(ownersAlone(setting) ? "widget.runReadersPrivate" : byList(setting) ? "widget.runReadersCustom" : "widget.runReaders")}
+            {t(
+              ownersAlone(setting)
+                ? "widget.runReadersPrivate"
+                : byList(setting)
+                  ? of === "workflow"
+                    ? "widget.runReadersCustomWorkflow"
+                    : "widget.runReadersCustom"
+                  : "widget.runReaders",
+            )}
           </p>
         </div>
       )}
