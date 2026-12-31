@@ -884,7 +884,14 @@ export function claudeOptions(ctx: {
     },
     ...(deps.claudePath ? { pathToClaudeCodeExecutable: deps.claudePath } : {}),
     // Restricted: the CLI's own environment, with its advisor switched off (`env` replaces the whole environment).
-    ...(restricted ? { env: { ...(deps.env ?? process.env), ...RESTRICTED_ENV } } : deps.env ? { env: deps.env } : {}),
+    // A container worker's workflows: how many agents at once lifts the CLI's default; the Job's spending, time and container size bound it.
+    ...(restricted
+      ? { env: { ...(deps.env ?? process.env), ...RESTRICTED_ENV } }
+      : workerTools
+        ? { env: { ...(deps.env ?? process.env), CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS: "100" } }
+        : deps.env
+          ? { env: deps.env }
+          : {}),
   };
 }
 

@@ -44,6 +44,7 @@ test("every denied path is denied; skill packages are readable only", async () =
       },
     },
     features: OUTSIDE,
+    agents: { max_threads: 100 },
     shell_environment_policy: { exclude: ["DISPAND_*"] },
   });
 });
@@ -55,8 +56,10 @@ test.each([{}, { bypass: true }, { steered: true }, { restricted: true }])(
   },
 );
 
-test.each([{}, { bypass: true }, { steered: true }])("a session (%o) leaves Codex's helpers to Codex's own limits", (o) => {
-  expect(codexConfig({ denied: [], bypass: false, ...o })).not.toHaveProperty("agents");
+test.each([{}, { bypass: true }, { steered: true }, { helperTools: true }])("a session (%o) lifts Codex's default number of helpers at once", (o) => {
+  const config = codexConfig({ denied: [], bypass: false, ...o });
+  expect(config.agents).toEqual({ max_threads: 100 });
+  if (o.helperTools) expect(config.features).toMatchObject({ multi_agent_v2: { enabled: true, max_concurrent_threads_per_session: 100 } });
 });
 
 test("a restricted session has no helpers at all, whatever its tools", () => {
@@ -69,7 +72,7 @@ test.each([{}, { bypass: true }, { steered: true }])("a session (%o) whose Job t
   expect(codexConfig({ denied: [], bypass: false, helperTools: true, ...o }).features).toMatchObject({
     ...OUTSIDE,
     multi_agent: false,
-    multi_agent_v2: true,
+    multi_agent_v2: { enabled: true },
     multi_agent_v2_dynamic_tools: true,
   });
 });
@@ -86,6 +89,7 @@ test("bypass selects Codex's unsandboxed profile, still without DISPAND_* in she
   expect(codexConfig({ denied: ["/x"], bypass: true })).toEqual({
     default_permissions: ":danger-full-access",
     features: OUTSIDE,
+    agents: { max_threads: 100 },
     shell_environment_policy: { exclude: ["DISPAND_*"] },
   });
 });

@@ -2268,7 +2268,7 @@ test("a helper's call to a runner tool is asked about and served as the session'
   expect(await s.replyTo("r0")).toMatchObject({ success: true });
   const [start] = await s.sent("thread/start");
   expect((start!.params as { config: { features: Record<string, unknown> } }).config.features).toMatchObject({
-    multi_agent_v2: true,
+    multi_agent_v2: { enabled: true },
     multi_agent_v2_dynamic_tools: true,
   });
 });
