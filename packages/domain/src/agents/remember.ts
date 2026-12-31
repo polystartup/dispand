@@ -211,6 +211,8 @@ export async function offerForQuestion(
   about: { tool: string; action: string; description: string; toolId: string; limit?: LimitAsked; note?: Message } | null;
   /** A limit on the action refuses this call: nobody is asked. */
   refused?: { index: number; rule: LimitRule; tool: ToolRow; action: string };
+  /** Its "run when" lets this call of an asking action run: nobody is asked, and the tools endpoint judges the call again. */
+  allowed?: true;
 } | null> {
   if (input.payload.kind !== "permission" || [REQUEST_APPROVAL, "checkpoint", ASK, TURN_LIMIT].includes(input.payload.toolName)) return null;
   const [run] = await db
@@ -267,10 +269,11 @@ export async function offerForQuestion(
     .where(and(eq(agentTools.agentId, tooling.agentId), eq(agentTools.toolId, tool.id)));
   const [withSkill] = chosen ? [] : await packagesRequiring(db, run.workspaceId, tooling.agentId, tool.id);
   const strictTarget = await reviewedTarget(db, run.workspaceId, tooling.agentId, row, run.snapshot?.revision);
-  // On the arguments it asks with, which are the ones it would send. A runner prompts whatever "run when" says, so only a cloud session's question says why.
+  // On the arguments it asks with, which are the ones it would send. A runner prompts for each call of an asking action:
+  // one "run when" lets run is answered at once.
   const limited = tooling.httpTools.find((t) => t.id === tool.id);
   const verdict = limited && judgeCall(limited, action.name, input.payload.input);
-  const limit = cloud && verdict?.do === "ask" ? verdict.because : undefined;
+  const limit = verdict?.do === "ask" ? verdict.because : undefined;
   const signIn = await signInFor(db, row, { runId: run.id, agentId: tooling.agentId });
   const mine = "refused" in signIn ? null : signIn.mine;
   const asks = !("refused" in signIn) && signIn.asks;
@@ -304,6 +307,7 @@ export async function offerForQuestion(
       ...(asks ? { note: say("questions.ownAccount", { name: serverName(row) }) } : {}),
     },
     ...(verdict?.do === "refuse" ? { refused: { index: verdict.index, rule: verdict.rule, tool: row, action: action.name } } : {}),
+    ...(!cloud && verdict?.do === "run" && verdict.limited ? { allowed: true as const } : {}),
   };
 }
 
