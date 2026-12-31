@@ -1,5 +1,5 @@
 import { HELPER_STOP_PROTOCOL, type HarnessEvent } from "@dispand/runner-protocol";
-import { and, count, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { type AuditEntry, recordAudit, recordAuditAfter } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { audit, jobHelpers, runners, runs, stepRuns, triggers, workspaces } from "../db/schema.ts";
@@ -21,8 +21,6 @@ const counts = meter("engine");
 const traces = tracer("engine");
 const errorKind = (err: unknown) => (err instanceof EngineError ? err.code : "internal");
 
-/** How many helpers a Job keeps: later ones are neither kept nor audited. */
-export const MAX_HELPERS = 100;
 /** How much of what a helper wrote its page keeps: the end. */
 export const MAX_HELPER_TEXT = 20_000;
 /** How much of what a helper was asked its page keeps: the start. */
@@ -72,8 +70,6 @@ async function reported(tx: Tx, step: Step, event: Helper): Promise<void> {
   const where = and(eq(jobHelpers.stepRunId, step.id), eq(jobHelpers.key, event.helperId));
   const [known] = await tx.select({ id: jobHelpers.id }).from(jobHelpers).where(where);
   if (!known) {
-    const [{ kept } = { kept: 0 }] = await tx.select({ kept: count() }).from(jobHelpers).where(eq(jobHelpers.runId, step.runId));
-    if (kept >= MAX_HELPERS) return;
     const id = newId("hlp");
     await tx.insert(jobHelpers).values({
       id,

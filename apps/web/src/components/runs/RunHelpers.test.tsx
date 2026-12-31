@@ -18,8 +18,6 @@ const helper = (id: string, extra: Partial<Helper> = {}): Helper => ({
   parentId: null,
   status: "completed",
   description: `Helper ${id}`,
-  prompt: "",
-  text: "",
   toolCalls: 0,
   durationMs: 0,
   model: null,
@@ -37,13 +35,11 @@ function mount(live = false, stoppable = live) {
   );
 }
 
-test("a Job's page lists its helpers with their state, time, model, calls and cost, and what each was asked and wrote", async () => {
+test("a Job's page lists its helpers with their state, time, model, calls and cost, and reads what one was asked and wrote once it is opened", async () => {
   fake.jobs.helpers.mockResolvedValue([
     helper("h1", {
       status: "running",
       description: "Update the client",
-      prompt: "Bump it to v4.",
-      text: "Tests: 3 failed.",
       toolCalls: 14,
       durationMs: 130_000,
       model: "claude-haiku-4-5",
@@ -57,8 +53,14 @@ test("a Job's page lists its helpers with their state, time, model, calls and co
   expect(within(section).getByRole("heading", { name: "Helpers (3)" })).toBeTruthy();
   expect(within(section).getByText(/Their cost, \$0\.10, is part of the Job's/)).toBeTruthy();
   expect(within(section).getByText("2 min 10 s · claude-haiku-4-5 · 14 tool calls · $0.09")).toBeTruthy();
-  expect(within(section).getByText("Bump it to v4.")).toBeTruthy();
+  fake.jobs.helper.mockResolvedValue({ prompt: "Bump it to v4.", text: "Tests: 3 failed." });
+  expect(fake.jobs.helper).not.toHaveBeenCalled();
+  const first = within(section).getAllByRole("listitem")[0]!.querySelector("details")!;
+  first.open = true;
+  fireEvent(first, new Event("toggle"));
+  expect(await within(section).findByText("Bump it to v4.")).toBeTruthy();
   expect(within(section).getByText("Tests: 3 failed.")).toBeTruthy();
+  expect(fake.jobs.helper.mock.calls).toEqual([[{ runId: "run_1", helperId: "h1" }, expect.anything()]]);
   expect(within(section).getAllByText("Running")).toHaveLength(1);
   expect(within(section).getByText("Stopped")).toBeTruthy();
   // The helper another started comes after it, set in.

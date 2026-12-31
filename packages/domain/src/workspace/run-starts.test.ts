@@ -238,6 +238,7 @@ const JOB_BY_ID: [string, (id: string) => object][] = [
   ["jobs.def", (runId) => ({ runId })],
   ["jobs.consults", (runId) => ({ runId })],
   ["jobs.helpers", (runId) => ({ runId })],
+  ["jobs.helper", (runId) => ({ runId, helperId: "hlp_x" })],
 ];
 async function reads(path: string, input: object, as: object): Promise<boolean> {
   try {

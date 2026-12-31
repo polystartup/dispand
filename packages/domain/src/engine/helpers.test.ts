@@ -10,7 +10,7 @@ import { ownerContext, personContext, recordingHub, refusing, runnerWithClis } f
 import { CliHarnessAdapter } from "./cli-harness.ts";
 import { Engine } from "./engine.ts";
 import type { HarnessAdapter } from "./harness.ts";
-import { MAX_HELPER_TEXT, MAX_HELPERS, stopHelper } from "./helpers.ts";
+import { MAX_HELPER_TEXT, stopHelper } from "./helpers.ts";
 import { costOf, listPrice } from "../spending/prices.ts";
 
 /** Ana's Job on a Claude Code (or Codex) runner, started and live, with what its session reports. */
@@ -36,7 +36,8 @@ async function setup(kind: "claude-code" | "codex" = "claude-code") {
   let seq = 0;
   const report = (event: HarnessEvent) => engine.onHarnessEvent(sessionId, event, { runnerId, seq: ++seq });
   const helpers = (as: typeof ana) => call(router.jobs.helpers, { runId }, { context: as });
-  return { owner, ana, bo, runId, runnerId, sent, report, helpers };
+  const words = (as: typeof ana, helperId: string) => call(router.jobs.helper, { runId, helperId }, { context: as });
+  return { owner, ana, bo, runId, runnerId, sent, report, helpers, words };
 }
 
 const usage = { model: "claude-haiku-4-5", input: 1_000_000, cacheRead: 0, cacheWrite: 0, cacheWrite1h: 0, output: 0 };
@@ -55,12 +56,14 @@ test("a Job's helpers are kept as their session reports them, nested, with their
   await s.report({ type: "helper", helperId: "t1", status: "failed" });
 
   const [t1, t2] = await s.helpers(s.ana);
+  // The list says nothing of what a helper was asked or wrote: opening one reads it.
+  expect(t1).not.toHaveProperty("prompt");
+  expect(t1).not.toHaveProperty("text");
+  expect(await s.words(s.ana, t1!.id)).toEqual({ prompt: "Read every test file.", text: "First.\n\nSecond." });
   expect(t1).toMatchObject({
     parentId: null,
     status: "completed",
     description: "Read the tests",
-    prompt: "Read every test file.",
-    text: "First.\n\nSecond.",
     toolCalls: 4,
     durationMs: 3000,
     model: "claude-haiku-4-5",
@@ -96,7 +99,8 @@ test("a helper's prompt told after its start is kept once", async () => {
   await s.report({ type: "helper", helperId: "t1", status: "running", prompt: "Read the tests." });
   await s.report({ type: "helper", helperId: "t1", status: "running", prompt: "Something else." });
   const [t1] = await s.helpers(s.ana);
-  expect(t1).toMatchObject({ description: "/root/a", prompt: "Read the tests." });
+  expect(t1).toMatchObject({ description: "/root/a" });
+  expect(await s.words(s.ana, t1!.id)).toMatchObject({ prompt: "Read the tests." });
 });
 
 test("a helper keeps only the end of what it wrote", async () => {
@@ -112,10 +116,12 @@ test("a helper keeps only the end of what it wrote", async () => {
 test("a chat's helpers are read by whoever may read the chat, and nobody else", async () => {
   const s = await setup();
   await s.report({ type: "helper", helperId: "t1", status: "running", description: "Private work" });
-  expect(await s.helpers(s.ana)).toHaveLength(1);
+  const [t1] = await s.helpers(s.ana);
   // Ana's chat is hers until she shares it.
   await expect(s.helpers(s.bo)).rejects.toMatchObject({ code: "NOT_FOUND" });
   await expect(s.helpers(s.owner)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(s.words(s.bo, t1!.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(s.words(s.owner, t1!.id)).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
 test("a repeated report changes nothing; a session's end stops its helpers still running, each audited once", async () => {
@@ -143,10 +149,16 @@ test("a report after its Job's content was erased brings none of it back", async
   expect(await s.owner.db.select().from(jobHelpers).where(eq(jobHelpers.runId, s.runId))).toEqual([]);
 });
 
-test(`a Job keeps ${MAX_HELPERS} helpers at most`, async () => {
+test("a Job keeps every helper, each one listed and audited", async () => {
   const s = await setup();
-  for (let i = 0; i <= MAX_HELPERS; i++) await s.report({ type: "helper", helperId: `t${i}`, status: "running" });
-  expect(await s.helpers(s.ana)).toHaveLength(MAX_HELPERS);
+  const many = 150;
+  for (let i = 0; i < many; i++) await s.report({ type: "helper", helperId: `t${i}`, status: "running" });
+  expect(await s.helpers(s.ana)).toHaveLength(many);
+  const started = await s.owner.db
+    .select({ id: audit.id })
+    .from(audit)
+    .where(and(eq(audit.jobId, s.runId), eq(audit.action, "helper.started")));
+  expect(started).toHaveLength(many);
 });
 
 test("a helper's Audit rows name its Job's trigger: one deleted since, as a private one's, which only its owner reads", async () => {

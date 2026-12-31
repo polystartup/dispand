@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { orpc } from "../../lib/api.ts";
@@ -56,6 +56,61 @@ function StopHelper({ runId, helperId }: { runId: string; helperId: string }) {
   );
 }
 
+/** What one helper was asked and the end of what it wrote, read once its row is opened; again while it runs, and once it ends. */
+function HelperWords({ runId, helper, live }: { runId: string; helper: Helper; live: boolean }) {
+  const { t } = useTranslation("runs");
+  const words = useQuery({
+    ...orpc.jobs.helper.queryOptions({ input: { runId, helperId: helper.id } }),
+    queryKey: [...orpc.jobs.helper.queryKey({ input: { runId, helperId: helper.id } }), helper.status],
+    refetchInterval: live ? 5000 : false,
+  });
+  const { prompt, text } = words.data ?? { prompt: "", text: "" };
+  return (
+    <>
+      {prompt && (
+        <>
+          <span className="mt-3 block text-[13px] font-medium text-muted">{t("helpers.asked")}</span>
+          <p className="whitespace-pre-wrap break-words rounded-xl bg-soft px-3 py-2 text-[14px]">{prompt}</p>
+        </>
+      )}
+      {text && (
+        <>
+          <span className="mt-3 block text-[13px] font-medium text-muted">{t("helpers.wrote")}</span>
+          <p className="whitespace-pre-wrap break-words border-s-[3px] border-selected ps-3 text-[14px]">{text}</p>
+        </>
+      )}
+    </>
+  );
+}
+
+/** One helper's row: its words are read only once it is opened. */
+function HelperRow({ runId, helper: h, live }: { runId: string; helper: Helper; live: boolean }) {
+  const { t } = useTranslation("runs");
+  const format = useFormat();
+  const [open, setOpen] = useState(false);
+  return (
+    <details className="min-w-0 flex-1" onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary className="cursor-pointer list-none">
+        <span className="flex flex-wrap items-baseline gap-x-2">
+          <Status status={stateStatus[h.status]} />
+          <span className="font-medium break-words">{h.description || t("helpers.untitled")}</span>
+        </span>
+        <span className="mt-0.5 block text-[13px] text-muted">
+          {[
+            h.durationMs > 0 ? format.duration(new Date(0), new Date(h.durationMs)) : format.duration(h.startedAt, h.endedAt),
+            h.model,
+            t("helpers.toolCalls", { count: h.toolCalls }),
+            format.money.spend(h.costMicros),
+          ]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      </summary>
+      {open && <HelperWords runId={runId} helper={h} live={live && h.status === "running"} />}
+    </details>
+  );
+}
+
 /**
  * A Job's helpers: what its CLI started inside its session (Claude Code's `Agent`), each with its state, time, model, tool
  * calls and cost, and, opened, what it was asked and the end of what it wrote. They are part of the Job, with its tools,
@@ -82,36 +137,7 @@ export function RunHelpers({ runId, live, stoppable = false }: { runId: string; 
       <ul className="mt-2 divide-y divide-line">
         {nested(list).map(({ helper: h, depth }) => (
           <li key={h.id} className="flex items-start gap-3 py-3" style={{ marginInlineStart: `${Math.min(depth, 4) * 1.5}rem` }}>
-            <details className="min-w-0 flex-1">
-              <summary className="cursor-pointer list-none">
-                <span className="flex flex-wrap items-baseline gap-x-2">
-                  <Status status={stateStatus[h.status]} />
-                  <span className="font-medium break-words">{h.description || t("helpers.untitled")}</span>
-                </span>
-                <span className="mt-0.5 block text-[13px] text-muted">
-                  {[
-                    h.durationMs > 0 ? format.duration(new Date(0), new Date(h.durationMs)) : format.duration(h.startedAt, h.endedAt),
-                    h.model,
-                    t("helpers.toolCalls", { count: h.toolCalls }),
-                    format.money.spend(h.costMicros),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </summary>
-              {h.prompt && (
-                <>
-                  <span className="mt-3 block text-[13px] font-medium text-muted">{t("helpers.asked")}</span>
-                  <p className="whitespace-pre-wrap break-words rounded-xl bg-soft px-3 py-2 text-[14px]">{h.prompt}</p>
-                </>
-              )}
-              {h.text && (
-                <>
-                  <span className="mt-3 block text-[13px] font-medium text-muted">{t("helpers.wrote")}</span>
-                  <p className="whitespace-pre-wrap break-words border-s-[3px] border-selected ps-3 text-[14px]">{h.text}</p>
-                </>
-              )}
-            </details>
+            <HelperRow runId={runId} helper={h} live={live} />
             {live && stoppable && h.status === "running" && <StopHelper runId={runId} helperId={h.id} />}
           </li>
         ))}
