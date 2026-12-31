@@ -143,13 +143,21 @@
       "anAgent": "Un agent utilise cet outil.",
       "skill": "La compétence « {{name}} » exige cet outil.",
       "workflow": "Le workflow « {{name}} » utilise cet outil.",
+      "privateWorkflows_one": "{{count}} workflow privé que vous ne pouvez pas ouvrir utilise cet outil.",
+      "privateWorkflows_other": "{{count}} workflows privés que vous ne pouvez pas ouvrir utilisent cet outil.",
       "run": "Une exécution du workflow « {{name}} » utilise encore cet outil.",
+      "privateRuns_one": "{{count}} exécution d’un workflow privé que vous ne pouvez pas ouvrir utilise encore cet outil.",
+      "privateRuns_other": "{{count}} exécutions de workflows privés que vous ne pouvez pas ouvrir utilisent encore cet outil.",
       "stays": {
         "agent": "L’agent « {{name}} » utilise cet outil : il reste sur son runner.",
         "anAgent": "Un agent utilise cet outil : il reste sur son runner.",
         "skill": "La compétence « {{name}} » exige cet outil : il reste sur son runner.",
         "workflow": "Le workflow « {{name}} » utilise cet outil : il reste sur son runner.",
-        "run": "Une exécution du workflow « {{name}} » utilise encore cet outil : il reste sur son runner."
+        "privateWorkflows_one": "{{count}} workflow privé que vous ne pouvez pas ouvrir utilise cet outil : il reste sur son runner.",
+        "privateWorkflows_other": "{{count}} workflows privés que vous ne pouvez pas ouvrir utilisent cet outil : il reste sur son runner.",
+        "run": "Une exécution du workflow « {{name}} » utilise encore cet outil : il reste sur son runner.",
+        "privateRuns_one": "{{count}} exécution d’un workflow privé que vous ne pouvez pas ouvrir utilise encore cet outil : il reste sur son runner.",
+        "privateRuns_other": "{{count}} exécutions de workflows privés que vous ne pouvez pas ouvrir utilisent encore cet outil : il reste sur son runner."
       }
     },
     "onRunner": "sur un runner",

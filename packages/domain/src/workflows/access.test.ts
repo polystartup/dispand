@@ -1,7 +1,9 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, audit, runLimits, runners, runs, scheduleFires, schedules, workflowVersions, workflows as workflowsTable } from "../db/schema.ts";
+import { agents, audit, runLimits, runners, runs, scheduleFires, schedules, tools, workflowVersions, workflows as workflowsTable } from "../db/schema.ts";
+import { toolHolder } from "../agents/usage.ts";
+import { triggerReader } from "../triggers/access.ts";
 import { setAccess } from "../access/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, jobIdentity, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
@@ -135,6 +137,40 @@ test("a manager reads how many of other people's Private workflows have a step o
   const uses = await call(router.tables.uses, { id: table.id }, { context: owner });
   expect({ workflows: uses.workflows, privateWorkflows: uses.privateWorkflows }).toEqual({ workflows: [], privateWorkflows: 1 });
   expect(JSON.stringify(uses)).not.toMatch(/Look up pay|Bo's pay run/);
+});
+
+test("a tool account counts the Private workflows it can't open that use it, and their runs still going, never naming one", async () => {
+  const { owner, bo } = await setup();
+  await owner.db.insert(tools).values({
+    ...{ id: "tool_pay", ownerId: owner.ownerId, workspaceId: owner.workspaceId, name: "Payroll", kind: "http" as const },
+    ...{ url: "https://mcp.example.com/", transport: "streamable-http" as const, actions: [{ name: "pay", description: "", inputSchema: { type: "object" } }] },
+  });
+  const created = await call(router.workflows.create, { name: "Bo's pay run" }, { context: bo });
+  const step = { id: "n_pay", key: "pay", type: "tool", name: "Pay out", toolId: "tool_pay", action: "pay" };
+  await owner.db
+    .update(workflowVersions)
+    .set({ def: { ...created.def, steps: [step] } as never })
+    .where(eq(workflowVersions.workflowId, created.id));
+  await setAccess(bo, "workflow", created.id, "private");
+  const remove = () => call(router.tools.delete, { id: "tool_pay" }, { context: owner });
+  await expect(remove()).rejects.toMatchObject({ code: "CONFLICT", message: "1 Private workflow you can’t open uses this tool." });
+  // Its owner reads it named.
+  expect(await toolHolder(triggerReader({ db: bo.db, actorId: bo.ownerId }), owner.workspaceId, "tool_pay")).toEqual({
+    key: "tools.holder.workflow",
+    values: { name: "Bo's pay run" },
+  });
+
+  // Archived, only a run still going on that version holds it.
+  await owner.db.update(workflowsTable).set({ archivedAt: new Date() }).where(eq(workflowsTable.id, created.id));
+  await owner.db.insert(runs).values({
+    ...{ id: "run_pay", workspaceId: owner.workspaceId, ownerId: bo.ownerId, source: "workflow" as const, workflowId: created.id },
+    ...{ version: 1, status: "running" as const, trigger: { own: true, type: "manual" as const } },
+  });
+  await expect(remove()).rejects.toMatchObject({ code: "CONFLICT", message: "1 run of a Private workflow you can’t open still uses this tool." });
+  expect(await toolHolder(triggerReader({ db: bo.db, actorId: bo.ownerId }), owner.workspaceId, "tool_pay")).toEqual({
+    key: "tools.holder.run",
+    values: { name: "Bo's pay run" },
+  });
 });
 
 test("a Private workflow on its owner's private agent isn't opened, even where nobody else would be let in: its two ways out", async () => {

@@ -143,13 +143,21 @@
       "anAgent": "An agent uses this tool.",
       "skill": "The skill “{{name}}” requires this tool.",
       "workflow": "The workflow “{{name}}” uses this tool.",
+      "privateWorkflows_one": "{{count}} Private workflow you can’t open uses this tool.",
+      "privateWorkflows_other": "{{count}} Private workflows you can’t open use this tool.",
       "run": "A run of the workflow “{{name}}” still uses this tool.",
+      "privateRuns_one": "{{count}} run of a Private workflow you can’t open still uses this tool.",
+      "privateRuns_other": "{{count}} runs of Private workflows you can’t open still use this tool.",
       "stays": {
         "agent": "The agent “{{name}}” uses this tool: it stays on its runner.",
         "anAgent": "An agent uses this tool: it stays on its runner.",
         "skill": "The skill “{{name}}” requires this tool: it stays on its runner.",
         "workflow": "The workflow “{{name}}” uses this tool: it stays on its runner.",
-        "run": "A run of the workflow “{{name}}” still uses this tool: it stays on its runner."
+        "privateWorkflows_one": "{{count}} Private workflow you can’t open uses this tool: it stays on its runner.",
+        "privateWorkflows_other": "{{count}} Private workflows you can’t open use this tool: it stays on its runner.",
+        "run": "A run of the workflow “{{name}}” still uses this tool: it stays on its runner.",
+        "privateRuns_one": "{{count}} run of a Private workflow you can’t open still uses this tool: it stays on its runner.",
+        "privateRuns_other": "{{count}} runs of Private workflows you can’t open still use this tool: it stays on its runner."
       }
     },
     "onRunner": "on a runner",
