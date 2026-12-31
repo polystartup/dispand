@@ -54,6 +54,7 @@ export const READERS: Record<string, (s: Ids) => unknown[]> = {
   "jobs.def": eachRun,
   "jobs.consults": eachRun,
   "jobs.helpers": eachRun,
+  "jobs.helper": (s) => eachRun(s).map((i) => ({ ...i, helperId: "hlp_x" })),
   "jobs.did": eachRun,
   "jobs.list": (s) => [{}, ...eachAgent(s), ...s.triggers.map((triggerId) => ({ triggerId }))],
   "cases.list": eachAgent,

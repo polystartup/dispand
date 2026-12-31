@@ -56,6 +56,7 @@ const READS = [
   "jobs.def",
   "jobs.consults",
   "jobs.helpers",
+  "jobs.helper",
   "jobs.did",
   "artifacts.get",
   // The reader's own say over what runs in their browser, kept for them alone: it changes nothing of the run.
@@ -313,6 +314,7 @@ test(
         ["jobs.def", { runId }],
         ["jobs.consults", { runId }],
         ["jobs.helpers", { runId }],
+        ["jobs.helper", { runId, helperId: "hlp_x" }],
         ["jobs.did", { runId }],
         ["spending.job", { runId }],
         ...(runId === s.runId ? ([["artifacts.get", { id: "art" }]] as [string, object][]) : []),

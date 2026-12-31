@@ -333,7 +333,6 @@ const ELSEWHERE: Record<string, string> = {
   "audit/record.ts MAX_DETAILS": "What a new row may hold: one from before is kept as it is",
   "engine/message-parts.ts MAX_MESSAGE_TEXT": "A message's text, which travels whole whatever its length",
   "engine/data-step.ts MAX_ROWS_TEXT": "One of a step's outputs, which travel whole",
-  "engine/helpers.ts MAX_HELPERS": "How many helpers a Job keeps, its archive's record no more (`history.ts`)",
   "engine/helpers.ts MAX_HELPER_DESCRIPTION": "A helper's description, its archive's record no longer",
   "engine/helpers.ts MAX_HELPER_PROMPT": "What a helper was asked, its archive's record no longer",
   "engine/helpers.ts MAX_HELPER_TEXT": "What a helper wrote, its archive's record no longer",

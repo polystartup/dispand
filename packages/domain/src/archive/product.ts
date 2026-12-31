@@ -9,7 +9,6 @@ import { httpsAddress } from "../connector/connect.ts";
 import { PendingAction } from "../db/jsonb.ts";
 import { ChatSelection, CloudFields, cloudRefusal, takesTemperature } from "../harnesses/model.ts";
 import { ClaudeFields, CodexFields } from "../harnesses/procedures.ts";
-import { MAX_HELPERS } from "../engine/helpers.ts";
 import { MAX_CASES } from "../jobs/cases.ts";
 import { MAX_MEMORY_ENTRIES, MemoryEntryInput } from "../memory/model.ts";
 import { ChartConfig, GridConfig, NumberConfig, TableConfig } from "../pages/config.ts";
@@ -594,7 +593,6 @@ export const COUNTS: { [K in SetupKind | LaterKind]?: { at: string; max: number;
   privateMemories: { at: "privateMemories", max: MAX_MEMORY_ENTRIES, of: (m) => (m.removedAt === null ? [m.personId, m.agentId] : null) },
   cases: { at: "cases", max: MAX_CASES, of: (c) => [c.agentId] },
   notes: { at: "notes", max: MAX_NOTES, of: (n) => [n.jobId] },
-  helpers: { at: "helpers", max: MAX_HELPERS, of: (h) => [h.jobId] },
   // A manager's is the engine's, over the count.
   setupSteps: { at: "setupSteps", max: MAX_STEPS, of: (s) => (s.manager === null && s.title !== "" ? [s.jobId] : null) },
   secrets: { at: "headers", max: MAX_HEADERS, of: (s) => (s.field === "header" ? [s.toolId] : null) },
