@@ -1077,6 +1077,7 @@
     "closed": "This agent uses a skill that is private now, so it runs only for the person it is private to.",
     "privateHere": "This skill is private: only its owner uses it, in a conversation only they can read.",
     "notForAll": "Some people who can use this agent can't open one of these skills: make the agent private, or open the skill to the workspace.",
+    "notOnStem": "Stem works for everyone in the workspace: a private skill can't go on it. Open the skill to the workspace first.",
     "onStem": "Stem carries this skill: changing it, or taking it off, takes the permission Change workspace settings."
   },
   "runners": {

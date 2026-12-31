@@ -1077,6 +1077,7 @@
     "closed": "Cet agent utilise une compétence désormais privée : il ne fonctionne que pour la personne à qui elle appartient.",
     "privateHere": "Cette compétence est privée : seule la personne à qui elle appartient l’utilise, dans une conversation qu’elle seule peut lire.",
     "notForAll": "Certaines personnes qui peuvent utiliser cet agent ne peuvent pas ouvrir l’une de ces compétences : rendez l’agent privé, ou ouvrez la compétence à l’espace de travail.",
+    "notOnStem": "Stem travaille pour tout l’espace de travail : une compétence privée ne peut pas lui être ajoutée. Ouvrez d’abord la compétence à l’espace de travail.",
     "onStem": "Stem porte cette compétence : la modifier ou la retirer demande la permission Modifier les réglages de l’espace."
   },
   "runners": {

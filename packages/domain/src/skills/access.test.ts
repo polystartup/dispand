@@ -2,10 +2,11 @@ import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { ServerToRunner } from "@dispand/runner-protocol";
-import { agentSkills, audit, runLimits, skillPackages, skills, user } from "../db/schema.ts";
+import { agentSkills, audit, runLimits, runs, skillPackages, skills, user } from "../db/schema.ts";
 import { checked } from "../access/test-support.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
+import { toolingOf } from "../engine/tooling.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, personContext, recordingHub, runnerWithClis, stemOf } from "../runners/test-support.ts";
@@ -96,6 +97,10 @@ test("skills access › a skill Stem carries can't be made Private, and its acce
   expect(await s.owner.db.select({ id: agentSkills.packageId }).from(agentSkills).where(eq(agentSkills.agentId, s.stem.agentId))).toEqual([{ id }]);
   await save(s.owner, [id, other]);
   expect((await s.owner.db.select({ id: agentSkills.packageId }).from(agentSkills).where(eq(agentSkills.agentId, s.stem.agentId))).length).toBe(2);
+  // A private skill never goes on Stem, whoever the workspace holds now: it is refused as such, not for who can't open it.
+  const mine = await s.skill(s.owner, "mine");
+  await s.setAccess(s.owner, mine, "private");
+  await expect(save(s.owner, [id, other, mine])).rejects.toMatchObject({ data: { key: "skills.notOnStem" } });
 });
 
 test("skills access › a Private skill goes only on what its owner alone opens; a colleague's agent masks it and doesn't start", async () => {
@@ -113,7 +118,15 @@ test("skills access › a Private skill goes only on what its owner alone opens;
   const open = await s.skill(s.pat, "notes");
   const shared = await s.agent(s.pat, "Shared", { skillPackageIds: [open] });
   const go = await s.trigger(s.pat, shared.id);
+  const { runId: before } = await call(router.jobs.start, { triggerId: go }, { context: s.pat });
+  const sessionOf = async (runId: string) => {
+    const [run] = await s.owner.db.select().from(runs).where(eq(runs.id, runId));
+    return (await toolingOf(s.owner.db, run!, shared.id)).skills.map((k) => k.packageId);
+  };
+  expect(await sessionOf(before)).toEqual([open]);
   await s.setAccess(s.pat, open, "private");
+  // A Job of its owner's that started while it was Workspace holds no limit of it: others may read that Job, so its sessions no longer get it.
+  expect(await sessionOf(before)).toEqual([]);
   const seen = await call(router.agents.get, { id: shared.id }, { context: s.sam });
   expect(seen.skills).toMatchObject([{ packageId: open, name: RESTRICTED_ITEM, restricted: true }]);
   await expect(call(router.jobs.start, { triggerId: go }, { context: s.sam })).rejects.toMatchObject({ data: { key: "skills.closed" } });
@@ -123,6 +136,7 @@ test("skills access › a Private skill goes only on what its owner alone opens;
     type: "skill",
     id: open,
   });
+  expect(await sessionOf(runId)).toEqual([open]);
   // A colleague saving the agent keeps the masked skill they sent back, and may take it off.
   await call(router.agents.update, { ...s.fields(shared.id, "Shared"), skillPackageIds: [open] }, { context: s.sam });
   expect(await s.owner.db.select({ id: agentSkills.packageId }).from(agentSkills).where(eq(agentSkills.agentId, shared.id))).toEqual([{ id: open }]);

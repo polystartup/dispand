@@ -8,7 +8,7 @@ import type { RememberedPermissions } from "../agents/remember.ts";
 import { judge, type LimitsNow } from "../agents/limits.ts";
 import { savedPermissions, toolPermissionTarget } from "../agents/tool-ask.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
-import { closedSkills } from "../skills/access.ts";
+import { closedSkills, unheldSkills } from "../skills/access.ts";
 import type { Db, Tx } from "../db/client.ts";
 import {
   agentNativePlugins,
@@ -154,15 +154,14 @@ async function holdings(db: Db, run: { id: string; workspaceId: string; snapshot
   const now = await skillsAndTools(db, agentId, run.snapshot?.invokedSkills);
   const snapshot = run.snapshot;
   const listed = now.skills.filter((s) => SKILL_NAME.test(s.name) && (!snapshot || snapshot.skills.some((k) => k.packageId === s.packageId)));
-  // A skill made private since is its owner's alone: it leaves the session of anyone else at its next read.
-  const [person] = await db.select({ ownerId: runs.ownerId }).from(runs).where(eq(runs.id, run.id));
-  const closed = new Set(
-    await closedSkills(
-      db,
-      person?.ownerId ?? null,
-      listed.map((s) => s.packageId),
-    ),
-  );
+  // A skill made private since is its owner's alone: it leaves the session of anyone else at its next read, and of its owner's
+  // too where the run holds no limit of it, as others may read the run (`unheldSkills`).
+  const [person] = await db.select({ ownerId: runs.ownerId, conversationId: runs.conversationId }).from(runs).where(eq(runs.id, run.id));
+  const ids = listed.map((s) => s.packageId);
+  const closed = new Set([
+    ...(await closedSkills(db, person?.ownerId ?? null, ids)),
+    ...(await unheldSkills(db, { id: run.id, conversationId: person?.conversationId ?? null }, ids)),
+  ]);
   const skills = listed.filter((s) => !closed.has(s.packageId));
   // A restricted Job (`only`) keeps nothing but its own server: no plugin runs in it.
   const nativePlugins = snapshot?.only

@@ -1,7 +1,7 @@
 import { and, type Column, eq, inArray, isNotNull, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, conversationReads, pages, runLimits, runs, skillPackages, tools, triggers, workflows } from "../db/schema.ts";
+import { agents, agentSkills, conversationReads, pages, runLimits, runs, skillPackages, tools, triggers, workflows } from "../db/schema.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { openAgent, openTrigger } from "../triggers/access.ts";
 import { AGENTS, TRIGGERS } from "../workspace/private-reads.ts";
@@ -165,8 +165,8 @@ export async function limitAccount(db: Db, runId: string, toolIds: string[]): Pr
 
 /**
  * A new run of a workflow not everyone may open: the workflow kept as a limit of the run, and each agent its steps name that not
- * everyone may open (its owner's own, `privateTo`), so only who may open them reads the run, whatever the workflow becomes. Its steps
- * run such an agent only as one of these limits (`session-harness.ts`).
+ * everyone may open (its owner's own, `privateTo`), and each such skill they carry, so only who may open them reads the run, whatever
+ * the workflow becomes. Its steps run such an agent only as one of these limits (`session-harness.ts`).
  */
 export async function limitWorkflowRun(tx: Tx, runId: string, workflowId: string, agentIds: string[]): Promise<void> {
   const { table } = KINDS.workflow;
@@ -179,8 +179,13 @@ export async function limitWorkflowRun(tx: Tx, runId: string, workflowId: string
   const agents = agentIds.length
     ? sql` union all select ${runId}::text, 'agent', ${agentTable.id} from ${agentTable} where ${and(inArray(agentTable.id, agentIds), restricted("agent"))}`
     : sql``;
+  // And the skills not everyone may open that those agents carry: their sessions get only skills the run holds (`unheldSkills`).
+  const skills = agentIds.length
+    ? sql` union all select ${runId}::text, 'skill', ${skillPackages.id} from ${skillPackages} join ${agentSkills} on ${agentSkills.packageId} = ${skillPackages.id}
+        where ${and(inArray(agentSkills.agentId, agentIds), restricted("skill"))}`
+    : sql``;
   await tx.execute(
-    sql`insert into ${runLimits} (run_id, item_type, item_id) select ${runId}::text, 'workflow', ${workflowId}::text${agents} on conflict do nothing`,
+    sql`insert into ${runLimits} (run_id, item_type, item_id) select ${runId}::text, 'workflow', ${workflowId}::text${agents}${skills} on conflict do nothing`,
   );
 }
 
