@@ -484,11 +484,12 @@
   owner about each one in every mode, showing its script, unless the agent's `Workflow` CLI rule allows or denies it.
   A workflow's agents' calls go through the same checks as any other.
   The runner sets no number limit on a Job's subagents (its helpers): the Job's spending and time limits and its
-  container's memory, CPU and process limits bound them, and the CLI's own limits apply.
+  container's memory, CPU and process limits bound them. It lifts the CLIs' own defaults on how many run at once to 100
+  (Codex's `agents.max_threads` and `max_concurrent_threads_per_session`, Claude Code's
+  `CLAUDE_CODE_WORKFLOW_MAX_CONCURRENT_AGENTS` in a container worker); how deep they nest stays the CLI's own.
   **Codex** takes no such list: `OUTSIDE` in `apps/runner/src/codex/config.ts` turns off its apps (the account's
   connectors, cloud automations and shared pages), the user's browser and desktop, and memories of other sessions. Its
-  subagent tools see only the session's own thread tree, under Codex's own limits on how many work at once and how
-  deep; a restricted session has no subagents. In a worker, where the Job's tools are the
+  subagent tools see only the session's own thread tree, as many at once as the runner lets Codex (above); a restricted session has no subagents. In a worker, where the Job's tools are the
   session's dynamic tools, its subagents get them too (`HELPER_TOOLS`): each call goes through the same decision as the
   session's own, a call still waiting for the person is withdrawn when its subagent's turn ends, and `submit_outputs`,
   `ask` and `request_approval` stay the session's own (a subagent asking is told to ask its parent).
@@ -512,7 +513,7 @@
   session…", "SendMessage and Workflow are off where the session has no workflows…", "in a container worker, a message
   to a helper goes as any call…", and the refused tools in every mode),
   `codex/config.test.ts` ("no session (%o) reaches the machine user's
-  account, browser, desktop or other sessions", "a session (%o) leaves Codex's helpers to Codex's own limits", "a session (%o) whose Job tools are its own gives
+  account, browser, desktop or other sessions", "a session (%o) lifts Codex's default number of helpers at once", "a session (%o) whose Job tools are its own gives
   them to its helpers"), `codex/session.test.ts` ("a helper's call to a runner tool is asked about and served…", "a helper's call
   still waiting for the person…"), and `codex/restricted-tools.test.ts`, which fails on a tool Codex offers
   that nobody has classified, and on a type of item or a subagent call missing from those two lists: in CI it runs on the

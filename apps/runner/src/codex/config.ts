@@ -66,7 +66,13 @@ const STEERED_FEATURES = { ...OUTSIDE, hooks: false, plugins: false, skill_mcp_d
  * Codex's second helpers, the ones that get the session's own tools (`dynamicTools`): where the runner serves the Job's tools
  * that way (a worker's `SessionTools`), a helper calls them as the session does, asked about the same way.
  */
-const HELPER_TOOLS = { multi_agent: false, multi_agent_v2: true, multi_agent_v2_dynamic_tools: true };
+/** How many helpers Codex runs at once: lifts the CLI's default; the Job's spending, time and container size bound it. */
+const HELPERS_AT_ONCE = 100;
+const HELPER_TOOLS = {
+  multi_agent: false,
+  multi_agent_v2: { enabled: true, max_concurrent_threads_per_session: HELPERS_AT_ONCE },
+  multi_agent_v2_dynamic_tools: true,
+};
 
 /** Why a steered session doesn't start on a Codex whose own command rules would let commands run unasked (`codexRules`). */
 export const STEERED_RULES_REFUSED =
@@ -140,6 +146,7 @@ export function codexConfig(o: {
   const shell = {
     ...provider,
     features: o.helperTools ? { ...OUTSIDE, ...HELPER_TOOLS } : OUTSIDE,
+    agents: { max_threads: HELPERS_AT_ONCE },
     shell_environment_policy: { exclude: ["DISPAND_*"] },
     ...(o.mcpServers && Object.keys(o.mcpServers).length > 0 ? { mcp_servers: o.mcpServers } : {}),
   };
