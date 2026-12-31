@@ -216,25 +216,20 @@ export type Collected =
 export async function collectPairing(db: Db, secret: string, answer?: { runnerId: string; accept: boolean }): Promise<Collected> {
   const secretHash = sha256(secret);
   const now = new Date();
-  // The secret is all there is: its request, and its workspace and approver once approved, are read under SYSTEM.
+  // The secret is all there is: its request, and its workspace once approved, are read under SYSTEM (ids and times only).
   const [found] = await inScope(SYSTEM, () =>
     db
       .select({
         workspaceId: runnerPairRequests.workspaceId,
         organizationId: workspaces.organizationId,
-        workspace: workspaces.name,
         runnerId: runnerPairRequests.runnerId,
         revokedAt: runners.revokedAt,
-        approvedBy: runnerPairRequests.approvedBy,
-        approverName: user.name,
-        approverEmail: user.email,
         refusedAt: runnerPairRequests.refusedAt,
         collectedAt: runnerPairRequests.collectedAt,
         expiresAt: runnerPairRequests.expiresAt,
       })
       .from(runnerPairRequests)
       .leftJoin(workspaces, eq(workspaces.id, runnerPairRequests.workspaceId))
-      .leftJoin(user, eq(user.id, runnerPairRequests.approvedBy))
       .leftJoin(runners, eq(runners.id, runnerPairRequests.runnerId))
       .where(eq(runnerPairRequests.secretHash, secretHash)),
   );
@@ -242,24 +237,29 @@ export async function collectPairing(db: Db, secret: string, answer?: { runnerId
   if (!found || found.collectedAt || (found.expiresAt <= now && answer?.accept !== false)) throw new PairingRefused();
   if (found.refusedAt) return { status: "refused" };
   if (!found.workspaceId || !found.organizationId) return { status: "pending" };
-  // A runner revoked since, or an approver since removed, who would be shown: the approval can't be confirmed.
-  if (!found.runnerId || found.revokedAt || !found.approvedBy || found.approverName === null || found.approverEmail === null) throw new PairingRefused();
+  if (!found.runnerId || found.revokedAt) throw new PairingRefused();
   const scope = { organizationId: found.organizationId, workspaceId: found.workspaceId };
+  const { workspaceId } = found;
+  // Who approved it, and the workspace's name: read in that workspace's scope.
+  const [approval] = await inScope(scope, () =>
+    db
+      .select({ approvedBy: runnerPairRequests.approvedBy, name: user.name, email: user.email, workspace: workspaces.name })
+      .from(runnerPairRequests)
+      .innerJoin(workspaces, eq(workspaces.id, runnerPairRequests.workspaceId))
+      .innerJoin(user, eq(user.id, runnerPairRequests.approvedBy))
+      .where(eq(runnerPairRequests.secretHash, secretHash)),
+  );
+  // An approver since removed, who would be shown: the approval can't be confirmed.
+  if (!approval?.approvedBy) throw new PairingRefused();
+  const { approvedBy } = approval;
   if (!answer) {
-    const { workspaceId, approvedBy } = found;
     const unasked = await inScope(scope, () => can(db, workspaceId, approvedBy, "runners"));
     outcome("shown");
-    return {
-      status: "approved",
-      runnerId: found.runnerId,
-      approver: { name: found.approverName, email: found.approverEmail },
-      workspace: found.workspace ?? "",
-      unasked,
-    };
+    return { status: "approved", runnerId: found.runnerId, approver: { name: approval.name, email: approval.email }, workspace: approval.workspace, unasked };
   }
   if (answer.runnerId !== found.runnerId) throw new PairingRefused();
   if (!answer.accept) {
-    const declined = { runnerId: answer.runnerId, workspaceId: scope.workspaceId, approvedBy: found.approvedBy };
+    const declined = { runnerId: answer.runnerId, workspaceId, approvedBy };
     await inScope(scope, () => declinePairing(db, secretHash, declined, now));
     outcome("declined");
     return { status: "declined" };
