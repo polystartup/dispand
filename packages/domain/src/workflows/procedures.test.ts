@@ -45,7 +45,9 @@ test("workflow create, get, list, update (new version only on change), delete", 
   const created = await call(router.workflows.create, { name: "Ship" }, { context });
   expect(created).toMatchObject({ id: expect.stringMatching(/^wf_/), name: "Ship", version: 1 });
   expect(created.def.trigger.field).toMatchObject({ type: "button", key: "start", label: "Start" });
-  expect(await call(router.workflows.list, undefined, { context })).toEqual([{ id: created.id, name: "Ship", version: 1, updatedAt: expect.any(Date) }]);
+  expect(await call(router.workflows.list, undefined, { context })).toEqual([
+    { id: created.id, name: "Ship", access: "workspace", version: 1, updatedAt: expect.any(Date) },
+  ]);
 
   const def = withStep(created.def, agent.id);
   const saved = await call(router.workflows.update, { id: created.id, name: "Ship it", def }, { context });

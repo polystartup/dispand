@@ -66,6 +66,7 @@ function Workflows() {
                 className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-5 py-4 transition hover:bg-hover"
               >
                 <span className="truncate text-[15px] font-medium">{w.name}</span>
+                {w.access === "private" && <span className="shrink-0 text-[13px] text-muted">{t("list.private")}</span>}
                 <span className="shrink-0 text-[13px] text-muted">{t("list.version", { version: w.version, when: format.dateTime(w.updatedAt) })}</span>
               </Link>
             </li>

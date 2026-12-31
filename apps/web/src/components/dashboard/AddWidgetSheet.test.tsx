@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 test("in French, the add-widget sheet offers workflows and tables, and says what to create first", async () => {
-  fake.workflows.list.mockResolvedValue([{ id: "wf_1", name: "Relance", version: 1, updatedAt: new Date() }]);
+  fake.workflows.list.mockResolvedValue([{ id: "wf_1", name: "Relance", access: "workspace" as const, version: 1, updatedAt: new Date() }]);
   fake.tables.list.mockResolvedValue([]);
   render(
     <I18nextProvider i18n={createI18n("fr")}>

@@ -8,7 +8,8 @@
     "failed": "Could not load the workflows.",
     "emptyTitle": "No workflow yet",
     "emptyText": "A workflow starts from a button or a chat, then hands the results to agent steps.",
-    "version": "Version {{version}} · {{when}}"
+    "version": "Version {{version}} · {{when}}",
+    "private": "Private"
   },
   "editor": {
     "failed": "Could not load the workflow.",

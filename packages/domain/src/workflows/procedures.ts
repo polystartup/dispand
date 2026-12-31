@@ -520,7 +520,7 @@ const list = memberProcedure.handler(async ({ context }) => {
     .from(workflowsTable)
     .where(and(opens(context, "view"), isNull(workflowsTable.archivedAt)))
     .orderBy(desc(workflowsTable.updatedAt), asc(workflowsTable.id));
-  return rows.map((w) => ({ id: w.id, name: w.name, version: w.currentVersion, updatedAt: w.updatedAt }));
+  return rows.map((w) => ({ id: w.id, name: w.name, access: w.access, version: w.currentVersion, updatedAt: w.updatedAt }));
 });
 
 /**

@@ -8,7 +8,8 @@
     "failed": "Impossible de charger les workflows.",
     "emptyTitle": "Aucun workflow pour l’instant",
     "emptyText": "Un workflow part d’un bouton ou d’un chat, puis passe les résultats à des étapes d’agents.",
-    "version": "Version {{version}} · {{when}}"
+    "version": "Version {{version}} · {{when}}",
+    "private": "Privé"
   },
   "editor": {
     "failed": "Impossible de charger le workflow.",

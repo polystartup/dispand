@@ -24,7 +24,7 @@ On **Workspace**, everyone in the workspace can open and edit the page: rename i
 
 A workflow you make starts as **Workspace**, and you are its owner. On **Workspace**, every member lists, runs and changes it, and reads its runs.
 
-A workflow's page says who has access under its name, "Who has access: Workspace" and its owner, with **Change** to whoever manages its access.
+A workflow's page says who has access under its name, "Who has access: Workspace" and its owner, with **Change** to whoever manages its access. The list of workflows shows "Private" after a Private one's name.
 
 On **Private**, only its owner lists, opens, runs and changes it, and only they read the runs it starts from then on. Its steps may then use its owner's private agents, and its schedule is its owner's. Runs it started while it was **Workspace** stay readable by everyone who could read them, as a trigger's do, but they show "Private workflow" in place of its name to anyone who can't open it now. A conversation started from it stays its person's. On a page they can still open, its form keeps its place with no title, and its button doesn't open it for them. An earlier version shows only on the page of a run that started on it, to people who can read that run.
 
