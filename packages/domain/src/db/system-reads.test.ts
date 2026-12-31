@@ -65,6 +65,7 @@ const ALSO = new Set([
   "triggers.takes", // a flag, whether `config` keeps a Take next list
   "triggers.access", // who it is open to: a kind
   "agents.access", // the same
+  "workflows.access", // the same: whose runs stop once their person left (`leftPrivateRun`)
   "step_runs.working", // a flag
   "runs.managers_only", // a flag
   "audit.action", // a kind: an item's last hand-over, for the push flush
