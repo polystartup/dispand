@@ -70,3 +70,4 @@ export { byList, isRestricted, openToAll, ownersAlone } from "./settings.ts";
 export const openToAllAt = (access: Column): SQL => sql`(${access} = 'workspace')`;
 export const restrictedAt = (access: Column): SQL => sql`(${access} <> 'workspace')`;
 export const ownersAloneAt = (access: Column): SQL => sql`(${access} = 'private')`;
+export const byListAt = (access: Column): SQL => sql`(${access} = 'custom')`;

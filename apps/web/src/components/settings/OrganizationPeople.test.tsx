@@ -158,12 +158,12 @@ test("a refusal says why", async () => {
 });
 
 const owned: Outputs["organization"]["ownedBy"] = {
-  agents: { workspace: 2, private: 1 },
-  triggers: { workspace: 3, private: 2 },
-  workflows: { workspace: 0, private: 0 },
+  agents: { workspace: 2, private: 1, custom: 0 },
+  triggers: { workspace: 3, private: 2, custom: 0 },
+  workflows: { workspace: 0, private: 0, custom: 0 },
   schedules: 1,
-  pages: { workspace: 0, private: 0 },
-  waiting: { workspace: 1, private: 1 },
+  pages: { workspace: 0, private: 0, custom: 0 },
+  waiting: { workspace: 1, private: 1, custom: 0 },
   conversations: 4,
   runners: 0,
   harnesses: 0,
@@ -189,7 +189,11 @@ test("removed from the organization, what they own goes to the person chosen: no
   fake.organization.ownedBy.mockResolvedValue(owned);
   fake.organization.removeMember.mockResolvedValue({
     removed: true,
-    left: { private: { agents: 0, triggers: 1, pages: 0, workflows: 0 }, restricted: { agents: 0, triggers: 0, workflows: 0, schedules: 0, pages: 0 } },
+    left: {
+      private: { agents: 0, triggers: 1, pages: 0, workflows: 0 },
+      custom: { agents: 0, triggers: 0, pages: 0 },
+      restricted: { agents: 0, triggers: 0, workflows: 0, schedules: 0, pages: 0 },
+    },
   });
   mount();
   const user = userEvent.setup();

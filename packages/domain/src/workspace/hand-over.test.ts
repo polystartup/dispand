@@ -28,7 +28,11 @@ import { ensureBuiltinTeams } from "./permissions.ts";
 
 // What a removed person owned: handed to someone who stays, or their private items deleted and the rest the remover's.
 
-const NONE_LEFT = { private: { agents: 0, triggers: 0, pages: 0, workflows: 0 }, restricted: { agents: 0, triggers: 0, schedules: 0, pages: 0, workflows: 0 } };
+const NONE_LEFT = {
+  private: { agents: 0, triggers: 0, pages: 0, workflows: 0 },
+  custom: { agents: 0, triggers: 0, pages: 0 },
+  restricted: { agents: 0, triggers: 0, schedules: 0, pages: 0, workflows: 0 },
+};
 const BUTTON: TriggerConfig = { kind: "manual", placement: "button" };
 
 /** Pat owns a workspace agent with a trigger, and a private agent with one; Sam is a member, Rea Read-only. */
@@ -224,6 +228,9 @@ test("made Read-only, they hand over what they own there as when removed; a role
           deletedWorkflows: 0,
           leftWorkflows: 0,
           leftPrivateWorkflows: 0,
+          leftCustomAgents: 0,
+          leftCustomTriggers: 0,
+          leftCustomPages: 0,
         }),
       ),
     );
@@ -249,7 +256,11 @@ test("someone with People but not Oversee removes them all the same: the Workspa
   const remove = await samHasPeople(s);
   expect(await remove({ deletePrivate: true })).toEqual({
     removed: true,
-    left: { private: { agents: 1, triggers: 2, pages: 0, workflows: 0 }, restricted: { agents: 0, triggers: 0, schedules: 0, pages: 0, workflows: 0 } },
+    left: {
+      private: { agents: 1, triggers: 2, pages: 0, workflows: 0 },
+      custom: { agents: 0, triggers: 0, pages: 0 },
+      restricted: { agents: 0, triggers: 0, schedules: 0, pages: 0, workflows: 0 },
+    },
   });
   expect(await s.owners()).toEqual({
     [s.open.id]: "sam",
@@ -289,7 +300,11 @@ test("an item naming a table only managers open is handed over only by a manager
   // Its trigger names no table, but goes with its agent's: both stay.
   expect(await remove({ to: "sam" })).toEqual({
     removed: true,
-    left: { private: { agents: 1, triggers: 2, pages: 0, workflows: 0 }, restricted: { agents: 1, triggers: 1, schedules: 0, pages: 0, workflows: 0 } },
+    left: {
+      private: { agents: 1, triggers: 2, pages: 0, workflows: 0 },
+      custom: { agents: 0, triggers: 0, pages: 0 },
+      restricted: { agents: 1, triggers: 1, schedules: 0, pages: 0, workflows: 0 },
+    },
   });
   expect((await s.owners())[s.open.id]).toBe("pat");
 });
@@ -315,7 +330,11 @@ test("someone who oversees but isn't a manager: a private item naming a managers
   const remove = await samHasPeople(s, ["oversee"]);
   expect(await remove({ to: "sam" })).toEqual({
     removed: true,
-    left: { private: { agents: 0, triggers: 0, pages: 0, workflows: 0 }, restricted: { agents: 1, triggers: 1, schedules: 0, pages: 0, workflows: 0 } },
+    left: {
+      private: { agents: 0, triggers: 0, pages: 0, workflows: 0 },
+      custom: { agents: 0, triggers: 0, pages: 0 },
+      restricted: { agents: 1, triggers: 1, schedules: 0, pages: 0, workflows: 0 },
+    },
   });
   expect((await s.owners())[s.mine.id]).toBe("pat");
 });
@@ -353,12 +372,12 @@ test("before the question, what the person owns, by kind: counts alone, and whet
     { ...chat, id: "chat_2", conversationId: "chat_2", sharedAt: new Date() },
   ]);
   const owned = {
-    agents: { workspace: 1, private: 1 },
-    triggers: { workspace: 1, private: 2 },
+    agents: { workspace: 1, private: 1, custom: 0 },
+    triggers: { workspace: 1, private: 2, custom: 0 },
     schedules: 0,
-    pages: { workspace: 0, private: 0 },
-    waiting: { workspace: 0, private: 0 },
-    workflows: { workspace: 0, private: 0 },
+    pages: { workspace: 0, private: 0, custom: 0 },
+    waiting: { workspace: 0, private: 0, custom: 0 },
+    workflows: { workspace: 0, private: 0, custom: 0 },
     conversations: 1,
     runners: 0,
     harnesses: 0,
@@ -384,10 +403,14 @@ test("a trigger that reads the person's own account is counted as waiting for it
   await s.make(s.pat, s.poll("mail"), { access: "workspace" });
   await s.make(s.pat, s.poll("mail"), { access: "private" });
   const where = { organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId };
-  expect(await call(router.workspace.ownedBy, { ...where, userId: "pat" }, { context: s.owner })).toMatchObject({ waiting: { workspace: 1, private: 1 } });
+  expect(await call(router.workspace.ownedBy, { ...where, userId: "pat" }, { context: s.owner })).toMatchObject({
+    waiting: { workspace: 1, private: 1, custom: 0 },
+  });
   // Someone without Oversee isn't told which private triggers need an account.
   await samHasPeople(s as never);
-  expect(await call(router.workspace.ownedBy, { ...where, userId: "pat" }, { context: s.sam })).toMatchObject({ waiting: { workspace: 1, private: 0 } });
+  expect(await call(router.workspace.ownedBy, { ...where, userId: "pat" }, { context: s.sam })).toMatchObject({
+    waiting: { workspace: 1, private: 0, custom: 0 },
+  });
 });
 
 test("a removed person's pages go as their agents do: the Workspace ones to whoever takes them, the Private ones by whoever oversees them", async () => {
@@ -404,7 +427,7 @@ test("a removed person's pages go as their agents do: the Workspace ones to whoe
   let s = await setup();
   let owners = await pagesOf(s);
   const where = { organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId, userId: "pat" };
-  expect(await call(router.workspace.ownedBy, where, { context: s.owner })).toMatchObject({ pages: { workspace: 1, private: 1 } });
+  expect(await call(router.workspace.ownedBy, where, { context: s.owner })).toMatchObject({ pages: { workspace: 1, private: 1, custom: 0 } });
   await s.remove({ to: "sam" });
   expect(await owners()).toEqual({ page_open: "sam", page_mine: "sam" });
   expect(await s.removedRow()).toMatchObject({ pages: 2, deletedPages: 0, leftPages: 0 });
@@ -482,4 +505,63 @@ test("someone made Read-only keeps their Private runners and harnesses, which se
   expect(await db.select({ id: harnesses.id }).from(harnesses).where(eq(harnesses.id, harnessId))).toEqual([{ id: harnessId }]);
   await call(router.workspace.setRole, { userId: "pat", role: "member" }, { context: a });
   expect(await servedFor(db, next)).toBe("pat");
+});
+
+/** Pat's private agent and a page of theirs put on a list naming Sam (Custom), set here as `access.set` writes them. */
+async function listed(s: Awaited<ReturnType<typeof setup>>) {
+  const { db, workspaceId } = s.owner;
+  await db.update(agents).set({ access: "custom" }).where(eq(agents.id, s.mine.id));
+  await db.insert(pages).values({ id: "page_listed", workspaceId, ownerId: "pat", title: "Plan", access: "custom" });
+  await db.insert(accessGrants).values([
+    { id: "grant_agent", workspaceId, itemType: "agent", itemId: s.mine.id, userId: "sam", level: "view" },
+    { id: "grant_page", workspaceId, itemType: "page", itemId: "page_listed", userId: "sam", level: "view" },
+  ]);
+  const page = async () => (await db.select({ ownerId: pages.ownerId }).from(pages).where(eq(pages.id, "page_listed")))[0]?.ownerId;
+  const grants = async () =>
+    (await db.select({ id: accessGrants.id }).from(accessGrants).where(eq(accessGrants.workspaceId, workspaceId))).map((g) => g.id).sort();
+  return { page, grants };
+}
+
+test("deleting the private items, the remover takes the Custom ones with their lists: none stays with someone who has left", async () => {
+  const s = await setup();
+  const l = await listed(s);
+  const where = { organizationId: s.owner.organizationId, workspaceId: s.owner.workspaceId, userId: "pat" };
+  // Asked first, they are counted apart from the private ones, which alone are deleted.
+  expect(await call(router.workspace.ownedBy, where, { context: s.owner })).toMatchObject({
+    agents: { workspace: 1, private: 0, custom: 1 },
+    pages: { workspace: 0, private: 0, custom: 1 },
+  });
+  expect(await s.remove({ deletePrivate: true })).toEqual({ removed: true, left: NONE_LEFT });
+  const me = s.owner.ownerId;
+  // The Custom agent is the remover's; the private triggers, the one on it too, are deleted.
+  expect(await s.owners()).toEqual({ [s.open.id]: me, [s.mine.id]: me, [s.triggered.open.id]: me });
+  expect(await l.page()).toBe(me);
+  expect(await l.grants()).toEqual(["grant_agent", "grant_page"]);
+  expect(await s.removedRow()).toMatchObject({
+    handOver: "delete",
+    deletedAgents: 0,
+    deletedTriggers: 2,
+    agents: 2,
+    pages: 1,
+    leftCustomAgents: 0,
+    leftCustomPages: 0,
+  });
+});
+
+test("without Oversee, a Custom item stays with its list, counted apart from the private ones and from those a table keeps", async () => {
+  const s = await setup();
+  const l = await listed(s);
+  const remove = await samHasPeople(s);
+  expect(await remove({ deletePrivate: true })).toEqual({
+    removed: true,
+    left: {
+      // Its private triggers, the one on the Custom agent too, stay closed.
+      private: { agents: 0, triggers: 2, pages: 0, workflows: 0 },
+      custom: { agents: 1, triggers: 0, pages: 1 },
+      restricted: { agents: 0, triggers: 0, schedules: 0, pages: 0, workflows: 0 },
+    },
+  });
+  expect(await l.page()).toBe("pat");
+  expect(await l.grants()).toEqual(["grant_agent", "grant_page"]);
+  expect(await s.removedRow()).toMatchObject({ leftCustomAgents: 1, leftCustomPages: 1, leftPrivateTriggers: 2 });
 });
