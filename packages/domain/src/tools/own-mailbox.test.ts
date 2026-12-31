@@ -91,7 +91,7 @@ test("own mailbox › a manager made a member while the mailbox answers adds no 
   const s = await setup();
   const mia = { ...(await personContext(s.owner, "mia", "manager")), tools: s.pat.tools };
   s.during.push(() => s.owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "mia")));
-  await expect(install(mia as unknown as typeof s.owner)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(install(mia)).rejects.toMatchObject({ code: "FORBIDDEN" });
   expect(await s.owner.db.select().from(tools).where(eq(tools.workspaceId, s.owner.workspaceId))).toEqual([]);
 });
 
