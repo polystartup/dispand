@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, audit, modelPrices, runs, spendingLimits, stepRuns } from "../db/schema.ts";
+import { agents, audit, harnesses, modelPrices, runs, spendingLimits, stepRuns } from "../db/schema.ts";
 import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
 import { createEngine } from "../engine/cli-harness.ts";
@@ -12,6 +12,7 @@ import { jobIdentity, jobStepOf, ownerContext, personContext } from "../runners/
 import { recordResumed, sameBy } from "./audit.ts";
 import { budgetHolds, callHeld, heldBy } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
+import { keyTagOf } from "../harnesses/cloud.ts";
 import { decide, jobLimitOf } from "./reservations.ts";
 import { triggerHold } from "./trigger-hold.ts";
 import { waitingCounts } from "./waits.ts";
@@ -87,7 +88,7 @@ test("scopes › an agent's budget holds its Jobs, chats, consults and workflow 
     expect(await heldBy(context.db, held), held).toMatchObject({ hold: "budget", by: [{ scope: "agent", agentId: a }] });
   expect(await budgetHolds(context.db, other)).toBeNull();
   // The gate and the check made before holding agree.
-  expect(await context.db.transaction((tx) => decide(tx, flow, { tokens: 0, cap: 1, model: "m" }, "cloud_1"))).toMatchObject({
+  expect(await context.db.transaction((tx) => decide(tx, flow, { tokens: 0, cap: 1, model: "m", keyTag: "none:workspace" }, "cloud_1"))).toMatchObject({
     kind: "held",
     hold: "budget",
     by: { scope: "agent", agentId: a },
@@ -98,6 +99,30 @@ test("scopes › an agent's budget holds its Jobs, chats, consults and workflow 
     (await triggerHold(context.db, { id: "trg_a", name: "Watch", kind: "schedule", access: "workspace", agentId: a, ownerId: context.ownerId }))?.until,
   ).toBeInstanceOf(Date);
   expect(await triggerHold(context.db, { id: "trg_b", name: "Watch", kind: "schedule", access: "workspace", agentId: b, ownerId: context.ownerId })).toBeNull();
+  // On its owner's Private harness the same work costs the workspace nothing: no budget holds it, nor its triggers.
+  await context.db.update(harnesses).set({ access: "private", ownerId: context.ownerId, apiKeySealed: "sealed-own" }).where(eq(harnesses.id, harness.id));
+  for (const free of [job, chat, consult, flow]) expect(await heldBy(context.db, free), free).toBeNull();
+  // For a candidate the workspace pays for, as a rule reads it (`payerOf`): the budget is spent.
+  expect(await heldBy(context.db, job, new Date(), false, { kind: "workspace" })).toMatchObject({ hold: "budget", by: [{ scope: "agent", agentId: a }] });
+  expect(await callHeld(context.db, flow, 1)).toBeNull();
+  // With no key it is no money of its owner's: a keyless endpoint may be one the workspace pays for, so the budget holds it.
+  await context.db.update(harnesses).set({ apiKeySealed: null }).where(eq(harnesses.id, harness.id));
+  expect(await heldBy(context.db, job)).toMatchObject({ hold: "budget" });
+  await context.db.update(harnesses).set({ apiKeySealed: "sealed-own" }).where(eq(harnesses.id, harness.id));
+  expect(await triggerHold(context.db, { id: "trg_a", name: "Watch", kind: "schedule", access: "workspace", agentId: a, ownerId: context.ownerId })).toBeNull();
+  // A chat a rule first put on the workspace's money, then given this harness by its person: who pays is the harness's now,
+  // its old pin unused (`sessionHarness`), so neither the budget holds it nor the gate refuses it as changed.
+  const pick = { harnessId: harness.id, model: null, effort: null };
+  await context.db
+    .update(stepRuns)
+    .set({ matched: { ...pick, harnessId: "hrn_other", billing: "workspace" }, chatSelection: pick })
+    .where(eq(stepRuns.id, chat));
+  expect(await heldBy(context.db, chat)).toBeNull();
+  const keyTag = keyTagOf({ apiKeySealed: "sealed-own", type: "cloud", access: "private" });
+  expect(await context.db.transaction((tx) => decide(tx, chat, { tokens: 0, cap: 1, model: "m", keyTag }, "cloud_1"))).toMatchObject({
+    kind: "go",
+    ownKey: { userId: context.ownerId },
+  });
 });
 
 test("scopes › Stem's day is everyone's: what one person's chat spends holds another's, until the next day", async () => {
@@ -429,7 +454,7 @@ test("a spent budget holds no step or trigger on a model that doesn't charge, wh
   await db.update(agents).set({ model: "local" }).where(eq(agents.id, b));
   const free = await step(context, harness.id, "free", { agentId: b });
   const gate = async (id: string, model: string) => {
-    const g = await db.transaction((tx) => decide(tx, id, { tokens: 1_000, cap: 1_000, model }, "cloud_1"));
+    const g = await db.transaction((tx) => decide(tx, id, { tokens: 1_000, cap: 1_000, model, keyTag: "none:workspace" }, "cloud_1"));
     return [g.kind, g.kind === "held" ? g.hold : null];
   };
   expect(await gate(paid, "m")).toEqual(["held", "budget"]);

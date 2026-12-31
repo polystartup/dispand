@@ -2,7 +2,7 @@ import { and, asc, count, eq, inArray, isNotNull, not, or, sql } from "drizzle-o
 import type { Db, Tx } from "../db/client.ts";
 import { harnesses, runs, stepRuns, workspaces, type PendingAction, type QueueClass, type StepStatus } from "../db/schema.ts";
 import { refuses } from "../db/scope.ts";
-import { availableNow, type Waiting } from "../models/resolve.ts";
+import { availableNow, payerChanged, type Waiting } from "../models/resolve.ts";
 import { meter, spanEvent } from "../telemetry/index.ts";
 import { waitsToStart } from "../workspace/readying.ts";
 import { organizationRefusal } from "../workspace/gate.ts";
@@ -138,9 +138,13 @@ async function hand(tx: Tx, harness: HarnessRow, refused: Refused): Promise<stri
       )
       .orderBy(CLASS_ORDER, asc(stepRuns.queuedAt), asc(stepRuns.id));
     const now = new Date();
+    let taken = 0;
     for (const step of queued) {
-      if (handed.length >= free) break;
-      if (await handOne(tx, harness.id, step, refused, now)) handed.push(step.id);
+      if (taken >= free) break;
+      const got = await handOne(tx, harness.id, step, refused, now);
+      if (got) handed.push(step.id);
+      // One sent back to match again takes no slot (`rematch`).
+      if (got === true) taken++;
     }
   }
   await gauges(tx, harness);
@@ -148,7 +152,26 @@ async function hand(tx: Tx, harness: HarnessRow, refused: Refused): Promise<stri
 }
 
 /** Hands the harness's slot to this queued step, unless it was handed elsewhere or, a rule step, has no connection available here. */
-async function handOne(tx: Tx, harnessId: string, step: { id: string; runId: string; candidates: Waiting[] | null }, refused: Refused, now: Date) {
+async function handOne(
+  tx: Tx,
+  harnessId: string,
+  queuedStep: { id: string; runId: string; candidates: Waiting[] | null },
+  refused: Refused,
+  now: Date,
+): Promise<boolean | "rematch"> {
+  let step = queuedStep;
+  // Its connections here paid for otherwise than its rule chose them go (`payerChanged`); with none left, it matches again.
+  const gone = new Set<Waiting>();
+  for (const c of step.candidates ?? []) if (c.harnessId === harnessId && (await payerChanged(tx, c))) gone.add(c);
+  if (gone.size) {
+    const left = step.candidates!.filter((c) => !gone.has(c));
+    if (!left.length) return (await rematch(tx, step.id)) && "rematch";
+    await tx
+      .update(stepRuns)
+      .set({ candidates: left, harnessId: left[0]!.harnessId })
+      .where(and(eq(stepRuns.id, step.id), isNotNull(stepRuns.queuedAt)));
+    step = { ...step, candidates: left };
+  }
   // A rule step takes this harness only through one of its connections still available here, pinned as it is handed.
   const chosen = step.candidates ? await candidateOn(tx, step, harnessId, refused.online) : null;
   if (step.candidates && !chosen) return false;
@@ -175,6 +198,20 @@ async function handOne(tx: Tx, harnessId: string, step: { id: string; runId: str
     .record(now.getTime() - locked.queuedAt!.getTime(), { "dispand.queue.class": queueClass, "dispand.queue.rule": !!chosen });
   spanEvent("engine.slot", { "dispand.slot.action": "hand", "dispand.step.id": step.id, "dispand.harness.id": harnessId, "dispand.queue.class": queueClass });
   return true;
+}
+
+/**
+ * A waiting rule step none of whose connections is paid for as chosen any more: out of the queue, unpinned, to match its
+ * rule again at its start (`Engine.handOver`). False when it was handed or taken out meanwhile.
+ */
+async function rematch(tx: Tx, stepId: string): Promise<boolean> {
+  const [row] = await tx
+    .update(stepRuns)
+    .set({ queuedAt: null, queueClass: null, candidates: null, matched: null, placement: null, pendingAction: null })
+    .where(and(eq(stepRuns.id, stepId), isNotNull(stepRuns.queuedAt), eq(stepRuns.working, false)))
+    .returning({ id: stepRuns.id });
+  if (row) spanEvent("engine.slot", { "dispand.slot.action": "rematch", "dispand.step.id": stepId });
+  return !!row;
 }
 
 /** The first of a waiting rule step's connections on this harness that is available now (`availableNow`), with its credential. */

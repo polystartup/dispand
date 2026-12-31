@@ -63,7 +63,8 @@ unknown, wrong, replaced or disabled URL gets the same empty 404 and stores noth
 (`X-Real-IP`, an IPv6 /64 as one) gets 120 requests a minute (counted per server process); the body is capped at 256 KiB
 and 10 seconds before it is parsed and must be text. A trigger keeps at most 100 deliveries waiting (past it, 429), starts at most its
 hourly cap of Jobs and stops at its budgets, the agent's and the workspace's, so a flood fills neither the database nor the
-bill. A repeated delivery (the same `X-GitHub-Delivery` or `Idempotency-Key`) starts no second Job, across server
+bill. On its owner's Private model key no budget holds it, since the workspace pays nothing: its hourly cap, one-at-a-time and
+limit per Job bound what a flood spends of the owner's key, an hour at a time, with no cap on the total. A repeated delivery (the same `X-GitHub-Delivery` or `Idempotency-Key`) starts no second Job, across server
 replicas; without either, each delivery is a new event, so whoever holds the URL can start Jobs up to those limits. Every delivery to a known trigger has its Audit row (ids, size, result) and telemetry.
 A trigger with a signature check (GitHub, Stripe, Standard Webhooks or HMAC) takes only deliveries signed with the secret the person typed,
 checked over the raw body before anything is counted or stored: the URL alone is then not enough, and a missing or wrong

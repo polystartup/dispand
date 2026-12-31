@@ -1501,6 +1501,8 @@ export class Engine {
    */
   private async handOver(stepId: string) {
     const [step] = await this.db.select().from(stepRuns).where(eq(stepRuns.id, stepId));
+    // Sent back to match its rule again (`slots.ts` `rematch`): its run starts it as any pending step.
+    if (step && !step.working && !step.queuedAt && !step.matched && step.status === "pending" && !step.candidates) return this.advance(step.runId);
     if (!step?.working || !step.pendingAction) return;
     if (step.resumeAfterSession) return this.resumes.resume(step);
     // Refused, it stays handed: `pending_action` waits for the place's holder.

@@ -6,7 +6,8 @@ import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, runners, runs, stepRuns, triggers } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { isManager, roleIn } from "../workspace/authorize.ts";
-import { ownWork, type RunFacts } from "./grants.ts";
+import { payerOf, type Payable } from "../spending/own-key.ts";
+import { ownSpendOf, ownWork, type RunFacts } from "./grants.ts";
 import { meter } from "../telemetry/index.ts";
 
 const counts = meter("platform");
@@ -63,6 +64,18 @@ async function ofStem(db: Db | Tx, agentId: string | null): Promise<boolean> {
 /** Whether `item` may serve the work of `person` (`servedFor`). */
 export const serves = (item: { access: string; ownerId: string | null }, person: string | null): boolean =>
   item.access === "workspace" || (person !== null && item.ownerId === person);
+
+/**
+ * Whether the harness `h` may serve `run`'s work (`person`: its `servedFor`, when read already): a Private one its owner's own
+ * work (`serves`); one on its owner's own model key (`payerOf`) only work that key may pay for, as their subscription would
+ * (`ownSpendOf`): never work kept on the workspace's model key, nor a Job someone else ran again. A keyless one the workspace pays for.
+ */
+export async function harnessServes(db: Db | Tx, h: Payable & { ownerId: string | null }, run: string | RunFacts, person?: string | null): Promise<boolean> {
+  if (h.access === "workspace") return true;
+  const of = person === undefined ? await servedFor(db, run) : person;
+  if (!serves(h, of)) return false;
+  return payerOf(h).kind !== "owner" || (await ownSpendOf(db, run)) === of;
+}
 
 /**
  * Whether whoever registered the runner `runnerId` may open the run `runId`'s agent and trigger, and each restricted item it
@@ -170,14 +183,16 @@ function opens(
  */
 export async function serveProblem(db: Db | Tx, runId: string, harness: { id: string; runnerId?: string } | null): Promise<string | null> {
   if (!harness) return null;
-  const of = { access: harnesses.access, ownerId: harnesses.ownerId };
-  const items = [
-    ...(await db.select(of).from(harnesses).where(eq(harnesses.id, harness.id))),
-    ...(harness.runnerId ? await db.select({ access: runners.access, ownerId: runners.ownerId }).from(runners).where(eq(runners.id, harness.runnerId)) : []),
-  ].filter((item) => item.access !== "workspace");
-  if (items.length) {
+  const [h] = await db
+    .select({ access: harnesses.access, ownerId: harnesses.ownerId, type: harnesses.type, apiKeySealed: harnesses.apiKeySealed })
+    .from(harnesses)
+    .where(eq(harnesses.id, harness.id));
+  const [runner] = harness.runnerId
+    ? await db.select({ access: runners.access, ownerId: runners.ownerId }).from(runners).where(eq(runners.id, harness.runnerId))
+    : [];
+  if ((h && h.access !== "workspace") || (runner && runner.access !== "workspace")) {
     const person = await servedFor(db, runId);
-    if (!items.every((item) => serves(item, person))) return stored("engine.fail.notServed");
+    if ((h && !(await harnessServes(db, h, runId, person))) || (runner && !serves(runner, person))) return stored("engine.fail.notServed");
   }
   return harness.runnerId && !(await holdsRun(db, runId, harness.runnerId)) ? stored("engine.fail.notHeld") : null;
 }

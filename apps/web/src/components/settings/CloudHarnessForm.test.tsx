@@ -76,6 +76,12 @@ test("the reasons are in the page's language", async () => {
   expect(screen.getAllByRole("alert").map((a) => a.textContent)).toContain("Saisissez un nom de 100 caractères au plus.");
 });
 
+test("a saved harness whose key was removed says so where its owner types a new one", async () => {
+  form(cloudHarness({ apiKeySet: false }));
+  expect(screen.getByText("It has no key, so it can't run: type your key to use it again.")).toBeTruthy();
+  expect(screen.getByLabelText("API key").getAttribute("aria-required")).toBe("true");
+});
+
 test("a saved key is kept only for the address it was saved for", async () => {
   const { user } = form(cloudHarness({ baseUrl: "https://proxy.example.com", apiKeySet: true }));
   await user.click(screen.getByRole("button", { name: "Save" }));

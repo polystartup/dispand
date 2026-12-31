@@ -41,6 +41,21 @@ test("Economy · User subscription: only her own enrollments, never a key", () =
   expect(rows({ class: ["economy"], billing: ["user"] })).toEqual([["h_xyz", "gpt-6.1-terra", "user", "ok"]]);
 });
 
+test("a person's own Private key is billed as theirs: Workspace API never takes it, their own or both do, as theirs", () => {
+  const own: HarnessFacts[] = [{ ...base, id: "h_mine", name: "Mine", kind: "anthropic", key: true, keyPayer: "user", model: "claude-sonnet-5-5" }];
+  expect(rows({ provider: ["anthropic"], billing: ["workspace"] }, own)).toEqual([]);
+  for (const billing of [["user"], ["user", "workspace"], []])
+    expect(new Set(rows({ provider: ["anthropic"], billing }, own).map((r) => r[2])), billing.join()).toEqual(new Set(["user"]));
+});
+
+test("her subscription goes before her own Private key, even when the key's harness sorts first", () => {
+  const both: HarnessFacts[] = [
+    { ...base, id: "h_mine", name: "A key", kind: "anthropic", key: true, keyPayer: "user", model: "claude-fable-5-2" },
+    { ...base, id: "h_sub", name: "B subscription", kind: "claude-code", enrollment: "ok" },
+  ];
+  expect(rows({ class: ["frontier"], billing: ["user"] }, both).map((r) => r[0])).toEqual(["h_sub", "h_sub", "h_mine", "h_mine"]);
+});
+
 test("Harness · xyz: its default first, then the models of its provider", () => {
   const r = rows({ harness: ["h_xyz"] });
   expect(r[0]).toEqual(["h_xyz", null, "user", "ok"]);

@@ -142,7 +142,10 @@
   Workspace button, or Stem's, which works for everyone. A Take next list's next Job is read as it will be once made.
   A session refused for it fails and is told to end, a turn under way included. Stem and a rule saved for it name no
   Private one, and an agent is saved only on a harness and runner its saver may use. The table test of
-  `runners/serves.test.ts` lists each case.
+  `runners/serves.test.ts` lists each case. A Private harness that holds its owner's model key spends their money, so it
+  serves only work their subscription would (`harnessServes`, with `ownSpendOf` in `runners/grants.ts`): never a Job of
+  their schedule or trigger kept on the workspace's model key, nor a Job someone else ran again. The second test of
+  `spending/payer-matrix.test.ts` lists each case.
 
 - **Who adds one.** Anyone who works in the workspace (never a Read-only person, nor a Job) may pair a Private runner
   or save a Private harness or model key; a Workspace one, or making one's own Private one Workspace, takes Manage
@@ -151,8 +154,15 @@
   one its saver may use; no save, move or access change leaves a Workspace harness on a Private runner, nor Stem on a
   Private one. A base URL, a compatible provider, and a CLI mode wider than Default
   on a runner other than one's own Private one take Manage harnesses (`refuseWider`). Its owner may rename, refresh, update, stop and revoke their Private runner, and change or
-  delete their Private harness; the rest takes the permission. A model key made Private loses its key, so a Private key
-  is always one its owner typed, and making one that holds the workspace's key Private takes Manage harnesses; shared
+  delete their Private harness; the rest takes the permission. Someone else's Private harness, its key, address, model,
+  token cap and limit included, only its owner changes: Manage harnesses deletes it, nothing more, and the harness list shows it
+  only to Oversee private items (`changeable`, `seen`, the harness test "only its owner changes a Private harness"). Its
+  prices, which value what its key spent, stay Set budgets and limits' to set, as every harness's. On its owner's key, a
+  Job's limit per Job is a hard stop on what that key spent, counted apart from the workspace's spend: the call isn't
+  made and the step ends, with no held state and no answer that lets it go on (`decide`, the matrix test of
+  `spending/payer-matrix.test.ts`). A model key made Private loses its key, so a
+  Private key is always one its owner put there (a key they already know, the workspace's too, they may paste into
+  their own), and making one that holds the workspace's key Private takes Manage harnesses; shared
   again, a provider that needs a key gets one first (`refuseKeyTaken`, the access test "a model key made Private loses
   its key"). Nobody takes over a runner or harness, and its owner
   never changes: whoever holds the machine or the key stays whoever registered it. Members never see who registered

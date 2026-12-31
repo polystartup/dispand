@@ -207,7 +207,8 @@ export function CloudHarnessForm({ harness, preset, onClose, onSaved, changes = 
             <FormField
               label={kind === "openai-compatible" ? t("cloud.apiKeyOptional") : t("cloud.apiKey")}
               htmlFor="harness-api-key"
-              hint={t("cloud.apiKeyHint")}
+              // A saved harness with no key (one removed) can't run: said where its owner types one.
+              hint={harness && !harness.apiKeySet && kind !== "openai-compatible" ? t("cloud.keyNeeded") : t("cloud.apiKeyHint")}
               error={field.state.meta.errors[0]}
             >
               <Input

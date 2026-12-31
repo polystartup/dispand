@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { harnesses, roots, runs, spendingCalls, stepRuns, user } from "../db/schema.ts";
 import { CLOUD_KINDS, type CloudKind } from "../harnesses/model.ts";
@@ -8,6 +8,7 @@ import { heldBy } from "./holds.ts";
 import { chosenOf } from "./items.ts";
 import { limitsOf } from "./limits.ts";
 import { priceOf } from "./prices.ts";
+import { countsToJob, jobSpend } from "./own-key.ts";
 import { jobLimitOf } from "./reservations.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { add, NONE, type Reader, spendColumns, spendOf, type Spend } from "./rows.ts";
@@ -44,7 +45,7 @@ export type JobHold =
   | { scope: "jobLimit"; cents: number };
 
 /**
- * Each run's spend by kind (a person's own subscription costs nothing) and whether it is paused: at
+ * Each run's spend by kind (a person's own subscription or Private model key costs nothing: what a key spent is on its Job's page) and whether it is paused: at
  * its root's checkpoint, or a step paused as its page tells it (`pausedFor`). For runs the caller
  * already found readable.
  */
@@ -123,10 +124,18 @@ export async function jobSpending(db: Db | Tx, workspaceId: string, runId: strin
       // A call on a model with no price, counted at the dearest rates; and whether its last report was (any of its models).
       priceNotSet: sql<boolean>`bool_or(${spendingCalls.priceNotSet})`,
       lastNotSet: sql<boolean>`(array_agg(${spendingCalls.priceNotSet} order by ${spendingCalls.at} desc, ${spendingCalls.priceNotSet} desc))[1]`,
-      ...spendColumns,
+      ...jobSpend,
     })
     .from(spendingCalls)
-    .where(and(eq(spendingCalls.workspaceId, workspaceId), eq(spendingCalls.runId, runId), eq(spendingCalls.personal, false)))
+    // Calls on a person's own Private model key are their money: shown to them alone, as on Your usage. Its limit per Job counts them apart, as a hard stop on what the key spent (`jobSpent`, `decide`).
+    .where(
+      and(
+        eq(spendingCalls.workspaceId, workspaceId),
+        eq(spendingCalls.runId, runId),
+        countsToJob,
+        or(eq(spendingCalls.personal, false), reader.asJob ? sql`false` : eq(spendingCalls.userId, reader.id)),
+      ),
+    )
     .groupBy(spendingCalls.stepRunId)
     .orderBy(spendingCalls.stepRunId);
   const all = await db

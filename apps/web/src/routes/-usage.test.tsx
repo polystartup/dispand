@@ -54,6 +54,7 @@ const enrollment = (over: Partial<Enrollment> = {}): Enrollment => ({
 const row = (over: Partial<Row> = {}): Row => ({
   day: "2026-12-21",
   enrollmentId: "e_ws",
+  harnessId: null,
   provider: "anthropic",
   model: "claude-x",
   calls: 3,
@@ -70,6 +71,7 @@ const mineOf = (over: Partial<Mine> = {}): Mine => ({
   to: "2026-12-22",
   keptFrom: "2026-12-01",
   enrollments: [],
+  keys: [],
   rows: [],
   ...over,
 });
@@ -275,17 +277,55 @@ test("Filters › provider and subscription narrow the limits and stay as the vi
   await user.click(await screen.findByRole("option", { name: "OpenAI" }));
   expect(screen.queryByRole("region", { name: "Claude Code on Workstation" })).toBeNull();
   expect(await block("Codex on Laptop")).toBeTruthy();
-  await user.click(screen.getByRole("combobox", { name: "Subscription" }));
-  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["All subscriptions", "Codex on Laptop"]);
+  await user.click(screen.getByRole("combobox", { name: "Subscription or harness" }));
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual(["All subscriptions and harnesses", "Codex on Laptop"]);
   await user.keyboard("{Escape}");
 
   await user.click(screen.getByRole("radio", { name: "Tokens" }));
   expect(await screen.findByText("1.2M tokens processed")).toBeTruthy();
   expect(await rows("Token breakdown")).toEqual([["Codex on Laptop · gpt-x", "1M (400K) / 200K", "$1.00"]]);
   await user.click(screen.getByRole("radio", { name: "Costs" }));
-  expect(screen.getByText("$1.00 at list price")).toBeTruthy();
-  expect(screen.getByText(/you aren't charged for it, and no budget counts it\./)).toBeTruthy();
+  expect(screen.getByText("$1.00 in value")).toBeTruthy();
+  expect(screen.getByText(/No budget counts it\./)).toBeTruthy();
   expect(screen.getByRole("combobox", { name: "Provider" }).textContent).toBe("OpenAI");
+});
+
+test("Private harnesses › listed with the subscriptions, their use under Tokens and Costs, a removed one by its calls; no limits", async () => {
+  const user = userEvent.setup();
+  open(
+    mineOf({
+      enrollments: [enrollment()],
+      keys: [
+        { harnessId: "h_key", name: "My Anthropic key", provider: "anthropic", live: true },
+        { harnessId: "h_gone", name: null, provider: "openai", live: false },
+      ],
+      rows: [
+        row(),
+        row({ enrollmentId: null, harnessId: "h_key", model: "claude-y", valueMicros: 2_000_000 }),
+        row({ enrollmentId: null, harnessId: "h_gone", provider: "openai", model: "gpt-x", valueMicros: 1_000_000 }),
+      ],
+    }),
+  );
+  await block("Claude Code on Workstation");
+  expect(screen.getByText(/Private model keys have no usage windows here/)).toBeTruthy();
+  await user.click(screen.getByRole("combobox", { name: "Subscription or harness" }));
+  expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+    "All subscriptions and harnesses",
+    "Claude Code on Workstation",
+    "My Anthropic key",
+    "Removed harness",
+  ]);
+  await user.click(screen.getByRole("option", { name: "My Anthropic key" }));
+  expect(screen.queryByRole("region", { name: "Claude Code on Workstation" })).toBeNull();
+  await user.click(screen.getByRole("radio", { name: "Costs" }));
+  expect(await rows("Value breakdown")).toEqual([["My Anthropic key · claude-y", "1M (400K) / 200K", "$2.00"]]);
+  await user.click(screen.getByRole("combobox", { name: "Subscription or harness" }));
+  await user.click(await screen.findByRole("option", { name: "All subscriptions and harnesses" }));
+  expect(await rows("Value breakdown")).toEqual([
+    ["Claude Code on Workstation · claude-x", "1M (400K) / 200K", "$4.00"],
+    ["My Anthropic key · claude-y", "1M (400K) / 200K", "$2.00"],
+    ["Removed harness · gpt-x", "1M (400K) / 200K", "$1.00"],
+  ]);
 });
 
 test("History › days no longer kept and unpriced calls are said, never 0; a removed subscription keeps its use", async () => {

@@ -46,7 +46,15 @@ export const PendingAction = z.object({
   over: z.union([z.literal(true), z.literal("timedOut")]).optional(),
   paused: Paused.optional(),
   need: z.number().int().nonnegative().optional(),
-  call: z.object({ tokens: z.number().int().nonnegative(), cap: z.number().int().nonnegative(), model: z.string().max(256) }).optional(),
+  call: z
+    .object({
+      tokens: z.number().int().nonnegative(),
+      cap: z.number().int().nonnegative(),
+      model: z.string().max(256),
+      // The key the call was made ready with (`keyTagOf`): admitted as its owner's Private model key only while it is still the harness's.
+      keyTag: z.string().max(64).optional(),
+    })
+    .optional(),
   /**
    * Held at a budget: whose (the workspace's, an agent's, a trigger's: `id`), its
    * period and, for an agent's or a trigger's, its name then, for the words that tell it and the counts

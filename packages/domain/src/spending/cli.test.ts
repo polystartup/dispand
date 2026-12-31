@@ -172,7 +172,7 @@ test("cli › a cloud call's reservation holds no CLI session, what was settled 
     status: "running",
   });
   await w.context.db.insert(stepRuns).values({ id: "step_cloud", runId: "run_cloud", nodeId: "cloud", status: "running", harnessId: cloud.id });
-  const gate = await w.context.db.transaction((tx) => decide(tx, "step_cloud", { tokens: 0, cap: 450_000, model: "m" }, "cloud_1"));
+  const gate = await w.context.db.transaction((tx) => decide(tx, "step_cloud", { tokens: 0, cap: 450_000, model: "m", keyTag: "none:workspace" }, "cloud_1"));
   expect(gate.kind).toBe("go");
   // $0.10 more leaves $0.40 settled: a CLI session reserves nothing, and isn't held on another call's reservation
   // (a release reads what was settled: held so, it would be released at once, and held again as it resumed).

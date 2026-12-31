@@ -7,6 +7,7 @@ import { newId } from "../ids.ts";
 import { type Applied, appliedLimits, type Budget } from "./limits.ts";
 import { periodOf } from "./periods.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
+import { ownerPays } from "./own-key.ts";
 
 // Which budgets hold a step's calls, and their rows in the current period, read at use: the one
 // reading the gate (`reservations.ts`), the holds (`holds.ts`) and the counts share, so they never
@@ -58,6 +59,12 @@ export async function stepsWhere(db: Db | Tx, where: SQL | undefined) {
       jobLimitCents: runs.jobLimitCents,
       harnessId: stepRuns.harnessId,
       kind: harnesses.kind,
+      // On its owner's Private model key: their money, as their subscription is. A rule step's is who it chose to pay
+      // (`matched.billing`, held to at each call, `decide`); a Fixed one's, or a chat's someone chose a harness for (its pin
+      // then unused, `sessionHarness`), its harness's now (`payerOf`).
+      ownKey: sql<boolean>`case when ${stepRuns.matched} is not null and ${stepRuns.chatSelection} is null and ${harnesses.type} = 'cloud' then ${stepRuns.matched}->>'billing' = 'user' else ${ownerPays} end`,
+      matchedBilling: sql<"user" | "workspace" | null>`case when ${stepRuns.chatSelection} is null then ${stepRuns.matched}->>'billing' end`,
+      harnessOwnerId: harnesses.ownerId,
       placement: stepRuns.placement,
       pendingAction: stepRuns.pendingAction,
       status: stepRuns.status,
@@ -85,6 +92,7 @@ export async function stepsWhere(db: Db | Tx, where: SQL | undefined) {
       agentId: agent ? id! : null,
       agentName: agent?.name ?? null,
       chat: !!row.chat,
+      ownKey: !!row.ownKey,
       // The trigger its Job was made from, kept once the trigger is deleted.
       trigger: row.jobTriggerId ? { id: row.jobTriggerId, name: row.jobTriggerName } : null,
     });
@@ -105,7 +113,7 @@ export const hasJobLimit = (s: Pick<StepSubject, "chat" | "placement">) => !s.ch
  */
 export async function limitsFor(
   db: Db | Tx,
-  s: Pick<StepSubject, "workspaceId" | "agentId" | "chat" | "placement" | "trigger"> & { runId?: string },
+  s: Pick<StepSubject, "workspaceId" | "agentId" | "chat" | "placement" | "trigger"> & { runId?: string; ownKey?: boolean },
   now = new Date(),
 ) {
   return limitsFrom(await appliedLimits(db, { workspaceId: s.workspaceId, agentId: s.agentId, triggerId: s.trigger?.id, runId: s.runId }, now), s);
@@ -114,13 +122,16 @@ export async function limitsFor(
 /** `limitsFor`, of the limits read for the subject (`appliedLimits`). */
 export function limitsFrom(
   { workspace: limits, agent: own, trigger: trig, kept }: Applied,
-  s: Pick<StepSubject, "agentId" | "chat" | "placement" | "trigger">,
+  s: Pick<StepSubject, "agentId" | "chat" | "placement" | "trigger"> & { ownKey?: boolean },
 ) {
   const budgets: Applying[] = [];
+  const jobLimitCents = !hasJobLimit(s) ? null : (kept ?? trig?.jobLimitCents ?? own?.jobLimitCents ?? limits.jobLimitCents);
+  // Work on its person's own Private model key costs the workspace nothing: no budget or limit per Job of the workspace's
+  // holds it. Its limit per Job is a hard stop on what the key spent, at the gate alone (`decide`, `ownKeyCapCents`).
+  if (s.ownKey) return { timeZone: limits.timeZone, budgets, jobLimitCents: null, ownKeyCapCents: jobLimitCents };
   if (limits.budget) budgets.push({ scope: "workspace", budget: limits.budget });
   if (own?.budget) budgets.push({ scope: "agent", agentId: s.agentId!, budget: own.budget });
   if (trig?.budget) budgets.push({ scope: "trigger", triggerId: s.trigger!.id, name: s.trigger!.name, budget: trig.budget, endsAt: trig.endsAt });
-  const jobLimitCents = !hasJobLimit(s) ? null : (kept ?? trig?.jobLimitCents ?? own?.jobLimitCents ?? limits.jobLimitCents);
   return { timeZone: limits.timeZone, budgets, jobLimitCents };
 }
 

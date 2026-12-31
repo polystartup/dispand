@@ -4,6 +4,7 @@ import { agents, runs, spending, spendingReservations, stepRuns, workspaces } fr
 import { inScope, type Scope, SYSTEM } from "../db/scope.ts";
 import { stepGrant } from "../runners/grants.ts";
 import { limitsOf } from "./limits.ts";
+import { type Payer } from "./own-key.ts";
 import { periodOf } from "./periods.ts";
 import { CLOUD_KINDS, type CloudKind } from "../harnesses/model.ts";
 import { planHold, type PlanHold, runnerHold } from "./plan-holds.ts";
@@ -113,8 +114,10 @@ async function callsFree(db: Db | Tx, s: StepSubject): Promise<boolean> {
  * one, whatever a lost worker's grant left. Nor does a budget hold one whose model doesn't charge (`callsFree`). One on the workspace's credential that no
  * budget holds waits before a turn for the manager's limit on its runner's own login too (`runnerHold`).
  */
-export async function heldBy(db: Db | Tx, stepId: string, now = new Date(), starting = false): Promise<Held | null> {
-  const s = await stepOf(db, stepId);
+export async function heldBy(db: Db | Tx, stepId: string, now = new Date(), starting = false, payer?: Payer): Promise<Held | null> {
+  const found = await stepOf(db, stepId);
+  // `payer`: of the harness the call would be on, when that isn't the step's own now: a rule's candidate (`models/resolve.ts`).
+  const s = found && payer ? { ...found, ownKey: payer.kind === "owner" } : found;
   if (s?.placement?.kind === "personal") {
     if (!starting && (await stepGrant(db, stepId))) return null;
     const plan = await planHold(db, s.runId, s.placement.enrollmentId, now);
@@ -147,8 +150,8 @@ export async function heldBy(db: Db | Tx, stepId: string, now = new Date(), star
 }
 
 /** Whether a limit holds the step's model calls, or its next turn, now, and which kind (`heldBy`). */
-export async function budgetHolds(db: Db | Tx, stepId: string, now = new Date(), starting = false): Promise<StepHold | null> {
-  return (await heldBy(db, stepId, now, starting))?.hold ?? null;
+export async function budgetHolds(db: Db | Tx, stepId: string, now = new Date(), starting = false, payer?: Payer): Promise<StepHold | null> {
+  return (await heldBy(db, stepId, now, starting, payer))?.hold ?? null;
 }
 
 /**

@@ -7,7 +7,7 @@ import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
 import { List } from "./parts.tsx";
 
-type Limit = { id: string; name: string; maxWorking: number; working: number; queued: number };
+type Limit = { id: string; name: string; maxWorking: number; working: number; queued: number; access: string; mine: boolean };
 
 /** One harness's limit: what works and waits now, and the limit, changed in place. */
 function LimitRow({ limit, manages }: { limit: Limit; manages: boolean }) {
@@ -86,7 +86,8 @@ export function HarnessLimits({ manages }: { manages: boolean }) {
       <p className="mb-3 text-[13px] text-muted">{t("limits.text")}</p>
       <List>
         {limits.data.map((l) => (
-          <LimitRow key={l.id} limit={l} manages={manages} />
+          // Someone else's Private one only its owner changes.
+          <LimitRow key={l.id} limit={l} manages={l.access === "private" ? l.mine : manages} />
         ))}
       </List>
       {!manages && <p className="mt-3 text-[13px] text-muted">{t("managersChange")}</p>}

@@ -62,6 +62,8 @@ export type Call = {
    * tokens and its value, costs nothing and moves no budget.
    */
   personal?: { userId: string; enrollmentId: string };
+  /** On its owner's Private model key, as its gate decided (`decide`): it costs nothing and moves no budget. A later change of the harness's access changes nothing. */
+  ownKey?: { userId: string | null };
 };
 
 /**
@@ -91,12 +93,14 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
         .where(eq(stepRuns.id, call.stepRunId));
       // Its step was deleted meanwhile (its run, by retention): nothing left to count it toward.
       if (!who) return;
+      // On its owner's Private model key, as its gate decided: theirs, as their subscription's calls are, with no enrollment.
+      const own = call.personal ?? (call.ownKey ? { userId: call.ownKey.userId, enrollmentId: null } : undefined);
       const agentId = (await stepAgentId(tx, who.run, who.nodeId)) ?? null;
       const [agent] = agentId ? await tx.select({ name: recordedAgentNameSql }).from(agents).where(eq(agents.id, agentId)) : [];
       const price = call.price ?? (await priceOf(tx, call.harness, call.model));
       const c = countsOf(call.usage);
       const value = costOf(price, c, call.calls);
-      const cost = call.personal ? 0 : value;
+      const cost = own ? 0 : value;
       await tx.insert(spendingCalls).values({
         id: newId("call"),
         workspaceId: who.workspaceId,
@@ -118,9 +122,9 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
         priceNotSet: !!price.notSet,
         estimated: !!call.estimated,
         planLogin: !!call.planLogin,
-        personal: !!call.personal,
-        userId: call.personal?.userId ?? null,
-        enrollmentId: call.personal?.enrollmentId ?? null,
+        personal: !!own,
+        userId: own?.userId ?? null,
+        enrollmentId: own?.enrollmentId ?? null,
         valueMicros: value,
         provider: call.harness.kind,
       });
@@ -134,20 +138,20 @@ export async function recordCall(db: Db, call: Call): Promise<void> {
             set: { settledMicros: sql`${spending.settledMicros} + ${cost}` },
           });
       // In the fixed order: the workspace's row, then the agent's, then the trigger's, each day before its month.
-      // A call on a person's own subscription moves none of them.
+      // A call on a person's own subscription or Private model key moves none of them.
       const month = await periodOf(tx, "month", zone, call.at);
-      if (!call.personal) await add({ scope: "workspace", periodStart: month.start, periodEnd: month.end });
-      for (const period of !call.personal && agentId ? BUDGET_PERIODS : []) {
+      if (!own) await add({ scope: "workspace", periodStart: month.start, periodEnd: month.end });
+      for (const period of !own && agentId ? BUDGET_PERIODS : []) {
         const p = await periodOf(tx, period, zone, call.at);
         await add({ scope: "agent", agentId, period, periodStart: p.start, periodEnd: p.end });
       }
-      for (const period of !call.personal && who.triggerId ? BUDGET_PERIODS : []) {
+      for (const period of !own && who.triggerId ? BUDGET_PERIODS : []) {
         const p = await periodOf(tx, period, zone, call.at);
         await add({ scope: "trigger", triggerId: who.triggerId, period, periodStart: p.start, periodEnd: p.end });
       }
       if (call.reservation?.length) await tx.delete(spendingReservations).where(inArray(spendingReservations.id, call.reservation));
       const priced = price.free ? "free" : price.notSet ? "notSet" : "priced";
-      const login = call.personal ? "personal" : call.planLogin ? "plan" : "key";
+      const login = call.personal ? "personal" : own ? "ownKey" : call.planLogin ? "plan" : "key";
       span.setAttributes({ "dispand.spending.price": priced, "dispand.spending.estimated": !!call.estimated, "dispand.spending.login": login });
       counts.counter("dispand.spending.calls", { description: "Model calls recorded in the spending ledger" }).add(call.calls ?? 1, {
         "dispand.harness.kind": call.harness.kind,

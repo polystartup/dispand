@@ -1,4 +1,5 @@
 import { eq, inArray } from "drizzle-orm";
+import { payerOf } from "./own-key.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, harnesses, type triggers } from "../db/schema.ts";
@@ -13,7 +14,7 @@ import { type Applying, limitsFrom, noRoom, type PeriodState, periodStates, rowO
  * The budgets that hold a trigger's new work now (`by`, in lock order: its Jobs would wait at their
  * start, a spent workspace's, agent's or trigger's period), and until when at most: the
  * latest of their ends. It makes no Job meanwhile, and its waiting items name the first (`Scheduler.room`).
- * None for a trigger whose Jobs run on its owner's own subscription, or for an agent whose model doesn't charge.
+ * None for a trigger whose Jobs run on its owner's own subscription or Private model key, or for an agent whose model doesn't charge.
  */
 export async function triggerHold(db: Db | Tx, trigger: Hold, now = new Date()): Promise<{ by: (Applying & { state: PeriodState })[]; until: Date } | null> {
   return (await triggerHolds(db, [trigger], now)).get(trigger.id) ?? null;
@@ -38,7 +39,14 @@ export async function triggerHolds(
       workspaceId: agents.workspaceId,
       model: agents.model,
       modelRule: agents.modelRule,
-      harness: { id: harnesses.id, kind: harnesses.kind, runnerId: harnesses.runnerId },
+      harness: {
+        id: harnesses.id,
+        kind: harnesses.kind,
+        runnerId: harnesses.runnerId,
+        access: harnesses.access,
+        type: harnesses.type,
+        apiKeySealed: harnesses.apiKeySealed,
+      },
     })
     .from(agents)
     .innerJoin(harnesses, eq(harnesses.id, agents.harnessId))
@@ -65,7 +73,7 @@ async function charged(
     workspaceId: string;
     model: string | null;
     modelRule: typeof agents.$inferSelect.modelRule;
-    harness: { id: string; kind: string; runnerId: string | null };
+    harness: { id: string; kind: string; runnerId: string | null; access: string; type: string; apiKeySealed: string | null };
   },
   by: (Applying & { state: PeriodState })[],
   now: Date,
@@ -89,9 +97,11 @@ async function charged(
         agent.modelRule,
         (await skillsAndTools(db, agentId)).tools.map((t) => t.toolId),
       )
-    : runnerId
-      ? (await placementFor(db, run, { kind, runnerId })).kind === "workspace"
-      : !(await chargesNothing(db, id, agent.model));
+    : payerOf(agent.harness).kind === "owner"
+      ? false
+      : runnerId
+        ? (await placementFor(db, run, { kind, runnerId })).kind === "workspace"
+        : !(await chargesNothing(db, id, agent.model));
   return costs ? { by, until: new Date(Math.max(...by.map((b) => b.state.end.getTime()))) } : null;
 }
 

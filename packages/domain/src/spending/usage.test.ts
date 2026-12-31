@@ -77,8 +77,8 @@ async function workspace() {
     call$(owner, personal("zoe", "enr_zoe", 500_000)),
     // A runner's own plan login: nobody's, whoever set up what ran on it.
     call$(owner, { planLogin: true, value: 2_500_000, cost: 2_500_000 }),
-    // An older personal call, its person never recorded.
-    call$(owner, { personal: true, planLogin: true, value: 1_000_000 }),
+    // A personal call whose person is gone: its enrollment is kept.
+    call$(owner, { personal: true, planLogin: true, value: 1_000_000, enrollmentId: "enr_gone" }),
     call$(owner, { personal: true, planLogin: true, value: null as unknown as number }),
     // A key's call: in the workspace's usage, never in the subscription shares.
     call$(owner, { value: 7_000_000, cost: 7_000_000, provider: null }),

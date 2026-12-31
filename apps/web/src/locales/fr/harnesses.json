@@ -105,6 +105,7 @@
     "checking": "Vérification de la clé…",
     "checkingServer": "Vérification du serveur…",
     "cantChange": "Seule une personne avec Gérer les harnais et clés de modèle le modifie, ou son propriétaire tant qu’il est privé.",
+    "ownerChanges": "Seul son propriétaire modifie un harnais privé : sa clé, son adresse, son modèle et ses limites.",
     "modeManagers": "Les modes plus larges demandent la permission « Gérer les harnais et clés de modèle », sauf sur votre propre runner privé.",
     "addressManagers": "Une clé à sa propre adresse demande Gérer les harnais et clés de modèle pour être modifiée. Vous pouvez toujours la supprimer."
   },
@@ -118,6 +119,7 @@
     "apiKeyOptional": "Clé d’API (facultative)",
     "apiKeyHint": "Stockée chiffrée. Elle n’est jamais réaffichée.",
     "keySet": "Définie : laissez vide pour la garder",
+    "keyNeeded": "Il n’a pas de clé, il ne peut donc pas fonctionner : saisissez votre clé pour l’utiliser à nouveau.",
     "removeKey": "Retirer la clé enregistrée",
     "model": "Identifiant du modèle",
     "modelsFailed": "Impossible de lister les modèles : saisissez l’identifiant avec « Modèle personnalisé… ».",

@@ -105,6 +105,7 @@
     "checking": "Checking the key…",
     "checkingServer": "Checking the server…",
     "cantChange": "Only someone with Manage harnesses and model keys changes it, or its owner while it is Private.",
+    "ownerChanges": "Only its owner changes a Private harness: its key, address, model and limits.",
     "modeManagers": "Wider modes need the “Manage harnesses and model keys” permission, unless the runner is your own Private one.",
     "addressManagers": "A key at its own address takes Manage harnesses and model keys to change. You can still delete it."
   },
@@ -118,6 +119,7 @@
     "apiKeyOptional": "API key (optional)",
     "apiKeyHint": "Stored encrypted. It is never shown again.",
     "keySet": "Set: leave empty to keep",
+    "keyNeeded": "It has no key, so it can't run: type your key to use it again.",
     "removeKey": "Remove the stored key",
     "model": "Model ID",
     "modelsFailed": "Couldn't list the models: use “Custom model…” to type the id.",

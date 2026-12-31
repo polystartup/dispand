@@ -1,7 +1,7 @@
 import { hasLevel } from "../access/items.ts";
 import { ORPCError } from "@orpc/server";
 import { ClaudePermissionMode, CodexPermissionMode } from "@dispand/runner-protocol";
-import { and, asc, count, eq, getTableColumns, inArray, isNull, type SQL, sql } from "drizzle-orm";
+import { and, asc, count, eq, getTableColumns, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -168,14 +168,16 @@ const callerOf = (context: Context & { job?: { runId: string } | undefined; appr
 });
 
 /**
- * The harnesses the caller may change: all of the workspace's for who manages harnesses, else their own Private ones, a
- * person's and never a Job's.
+ * The harnesses the caller may change (`removing`: delete): their own Private ones, a person's and never a Job's; and for
+ * who manages harnesses, the Workspace ones. Someone else's Private one, its key, address, model and token cap included,
+ * only its owner changes, as everywhere else for private items: who manages harnesses only sees it and deletes it.
  */
-async function changeable(context: Context): Promise<SQL> {
+async function changeable(context: Context, removing = false): Promise<SQL> {
   const ofWorkspace = eq(harnessesTable.workspaceId, context.access.workspaceId);
-  if (await holds(context, "harnesses")) return ofWorkspace;
   // A Job changes none of its person's own: their harness stays theirs to change.
-  return and(ofWorkspace, eq(harnessesTable.access, "private"), eq(harnessesTable.ownerId, context.actorId), context.job ? sql`false` : undefined)!;
+  const own = and(eq(harnessesTable.access, "private"), eq(harnessesTable.ownerId, context.actorId), context.job ? sql`false` : undefined)!;
+  if (await holds(context, "harnesses")) return removing ? ofWorkspace : and(ofWorkspace, or(eq(harnessesTable.access, "workspace"), own))!;
+  return and(ofWorkspace, own)!;
 }
 
 /** Who adds a harness: anyone who works in the workspace for their own Private one, Manage harnesses for a Workspace one (a Job only so). */
@@ -211,11 +213,11 @@ async function find(db: Db | Tx, workspaceId: string, id: string, lock = false, 
  * A harness the caller may change (`changeable`), read in `db`. One they may only see is FORBIDDEN, as the permission it
  * takes says; any other, NOT_FOUND, never telling another person's Private one is there.
  */
-async function findChangeable(context: Parameters<typeof seen>[0], db: Db | Tx, id: string, lock = false) {
+async function findChangeable(context: Parameters<typeof seen>[0], db: Db | Tx, id: string, lock = false, removing = false) {
   const { workspaceId } = context.access;
   try {
     // Read in `db`, the caller's transaction when there is one.
-    return await find(db, workspaceId, id, lock, await changeable({ ...context, db }));
+    return await find(db, workspaceId, id, lock, await changeable({ ...context, db }, removing));
   } catch (error) {
     const [shown] = await db
       .select({ id: harnessesTable.id })
@@ -353,7 +355,7 @@ const remove = memberProcedure
   .input(z.object({ id: z.string() }))
   .handler(async ({ input, context }) => {
     await context.db.transaction(async (tx) => {
-      const row = await findChangeable(context, tx, input.id, true);
+      const row = await findChangeable(context, tx, input.id, true, true);
       const [used] = await tx.select({ n: count() }).from(agents).where(eq(agents.harnessId, input.id));
       if (used && used.n > 0) throw new ORPCError("CONFLICT", message("harness.usedByAgent"));
       await tx.delete(harnessesTable).where(eq(harnessesTable.id, input.id));
@@ -484,6 +486,8 @@ const limits = memberProcedure.handler(async ({ context }) => {
       runnerName: runners.name,
       runnerRevokedAt: runners.revokedAt,
       maxWorking: harnessesTable.maxWorking,
+      access: harnessesTable.access,
+      ownerId: harnessesTable.ownerId,
     })
     .from(harnessesTable)
     .leftJoin(runners, eq(runners.id, harnessesTable.runnerId))
@@ -502,8 +506,10 @@ const limits = memberProcedure.handler(async ({ context }) => {
         .groupBy(stepRuns.harnessId)
     : [];
   const byHarness = new Map(now.map((n) => [n.harnessId, n]));
-  return rows.map(({ runnerId, runnerName, runnerRevokedAt, ...r }) => ({
+  // `mine`: a Private one whose limit its owner alone changes (`changeable`); never who owns another's.
+  return rows.map(({ runnerId, runnerName, runnerRevokedAt, ownerId, ...r }) => ({
     ...r,
+    mine: !context.job && ownerId === context.actorId,
     runner: runnerId && runnerName !== null ? { name: runnerName, connected: runnerRevokedAt === null && context.hub.isOnline(runnerId) } : null,
     working: byHarness.get(r.id)?.working ?? 0,
     queued: byHarness.get(r.id)?.queued ?? 0,

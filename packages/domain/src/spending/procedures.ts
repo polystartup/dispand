@@ -62,6 +62,7 @@ const now = (context: Pick<InitialContext, "now">) => (context.now ?? (() => new
 /** The person reading, the runs they may read (another person's conversations are theirs alone), and the triggers they may open. */
 const reader = (context: InitialContext & Admitted) => ({
   id: context.actorId,
+  asJob: !!context.job,
   readable: readableRun({ db: context.db, job: context.job, ownerId: context.actorId }),
   open: openTrigger(triggerReader(context)),
   openFlow: opensWorkflow(triggerReader(context)),

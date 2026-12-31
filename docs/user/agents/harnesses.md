@@ -12,7 +12,7 @@ A harness is what an agent runs on. An agent picks one harness, and a harness ca
 | **Cloud** | Anthropic, OpenAI or an OpenAI-compatible API, with your key. The Dispand server calls the provider. | No |
 | **CLI** | Claude Code or Codex on one of your machines. | Yes |
 
-Open the account menu, then **Harnesses**. The page has two tabs, **Harnesses** and **Runners**. Any member can see them. Anyone with a role other than Read-only can add their own Private harness. People with **Manage harnesses and model keys** add one for the whole workspace, edit or delete any harness, and change its limits. The owner of a Private harness edits and deletes it themselves.
+Open the account menu, then **Harnesses**. The page has two tabs, **Harnesses** and **Runners**. Any member can see them. Anyone with a role other than Read-only can add their own Private harness. People with **Manage harnesses and model keys** add one for the whole workspace, edit any Workspace harness and change its limits, and can delete anyone's harness. Only the owner of a Private harness edits it: its key, address, model, token cap and limits.
 
 An empty workspace shows **No harness yet**. Choose **New harness** and pick **Cloud** or **CLI**.
 
@@ -23,7 +23,9 @@ Each harness is either **Private** or **Workspace**, shown next to its name in t
 - A **Workspace** harness serves anyone in the workspace whose agent picks it, and its key pays for their work.
 - A **Private** harness serves only its owner's own work: their chats and the Jobs of their private triggers.
 
-A new harness asks **Who it serves**: **Only my own work** or **Everyone in** and the workspace's name. Without **Manage harnesses and model keys**, the form says "It will be Private: it serves only your own work." A CLI harness on a Private runner is always Private, since that runner serves only its owner's own work. To change it later, use **Change** in the harness's **Who has access** line. A harness with a model key that is made Private loses its key, and its owner adds their own: a Private key is always one its owner typed. So only someone who may manage harnesses and model keys makes one that holds the workspace's key Private. Made Workspace again, it keeps that key.
+A Private harness with a model key is its owner's money, like their own subscription: its work costs the workspace nothing, and no budget holds it. A limit per Job, such as one set on their own agent, caps it: the Job stops once it is reached. Its owner sees its use on **Your usage**. A Workspace harness's work counts toward budgets, and so does a Private CLI harness's, as its runner's key or login does. See [Budgets](../automate/budgets.md).
+
+A new harness asks **Who it serves**: **Only my own work** or **Everyone in** and the workspace's name. Without **Manage harnesses and model keys**, the form says "It will be Private: it serves only your own work." A CLI harness on a Private runner is always Private, since that runner serves only its owner's own work. To change it later, use **Change** in the harness's **Who has access** line. A harness with a model key that is made Private loses its key, and its owner adds their own: a Private key is always one its owner put there. So only someone who may manage harnesses and model keys makes one that holds the workspace's key Private. Made Workspace again, it keeps that key.
 
 A CLI harness runs on its runner, and whoever holds that machine can read everything that runs on it. See [Private and Workspace runners](../runners/index.md#private-and-workspace-runners).
 

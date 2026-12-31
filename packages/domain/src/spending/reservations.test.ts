@@ -1,8 +1,8 @@
 import type { Transaction } from "@electric-sql/pglite";
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
-import { agents, audit, harnesses, modelPrices, runs, spending, spendingLimits, spendingReservations, stepRuns } from "../db/schema.ts";
+import { agents, audit, harnesses, modelPrices, runs, spending, spendingCalls, spendingLimits, spendingReservations, stepRuns } from "../db/schema.ts";
 import type { ToolCaller } from "../cloud/runner.ts";
 import { fakeModel, say, type Script } from "../cloud/test-model.ts";
 import { pgliteClient } from "../db/test-support.ts";
@@ -14,7 +14,11 @@ import { budgetHolds, workspaceMonth } from "./holds.ts";
 import { recordCall } from "./ledger.ts";
 import { periodOf } from "./periods.ts";
 import { outputCap } from "../cloud/models.ts";
+import { keyTagOf } from "../harnesses/cloud.ts";
+import { stored } from "../messages/index.ts";
 import { decide, type Gate, jobLimitOf, releaseReservationsOf, RESERVATION_TTL_MS } from "./reservations.ts";
+import { jobSpending, runMarks } from "./job.ts";
+import { myUsage, subscriptionShares, workspaceUsage } from "./usage.ts";
 
 type Context = Awaited<ReturnType<typeof ownerContext>>;
 
@@ -56,7 +60,7 @@ async function step(context: Context, agentId: string, harnessId: string, id: st
 }
 
 /** A call whose worst case is `worst` at $1 a million tokens (`workspace(1)`): no input, and `worst` tokens of output at most. */
-const costing = (worst: number) => ({ tokens: 0, cap: worst, model: "m" });
+const costing = (worst: number) => ({ tokens: 0, cap: worst, model: "m", keyTag: "none:workspace" });
 const gate = (context: Context, stepId: string, worst: number, connection: string) =>
   context.db.transaction((tx) => decide(tx, stepId, costing(worst), connection));
 const reserved = (g: Gate) => (g.kind === "go" ? g.ids : []);
@@ -379,6 +383,82 @@ test("job limit › a chat and a step on a person's own subscription have no lim
   for (const free of [chat, personal]) expect(await jobLimitOf(context.db, free), free).toBeNull();
 });
 
+test("private harness › its owner's money: no budget holds or moves it, its limit per Job stops it hard at what the key spent, and it shows in Your usage", async () => {
+  // A $0.10 monthly budget, and the owner's own model key at $1 a million tokens.
+  const { context, harness, agent } = await workspace(1, 10);
+  await context.db.update(harnesses).set({ access: "private", ownerId: context.ownerId, apiKeySealed: "sealed-own" }).where(eq(harnesses.id, harness.id));
+  await call(router.spending.setJobLimit, { scope: "agent", agentId: agent.id, cents: 20 }, { context });
+  const own = await step(context, agent.id, harness.id, "own");
+  const [{ sealed }] = (await context.db.select({ sealed: harnesses.apiKeySealed }).from(harnesses).where(eq(harnesses.id, harness.id))) as [
+    { sealed: string | null },
+  ];
+  const keyed = (keyTag: string, worst: number) => context.db.transaction((tx) => decide(tx, own, { ...costing(worst), keyTag }, "cloud_1"));
+  // Made ready with another key than the harness holds now: it waits, to be made again with the harness read again.
+  expect(await keyed("another", 150_000)).toEqual({ kind: "wait" });
+  // Saved before tags named who pays (none, its key's hash alone, or no key): unknown, so it neither spends nor is refused;
+  // it waits the same, and the call made again carries the tag the harness has now (below), so it never waits for ever.
+  const hashOnly = keyTagOf({ apiKeySealed: sealed, type: "cloud", access: "private" }).split(":")[0];
+  const untagged = context.db.transaction((tx) => decide(tx, own, { tokens: 0, cap: 150_000, model: "m" }, "cloud_1"));
+  for (const old of [await keyed(hashOnly!, 150_000), await keyed("none", 150_000), await untagged]) expect(old).toEqual({ kind: "wait" });
+  expect(await context.db.select().from(spendingReservations)).toEqual([]);
+  // With the key it holds: a worst case past the whole budget goes, and costs the workspace nothing.
+  const first = await keyed(keyTagOf({ apiKeySealed: sealed, type: "cloud", access: "private" }), 150_000);
+  expect(first).toMatchObject({ kind: "go", ownKey: { userId: context.ownerId } });
+  // Recorded as the gate decided: made a Workspace harness while the call ran, it is still its owner's.
+  await context.db.update(harnesses).set({ access: "workspace" }).where(eq(harnesses.id, harness.id));
+  await recordCall(context.db, {
+    stepRunId: own,
+    at: new Date(),
+    harness,
+    model: "m",
+    usage: { input: 150_000, output: 0 },
+    reservation: reserved(first),
+    ...(first.kind === "go" && first.ownKey ? { ownKey: first.ownKey } : {}),
+  });
+  await context.db.update(harnesses).set({ access: "private" }).where(eq(harnesses.id, harness.id));
+  // Nothing settled on the workspace's month, the agent's or the trigger's.
+  expect(await context.db.select({ scope: spending.scope }).from(spending)).toEqual([]);
+  expect(
+    await context.db
+      .select({
+        cost: spendingCalls.costMicros,
+        value: spendingCalls.valueMicros,
+        personal: spendingCalls.personal,
+        userId: spendingCalls.userId,
+        enrollmentId: spendingCalls.enrollmentId,
+      })
+      .from(spendingCalls),
+  ).toEqual([{ cost: 0, value: 150_000, personal: true, userId: context.ownerId, enrollmentId: null }]);
+  expect(await budgetHolds(context.db, own)).toBeNull();
+  // The limit per Job set on their agent is a hard stop on what the key spent: $0.15 of $0.20 leaves no room for $0.06, and the
+  // call is refused, its step to end; never held, nor told to the workspace's limits as a Job waiting at one.
+  expect(await jobLimitOf(context.db, own)).toBeNull();
+  expect(await keyed(keyTagOf({ apiKeySealed: sealed, type: "cloud", access: "private" }), 60_000)).toEqual({
+    kind: "refused",
+    message: stored("cloud.fail.ownKeyJobLimit"),
+  });
+  expect(await keyed(keyTagOf({ apiKeySealed: sealed, type: "cloud", access: "private" }), 40_000)).toMatchObject({ kind: "go" });
+  const today = new Date().toISOString().slice(0, 10);
+  const mine = await myUsage(context.db, context, context.ownerId, { from: today, to: today }, new Date());
+  expect(mine.keys).toEqual([{ harnessId: harness.id, name: "API", provider: "unknown", live: true }]);
+  expect(mine.rows).toMatchObject([{ enrollmentId: null, harnessId: harness.id, model: "m", valueMicros: 150_000 }]);
+  // Its owner's money on the Job's page: theirs to see, never another reader's of the Job.
+  const page = (id: string) => jobSpending(context.db, context.workspaceId, "run_own", { id, readable: undefined, open: sql`true` });
+  expect((await page(context.ownerId))?.spend).toEqual({ estimatedMicros: 150_000, subscriptionMicros: 0 });
+  expect((await page("someone_else"))?.spend).toEqual({ estimatedMicros: 0, subscriptionMicros: 0 });
+  // Nor to a Job of theirs, which reads as them: their money is read in their own session.
+  const asJob = await jobSpending(context.db, context.workspaceId, "run_own", { id: context.ownerId, asJob: true, readable: undefined, open: sql`true` });
+  expect(asJob?.spend).toEqual({ estimatedMicros: 0, subscriptionMicros: 0 });
+  // Not the workspace's spend in the Jobs lists, nor a subscription's or the workspace's use: no share, no usage row.
+  expect((await runMarks(context.db, ["run_own"])).get("run_own")?.spend).toEqual({ estimatedMicros: 0, subscriptionMicros: 0 });
+  expect((await workspaceUsage(context.db, context.workspaceId, { everyone: true, hidden: sql`false` }, { from: today, to: today }, new Date())).rows).toEqual(
+    [],
+  );
+  expect((await subscriptionShares(context.db, context, { userId: context.ownerId, everyone: true }, { from: today, to: today }, new Date())).total.calls).toBe(
+    0,
+  );
+});
+
 test("job limit › in a workflow run, each agent step has its own limit, and the second starts at $0", async () => {
   const { context, harness, agent } = await workspace(1);
   const first = await step(context, agent.id, harness.id, "first", { source: "workflow", agentId: null });
@@ -470,6 +550,6 @@ test("gate › an agent's $5 daily budget with $0.13 spent lets the next gpt-6.2
   // 16,250 input tokens at $8 a million: $0.13 settled.
   await recordCall(context.db, { stepRunId: a, at: new Date(), harness, model: "gpt-6.2-astra", usage: { input: 16_250, output: 0 }, reservation: null });
   // A prompt estimated at 30,000 tokens, sent with the cap every such call carries: it fits $4.87 left.
-  const next = { tokens: 30_000, cap: outputCap({ kind: harness.kind, model: "gpt-6.2-astra" }), model: "gpt-6.2-astra" };
+  const next = { tokens: 30_000, cap: outputCap({ kind: harness.kind, model: "gpt-6.2-astra" }), model: "gpt-6.2-astra", keyTag: "none:workspace" };
   expect((await context.db.transaction((tx) => decide(tx, a, next, "cloud_1"))).kind).toBe("go");
 });

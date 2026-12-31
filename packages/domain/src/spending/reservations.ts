@@ -1,6 +1,6 @@
 import { and, eq, inArray, lt, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { spendingCalls, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
+import { harnesses, spendingCalls, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
 import { eachScope, inScope, SYSTEM } from "../db/scope.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
@@ -10,7 +10,10 @@ import type { Hold } from "./holds.ts";
 import { lockedZone } from "./periods.ts";
 import { type Applying, limitsFor, noRoom, type PeriodState, periodState, stepOf, type StepSubject } from "./scopes.ts";
 import { type Price, priceOf } from "./prices.ts";
+import { keyTagOf, tagPayer } from "../harnesses/cloud.ts";
+import { stored } from "../messages/index.ts";
 import { CLOUD_KINDS, type CloudKind } from "../harnesses/model.ts";
+import { ownKeyCall } from "./own-key.ts";
 
 // Before each cloud model call, its worst case is checked against every limit that holds it and
 // reserved on each budget's spending row of the period it counts in; the call settles to its real
@@ -55,8 +58,14 @@ export type HeldCall = NonNullable<PendingAction["call"]>;
  * (`by`: the first, in lock order, with no room for it).
  */
 /** `paused`: its step waits (`engine/waits.ts`), so its turn lets go as when held, holding nothing. */
+/** `ownKey`: on its owner's Private model key, as decided at the gate: the ledger records the call as theirs, at no cost (`ledger.ts`). */
 export type Gate =
-  { kind: "go"; ids: string[]; at: Date; price?: Price } | { kind: "wait" } | { kind: "held"; hold: Hold; need: number; by?: Applying } | { kind: "paused" };
+  | { kind: "go"; ids: string[]; at: Date; price?: Price; ownKey?: { userId: string | null } }
+  | { kind: "wait" }
+  | { kind: "held"; hold: Hold; need: number; by?: Applying }
+  | { kind: "paused" }
+  /** Never to go: who pays for its harness is no longer who its rule chose, or its owner's own key reached its limit per Job. */
+  | { kind: "refused"; message: string };
 
 /** A step's call priced now: its harness's price for the call's model, and its worst case. None for a step that makes no cloud call. */
 async function priced(db: Db | Tx, s: Pick<StepSubject, "harnessId" | "kind">, call: HeldCall): Promise<{ price: Price; worst: number } | null> {
@@ -71,12 +80,37 @@ export async function callCost(db: Db | Tx, stepId: string, call: HeldCall): Pro
   return s ? ((await priced(db, s, call))?.worst ?? 0) : 0;
 }
 
-/** What a step's Job spent: all its run's calls; a workflow run's agent step, its own (each has its own limit). */
-export async function jobSpent(db: Db | Tx, s: Pick<StepSubject, "runId" | "source">, stepId: string): Promise<number> {
+/** The tag of the key the harness holds now and who pays for it (`keyTagOf`), its row held: a change of either waits for the call's decision. */
+async function keyTagNow(tx: Tx, harnessId: string): Promise<string | null> {
+  const [row] = await tx
+    .select({ apiKeySealed: harnesses.apiKeySealed, type: harnesses.type, access: harnesses.access })
+    .from(harnesses)
+    .where(eq(harnesses.id, harnessId))
+    .for("share");
+  return row ? keyTagOf(row) : null;
+}
+
+/**
+ * What a step's Job spent: all its run's calls; a workflow run's agent step, its own (each has its own limit). Two sums, never
+ * mixed, by each call's payer as it was booked: the workspace's (its cost), which every limit, item and figure of the workspace
+ * reads, or with `owner`, what its owner's own model key spent (its value), which only the gate's hard stop reads (`decide`).
+ */
+export async function jobSpent(
+  db: Db | Tx,
+  s: Pick<StepSubject, "runId" | "source">,
+  stepId: string,
+  payer: "workspace" | "owner" = "workspace",
+): Promise<number> {
   const [spent] = await db
-    .select({ micros: sql<string>`coalesce(sum(${spendingCalls.costMicros}), 0)` })
+    .select({ micros: sql<string>`coalesce(sum(${payer === "owner" ? spendingCalls.valueMicros : spendingCalls.costMicros}), 0)` })
     .from(spendingCalls)
-    .where(and(eq(spendingCalls.runId, s.runId), s.source === "workflow" ? eq(spendingCalls.stepRunId, stepId) : undefined));
+    .where(
+      and(
+        eq(spendingCalls.runId, s.runId),
+        s.source === "workflow" ? eq(spendingCalls.stepRunId, stepId) : undefined,
+        payer === "owner" ? ownKeyCall : sql`not (${ownKeyCall})`,
+      ),
+    );
   return Number(spent?.micros ?? 0);
 }
 
@@ -119,11 +153,23 @@ export async function decide(tx: Tx, stepId: string, call: HeldCall, connection?
   const cost = await priced(tx, s, call);
   const worst = cost?.worst ?? 0;
   const price = cost ? { price: cost.price } : {};
-  const limits = await limitsFor(tx, s, now);
-  if (limits.jobLimitCents !== null && (await jobSpent(tx, s, stepId)) + worst > limits.jobLimitCents * MICROS_PER_CENT)
-    return { kind: "held", hold: "jobLimit", need: worst };
+  // Who pays is the one the call was made ready with (its tag), while the harness still holds that key for that payer:
+  // made ready otherwise, or with no tag or one of an older form (saved before tags named who pays), it waits, and its
+  // runner reads the harness and its key again, with the tag they have now.
+  const tag = call.keyTag;
+  if (tag === undefined || tag !== (await keyTagNow(tx, s.harnessId))) return { kind: "wait" };
+  const ownKey = tagPayer(tag) === "owner";
+  // A rule's choice is who pays (`paysAsChosen`): paid for otherwise since, nothing is spent on it.
+  if (s.matchedBilling && s.matchedBilling !== (ownKey ? "user" : "workspace")) return { kind: "refused", message: stored("cloud.fail.payerChanged") };
+  const limits = await limitsFor(tx, { ...s, ownKey }, now);
+  const past = async (cents: number | null | undefined, payer: "workspace" | "owner") =>
+    cents != null && (await jobSpent(tx, s, stepId, payer)) + worst > cents * MICROS_PER_CENT;
+  // On its owner's own key, the limit per Job in force now is a hard stop: never held, nothing to let it go on; its step ends.
+  if ("ownKeyCapCents" in limits && (await past(limits.ownKeyCapCents, "owner"))) return { kind: "refused", message: stored("cloud.fail.ownKeyJobLimit") };
+  if (await past(limits.jobLimitCents, "workspace")) return { kind: "held", hold: "jobLimit", need: worst };
   // No budget holds a call to an endpoint that doesn't charge, however spent.
-  if (limits.budgets.length === 0 || cost?.price.free) return { kind: "go", ids: await reserve([null], 0), at: now, ...price };
+  const own = ownKey ? { ownKey: { userId: s.harnessOwnerId } } : {};
+  if (limits.budgets.length === 0 || cost?.price.free) return { kind: "go", ids: await reserve([null], 0), at: now, ...price, ...own };
   // Each row locked in turn: the first with no room holds the call, before the later ones are locked.
   const rows: PeriodState[] = [];
   for (const b of limits.budgets) {

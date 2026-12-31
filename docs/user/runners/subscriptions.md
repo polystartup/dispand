@@ -127,13 +127,13 @@ A chat or Job on your subscription becomes steered in the same cases as on the w
 
 ## See your usage
 
-Open the account menu and choose **Your usage**. It shows only your own subscriptions in this workspace, one block per subscription, with its CLI and runner, so two subscriptions of one provider are told apart.
+Open the account menu and choose **Your usage**. It shows only your own subscriptions in this workspace, one block per subscription, with its CLI and runner, so two subscriptions of one provider are told apart, and your own Private model keys ([Private harnesses](../agents/harnesses.md#private-and-workspace-harnesses) on a provider's API).
 
 - **Limits** comes first. For each usage window it shows what is left, when it resets, and, when its next reset is known and you set no limit on it, an even-pace mark: where you would be if you used it evenly. On a window with a limit the bar shows one mark instead, taller than the pace mark: the limit, where your use would reach it. Select a window for its exact reset time, when a runner first reported that figure, and a reminder that your provider counts your use outside Dispand too. **Sign in again on its runner** and **No limits reported yet** have their own words.
 - If one ChatGPT account is enrolled on several runners, they share its figures: each window shows the latest report among them, with its own time. A Claude subscription's figures are kept per sign-in, so each runner shows its own.
 - A limit on your own subscription is yours per CLI, not per account: it holds on every runner where you enrolled that CLI, and still holds after a new sign-in. If you use two accounts with one CLI, they share one limit. It never applies to anyone else.
-- **Tokens** and **Costs** show what your work in Dispand used, over **This month** or the last 7, 30 or 90 days, as a chart by day and rows by subscription and model (tokens in, of which cached, and out) or by day. **Costs** is that work's value at list price: your subscription includes it, you aren't charged for it, and no budget counts it. A removed subscription keeps its rows here. Days no longer kept say **Not kept**.
-- The provider and subscription choices stay as you switch between the three.
+- **Tokens** and **Costs** show what your work in Dispand used, over **This month** or the last 7, 30 or 90 days, as a chart by day and rows by subscription and model (tokens in, of which cached, and out) or by day. **Costs** is that work's value at list price: your subscription includes it, you aren't charged for it, and no budget counts it. A removed subscription keeps its rows here. A Private harness has no usage windows under **Limits**, since its provider bills your key; under **Tokens** and **Costs** it has its own rows, valued at its prices, and a removed one reads **Removed harness**. No budget counts it either. Days no longer kept say **Not kept**.
+- The provider and **Subscription or harness** choices stay as you switch between the three.
 
 The Spending page shows the workspace's share of subscription use; see [Budgets](../automate/budgets.md).
 

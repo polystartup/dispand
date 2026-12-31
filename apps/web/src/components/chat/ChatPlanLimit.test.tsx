@@ -32,6 +32,7 @@ const mine = {
   to: "2026-12-22",
   keptFrom: "2026-12-01",
   rows: [],
+  keys: [],
   enrollments: [
     {
       enrollmentId: "e1",

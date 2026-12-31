@@ -89,9 +89,10 @@ export function HarnessSheet({ harness: opened, runners, type: chosen, runnerId,
     opened && listed.data
       ? { ...opened, access: listed.data.access, mine: listed.data.mine, ...("apiKeySet" in listed.data ? { apiKeySet: listed.data.apiKeySet } : {}) }
       : opened;
-  // Who manages harnesses changes any; anyone else, their own Private one alone.
+  // Who manages harnesses deletes any and changes a Workspace one; someone else's Private one only its owner changes.
   const manages = useCan("harnesses");
-  const changes = !harness || manages || (harness.mine && harness.access === "private");
+  const deletes = !harness || manages || (harness.mine && harness.access === "private");
+  const changes = deletes && !(harness?.access === "private" && !harness.mine);
   // A key at its own address takes Manage harnesses to save (`refuseWider`): its owner may still delete it.
   const edits = changes && (manages || harness?.type !== "cloud" || (harness.kind !== "openai-compatible" && !harness.baseUrl));
   const [type, setType] = useState<Harness["type"] | null>(harness?.type ?? chosen ?? null);
@@ -149,11 +150,12 @@ export function HarnessSheet({ harness: opened, runners, type: chosen, runnerId,
                   onClose={onClose}
                   onSaved={onSaved}
                   changes={edits}
-                  deletes={changes}
+                  deletes={deletes}
                 />
               ) : (
                 <CliHarnessForm
                   changes={changes}
+                  deletes={deletes}
                   forStem={forStem}
                   harness={harness?.type === "cli" ? harness : undefined}
                   runners={runners}
@@ -184,7 +186,11 @@ function HeldInfo({ harness, changes, edits }: { harness: Harness; changes: bool
       />
       {harness.owner && <p className="text-muted">{t("list.addedBy", { name: harness.owner.name })}</p>}
       {harness.paused && <p className="text-danger">{t("heldAccess.pausedDetail")}</p>}
-      {!edits && <p className="text-muted">{t(changes ? "sheet.addressManagers" : "sheet.cantChange")}</p>}
+      {!edits && (
+        <p className="text-muted">
+          {t(changes ? "sheet.addressManagers" : harness.access === "private" && !harness.mine ? "sheet.ownerChanges" : "sheet.cantChange")}
+        </p>
+      )}
     </div>
   );
 }
@@ -211,13 +217,15 @@ function cliStatus(t: TFunction<"harnesses">, kind: CliHarness["kind"], runner?:
 
 type CliProps = Omit<Props, "harness"> & {
   harness?: CliHarness;
-  /** False when the person may only read it: no field changes, and no Save or Delete. */
+  /** False when the person may only read it: no field changes, and no Save. */
   changes: boolean;
+  /** Whether they may delete it: who manages harnesses, someone else's Private one too. */
+  deletes: boolean;
   step: "form" | "runner";
   setStep: (step: "form" | "runner") => void;
 };
 
-function CliHarnessForm({ harness, runners, runnerId: connected, runId, step, setStep, onClose, onSaved, changes, forStem }: CliProps) {
+function CliHarnessForm({ harness, runners, runnerId: connected, runId, step, setStep, onClose, onSaved, changes, deletes, forStem }: CliProps) {
   const { t } = useTranslation("harnesses");
   // Read once, as the form mounts: a later read of the harness doesn't change what is being edited.
   const [defaultValues] = useState(() => ({
@@ -374,7 +382,7 @@ function CliHarnessForm({ harness, runners, runnerId: connected, runId, step, se
           <HarnessActions
             editing={!!harness}
             changes={changes}
-            deletes={changes}
+            deletes={deletes}
             pending={busy}
             disabled={busy || !name.trim() || !canSave}
             onClose={onClose}

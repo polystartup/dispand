@@ -576,7 +576,7 @@ test("Usage › tokens or what budgets counted, personal subscriptions left out,
   open(spendingOf({ timeZone: "UTC" }), "member");
   const u = await usage();
   expect(await within(u).findByText("2.4M tokens processed")).toBeTruthy();
-  expect(within(u).getByText(/Personal subscriptions aren't included\./)).toBeTruthy();
+  expect(within(u).getByText(/Personal subscriptions and Private model keys aren't included\./)).toBeTruthy();
   expect(await tableRows("Token breakdown")).toEqual([
     ["Anthropic · claude-xEstimated API cost", "1M (400K) / 200K", "50%", "$2.00"],
     ["Codex on studio · gpt-xShared plan · at list price, not charged2 calls without a price, at the highest rates", "1M (400K) / 200K", "50%", "$1.00"],
@@ -593,7 +593,9 @@ test("Usage › only personal subscriptions' use in these dates: it counted noth
   fake.spending.usage.mockResolvedValue(usageOf({ rows: [usageRow({ credential: "personal", costMicros: 0, inputTokens: 1_000_000 })] }));
   open(spendingOf({ timeZone: "UTC" }), "member");
   const u = await usage();
-  expect(await within(u).findByText("Nothing counted toward budgets in these dates. Personal subscriptions aren't included.")).toBeTruthy();
+  expect(
+    await within(u).findByText("Nothing counted toward budgets in these dates. Personal subscriptions and Private model keys aren't included."),
+  ).toBeTruthy();
   expect(within(u).queryByText("No use in these dates.")).toBeNull();
 });
 

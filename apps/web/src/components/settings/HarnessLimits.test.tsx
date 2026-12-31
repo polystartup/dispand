@@ -22,7 +22,19 @@ const mount = (manages = true) =>
 
 test("each harness shows what works and waits, and its limit changes in place", async () => {
   fake.harnesses.limits.mockResolvedValue([
-    { id: "harness_1", name: "Claude", type: "cli", kind: "claude-code", model: null, runner: null, maxWorking: 5, working: 2, queued: 1 },
+    {
+      id: "harness_1",
+      name: "Claude",
+      type: "cli",
+      kind: "claude-code",
+      model: null,
+      runner: null,
+      maxWorking: 5,
+      working: 2,
+      queued: 1,
+      access: "workspace",
+      mine: false,
+    },
   ]);
   fake.harnesses.setLimit.mockResolvedValue({ id: "harness_1", maxWorking: 8 });
   mount();
@@ -41,11 +53,34 @@ test("each harness shows what works and waits, and its limit changes in place", 
 
 test("a member reads each harness's limit as text, with no field to change it", async () => {
   fake.harnesses.limits.mockResolvedValue([
-    { id: "harness_1", name: "Claude", type: "cli", kind: "claude-code", model: null, runner: null, maxWorking: 5, working: 2, queued: 1 },
+    {
+      id: "harness_1",
+      name: "Claude",
+      type: "cli",
+      kind: "claude-code",
+      model: null,
+      runner: null,
+      maxWorking: 5,
+      working: 2,
+      queued: 1,
+      access: "workspace",
+      mine: false,
+    },
   ]);
   mount(false);
   expect(await screen.findByText("At most 5 at once")).toBeTruthy();
   expect(screen.queryByLabelText("At most at once")).toBeNull();
   expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
   screen.getByText("Managers change these.");
+});
+
+test("someone else's Private harness shows its limit as text, even to a manager: only its owner changes it", async () => {
+  const row = { type: "cli", kind: "claude-code", model: null, runner: null, maxWorking: 5, working: 0, queued: 0, access: "private" } as const;
+  fake.harnesses.limits.mockResolvedValue([
+    { ...row, id: "harness_theirs", name: "Pat's Claude", mine: false },
+    { ...row, id: "harness_mine", name: "My Claude", mine: true, maxWorking: 2 },
+  ]);
+  mount(true);
+  expect(await screen.findByText("At most 5 at once")).toBeTruthy();
+  expect(screen.getAllByLabelText("At most at once")).toHaveLength(1);
 });
