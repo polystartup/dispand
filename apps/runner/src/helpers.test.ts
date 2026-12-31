@@ -89,7 +89,7 @@ test("a helper started by another names it; one whose parent isn't a helper name
   ]);
 });
 
-test("a stop, a failure and a kill end a helper; a shell command, a workflow and an ambient task are no helpers", () => {
+test("a stop, a failure and a kill end a helper; a shell command and an ambient task are no helpers", () => {
   const events = run(
     started("a"),
     started("b"),
@@ -200,4 +200,55 @@ test("a helper's task is known while it runs, as its current run, and never for 
   helpers.read(started("t1", { run_id: "r2" }));
   expect(helpers.taskOf("t1/r1")).toBeUndefined();
   expect(helpers.taskOf("t1/r2")).toBe("t1");
+});
+
+test("a workflow is a helper with its agents under it: each told once with its name and prompt, then its counts, its end and its result; those left end with it", () => {
+  const agent = (agentId: string, state: string, extra: object = {}) => ({
+    type: "workflow_agent",
+    agentId,
+    label: `Do ${agentId}`,
+    state,
+    promptPreview: `Please ${agentId}`,
+    ...extra,
+  });
+  const wfProgress = (agents: object[], taskId = "wf") =>
+    ({
+      type: "system",
+      subtype: "task_progress",
+      task_id: taskId,
+      description: "",
+      usage: { total_tokens: 1, tool_uses: 1, duration_ms: 10 },
+      workflow_progress: agents,
+      ...base,
+    }) as unknown as SDKMessage;
+  const helpers = claudeHelpers(() => {});
+  const events: HarnessEvent[] = [];
+  const tracked = claudeHelpers((e) => events.push(e));
+  for (const m of [
+    started("wf", { task_type: "local_workflow", workflow_name: "review", description: "Review it", prompt: "export const meta = {}" }),
+    wfProgress([agent("a1", "running"), agent("a2", "queued")]),
+    wfProgress([agent("a1", "running", { toolCalls: 2, durationMs: 500 }), agent("a2", "running")]),
+    wfProgress([agent("a1", "done", { toolCalls: 3, durationMs: 900, resultPreview: "found it" }), agent("a2", "running")]),
+    // Told again once ended: nothing more.
+    wfProgress([agent("a1", "done", { toolCalls: 3, durationMs: 900, resultPreview: "found it" }), { state: "running" }]),
+    notification("wf", "completed"),
+  ])
+    tracked.read(m);
+  expect(events).toEqual([
+    { type: "helper", helperId: "wf", status: "running", description: "review", prompt: "export const meta = {}" },
+    { type: "helper", helperId: "wf", status: "running", toolCalls: 1, durationMs: 10 },
+    { type: "helper", helperId: "wf/a1", status: "running", parentId: "wf", description: "Do a1", prompt: "Please a1" },
+    { type: "helper", helperId: "wf/a2", status: "running", parentId: "wf", description: "Do a2", prompt: "Please a2" },
+    { type: "helper", helperId: "wf/a1", status: "running", parentId: "wf", toolCalls: 2, durationMs: 500 },
+    { type: "helper", helperId: "wf/a1", status: "completed", parentId: "wf", toolCalls: 3, durationMs: 900 },
+    { type: "helper-text", helperId: "wf/a1", text: "found it" },
+    { type: "helper", helperId: "wf/a2", status: "stopped", parentId: "wf" },
+    { type: "helper", helperId: "wf", status: "completed", toolCalls: 1, durationMs: 10 },
+  ]);
+  // Stopping the workflow stops its task; one of its agents can't be stopped alone.
+  expect(tracked.taskOf("wf")).toBeUndefined();
+  helpers.read(started("wf2", { task_type: "local_workflow" }));
+  helpers.read(wfProgress([agent("a1", "running")], "wf2"));
+  expect(helpers.taskOf("wf2")).toBe("wf2");
+  expect(helpers.taskOf("wf2/a1")).toBeUndefined();
 });
