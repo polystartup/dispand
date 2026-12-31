@@ -63,8 +63,10 @@ async function askLine(question: string): Promise<string | null> {
   const lines = createInterface({ input: process.stdin });
   process.stdout.write(`${question}\n`);
   try {
-    for await (const line of lines) return line;
-    return null;
+    return await new Promise<string | null>((resolve) => {
+      lines.once("line", resolve);
+      lines.once("close", () => resolve(null));
+    });
   } finally {
     lines.close();
   }
@@ -173,14 +175,9 @@ export async function requestAndCollect(o: {
     if (res.status === 403) stop("the pairing was refused in Dispand");
     if (res.status === 401) stop("the pairing request expired: run the pair command again");
     if (!res.ok) stop(`pairing failed: HTTP ${res.status}`);
-    const approval = (await res.json()) as Partial<Approval>;
-    // A Dispand from before the confirmation hands the token at once: unsaved, as it showed no approver.
-    if ("token" in approval) return stop("this Dispand can't show who approved the pairing: pair with the runner image its Runners page names");
-    const { runnerId, approver, workspace } = approval;
-    if (typeof runnerId !== "string" || typeof approver?.name !== "string" || typeof approver.email !== "string" || typeof workspace !== "string")
-      return stop("pairing failed: the server sent no approval to confirm");
-    const accept = await decide({ runnerId, approver, workspace, unasked: approval.unasked === true }, o);
-    const answered = await post("/runner/pair-collect", { ...collect, answer: { runnerId, accept } });
+    const approval = approvalOf((await res.json()) as Partial<Approval>, stop);
+    const accept = await decide(approval, o);
+    const answered = await post("/runner/pair-collect", { ...collect, answer: { runnerId: approval.runnerId, accept } });
     if (answered.status === 401) stop("the pairing request expired: run the pair command again");
     if (!answered.ok) stop(`pairing failed: HTTP ${answered.status}`);
     if (!accept) stop("the pairing was declined on this machine: run the pair command again to pair it");
@@ -190,6 +187,16 @@ export async function requestAndCollect(o: {
     await keepPaired(o.dir, paired, o.ownImage, o.log);
     return;
   }
+}
+
+/** The approval a collect answered, as the operator is shown it; anything else stops. */
+function approvalOf(body: Partial<Approval>, stop: (message: string) => never): Approval {
+  // A Dispand from before the confirmation hands the token at once: unsaved, as it showed no approver.
+  if ("token" in body) return stop("this Dispand can't show who approved the pairing: pair with the runner image its Runners page names");
+  const { runnerId, approver, workspace } = body;
+  if (typeof runnerId !== "string" || typeof approver?.name !== "string" || typeof approver.email !== "string" || typeof workspace !== "string")
+    return stop("pairing failed: the server sent no approval to confirm");
+  return { runnerId, approver, workspace, unasked: body.unasked === true };
 }
 
 /** After pairing: keeps the image the server names and the enrollment challenge, if any. */
