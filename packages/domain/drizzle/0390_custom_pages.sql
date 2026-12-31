@@ -1,0 +1,2 @@
+ALTER TABLE "pages" DROP CONSTRAINT "pages_access_check";--> statement-breakpoint
+ALTER TABLE "pages" ADD CONSTRAINT "pages_access_check" CHECK ("pages"."access" in ('private', 'workspace', 'custom'));
