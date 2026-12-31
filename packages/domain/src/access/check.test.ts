@@ -1,5 +1,5 @@
 import { and, eq, sql } from "drizzle-orm";
-import { expect, test } from "vitest";
+import { expect, onTestFinished, test } from "vitest";
 import { accessGrants, ACCESS_LEVELS, agents, harnesses, runLimits, runners, runs, teamMembers, teams, user, workspaceMembers } from "../db/schema.ts";
 import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
 import { ensureBuiltinTeams } from "../workspace/permissions.ts";
@@ -26,6 +26,11 @@ async function setup() {
     await personContext(owner, id, role);
   const { harnessId } = await harnessIn(db, workspaceId, owner.ownerId);
   await db.execute(sql`alter table agents drop constraint if exists agents_access_check`);
+  onTestFinished(async () => {
+    await db.execute(sql`update agents set access = 'workspace' where access not in ('private', 'workspace')`);
+    await db.execute(sql`alter table agents drop constraint if exists agents_access_check`);
+    await db.execute(sql`alter table agents add constraint agents_access_check check ("agents"."access" in ('private', 'workspace'))`);
+  });
   let n = 0;
   const agent = async (ownerId: string, access: string) => {
     const id = `agent_${++n}`;

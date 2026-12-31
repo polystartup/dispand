@@ -61,7 +61,11 @@ test("a Job's own file is handed over by its token, with the Audit row of a file
 test("no file goes to a runner whose registrant can't hold the run: one that read a managers-only table, its registrant gone", async () => {
   const s = await setup();
   const { db } = s.context;
-  const [step] = await db.select({ runnerId: stepRuns.runnerId }).from(stepRuns).where(eq(stepRuns.runId, s.a.runId));
+  // The Job's own step: its trigger's, on no runner, is a row of the run too.
+  const [step] = await db
+    .select({ runnerId: stepRuns.runnerId })
+    .from(stepRuns)
+    .where(and(eq(stepRuns.runId, s.a.runId), eq(stepRuns.nodeId, "job")));
   expect(step?.runnerId).toBe(s.runnerId);
   await db.update(runs).set({ managersOnly: true }).where(eq(runs.id, s.a.runId));
   expect((await s.give(s.file.id, s.a.token)).status).toBe(200);
