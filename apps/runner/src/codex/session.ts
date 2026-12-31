@@ -54,6 +54,7 @@ import type { ThreadItem } from "./protocol/v2/ThreadItem.ts";
 import type { Turn } from "./protocol/v2/Turn.ts";
 import { CodexRpc } from "./rpc.ts";
 import { failure, KILLED, Told } from "../failure.ts";
+import { codexHelpers } from "./helpers.ts";
 import { codexUsage } from "../usage.ts";
 import { codexPlanLimits } from "../plan-limits.ts";
 
@@ -684,8 +685,9 @@ function codexNotifications(ctx: {
   fileChanges: Map<string, FileUpdateChange[]>;
   requestAborts: Map<RequestId, AbortController>;
   usage: ReturnType<typeof codexUsage>;
+  helpers: ReturnType<typeof codexHelpers>;
 }) {
-  const { start, state, input, emit, finish, learnTurn, turnCompleted, subagentDone, fileChanges, requestAborts, usage } = ctx;
+  const { start, state, input, emit, finish, learnTurn, turnCompleted, subagentDone, fileChanges, requestAborts, usage, helpers } = ctx;
   /** The agent message item whose text went out last. */
   let textItem: string | undefined;
   const inFlight = new Map<string, string>();
@@ -702,11 +704,17 @@ function codexNotifications(ctx: {
       }
       // A subagent's thread, and the model its calls are reported under.
       if (item.type === "subAgentActivity") usage.subagent(item.agentThreadId, item.model, item.kind === "started");
+      // Its helper, for the Job's page: as its spawn call ends (with what it was asked), or as its activity says it started.
+      if (item.type === "collabAgentToolCall" && item.tool === "spawnAgent" && n.method === "item/completed")
+        for (const id of item.receiverThreadIds) helpers.started(id, item.senderThreadId, undefined, item.prompt ?? undefined);
+      if (item.type === "subAgentActivity" && item.kind === "started") helpers.started(item.agentThreadId, n.params.threadId, item.agentPath, undefined);
       const name = toolName(item);
       // Subagents' own text and tools stay inside the tool that runs them; their calls count in flight all the same, as a hold cuts their turns too.
       if (n.params.threadId !== state.threadId) {
-        if (name && n.method === "item/started") othersInFlight.add(item.id);
-        else othersInFlight.delete(item.id);
+        if (name && n.method === "item/started") {
+          othersInFlight.add(item.id);
+          helpers.call(n.params.threadId);
+        } else othersInFlight.delete(item.id);
         return;
       }
       input.steerJoined(item);
@@ -753,6 +761,7 @@ function codexNotifications(ctx: {
       usage.ended(n.params.threadId, n.params.turn.status);
       if (n.params.threadId === state.threadId) turnCompleted(n.params.turn);
       else if (state.others.delete(n.params.threadId)) {
+        helpers.turnEnded(n.params.threadId, n.params.turn.status);
         // Held while it waited for them: its deferred end, now held, goes through the outcome (its outputs kept).
         if (state.held && !state.deferredEnd) heldOnceIdle(state, emit);
         else subagentDone();
@@ -1159,6 +1168,13 @@ function settleAtStop(usage: ReturnType<typeof codexUsage>) {
  * become `question` events, within the boundary; the agent hands its results back through the
  * `submit_outputs` dynamic tool.
  */
+/** The session's usage reports and its subagents' helpers: a helper shows its tokens once they are counted. */
+function usageAndHelpers(emit: (e: HarnessEvent) => void, login: () => "plan" | "key", resumed: string | undefined) {
+  const usage = codexUsage(emit, login, resumed, (threadId) => helpers.used(threadId));
+  const helpers = codexHelpers(emit, (threadId) => usage.ofThread(threadId));
+  return { usage, helpers };
+}
+
 export function startCodexSession(start: CodexSessionStart, cwd: string, sessionEmit: (e: HarnessEvent) => void, deps: CodexDeps): HarnessSession {
   const { restricted, bypass, denied, programs, tools, native } = prepareSandbox(start, cwd, deps);
   const state = initialState();
@@ -1176,7 +1192,7 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
   const stopCodex = new AbortController();
   /** How Codex reaches its models: a plan login for a personal subscription's, or when its account is a ChatGPT one. */
   let plan = !!deps.subscriptionRelay;
-  const usage = codexUsage(emit, () => (plan ? "plan" : "key"), start.resumeCliSessionId);
+  const { usage, helpers } = usageAndHelpers(emit, () => (plan ? "plan" : "key"), start.resumeCliSessionId);
   const learnTurn = turnLearner(start, state, usage, emit);
   const input = codexInput({ start, cwd, deps, restricted, state, stopCodex, learnTurn, finish, emit, usage });
   /** The changes of each file change item, as last reported: what its approval is about. */
@@ -1243,6 +1259,7 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
     fileChanges,
     requestAborts,
     usage,
+    helpers,
   });
 
   const done = (async () => {
@@ -1317,6 +1334,11 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
       await cutTurn(state);
     },
     hold: () => holdSession(state, emit),
+    // One subagent's running turn cut: Codex then reports its end, as its helper's.
+    async stopHelper(helperId) {
+      const turnId = state.others.get(helperId);
+      if (helpers.running(helperId) && turnId) await state.rpc?.request("turn/interrupt", { threadId: helperId, turnId });
+    },
     close,
     toolsInFlight: notifications.toolsInFlight,
     // From `turn/start` going out, before Codex says it started, and while a subagent's turn outlives the session's own.

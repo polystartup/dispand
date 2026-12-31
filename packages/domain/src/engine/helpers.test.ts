@@ -11,16 +11,17 @@ import { CliHarnessAdapter } from "./cli-harness.ts";
 import { Engine } from "./engine.ts";
 import type { HarnessAdapter } from "./harness.ts";
 import { MAX_HELPER_TEXT, MAX_HELPERS, stopHelper } from "./helpers.ts";
+import { costOf, listPrice } from "../spending/prices.ts";
 
-/** Ana's Job on a Claude Code runner, started and live, with what its session reports. */
-async function setup() {
+/** Ana's Job on a Claude Code (or Codex) runner, started and live, with what its session reports. */
+async function setup(kind: "claude-code" | "codex" = "claude-code") {
   const base = await ownerContext();
   const { runnerId } = await runnerWithClis(base, "Runner");
   const sent: ServerToRunner[] = [];
   const engine = new Engine(base.db, new CliHarnessAdapter(base.db, recordingHub(sent), base.secrets), undefined, undefined, undefined, base.secrets);
   onTestFinished(() => engine.stop());
   const owner = { ...base, engine };
-  const harness = await call(router.harnesses.create, { name: "CLI", kind: "claude-code", runnerId, permissionMode: "default" }, { context: owner });
+  const harness = await call(router.harnesses.create, { name: "CLI", kind, runnerId, permissionMode: "default" }, { context: owner });
   const agent = await call(router.agents.create, { name: "Coder", harnessId: harness.id, systemPrompt: "" }, { context: owner });
   const ana = await personContext(owner, "ana", "member");
   const bo = await personContext(owner, "bo", "member");
@@ -76,6 +77,26 @@ test("a Job's helpers are kept as their session reports them, nested, with their
   expect(helperRows.map((r) => r.action).sort()).toEqual(["helper.ended", "helper.started", "helper.started"]);
   expect(helperRows.find((r) => r.action === "helper.ended")!.details).toEqual({ helperId: t1!.id, status: "completed", triggerId: expect.any(String) });
   expect(JSON.stringify(helperRows)).not.toMatch(/Read|First|Second/);
+});
+
+test("a helper's cost takes its CLI's provider's prices: a Codex one's unlisted model, OpenAI's dearest rates", async () => {
+  const model = "unlisted-model";
+  const counts = { ...usage, model };
+  for (const kind of ["claude-code", "codex"] as const) {
+    const s = await setup(kind);
+    await s.report({ type: "helper", helperId: "t1", status: "completed", usage: [counts] });
+    const [t1] = await s.helpers(s.ana);
+    expect(t1!.costMicros).toBe(costOf(listPrice(kind === "codex" ? "openai" : "anthropic", model), counts));
+  }
+});
+
+test("a helper's prompt told after its start is kept once", async () => {
+  const s = await setup("codex");
+  await s.report({ type: "helper", helperId: "t1", status: "running", description: "/root/a" });
+  await s.report({ type: "helper", helperId: "t1", status: "running", prompt: "Read the tests." });
+  await s.report({ type: "helper", helperId: "t1", status: "running", prompt: "Something else." });
+  const [t1] = await s.helpers(s.ana);
+  expect(t1).toMatchObject({ description: "/root/a", prompt: "Read the tests." });
 });
 
 test("a helper keeps only the end of what it wrote", async () => {

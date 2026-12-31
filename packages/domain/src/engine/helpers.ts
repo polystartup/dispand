@@ -101,6 +101,12 @@ async function reported(tx: Tx, step: Step, event: Helper): Promise<void> {
     return;
   }
   if (Object.keys(now).length) await tx.update(jobHelpers).set(now).where(where);
+  // What it was asked, when its first report didn't say (Codex may tell a helper's start before its prompt): kept once.
+  if (event.prompt)
+    await tx
+      .update(jobHelpers)
+      .set({ prompt: event.prompt.slice(0, MAX_HELPER_PROMPT).toWellFormed() })
+      .where(and(where, eq(jobHelpers.prompt, "")));
   if (!end) return;
   const [closed] = await tx
     .update(jobHelpers)

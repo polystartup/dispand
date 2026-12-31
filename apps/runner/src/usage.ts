@@ -211,7 +211,8 @@ type Thread = {
  */
 const openings = new Map<string, Tokens>();
 
-export function codexUsage(send: (event: Usage) => void, login: () => UsageLogin, resumed?: string) {
+/** `counted`: a thread's update was counted (its running sum is `ofThread`'s now). */
+export function codexUsage(send: (event: Usage) => void, login: () => UsageLogin, resumed?: string, counted?: (threadId: string) => void) {
   const threads = new Map<string, Thread>();
   /** The session's own thread, and the turns that started in this process, of any thread (`thread turn`). */
   let main = resumed;
@@ -245,6 +246,13 @@ export function codexUsage(send: (event: Usage) => void, login: () => UsageLogin
     /** A turn started in this process: its updates are live, never a replay. */
     started(threadId: string, turnId: string) {
       live.add(`${threadId} ${turnId}`);
+    },
+    /** A subagent's tokens so far, for its helper's page only: its thread's running sum, under its model. */
+    ofThread(id: string): ModelUsage | undefined {
+      const t = threads.get(id);
+      if (!t?.total) return undefined;
+      const { input, cacheRead, cacheWrite5m, cacheWrite1h, output } = t.total;
+      return { model: modelOf(t), input, cacheRead, cacheWrite: cacheWrite5m + cacheWrite1h, cacheWrite1h, output };
     },
     /** A subagent's thread, named by its parent's `subAgentActivity`, with the model it resolved. */
     subagent(id: string, model: string | null, started: boolean) {
@@ -294,6 +302,7 @@ export function codexUsage(send: (event: Usage) => void, login: () => UsageLogin
         t.streamed = 0;
         const event = usage(new Map([[modelOf(t), delta]]), login());
         if (event) send(event);
+        counted?.(threadId);
       });
     },
     /**
