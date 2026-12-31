@@ -14,7 +14,7 @@ export async function holdersIn(
   needs: readonly Permission[] = PERMISSIONS,
 ): Promise<{ userId: string; name: string }[]> {
   const people = await workspacePeopleRows(
-    db as Db,
+    db,
     place,
     and(isNull(user.archivedAt), or(eq(organizationMembers.role, "owner"), inArray(workspaceMembers.role, ["manager", "member"]))),
   );
