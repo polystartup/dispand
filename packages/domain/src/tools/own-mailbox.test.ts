@@ -72,6 +72,9 @@ test("own mailbox › a manager adds the tool with their own mailbox: the tool h
   await expect(call(router.tools.update, { id: tool.id, url: "https://mail.example.com/mcp" }, { context: s.owner })).rejects.toMatchObject({
     data: { key: "tools.privateOauth" },
   });
+  await expect(call(router.tools.update, { id: tool.id, auth: "oauth" }, { context: s.owner })).rejects.toMatchObject({
+    data: { key: "tools.privateOauth" },
+  });
 });
 
 test("own mailbox › a member adds no tool, and connects their own mailbox to the manager's: each call uses its person's", async () => {
@@ -164,8 +167,12 @@ test("own mailbox › the same address again is the same sign-in, another is ano
   await connect("pat@fastmail.com", "third");
   expect((await own(s, tool.id, "pat"))!.id).not.toBe(alias);
   await expect(call(router.tools.shareMine, { id: tool.id, name: "Pat's mail" }, { context: s.pat })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  const chosen = (await own(s, tool.id, "pat"))!;
   await call(router.tools.disconnectMine, { id: tool.id }, { context: s.pat });
   expect(await own(s, tool.id, "pat")).toMatchObject({ oauthStatus: "authorize", settingsSealed: null });
+  // A call that chose it before is refused as it connects.
+  const row = await find(s.owner.db, s.owner.workspaceId, tool.id);
+  await expect(connectionTarget(s.owner.db, s.owner.secrets, { tool: row, mine: chosen })).rejects.toMatchObject({ say: { key: "tools.fail.notConnected" } });
   // The owner's stays.
   expect(await reached(s, tool.id, s.owner.ownerId)).toMatchObject({ user: "ada@fastmail.com" });
 });

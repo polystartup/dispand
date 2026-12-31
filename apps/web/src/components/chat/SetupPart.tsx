@@ -17,6 +17,7 @@ import { DraftPrompt } from "../ArtifactFrame.tsx";
 import { AddRunner } from "../settings/AddRunner.tsx";
 import { CatalogSettings } from "../settings/CatalogSettings.tsx";
 import { CloudConnect } from "../settings/CloudConnect.tsx";
+import { OwnMailbox } from "../settings/MailConnect.tsx";
 import { HarnessSheet } from "../settings/HarnessSheet.tsx";
 import { PluginSetupSheet } from "../settings/PluginSetupSheet.tsx";
 import { ConnectDialog, neverConnected, startsSharing, type TypedClient } from "../settings/OwnAccount.tsx";
@@ -617,9 +618,11 @@ function ToolStep({ step, runId, where }: { step: Extract<Step, { toolId: string
   const refused = step.refused && t(step.kind === "tool-sign-in" ? "setup.signInRefused" : "setup.keyRefused", { tool: step.name });
   // A catalog tool's form says it in place of the state it shows.
   const entry = catalog.data?.find((e) => e.id === tool.catalogId);
-  const inForm = step.kind !== "tool-sign-in" && manages && entry?.kind === "http" && entry.settings.length > 0;
+  // A tool of private mailboxes: each member connects their own here, as on its page.
+  const ownMailbox = step.kind !== "tool-sign-in" && tool.catalogId !== null && tool.signInMode === "private";
+  const inForm = !ownMailbox && step.kind !== "tool-sign-in" && manages && entry?.kind === "http" && entry.settings.length > 0;
   // Nothing to enter here (a keyless server that refused its listing, such as Exa from an IPv6 address): why, and a way to try again.
-  const listing = step.kind !== "tool-sign-in" && !inForm && tool.actionsError;
+  const listing = step.kind !== "tool-sign-in" && !inForm && !ownMailbox && tool.actionsError;
   return (
     <>
       {refused && !inForm && (
@@ -663,6 +666,8 @@ function ToolStep({ step, runId, where }: { step: Extract<Step, { toolId: string
             />
           )}
         </>
+      ) : ownMailbox ? (
+        <OwnMailbox tool={tool} onSaved={() => void queryClient.invalidateQueries({ queryKey: orpc.tools.key() })} />
       ) : inForm ? (
         <>
           <CatalogSettings tool={tool} title={t("setup.settings", { tool: step.name })} refused={refused} runId={runId} onSaved={() => {}} />

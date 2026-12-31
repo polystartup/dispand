@@ -7,7 +7,7 @@ import { checkedAddress } from "./net.ts";
 const answers = (...ips: string[]) => ({ blocked: new BlockList(), lookup: async () => ips });
 
 test("a mailbox that must be public: a name with any address on a private network is refused, public ones and the rest pass", async () => {
-  for (const ip of ["10.1.2.3", "172.20.0.4", "192.168.1.20", "100.64.0.9", "fd00::5", "::ffff:192.168.1.20"])
+  for (const ip of ["10.1.2.3", "172.20.0.4", "192.168.1.20", "100.64.0.9", "fd00::5", "::ffff:192.168.1.20", "64:ff9b::a01:203", "64:ff9b:1::5"])
     await expect(checkedAddress("mail.example", answers("203.0.113.7", ip), true)).rejects.toMatchObject({ say: { key: "tools.fail.mailPrivateNetwork" } });
   expect(await checkedAddress("mail.example", answers("203.0.113.7"), true)).toBe("203.0.113.7");
   // Without the rule, only Dispand's own addresses are refused.

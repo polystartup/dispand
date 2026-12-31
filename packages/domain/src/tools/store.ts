@@ -458,6 +458,12 @@ export async function connectionTarget(db: Db, secrets: SecretBox, { tool: row, 
   // A person's own mailbox: its address and sign-in are theirs, the tool holds neither. It reaches the private network only
   // while they may set up tools, read at each connection: connecting a mailbox never chooses more than adding a tool does.
   if (mine?.settingsSealed) {
+    // Read again as it connects: one disconnected or replaced since it was chosen is never used.
+    const [now] = await db
+      .select({ settingsSealed: toolSignIns.settingsSealed, oauthStatus: toolSignIns.oauthStatus })
+      .from(toolSignIns)
+      .where(eq(toolSignIns.id, mine.id));
+    if (now?.oauthStatus !== "connected" || now.settingsSealed !== mine.settingsSealed) throw new ToolError("tools.fail.notConnected", { name: row.name });
     const own = openMailbox(secrets, row.id, mine.userId, mine.settingsSealed);
     const publicOnly = !(await can(db, row.workspaceId, mine.userId, "tools"));
     return {

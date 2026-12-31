@@ -741,3 +741,34 @@ test("SetupPart › a keyless catalog tool that refused its listing says why and
   await user.click(within(card()).getByRole("button", { name: "Try again" }));
   expect(fake.tools.refresh).toHaveBeenCalledWith({ id: "tool_exa" }, expect.anything());
 });
+
+test("SetupPart › a tool of private mailboxes: any member connects their own on the card, never asked for a manager", async () => {
+  const mailbox = toolRow({
+    id: "tool_mail",
+    name: "Mail (IMAP)",
+    url: "mail+imap:",
+    auth: "none",
+    catalogId: "imap",
+    signInMode: "private",
+    signIn: "needed",
+  });
+  fake.tools.setupReadiness.mockResolvedValue({
+    made: true,
+    title: null,
+    steps: [step(mailbox)],
+    done: [],
+    asked: [],
+    waiting: 0,
+    ready: false,
+    startsAlone: false,
+  });
+  const { user } = mount("member");
+  fake.tools.get.mockImplementation(async () => mailbox);
+  fake.tools.catalog.mockResolvedValue([{ id: "imap", name: "Mail (IMAP)", kind: "http", settings: [] }] as never);
+  fake.tools.connectMailbox.mockResolvedValue(mailbox);
+  await user.type(await within(card()).findByLabelText("Email address"), "pat@gmx.net");
+  await user.type(within(card()).getByLabelText("App password"), "pat-app-password");
+  expect(within(card()).queryByText(/A workspace manager finishes this/)).toBeNull();
+  await user.click(within(card()).getByRole("button", { name: "Connect" }));
+  expect(fake.tools.connectMailbox.mock.calls[0]![0]).toEqual({ id: "tool_mail", settings: { address: "pat@gmx.net", password: "pat-app-password" } });
+});

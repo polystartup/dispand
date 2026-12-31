@@ -24,7 +24,7 @@ export type MailServerOptions = {
   openSmtp?: (to: { host: string; ip: string; port: number }, signal: AbortSignal) => Promise<Socket>;
 };
 
-/** The private networks (RFC 1918, shared CGNAT space, IPv6 unique local): reached only by a mailbox someone who may set up tools chose. */
+/** The private networks (RFC 1918, shared CGNAT space, IPv6 unique local, NAT64): reached only by a mailbox someone who may set up tools chose. */
 const PRIVATE_NETWORK = new BlockList();
 for (const [net, prefix] of [
   ["10.0.0.0", 8],
@@ -34,6 +34,9 @@ for (const [net, prefix] of [
 ] as const)
   PRIVATE_NETWORK.addSubnet(net, prefix, "ipv4");
 PRIVATE_NETWORK.addSubnet("fc00::", 7, "ipv6");
+// NAT64 prefixes, through which a translator may reach any IPv4 address, private ones included.
+PRIVATE_NETWORK.addSubnet("64:ff9b::", 96, "ipv6");
+PRIVATE_NETWORK.addSubnet("64:ff9b:1::", 48, "ipv6");
 
 const systemLookup = async (host: string) => (await dnsLookup(host, { all: true })).map((a) => a.address);
 const blockedIp = (blocked: BlockList, ip: string) => blocked.check(ip, isIP(ip) === 6 ? "ipv6" : "ipv4");

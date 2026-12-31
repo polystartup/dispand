@@ -56,7 +56,7 @@ async function refuseEdit(context: Pick<InitialContext, "job" | "approvedBy"> & 
 import { readableRun, runNotFound, stillReadable } from "../workspace/access.ts";
 import { can } from "../workspace/permissions.ts";
 import { CATALOG, catalogEntry, declaredActions, defaultDisabled, fillHeaders, MissingSetting, runnerSnippet, searchCatalog } from "./catalog.ts";
-import { IMAP_ENTRY, mailTool } from "./mail/address.ts";
+import { IMAP_ENTRY, MAIL_SCHEME, mailTool } from "./mail/address.ts";
 import { AUTHS, ToolError, TRANSPORTS } from "./mcp.ts";
 import {
   emptyState,
@@ -535,10 +535,10 @@ const update = memberProcedure
         // transport, the tool starts without them, and only those given with the change are kept.
         const elsewhere = originOf(url) !== originOf(current.url!) || transport !== current.transport;
         const oauth = (input.auth ?? current.auth) === "oauth";
-        // A tool of private mailboxes keeps its scheme alone and no header: only its name changes.
-        const mailboxes =
-          current.catalogId === IMAP_ENTRY && current.auth !== "oauth" && kept && transport === current.transport && !Object.keys(input.headers ?? {}).length;
-        if (!oauth && current.signInMode === "private" && !mailboxes) bad("tools.privateOauth");
+        // A tool of private mailboxes keeps its scheme alone, no header and no OAuth: only its name changes.
+        const mailboxTool = current.catalogId === IMAP_ENTRY && current.signInMode === "private" && current.url === MAIL_SCHEME;
+        const mailboxes = mailboxTool && !oauth && kept && transport === current.transport && !Object.keys(input.headers ?? {}).length;
+        if (mailboxTool ? !mailboxes : !oauth && current.signInMode === "private") bad("tools.privateOauth");
         // An OAuth tool sends no header (they would reach its authorization server too); "none" drops them.
         const headersSealed = elsewhere || oauth || input.auth === "none" ? {} : { ...current.headersSealed };
         for (const [name, value] of Object.entries(normalize(input.headers ?? {}))) {
