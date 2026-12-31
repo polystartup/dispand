@@ -769,6 +769,8 @@ function Consequences({ state, draft, preview }: { state: AccessState; draft: Dr
           ? t("losingMore", { names: losing.names.join(", "), count: losing.others })
           : t("losing", { names: list(losing.names, i18n.language), count: losing.names.length }),
       );
+    // Counted, never named, around a built-in team: who is in it follows the roles.
+    else if (losing.others) lines.push(t("losingCount", { count: losing.others }));
     if (using.names.length && using.restricted)
       lines.push(t("using_both", { names: list(using.names, i18n.language), count: using.restricted, item: state.name }));
     else if (using.names.length) lines.push(t("using_named", { names: list(using.names, i18n.language), item: state.name }));

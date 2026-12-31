@@ -57,7 +57,7 @@ When a Workspace page's owner can no longer open the workspace, the organization
 
 Before you save, the dialog says what the change does:
 
-- who will lose access, by name, up to five names and then a count ("Ana Diaz and 3 others will lose access.");
+- who will lose access, by name, up to five names and then a count ("Ana Diaz and 3 others will lose access."); when the list names Managers, Members or Admins, before or after, only the count ("3 people will lose access."), since who is in those follows the roles;
 - "You won’t be able to change this again." when the change takes that right from you.
 
 Save stays unavailable until the dialog has checked the change. If it can't check, it says "Couldn’t check what this change does." and you can try again.

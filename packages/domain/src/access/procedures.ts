@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { agentAccessChanged, countAgentAccess, mayBePrivate } from "../agents/access.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
@@ -407,6 +407,21 @@ async function listable(context: Context, tx: Tx, item: Item, ids: string[]) {
   return { named: ids.filter((id) => named.has(id)), counted, teams };
 }
 
+/**
+ * Whether a list names a built-in team (Managers, Members, Admins): whom it lets in follows the roles, which the dialog never
+ * shows (`access.directory` gives those teams without their people), so whom a change around it takes out is counted, not named.
+ */
+async function namesRoles(db: Db | Tx, grants: Grant[]): Promise<boolean> {
+  const ids = grants.flatMap((g) => ("teamId" in g.subject ? [g.subject.teamId] : []));
+  if (!ids.length) return false;
+  const [one] = await db
+    .select({ id: teamsTable.id })
+    .from(teamsTable)
+    .where(and(inArray(teamsTable.id, ids), isNotNull(teamsTable.builtin)))
+    .limit(1);
+  return !!one;
+}
+
 const get = memberProcedure
   .use(notJob)
   .input(ItemInput)
@@ -621,6 +636,10 @@ async function checksOf(context: Context, tx: Tx, changes: ChangeInput[], takenO
       widens: (row.access !== "workspace" && change.access === "workspace") || taken,
       version: versionFor(item.kind, row, await grantsOf(tx, workspaceId, item)),
       before: await holders(tx, workspaceId, item, "view"),
+      // Its list names a built-in team, before or after: who loses access is counted alone.
+      byRole:
+        (row.access === "custom" && (await namesRoles(tx, await grantsOf(tx, workspaceId, item)))) ||
+        (change.access === "custom" && (await namesRoles(tx, change.grants))),
       // Never who registered what serves work (`HELD`): its dialog names them to few (`get`).
       owner: HELD[item.kind] ? null : await ownerNow(tx, workspaceId, row.ownerId),
       notes: await notesOf(tx, { workspaceId, actorId: context.actorId }, item, {
@@ -639,17 +658,19 @@ async function checksOf(context: Context, tx: Tx, changes: ChangeInput[], takenO
   for (const { item, change } of locking) await apply(tx, workspaceId, item, change.access, change.grants);
   for (const { item } of locking) await refuseMismatch(context, tx, item);
   const checks = [];
-  for (const { change, item, version, before, owner, notes, widens, missedBefore } of read) {
+  for (const { change, item, version, before, owner, notes, widens, missedBefore, byRole } of read) {
     const after = new Set(await holders(tx, workspaceId, item, "view"));
     const stopping: Item[] = [];
     for (const [user, missed] of missedBefore) if ((await missingAccess(tx, workspaceId, user)).people.some((id) => !missed.has(id))) stopping.push(user);
     const { open, restricted } = await shown(context, tx, stopping);
     const check = {
       ...item,
-      losing: await someOf(
-        tx,
-        before.filter((id) => !after.has(id)),
-      ),
+      losing: byRole
+        ? { names: [], others: before.filter((id) => !after.has(id)).length }
+        : await someOf(
+            tx,
+            before.filter((id) => !after.has(id)),
+          ),
       using: { names: open.map((o) => o.name), restricted },
       stopChanging: 0,
       selfLosesManage: !(await hasLevel(callerOf(context, tx), workspaceId, item, "manage")),

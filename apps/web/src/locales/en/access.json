@@ -127,6 +127,8 @@
     "ask": "Ask {{name}} to give them access to {{item}}."
   },
   "losingMore": "{{names}} and {{count}} others will lose access.",
+  "losingCount_one": "{{count}} person will lose access.",
+  "losingCount_other": "{{count}} people will lose access.",
   "subtitle": "{{kind}} · Owner: {{owner}}",
   "kind": {
     "agent": "Agent",

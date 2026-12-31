@@ -180,6 +180,14 @@ test("narrowing says who loses access and what stops for them, naming only what 
   expect(screen.getByRole("button", { name: "Save access" })).toHaveProperty("disabled", false);
 });
 
+test("around a built-in team, who loses access is counted, never named", async () => {
+  const api = fakeApi();
+  api.preview.mockImplementation(answer({ losing: { names: [], others: 3 } }));
+  open(api);
+  await userEvent.click(await screen.findByRole("button", { name: "Remove Ben Okafor" }));
+  expect(await screen.findByText("3 people will lose access.")).toBeTruthy();
+});
+
 test("taking away one's own manage right is said before saving", async () => {
   const api = fakeApi({ ...base, you: "ben", grants: [{ subject: { userId: "ben" }, level: "manage" }] });
   api.preview.mockImplementation(answer({ selfLosesManage: true }));
