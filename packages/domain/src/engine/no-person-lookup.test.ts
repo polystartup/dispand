@@ -44,6 +44,14 @@ type Kind = "identity" | "copy" | "caller";
 const ALLOWED: [string, string, string, number, Kind][] = [
   // A limit on an item since deleted leaves the run to its own person: whether the reader is that person.
   ["access/limits.ts", "limitsOpen", "return heldBy(db, run, workspaces, open, sql`(${run.ownerId} = ${person}) is not true`);", 1, "identity"],
+  // An account whose name a Job's answer shows limits the Job if its person may use it (`accessible`): who the Job acts as.
+  [
+    "access/limit-writes.ts",
+    "limitUsed",
+    'const shown = await tx .select({ id: tools.id, name: tools.name, catalogId: tools.catalogId }) .from(tools) .where( and( eq(tools.workspaceId, job.workspaceId), restricted("account"), accessible("account", { db: tx, ownerId: job.ownerId, job: { runId: job.runId } }, "view"), sql`${tools.name} in ${strings([...answer])}`, ), );',
+    1,
+    "identity",
+  ],
   // Who an agent's change is by: the run's person, whose answer it is.
   [
     "agents/remember.ts",
