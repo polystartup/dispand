@@ -17,11 +17,14 @@
   "closed": {
     "someone": "someone",
     "row": "Private page, {{person}}'s",
+    "rowRestricted": "Restricted page, {{person}}'s",
     "built": "Built by an agent · Made {{date}}",
     "widgets": "Widgets · Made {{date}}",
     "delete": "Delete",
     "deleteNamed": "Delete {{person}}'s private page",
+    "deleteNamedRestricted": "Delete {{person}}'s restricted page",
     "deleteTitle": "Delete {{person}}'s private page?",
+    "deleteTitleRestricted": "Delete {{person}}'s restricted page?",
     "deleteText": "It is deleted with its widgets or its versions, for {{person}} too. This can't be undone.",
     "cancel": "Cancel"
   },
@@ -33,7 +36,8 @@
     "widgets": "Widgets · {{access}}",
     "access": {
       "private": "Private",
-      "workspace": "Workspace"
+      "workspace": "Workspace",
+      "custom": "Custom"
     },
     "ask": "Ask an agent for a page",
     "askDraft": "Build a page that ",

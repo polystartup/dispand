@@ -17,11 +17,14 @@
   "closed": {
     "someone": "quelqu’un",
     "row": "Page privée, de {{person}}",
+    "rowRestricted": "Page restreinte, de {{person}}",
     "built": "Créée par un agent · Créée le {{date}}",
     "widgets": "Widgets · Créée le {{date}}",
     "delete": "Supprimer",
     "deleteNamed": "Supprimer la page privée de {{person}}",
+    "deleteNamedRestricted": "Supprimer la page restreinte de {{person}}",
     "deleteTitle": "Supprimer la page privée de {{person}} ?",
+    "deleteTitleRestricted": "Supprimer la page restreinte de {{person}} ?",
     "deleteText": "Elle est supprimée avec ses widgets ou ses versions, pour {{person}} aussi. Cette action est définitive.",
     "cancel": "Annuler"
   },
@@ -33,7 +36,8 @@
     "widgets": "Widgets · {{access}}",
     "access": {
       "private": "Privé",
-      "workspace": "Espace de travail"
+      "workspace": "Espace de travail",
+      "custom": "Personnalisé"
     },
     "ask": "Demander une page à un agent",
     "askDraft": "Crée une page qui ",

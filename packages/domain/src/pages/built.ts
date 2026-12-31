@@ -1,4 +1,5 @@
-import { desc, eq, sql } from "drizzle-orm";
+import { desc, eq, type SQLWrapper, sql } from "drizzle-orm";
+import { everyone } from "../access/kinds.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { pages, pageVersions } from "../db/schema.ts";
 import type { Powers } from "./powers.ts";
@@ -16,3 +17,9 @@ export async function builtPowers(db: Db | Tx, workspaceId: string): Promise<Pow
     .orderBy(pageVersions.pageId, desc(pageVersions.version));
   return latest.map((v) => v.powers);
 }
+
+/**
+ * For a Read-only person: a page they don't own, or one open to everyone. A member made Read-only keeps the Private and Custom pages
+ * no one took (`workspace/hand-over.ts`), closed to them as to everyone else.
+ */
+export const readerOwnsNot = (userId: string | SQLWrapper) => sql`(${pages.ownerId} is distinct from ${userId} or ${everyone("page")})`;

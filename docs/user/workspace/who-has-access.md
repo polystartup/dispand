@@ -1,6 +1,6 @@
 ---
 title: Who has access
-description: Private or Workspace, who can change it, what the dialog warns about, why a save can be refused, and what people who oversee see.
+description: Private, Workspace or Custom, who can change it, what the dialog warns about, why a save can be refused, and what people who oversee see.
 ---
 
 Each page says who has access to it. This page explains the settings, who can change them, and what happens when you do.
@@ -8,7 +8,8 @@ Each page says who has access to it. This page explains the settings, who can ch
 ## The settings
 
 - **Private**: only its owner opens it. Nobody else sees it in their lists.
-- **Workspace**: everyone in the workspace can open and edit it. Read-only people open it only when an agent built it, and never change it: a widget page stays closed to them.
+- **Workspace**: everyone in the workspace can open and edit it. Read-only people can open it, and never change it.
+- **Custom**: only the people and teams on its list open it, each as the list says: **Can view**, **Can edit** or **Can manage access**. Its owner is always on it. Read-only people can view at most ("Read-only: can view at most").
 
 A page's header says which one it has, and its owner: "Who has access: Workspace" and "Owner: Ada". The list of pages shows it after each name too ("Widgets · Private").
 
@@ -28,8 +29,9 @@ When a Workspace page's owner can no longer open the workspace, the organization
 ## Change who has access
 
 1. Open the page and select **Change** in its header.
-2. Choose **Private** or **Workspace**.
-3. Select **Save access**.
+2. Choose **Private**, **Workspace** or **Custom**.
+3. On **Custom**, select **Add a person or a team**, pick them, then choose what each can do. **Everyone in** the workspace is one of the choices, and a team covers whoever is in it when the page is opened.
+4. Select **Save access**.
 
 Before you save, the dialog says what the change does:
 
@@ -44,7 +46,7 @@ If someone else changed the page's access while the dialog was open, the save st
 
 ## Why a save is refused
 
-A page works only for people who can open everything it uses: the triggers its forms start, and the agents and triggers its buttons press or switch. Making a page **Workspace** is refused when some people in the workspace can't open one of them, for example a Private trigger. Nothing is saved.
+A page works only for people who can open everything it uses: the triggers its forms start, and the agents and triggers its buttons press or switch. Making a page **Workspace**, or adding people to its list, is refused when some of the people it lets in can't open one of them, for example a Private trigger. Nothing is saved.
 
 The dialog then names who is short and what they can't open: "Some people who can view this page can’t open Refund trigger", and says "Nothing was saved." Open that item to them first, or keep the page **Private**.
 
@@ -52,9 +54,11 @@ For the same reason, a form that starts a trigger some people in the workspace c
 
 ## People who oversee private items
 
-People with **Oversee private items** (see [People and roles](people.md#teams-and-permissions)) see under the list of pages that another person's Private page exists: "Private page, Ada's", whether an agent built it or it holds widgets, and when it was made ("Widgets · Made Dec 1, 2026"). They never see its name or what is in it, and can't open it. They can delete it: **Delete**, then confirm "Delete Ada's private page?". [Audit](audit.md) records "Page deleted" without the page's name.
+People with **Oversee private items** (see [People and roles](people.md#teams-and-permissions)) see under the list of pages that another person's Private or Custom page they aren't on exists: "Private page, Ada's" ("Restricted page, Ada's" for a Custom one), whether an agent built it or it holds widgets, and when it was made ("Widgets · Made Dec 1, 2026"). They never see its name or what is in it, and can't open it. They can delete it: **Delete**, then confirm "Delete Ada's private page?" ("Delete Ada's restricted page?"). [Audit](audit.md) records "Page deleted" without the page's name.
 
-When a person is purged, their Private pages go with them. Their Workspace pages stay, with "No owner", and so do the widgets they added (see [Delete and restore people](people.md#delete-and-restore-people)).
+In a workspace [loaded from a copy](export.md#who-comes-with-it): Until its owner accepts the invitation, a Custom item belongs to the person who loaded the copy.
+
+When a person is purged, their Private pages go with them. Their Workspace and Custom pages stay, with "No owner" (a Custom one still opens to whom its list names), and so do the widgets they added (see [Delete and restore people](people.md#delete-and-restore-people)).
 
 ## Related pages
 

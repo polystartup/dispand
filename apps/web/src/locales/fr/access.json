@@ -22,7 +22,7 @@
     "workspace_use": "Tout le monde dans {{workspace}} peut l’utiliser.",
     "workspace_edit": "Tout le monde dans {{workspace}} peut le modifier.",
     "workspace_read": "Tout le monde dans {{workspace}} peut le lire.",
-    "workspace_page": "Tout le monde dans {{workspace}} peut la modifier. Les personnes en lecture seule ne l’ouvrent que si un agent l’a créée.",
+    "workspace_page": "Tout le monde dans {{workspace}} peut la modifier. Les personnes en lecture seule peuvent seulement la voir.",
     "custom": "Vous choisissez qui peut le consulter, le modifier et gérer son accès.",
     "privateNoOwner": "Personne : il n’a pas de propriétaire. Les personnes qui supervisent l’espace voient qu’il existe et son coût, et peuvent le supprimer, mais pas son nom ni son contenu."
   },

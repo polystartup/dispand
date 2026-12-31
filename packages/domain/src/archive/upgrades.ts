@@ -55,8 +55,11 @@ const mergeAsks: Upgrade = (kind, record) => {
   return { ...r, decision: r.decision === "run" ? "ask" : r.decision, strict: false, ...(limits ? { limits: never ? { ...limits, runWhen: [] } : null } : {}) };
 };
 
+/** Format 6: a page may be open to its owner and a list (`custom`). One of format 5 never is: each reads as it was. */
+const customPages: Upgrade = (kind, record) => (kind === "manifest" ? { ...(record as Record_), format: 6 } : record);
+
 /** The step at `n` reads format `n + 1` as format `n + 2`. */
-export const UPGRADES: Upgrade[] = [githubDefaults, nativeManifests, pageAccess, mergeAsks];
+export const UPGRADES: Upgrade[] = [githubDefaults, nativeManifests, pageAccess, mergeAsks, customPages];
 
 /** A record of format `from` as the current format has it. */
 export const upgraded = (kind: Kind | "manifest", record: unknown, from: number, steps = UPGRADES): unknown =>

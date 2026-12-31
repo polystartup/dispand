@@ -25,7 +25,7 @@ export async function itemRow(db: Db | Tx, workspaceId: string, item: Item, view
     .select({ name, ownerId: table.ownerId, access: table.access })
     .from(table)
     .where(and(eq(table.id, item.id), sql`${of} = ${workspaceId}`, viewer ? opens(item.kind, viewer) : undefined));
-  return row ? { ...row, access: row.access as Setting } : undefined;
+  return row;
 }
 
 /** Whether `caller` has `level` on the item, by the one check. */

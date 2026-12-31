@@ -116,9 +116,9 @@ test("focus opens on the option chosen, and Save waits for a change", async () =
   expect(screen.getByRole("button", { name: "Save access" })).toHaveProperty("disabled", true);
 });
 
-test("Workspace says what it gives this kind: edit a page, which read-only people open only when an agent built it; use an account", async () => {
+test("Workspace says what it gives this kind: edit a page, which read-only people only view; use an account", async () => {
   open(fakeApi({ ...base, access: "workspace", grants: [] }));
-  expect(await screen.findByText("Everyone in Acme Operations can edit it. Read-only people open it only when an agent built it.")).toBeTruthy();
+  expect(await screen.findByText("Everyone in Acme Operations can edit it. Read-only people can only view it.")).toBeTruthy();
   cleanup();
   open(fakeApi({ ...base, access: "workspace", grants: [], gives: "view" }), { kind: "account", id: "a1" });
   expect(await screen.findByText("Everyone in Acme Operations can use it.")).toBeTruthy();

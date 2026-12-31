@@ -29,10 +29,11 @@ const conversationOf = (db: Db | Tx, runId: string) => {
 };
 
 /**
- * After a call that worked, before its answer reaches the agent: each restricted agent and trigger of the workspace the
+ * After a call that worked, before its answer reaches the agent: each agent, trigger and page of the workspace not open to it the
  * strings of its `input` or its `answer` name, kept as a limit of its run and of its conversation, in one transaction,
  * so that whoever reads them needs access to each (`limits.ts`): whoever may open it, as an approved item makes one of
- * its approver's, and whatever the Job may open now, as a share during the call closes what it read before.
+ * its approver's, and whatever the Job may open now, as a share during the call closes what it read before. A Custom one is
+ * kept even while its list names everyone: that limit holds nobody back then, and closes the run to whom a narrower list leaves out.
  * The conversation is locked for share first, as sharing locks it for update (`workflows/sharing.ts`): a share waits for
  * this and is then refused, or ended first and the run is then closed to those of its readers who may not open them.
  */
@@ -55,7 +56,7 @@ export async function limitUsed(db: Db, job: JobRef, used: { input: string[]; an
       const { table, workspaceId } = KINDS[kind];
       await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id)
         select holder, ${kind}::text, ${table.id} from ${table} cross join ${holders} as held(holder)
-        where ${and(sql`${workspaceId} = ${job.workspaceId}`, restricted(kind), sql`${table.id} in ${given}`)}
+        where ${and(sql`${workspaceId} = ${job.workspaceId}`, sql`${table.access} <> 'workspace'`, sql`${table.id} in ${given}`)}
         on conflict do nothing`);
     }
     // A restricted account the Job's person may use whose name the answer shows, whichever read shows it; its id alone, or a

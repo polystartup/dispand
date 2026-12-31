@@ -498,12 +498,12 @@ export const READER_PROCEDURES: string[] = [
   "rows.summary",
   "rows.get",
   "rows.stream",
-  // Only the pages agents built, without the agent's name or id.
+  // The pages open to them, without the agent's name or id.
   "pages.list",
   "pages.get",
   // The call a page's code makes passes its own procedure's gate: a reader's write is refused there.
   "pages.use",
-  // Only built pages and tables.
+  // Only the pages open to them, and tables.
   "search.resources",
   // Only their own access tokens, to see and revoke.
   "accessTokens.list",

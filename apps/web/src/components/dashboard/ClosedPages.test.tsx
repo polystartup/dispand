@@ -35,8 +35,8 @@ const show = () => {
 
 test("whoever oversees private items reads that another person's private page is there, its kind and date, and may delete it; a member reads nothing", async () => {
   fake.pages.closed.mockResolvedValue([
-    { id: "page_9", built: false, owner: { name: "Ann" }, createdAt: new Date("2026-12-01T10:00:00Z") },
-    { id: "page_8", built: true, owner: null, createdAt: new Date("2026-12-02T10:00:00Z") },
+    { id: "page_9", access: "private" as const, built: false, owner: { name: "Ann" }, createdAt: new Date("2026-12-01T10:00:00Z") },
+    { id: "page_8", access: "private" as const, built: true, owner: null, createdAt: new Date("2026-12-02T10:00:00Z") },
   ]);
   fake.pages.delete.mockResolvedValue(undefined as never);
   const user = show();
@@ -60,7 +60,9 @@ test("whoever oversees private items reads that another person's private page is
 
 test("the delete dialog closes with Escape or Cancel and deletes nothing", async () => {
   workspace.role = "manager";
-  fake.pages.closed.mockResolvedValue([{ id: "page_9", built: false, owner: { name: "Ann" }, createdAt: new Date("2026-12-01T10:00:00Z") }]);
+  fake.pages.closed.mockResolvedValue([
+    { id: "page_9", access: "private" as const, built: false, owner: { name: "Ann" }, createdAt: new Date("2026-12-01T10:00:00Z") },
+  ]);
   fake.pages.delete.mockClear();
   const user = show();
   await user.click(await screen.findByRole("button", { name: "Delete Ann's private page" }));
@@ -75,7 +77,9 @@ test("the delete dialog closes with Escape or Cancel and deletes nothing", async
 
 test("a delete that fails says why and keeps the page; Cancel and Escape close the confirmation without deleting", async () => {
   workspace.role = "manager";
-  fake.pages.closed.mockResolvedValue([{ id: "page_9", built: false, owner: { name: "Ann" }, createdAt: new Date("2026-12-01T10:00:00Z") }]);
+  fake.pages.closed.mockResolvedValue([
+    { id: "page_9", access: "private" as const, built: false, owner: { name: "Ann" }, createdAt: new Date("2026-12-01T10:00:00Z") },
+  ]);
   fake.pages.delete.mockReset();
   fake.pages.delete.mockRejectedValue(new Error("This page doesn't exist"));
   const user = show();
@@ -93,4 +97,13 @@ test("a delete that fails says why and keeps the page; Cancel and Escape close t
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(fake.pages.delete).toHaveBeenCalledTimes(1);
+});
+
+test("another person's Custom page is a restricted one, by its row and its delete", async () => {
+  workspace.role = "manager";
+  fake.pages.closed.mockResolvedValue([{ id: "page_7", access: "custom", built: false, owner: { name: "Ann" }, createdAt: new Date("2026-12-01T10:00:00Z") }]);
+  const user = show();
+  expect(await screen.findByText("Restricted page, Ann's")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Delete Ann's restricted page" }));
+  expect(await screen.findByRole("dialog", { name: "Delete Ann's restricted page?" })).toBeTruthy();
 });

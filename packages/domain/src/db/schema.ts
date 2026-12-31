@@ -2601,8 +2601,8 @@ export const questions = pgTable(
   ],
 );
 
-/** Who a page is open to (`accessible`): its owner alone, or everyone who may open its workspace. */
-export const PAGE_ACCESS = ["private", "workspace"] as const;
+/** Who a page is open to (`accessible`): its owner alone, everyone who may open its workspace, or its owner and its list (`access_grants`). */
+export const PAGE_ACCESS = ["private", "workspace", "custom"] as const;
 
 /** A page: a person's own, with their widgets, or one an agent built (it has versions): what its latest version shows. */
 export const pages = pgTable(
