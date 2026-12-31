@@ -677,15 +677,20 @@ export async function retireAccessHeld(tx: Tx, kind: "trigger" | "workflow", ids
   return gone.length;
 }
 
-/** The access items still open of workspaces not held, read in the caller's scope, with their workspace (`settleAccessItems`). */
-export const openAccessItems = (db: Db) =>
+/**
+ * Up to `limit` access items still open of workspaces not held, read in the caller's scope, with their workspace (`settleAccessItems`).
+ * shortcut: a random pick, so each is visited in time without a cursor; a cursor if many wait for long.
+ */
+export const openAccessItems = (db: Db, limit: number) =>
   db
     .select({ workspaceId: spending.workspaceId, addresseeId: questions.addresseeId, payload: questions.payload })
     .from(questions)
     .innerJoin(spending, eq(spending.id, questions.spendingId))
     .where(
       and(eq(questions.kind, "notice"), eq(questions.status, "pending"), sql`${questions.payload}->>'notice' = 'accessHeld'`, notHeld(spending.workspaceId)),
-    );
+    )
+    .orderBy(sql`random()`)
+    .limit(limit);
 
 /** Closes that item, as a tick finds access back or the source gone: false when none was open. */
 export async function closeAccessHeld(tx: Tx, workspaceId: string, source: AccessHeldPayload["source"], now: Date): Promise<boolean> {

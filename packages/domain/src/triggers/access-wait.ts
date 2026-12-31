@@ -45,6 +45,9 @@ export async function accessBack(tx: Tx, trigger: Held, now: Date): Promise<bool
   return true;
 }
 
+/** As many as a claim takes at once (`Scheduler`'s batch), so the sweep never holds a tick's claims back for long. */
+const SETTLE_BATCH = 20;
+
 /**
  * Ends the access items whose reason went while no claim visits their source: one deleted, turned off or handed to someone else, or
  * a trigger whose owner may open it and its agent again while nothing makes a claim take it (a hold set by hand, a schedule's next
@@ -52,27 +55,44 @@ export async function accessBack(tx: Tx, trigger: Held, now: Date): Promise<bool
  * skipped while another holds it. The workspaces whose Inbox changed.
  */
 export async function settleAccessItems(db: Db, now: Date, lock: (tx: Tx, triggerId: string) => Promise<boolean>): Promise<string[]> {
-  const open = await openAccessItems(db);
   const changed = new Set<string>();
-  for (const q of open) {
+  for (const q of await openAccessItems(db, SETTLE_BATCH)) {
     const { source } = q.payload as AccessHeldPayload;
     const ended = await db.transaction((tx) =>
-      source.kind === "trigger" ? settleTrigger(tx, source.triggerId, q.addresseeId, now, lock) : settleSchedule(tx, source.workflowId),
+      source.kind === "trigger" ? settleTrigger(tx, q, source.triggerId, now, lock) : settleSchedule(tx, source.workflowId),
     );
     if (ended) changed.add(q.workspaceId);
   }
   return [...changed];
 }
 
-async function settleTrigger(tx: Tx, triggerId: string, addressee: string | null, now: Date, lock: (tx: Tx, triggerId: string) => Promise<boolean>) {
+async function settleTrigger(
+  tx: Tx,
+  q: { workspaceId: string; addresseeId: string | null },
+  triggerId: string,
+  now: Date,
+  lock: (tx: Tx, triggerId: string) => Promise<boolean>,
+) {
   const [there] = await tx.select({ id: triggers.id }).from(triggers).where(eq(triggers.id, triggerId));
-  // Deleted, which `trigger.deleted` records.
-  if (!there) return (await retireAccessHeld(tx, "trigger", [triggerId])) > 0;
+  if (!there) {
+    // Deleted, its agent's deletion included: the hold ends by the trigger's id alone, as nothing else of it is left.
+    if (!(await retireAccessHeld(tx, "trigger", [triggerId]))) return false;
+    await recordAudit(tx, {
+      workspaceId: q.workspaceId,
+      ownerId: q.addresseeId,
+      actor: { type: "scheduler" },
+      action: "trigger.released",
+      resource: { type: "trigger", id: triggerId },
+      details: { reason: "accessLost" },
+    });
+    return true;
+  }
   if (!(await lock(tx, triggerId))) return false;
   const [t] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
   if (!t) return false;
-  if (t.enabled && t.ownerId === addressee) return !(await accessHeld(tx, t)) && accessBack(tx, t, now);
-  // Off, which refused what waited, or someone else's now: told again, to them, if their claim finds it held.
+  // On: closed once its owner may open it again. Someone else's now, its item is readdressed or closed by their claim (`openAccessHeld`).
+  if (t.enabled) return t.ownerId === q.addresseeId && !(await accessHeld(tx, t)) && accessBack(tx, t, now);
+  // Off, which refused what waited.
   if (!(await retireAccessHeld(tx, "trigger", [t.id]))) return false;
   const agent = await agentOf(tx, t.agentId);
   if (agent) await recordAudit(tx, audited(agent.workspaceId, t, "trigger.released"));

@@ -943,6 +943,7 @@ test("access wait › a trigger deleted, or turned off, behind the claims' back:
   other.s.time.add(LIMITS_SWEEP_MS);
   await other.s.scheduler.tick();
   expect(await other.items()).toEqual([]);
+  expect((await other.audited()).at(-1)).toEqual(["trigger.released", "accessLost"]);
 });
 
 test("access wait › a schedule whose owner lost its agent fires nothing meanwhile, then once for its latest missed time", async () => {
