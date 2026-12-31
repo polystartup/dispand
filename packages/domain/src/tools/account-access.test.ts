@@ -3,7 +3,12 @@ import { eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { hasLevel } from "../access/items.ts";
 import { missingAccess } from "../access/missing.ts";
-import { accessGrants, agents, agentTools, audit, runs, tools, triggers } from "../db/schema.ts";
+import { accessGrants, agents, agentTools, audit, runLimits, runs, tools, triggers } from "../db/schema.ts";
+import { limitsOpenTo } from "../access/limits.ts";
+import { limitUsed } from "../access/limit-writes.ts";
+import { callPlatformTool } from "../platform/call.ts";
+import { idsIn } from "../platform/tool-items.ts";
+import { groupedAudit } from "../audit/grouped.ts";
 import { router } from "../rpc/router.ts";
 import { harnessIn, ownerContext, personContext, recordingDb } from "../runners/test-support.ts";
 import { storedSentence } from "../messages/index.ts";
@@ -345,4 +350,213 @@ test("account access › at each use, the person the work is for must use the ac
   const called = await installed.call(row, nobody, "search", {}, { signal: new AbortController().signal });
   expect(called).toMatchObject({ ok: false });
   expect(storedSentence((called as { error: string }).error)).toBe("The person this work runs for can't use one of its tool accounts.");
+});
+
+test("account access › a call with an account not everyone may use keeps it as a limit of its run and conversation: who can't use it reads neither", async () => {
+  const s = await setup();
+  const { db, workspaceId } = s.owner;
+  const open = await s.tool();
+  const listed = await s.tool({ name: "Payroll", ownerId: "pat" });
+  await s.custom(listed, s.owner.ownerId);
+  const clerk = await s.agent("Clerk");
+  const run = (id: string, conversationId: string | null) =>
+    db
+      .insert(runs)
+      .values({ id, workspaceId, ownerId: "pat", version: 1, status: "running", source: "agent", agentName: "Clerk", agentId: clerk, conversationId } as never);
+  await run("run_first", null);
+  await run("run_next", "run_first");
+  const installed = new InstalledTools(db, s.owner.secrets, s.owner.tools);
+  const work = { runId: "run_next", agentId: clerk };
+  // The action isn't one it offers: the call ends there, after its account was kept.
+  for (const id of [open, listed]) await installed.call((await installed.find(workspaceId, id))!, work, "search", {}, { signal: new AbortController().signal });
+  const limits = await db.select({ run: runLimits.runId, type: runLimits.itemType, id: runLimits.itemId }).from(runLimits).orderBy(runLimits.runId);
+  expect(limits).toEqual([
+    { run: "run_first", type: "account", id: listed },
+    { run: "run_next", type: "account", id: listed },
+  ]);
+  const reads = async (userId: string, runId: string) =>
+    (
+      await db
+        .select({ ok: sql<boolean>`${limitsOpenTo(db, userId, runId)}` })
+        .from(runs)
+        .where(eq(runs.id, runId))
+    )[0]!.ok;
+  expect([await reads("pat", "run_next"), await reads("pat", "run_first"), await reads("sam", "run_next"), await reads("sam", "run_first")]).toEqual([
+    true,
+    true,
+    false,
+    false,
+  ]);
+  // What the run did, counted on its page: the account's name and the action called held back from who can't use it.
+  await db.insert(audit).values({
+    id: "audit_call",
+    workspaceId,
+    actor: { type: "user", userId: "pat" },
+    action: "tool.call",
+    resourceType: "tool",
+    resourceId: listed,
+    result: "ok",
+    jobId: "run_next",
+    details: { toolId: listed, toolName: "Payroll", action: "search" },
+  } as never);
+  const counted = async (id: string) => (await groupedAudit(db, { id }, workspaceId, eq(audit.jobId, "run_next"))).map((g) => [g.toolName, g.toolAction]);
+  expect(await counted(s.owner.ownerId)).toEqual([["Payroll", "search"]]);
+  await db.delete(accessGrants).where(eq(accessGrants.userId, s.owner.ownerId));
+  expect(await counted(s.owner.ownerId)).toEqual([["A restricted item", "A restricted item"]]);
+});
+
+test("account access › a Job told an account's details keeps it as a limit; its id alone, or a hidden name, keeps nothing", async () => {
+  const s = await setup();
+  const { db, workspaceId } = s.owner;
+  const listed = await s.tool({ name: "Payroll", ownerId: "pat" });
+  await s.custom(listed);
+  const clerk = await s.agent("Clerk");
+  await db
+    .update(agents)
+    .set({ bundles: ["configure"] })
+    .where(eq(agents.id, clerk));
+  await db.insert(agentTools).values({ agentId: clerk, toolId: listed });
+  await call(router.skills.create, { name: "pay", description: "Pay", instructions: "Pay", requiredToolIds: [listed] }, { context: s.pat });
+  await db.insert(audit).values({
+    id: "audit_made",
+    workspaceId,
+    actor: { type: "user", userId: "pat" },
+    action: "tool.created",
+    resourceType: "tool",
+    resourceId: listed,
+    result: "ok",
+    details: { toolName: "Payroll" },
+  } as never);
+  const job = async (runId: string, ownerId: string) => {
+    await db.insert(runs).values({
+      id: runId,
+      workspaceId,
+      ownerId,
+      version: 1,
+      status: "running",
+      source: "agent",
+      agentName: "Clerk",
+      agentId: clerk,
+      snapshot: { bundles: ["configure"] },
+      cause: { kind: "user" },
+    } as never);
+    return { runId, ownerId, workspaceId, agentId: clerk };
+  };
+  const limitsOf = async (runId: string) => (await db.select({ id: runLimits.itemId }).from(runLimits).where(eq(runLimits.runId, runId))).map((l) => l.id);
+  // Sam's Job sees it by its id only: on its agent, in the Audit, on a skill.
+  const sams = await job("run_sam", "sam");
+  expect(JSON.stringify(await callPlatformTool(s.owner, sams, "agents_get", { id: clerk }))).toContain(listed);
+  // What a call gives is kept as a platform call keeps it (`callPlatformTool`): the Audit's rows and a skill's, as Sam reads them.
+  const max = await personContext(s.owner, "max", "manager");
+  for (const shown of [
+    await call(router.audit.list, { resourceType: "tool", resourceId: listed }, { context: max }),
+    await call(router.skills.list, undefined, { context: s.sam }),
+  ]) {
+    expect(JSON.stringify(shown)).toContain(listed);
+    expect(JSON.stringify(shown)).not.toContain("Payroll");
+    await limitUsed(db, sams, { input: [], answer: idsIn(shown) });
+  }
+  expect(await limitsOf("run_sam")).toEqual([]);
+  // Pat's Job is told its address and actions, by the list or by itself: each run keeps it.
+  for (const [runId, name, input] of [
+    ["run_list", "tools_list", {}],
+    ["run_get", "tools_get", { id: listed }],
+  ] as const) {
+    const told = await callPlatformTool(s.owner, await job(runId, "pat"), name, input);
+    expect(JSON.stringify(told)).toContain("mcp1.example.com");
+    expect(await limitsOf(runId)).toEqual([listed]);
+  }
+  // Pat's Job reading the agent is told its name: whichever read shows it, the run keeps it. One open to all keeps nothing.
+  await db.insert(agentTools).values({ agentId: clerk, toolId: await s.tool({ name: "Notes" }) });
+  const agentRead = await callPlatformTool(s.owner, await job("run_agent", "pat"), "agents_get", { id: clerk });
+  expect(JSON.stringify(agentRead)).toContain("Payroll");
+  expect(JSON.stringify(agentRead)).toContain("Notes");
+  expect(await limitsOf("run_agent")).toEqual([listed]);
+  // An account left with its connector's own name: the catalog shows that name to all, so only its id alongside counts.
+  const gmail = await s.tool({ name: "Gmail", ownerId: "pat", catalogId: "gmail" });
+  await s.custom(gmail);
+  const catalog = await callPlatformTool(s.owner, await job("run_catalog", "pat"), "tools_catalog", {});
+  expect(JSON.stringify(catalog)).toContain("Gmail");
+  expect(await limitsOf("run_catalog")).toEqual([]);
+  await callPlatformTool(s.owner, await job("run_gmail", "pat"), "tools_get", { id: gmail });
+  expect(await limitsOf("run_gmail")).toEqual([gmail]);
+  // The Audit, as a Job reads it: a row whose details it is told keeps the account; one held back from it, nothing.
+  const mia = await personContext(s.owner, "mia", "manager");
+  await db.insert(accessGrants).values({ id: "grant_mia", workspaceId, itemType: "account", itemId: listed, userId: "mia", level: "view" });
+  for (const [runId, reader, kept] of [
+    ["run_max", max, []],
+    ["run_mia", mia, [listed]],
+  ] as const) {
+    const told = await callPlatformTool(s.owner, await job(runId, reader.ownerId), "audit_list", { resourceType: "tool", resourceId: listed });
+    const read = (told as { output: { rows: { action: string; details: unknown }[] } }).output;
+    expect(read.rows.filter((r) => r.action === "tool.created").map((r) => (r.details as { toolName?: string }).toolName)).toEqual([
+      kept.length ? "Payroll" : "A restricted item",
+    ]);
+    expect(await limitsOf(runId)).toEqual(kept);
+  }
+  // Renamed since, its earlier rows still tell its old name: kept by the row's account.
+  await db.update(tools).set({ name: "Payroll 2" }).where(eq(tools.id, listed));
+  await callPlatformTool(s.owner, await job("run_renamed", "mia"), "audit_list", { action: "tool.created", resourceId: listed });
+  expect(await limitsOf("run_renamed")).toEqual([listed]);
+  // A hidden account's name in an answer about something else keeps nothing: Sam's Job was never shown it.
+  const namesake = await s.agent("Payroll 2");
+  await db
+    .update(agents)
+    .set({ bundles: ["configure"] })
+    .where(eq(agents.id, namesake));
+  const other = await callPlatformTool(s.owner, await job("run_namesake", "sam"), "agents_get", { id: namesake });
+  expect(JSON.stringify(other)).toContain("Payroll 2");
+  expect(await limitsOf("run_namesake")).toEqual([]);
+  // A row with its id alone (a sign-in's) tells nothing of it, even to one who may use it.
+  await db.insert(audit).values({
+    id: "audit_signed",
+    workspaceId,
+    actor: { type: "user", userId: "pat" },
+    action: "tool.signedIn",
+    resourceType: "tool",
+    resourceId: listed,
+    result: "ok",
+    details: {},
+  } as never);
+  const signed = await callPlatformTool(s.owner, await job("run_signed", "mia"), "audit_list", { action: "tool.signedIn", resourceId: listed });
+  expect((signed as { output: { rows: { id: string }[] } }).output.rows.map((r) => r.id)).toEqual(["audit_signed"]);
+  expect(await limitsOf("run_signed")).toEqual([]);
+  // What a Job did, read by another (`jobs_did`): its calls name the account and the action to one who may use it alone.
+  for (const [reader, kept] of [
+    [max, []],
+    [mia, [listed]],
+  ] as const) {
+    const source = await job(`run_used_${reader.ownerId}`, reader.ownerId);
+    await db.insert(audit).values({
+      id: `audit_call_${reader.ownerId}`,
+      workspaceId,
+      actor: { type: "job", runId: source.runId },
+      action: "tool.call",
+      resourceType: "tool",
+      resourceId: listed,
+      result: "ok",
+      jobId: source.runId,
+      details: { toolId: listed, toolName: "Payroll", action: "search" },
+    } as never);
+    const reading = await job(`run_did_${reader.ownerId}`, reader.ownerId);
+    const did = await callPlatformTool(s.owner, reading, "jobs_did", { runId: source.runId });
+    expect(JSON.stringify(did).includes("Payroll")).toBe(kept.length > 0);
+    expect(await limitsOf(reading.runId)).toEqual(kept);
+  }
+  // What a Job did with an account left with its catalog name names it without its id: kept all the same.
+  const gmailUser = await job("run_gmail_used", "pat");
+  await db.insert(audit).values({
+    id: "audit_gmail",
+    workspaceId,
+    actor: { type: "job", runId: gmailUser.runId },
+    action: "tool.call",
+    resourceType: "tool",
+    resourceId: gmail,
+    result: "ok",
+    jobId: gmailUser.runId,
+    details: { toolId: gmail, toolName: "Gmail", action: "send" },
+  } as never);
+  const gmailReader = await job("run_gmail_did", "pat");
+  expect(JSON.stringify(await callPlatformTool(s.owner, gmailReader, "jobs_did", { runId: gmailUser.runId }))).toContain("Gmail");
+  expect(await limitsOf(gmailReader.runId)).toEqual([gmail]);
 });

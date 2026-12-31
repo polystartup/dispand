@@ -1237,9 +1237,10 @@ const closed = permittedTo("tools").handler(async ({ context }) => {
   return Promise.all(rows.map(async (r) => ({ id: r.id, owner: (await ownerNow(context.db, workspaceId, r.ownerId))?.name ?? null, createdAt: r.createdAt })));
 });
 
-const get = memberProcedure
-  .input(z.object({ id: z.string() }))
-  .handler(async ({ input, context }) => view(context, await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db))));
+const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
+  const row = await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db));
+  return view(context, row);
+});
 
 /** Each action of a tool with whether a poll may read it, and why not. */
 const pollable = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {

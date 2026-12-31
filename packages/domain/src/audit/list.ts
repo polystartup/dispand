@@ -1,6 +1,7 @@
 import { and, desc, eq, gte, inArray, isNotNull, isNull, like, lte, ne, notInArray, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { z } from "zod";
+import { limitAccount } from "../access/limit-writes.ts";
 import { limitsOpen } from "../access/limits.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, audit, runs, tools, triggers, user } from "../db/schema.ts";
@@ -199,7 +200,7 @@ export const heldBack = <T extends object>(details: T): T =>
  * Whether a row names a tool account (its resource, or `details.toolId`) the person reading can't use: they still see the row,
  * but `heldBack` its details. One deleted since holds when its deletion says it was restricted (`recordToolLife`).
  */
-function closedAccount(reader: Reader, workspaceId: string): SQL<boolean> {
+export function closedAccount(reader: Reader, workspaceId: string): SQL<boolean> {
   const its = alias(audit, "its_tool_deletion");
   // Two sets, each read once for the page: the accounts closed to them, and the restricted ones deleted since.
   const closedIds = sql`(select ${tools.id} from ${tools} where ${tools.workspaceId} = ${workspaceId} and not (${openAccount(reader)})
@@ -340,6 +341,16 @@ export async function listAudit(
         ).map((r) => r.id)
       : [],
   );
+  // A Job told an account's details (its name, an action called): its run keeps each restricted one as a limit, as a call does.
+  if (job) {
+    // Only a row that shows its name or an action: one with its id alone (a sign-in's) gives nothing of it.
+    const shows = (details: { toolName?: unknown; action?: unknown }) => typeof details.toolName === "string" || typeof details.action === "string";
+    const told = page
+      .filter((r) => !r.held && shows(r.row.details as never))
+      .flatMap(({ row }) => [row.resourceType === "tool" ? row.resourceId : null, (row.details as { toolId?: unknown }).toolId])
+      .filter((id): id is string => typeof id === "string");
+    await limitAccount(db, job.runId, [...new Set(told)]);
+  }
   return {
     rows: page.map((r) => ({
       ...r.row,

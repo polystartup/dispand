@@ -1082,7 +1082,7 @@ export class Engine {
         },
       }),
     );
-    await limitStart(tx, runId, agentId, trigger ? trigger.id : null);
+    await limitStart(tx, runId, agentId, trigger ? trigger.id : null, firing.type === "poll" ? firing.toolId : null);
     await inheritAtStart(tx, runId, input);
     await input.carry?.(tx, runId);
     // A connector conversation has no step: no session ever starts for it.

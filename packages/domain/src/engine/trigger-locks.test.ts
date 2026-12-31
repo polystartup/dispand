@@ -110,8 +110,9 @@ test("the scan finds what a statement locks or writes, and the order's helpers",
  * lock or write of another table (`?`: a builder locked later, a table chosen at run time).
  */
 const LISTED: Record<string, string[]> = {
-  // A Job's use of an item (`limitUsed`): its conversation's own row alone, shared, in a transaction of its own.
-  "access/limit-writes.ts": ["lock runs share"],
+  // A Job's use of an item (`limitUsed`) and of a restricted account (`limitAccount`): each its conversation's own row alone, shared, in a
+  // transaction of its own.
+  "access/limit-writes.ts": ["lock runs share", "lock runs share"],
   // Who has access to an item: a table chosen at run time, its rows locked by id in a fixed order first (`set`), after the consult lock when
   // an agent is among them, or a change tried in a transaction never kept (`preview`); a trigger's goes on through its own path (`updateIn`).
   "access/procedures.ts": ["update ?", "update ?"],

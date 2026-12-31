@@ -4,7 +4,7 @@ import { audit } from "../db/schema.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableRun, type RunReader } from "../workspace/access.ts";
 import type { AuditAction, AuditResult } from "./model.ts";
-import { jobView, ownRows, readableRows } from "./list.ts";
+import { closedAccount, jobView, ownRows, readableRows, RESTRICTED_ITEM } from "./list.ts";
 
 /**
  * Audit rows counted by what they record: the action, how it ended, and the details that tell
@@ -51,6 +51,8 @@ export async function groupedAudit(
   tables?: TableScope,
 ): Promise<AuditGroup[]> {
   const reader = { db: db as Db, ownerId: viewer.id, job: viewer.job };
+  // An account the viewer can't use: its name and the action called held back, as the Audit list does (`heldBack`).
+  const held = (value: SQL<string | null>) => sql<string | null>`case when ${closedAccount(reader, workspaceId)} then ${RESTRICTED_ITEM} else ${value} end`;
   return (
     db
       .select({
@@ -60,8 +62,8 @@ export async function groupedAudit(
         tool: detail("tool"),
         tableId: detail("tableId"),
         toolId: detail("toolId"),
-        toolName: detail("toolName"),
-        toolAction: detail("action"),
+        toolName: held(detail("toolName")),
+        toolAction: held(detail("action")),
         questionKind: detail("questionKind"),
         decision: detail("decision"),
         scope: detail("scope"),

@@ -174,7 +174,7 @@
   agent may still read that input (what a Table change trigger watches and its conditions aren't read again), on the workspace's credential when someone else pressed, never
   that person's subscription (`byOther`, `ownActor`); the failure is acknowledged in the same transaction, and one `job.rerun`
   Audit row names both Jobs and who pressed.
-  Reading a run also takes access to each restricted agent, trigger and page it or its conversation used (`run_limits`, `limitsOpen`,
+  Reading a run also takes access to each restricted agent, trigger, page and shared tool account it or its conversation used (`run_limits`, `limitsOpen`,
   `access/limits.ts`), a trigger's agent included, as opening one is checked everywhere else: the conversation's own person reads it
   whatever they can open now, an item since deleted leaves the run to its own person alone, and a kind that can't be restricted yet holds
   nobody back (`workspace/readable-run.test.ts`).
@@ -228,7 +228,7 @@
   its approver's) and whatever the Job may open by then. A Job that reads a page keeps who may open it. Each kind is kept, or says why not (`LIMITED`, `access/limits.test.ts`): a runner, a key and a harness hold nothing a Job could pass on. Reading a run then takes access to the limits of the run and
   of its conversation, so a later Job of the conversation, whose agent reads what an earlier one did, is read only as the earlier one is
   (`limits.ts`). Not kept, the call's answer isn't given, though what it changed stays done. Its own agent and trigger are kept at its start
-  (`limitStart`), and every Job's at a deletion (`limitJobsOf`). What a run used goes with what it gives, in the transaction that gives it
+  (`limitStart`), and every Job's at a deletion (`limitJobsOf`). A restricted shared tool account is kept at each call of it (`limitAccount`, `tools/executor.ts`), at the start of a poll of it, and when an answer shows the name of one the Job's person may use (`limitUsed`): a name that is its connector's own catalog name counts only with the account's id in the same answer, and an id alone keeps nothing. An Audit read (`audit_list`) or `jobs_did` keeps each account whose row shows its name or its action. What a run used goes with what it gives, in the transaction that gives it
   (`inheritLimits`): to the Job it consults or that a trigger on Jobs starts for it, back to its asker with a consult's answer, to its rerun,
   to a case run from it, to a Job a Take next list starts on a row that still holds values it wrote, to a Job a row change starts when the row held values it wrote at that change, before it or with it, whoever made the change (`inheritFromRow`), and to a Job whose call names it (a run read or listed
   with `jobs_get`, `jobs_list` and the like) with what its conversation used. Keeping them takes its conversation's row for share and sharing takes it for
