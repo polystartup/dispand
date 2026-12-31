@@ -983,8 +983,12 @@
     to the strict target, as a Run. Ended, nothing makes it hold again but a person saving it: calls ask, those of an action on Run included if a "never when" ended. A save names the input the person saw, and is refused if it isn't the tool's now.
     A change to Run, Ask or Off, by a person, a proposal or a future-run answer, leaves the limits as they are.
   - **A steered Job ignores "run when"** and still applies "never when" (`asksAlways`).
-  - **On a CLI session only "never when" applies**: refused at the runner's prompt (answered by nobody, in nobody's Inbox) and again at the server's call. Its runner prompts
-    before a call whatever "run when" says, and Dispand answers no prompt for a person. An action on Run isn't prompted for there, so a call its "never when" can't judge is refused with why.
+  - **On a CLI session both apply, judged at the runner's prompt and again at the server's call**, on the arguments of each. The runner prompts before every call of an asking
+    action; Dispand answers at once, by nobody and in nobody's Inbox, a prompt "never when" refuses (deny) or "run when" lets run (allow, used up as it is made, so no
+    approval of it is left to take). The tools endpoint then judges the call on what it sends (`judgeCall`), whatever the prompt's answer: a call past the limit needs a
+    person's approval of those exact arguments. Off actions aren't offered; a steered Job (outside text, a marketplace or skill directory read included) and a person's own
+    account before its first use drop "run when" (`asksAlways`, `neverOnly`), and a session started before its Job was steered gets no more calls. An action on Run isn't
+    prompted for there, so a call its "never when" can't judge is refused with why.
   - A call a limit let run was approved by nobody: its server's confirmation request is declined. Its Audit row (`tool.call`) says `limit` (`allowed`, `refused`) and, refused, the rule's place in the list; never
     what the rule or the call says. The Job's steps, which hold content, show the rule.
   - Accepted: a limit looks at one call at a time, so an agent can split one into several. Polls and workflow Tool steps have no agent asking and no limits.

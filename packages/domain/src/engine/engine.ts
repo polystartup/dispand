@@ -3349,6 +3349,11 @@ export class Engine {
       out.push({ type: "end", steps: [step] });
       return null;
     }
+    // A call its "run when" lets run: allowed at once, and the tools endpoint judges it again on what it sends.
+    if (offer?.allowed) {
+      await this.answeredByLimit(tx, step, event, { kind: "permission", decision: "allow" }, out);
+      return null;
+    }
     // A question to a person outside a chat is an escalation: it goes where its hops say
     // (`firstHop`), or nowhere (null) when its agent may not ask a person. In a chat, the
     // person talking is asked, whatever the mode and whatever `to` names.
@@ -3424,10 +3429,7 @@ export class Engine {
     return (await this.endStepAtRest(tx, step.id, and(liveAtRest, readying(runs.workspaceId)), out)) ? "stop" : next;
   }
 
-  /**
-   * A runner's prompt for a call that a limit refuses: answered at once, by nobody and to nobody's Inbox. Its row is what
-   * carries the answer to the session, sent again until it is received, as any answer.
-   */
+  /** A runner's prompt for a call that a limit refuses: answered at once (`answeredByLimit`), with its Audit row and its step. */
   private async refusedByLimit(
     tx: Tx,
     step: StepRow,
@@ -3435,6 +3437,25 @@ export class Engine {
     { index, rule, tool, action }: NonNullable<NonNullable<Awaited<ReturnType<typeof offerForQuestion>>>["refused"]>,
     out: Out[],
   ): Promise<void> {
+    const made = await this.answeredByLimit(tx, step, event, { kind: "permission", decision: "deny", message: refusedText(rule) }, out);
+    if (!made) return;
+    await recordToolCall(tx, { ownerId: made.ownerId, runId: step.runId }, tool, action, { refusedBy: index });
+    countLimit("refused");
+    out.push(await addLimitNote(tx, step.runId, `${tool.name} ${action}`, { kind: "limit", outcome: "refused", rule }, step.id));
+  }
+
+  /**
+   * A runner's prompt that a limit answers: at once, by nobody and to nobody's Inbox. Its row is what carries the answer to
+   * the session, sent again until it is received, as any answer. An allow carries no mark (`remember`), so no call takes it as
+   * an approval (`takeApproval`): the tools endpoint runs the call on its own judgment of what it sends.
+   */
+  private async answeredByLimit(
+    tx: Tx,
+    step: StepRow,
+    event: Extract<CloudEvent, { type: "question" }>,
+    answer: Extract<Answer, { kind: "permission" }>,
+    out: Out[],
+  ): Promise<typeof questions.$inferSelect | null> {
     const ownerId = await personOf(tx, step.runId);
     const [made] = await tx
       .insert(questions)
@@ -3451,18 +3472,16 @@ export class Engine {
         kind: "approval",
         payload: event.payload,
         status: "answered",
-        answer: { kind: "permission", decision: "deny", message: refusedText(rule) },
+        answer,
         answeredAt: new Date(),
         answeredBy: { type: "nobody" },
       })
       .onConflictDoNothing()
       .returning();
-    if (!made) return;
-    await recordToolCall(tx, { ownerId, runId: step.runId }, tool, action, { refusedBy: index });
-    countLimit("refused");
-    out.push(await addLimitNote(tx, step.runId, `${tool.name} ${action}`, { kind: "limit", outcome: "refused", rule }, step.id));
+    if (!made) return null;
     await this.consults.expire(tx, and(eq(questions.stepRunId, step.id), eq(questions.orphaned, true), ne(questions.kind, "consult"))!, out);
     await this.consults.sendAnswer(tx, runBound(made), out);
+    return made;
   }
 
   /**

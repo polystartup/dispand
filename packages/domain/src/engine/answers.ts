@@ -118,7 +118,9 @@ export function answerText(q: Pick<QuestionRow, "payload" | "answer"> & Partial<
     const tool = q.payload.kind === "permission" ? q.payload.toolName : "the tool";
     const verdict = a.decision === "deny" ? "denied" : "allowed";
     const scope = a.remember === "run" ? " for this run" : a.remember === "always" ? " for this and future runs" : "";
-    return `The owner ${verdict} ${tool}${scope}${a.message ? `: ${a.message}` : "."}`;
+    // Answered by nobody: a limit on the action decided (`Engine.answeredByLimit`).
+    const by = q.answeredBy?.type === "nobody" ? "A limit on this action" : "The owner";
+    return `${by} ${verdict} ${tool}${scope}${a.message ? `: ${a.message}` : "."}`;
   }
   return a.confirmed
     ? "The owner confirmed your values: call submit_outputs again with them."

@@ -88,7 +88,7 @@ export async function jobCounts(db: Db | Tx, { workspaceId }: { workspaceId: str
     .where(counted)
     .groupBy(...by)
     .orderBy(...by);
-  // A call a limit refused at a runner's prompt (`Engine.refusedByLimit`) asked nobody.
+  // A call a limit answered at a runner's prompt (`Engine.answeredByLimit`) asked nobody.
   const approval = and(eq(questions.kind, "approval"), sql`${questions.answeredBy}->>'type' is distinct from 'nobody'`);
   const asked = await db
     .select({

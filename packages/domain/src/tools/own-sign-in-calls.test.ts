@@ -405,12 +405,12 @@ test("a poll of a tool of private accounts reads with its trigger's owner's whil
 });
 
 /** Pat's session asks about the call. */
-async function ask(s: Setup) {
+async function ask(s: Setup, input: Record<string, unknown> = {}) {
   const { db, engine } = s.context;
   const [exposed] = await exposedTools(db, { runId: s.runId, workspaceId: s.context.workspaceId, agentId: s.agent.id });
   const { sessionId } = await jobStepOf(db, s.runId);
   const n = (asked += 1);
-  const payload = { kind: "permission" as const, toolName: `mcp__job_tools__${exposed!.name}`, input: {}, canAlwaysAllow: false };
+  const payload = { kind: "permission" as const, toolName: `mcp__job_tools__${exposed!.name}`, input, canAlwaysAllow: false };
   await engine.onHarnessEvent(sessionId!, { type: "question", questionId: `rq_${n}`, payload }, { runnerId: s.runnerId, seq: n });
   const [q] = await db
     .select()
@@ -557,6 +557,9 @@ test("a limit that lets a call run unasked doesn't stand for the first use of a 
   };
   expect(await send(1)).toEqual({ asks: true, text: expect.stringContaining("asks them before its next call") });
   expect((await send(100)).text).toContain("refused by a limit");
+  // Nor on a CLI session: its runner's prompt for a call that fits waits for its person, and the call doesn't run meanwhile.
+  expect((await ask(s, { amount: 1 })).status).toBe("pending");
+  expect(await s.sites.endpoint(s.runId, { amount: 1 })).toMatch(NEEDS);
   expect(s.accounts()).toEqual([]);
   await approve(s);
   await s.sites.endpoint();

@@ -23,10 +23,10 @@ import { ANSWER_NOT_HELD, answerHeld } from "../runners/serves.ts";
 
 // The tools endpoint (`/mcp/job/tools`): a Job's agent's tools reached by URL, for its CLI
 // sessions. The call runs here, on the server, where the tool's sealed headers stay; the session
-// only ever sees the action's name, description and schema. Every call must have been approved
-// by the owner for those exact arguments: the session's CLI asks before an MCP tool call, the
-// question and its answer are recorded here, and a call uses its approval up. Files a call
-// returns are kept as the Job's attachments.
+// only ever sees the action's name, description and schema. A call of an asking action runs only
+// when its limits' "run when" holds for its exact arguments, or once the owner approved those
+// arguments: the session's CLI asks before an MCP tool call, the question and its answer are
+// recorded here, and a call uses its approval up. Files a call returns are kept as the Job's attachments.
 
 const VERSION = "1.0.0";
 const GONE = "This tool is not available.";
@@ -79,7 +79,7 @@ function toolsHandler(app: PlatformApp) {
           const args = call.params.arguments ?? {};
           const mark = toolMark(app.secrets, tool.signIn);
           // The name the session's CLI asked the owner about: this server's tool, which stands for this tool and action only.
-          // On the very arguments the tool gets. "Run when" is for cloud sessions alone (`docs/user/inbox/permissions.md`): here, a call it fits still asks.
+          // On the very arguments the tool gets: it decides alone, whatever the session's runner answered before the call.
           const verdict = judgeCall(tool, item.action, args);
           if (verdict.do === "refuse") {
             await recordToolCall(app.db, job, tool, item.action, { refusedBy: verdict.index });
@@ -90,7 +90,8 @@ function toolsHandler(app: PlatformApp) {
           }
           // One with no sign-in to use isn't the approval's to allow: the call says why.
           const signIn = "refused" in tool.signIn ? null : tool.signIn;
-          const asks = signIn && !goesOn(tool) && (item.ask || verdict.do === "ask");
+          const asks = signIn && !goesOn(tool) && verdict.do === "ask";
+          const limited = verdict.do === "run" && verdict.limited;
           const approved = asks && (await takeApproval(app.db, job, askedName(item.name), args, { mark, signIn }));
           if (asks && !approved) {
             await recordToolCall(app.db, job, tool, item.action, "not-approved");
@@ -103,7 +104,12 @@ function toolsHandler(app: PlatformApp) {
           const signal = ctx.requestInfo?.signal ?? new AbortController().signal;
           const called = await installed.call(tool, { runId: job.runId, agentId: job.agentId }, item.action, args, { signal, approved: !!approved, mark });
           // shortcut: a call whose answer was remembered no longer asks here, so it says no; tie it to its question if one call matters.
-          await recordToolCall(app.db, job, tool, item.action, { ...called, asked: !!approved });
+          await recordToolCall(app.db, job, tool, item.action, { ...called, asked: !!approved, limited: !!signIn && limited });
+          if (signIn && limited) {
+            countLimit("allowed");
+            const note = { kind: "limit" as const, outcome: "allowed" as const };
+            app.engine.settled([await addLimitNote(app.db, job.runId, `${tool.name} ${item.action}`, note)]);
+          }
           await recordOwnItems(app.db, job.runId, tool, item.action, called).catch((err: unknown) =>
             logError("own poll item not recorded", err, { ref: job.runId }),
           );

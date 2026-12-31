@@ -2,12 +2,13 @@ import { randomUUID } from "node:crypto";
 import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client";
 import { type CallToolResult, inputRequired, type ServerContext } from "@modelcontextprotocol/server";
 import { call } from "@orpc/server";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { afterEach, expect, onTestFinished, test } from "vitest";
 import { type ChatItem } from "../cloud/model-client.ts";
 import { fakeModel, say, type Script, use } from "../cloud/test-model.ts";
-import { agentToolDecisions, audit, messages, questions, runs, tools as toolsTable, workspaceSettings } from "../db/schema.ts";
+import { agentToolDecisions, audit, messages, questions, runs, stepRuns, tools as toolsTable, workspaceSettings } from "../db/schema.ts";
 import { createEngine } from "../engine/cli-harness.ts";
+import { markSteered } from "../engine/steering.ts";
 import { platformToolCaller } from "../platform/cloud.ts";
 import { exposedName } from "../platform/exposed.ts";
 import { jobTokenOf } from "../platform/token.ts";
@@ -610,18 +611,62 @@ test("limits › on a CLI session, 'never when' refuses at the runner's prompt, 
   ]);
 });
 
-test("limits › on a CLI session, 'run when' isn't applied: its calls ask, and one nobody approved doesn't run", async () => {
+test("limits › on a CLI session, 'run when' answers the runner's prompt at once and the call runs; one past it asks and says why", async () => {
   const s = await cli();
   await s.limit({ runWhen: [SMALL] });
   const q = await s.prompt(OK);
-  expect(q.status).toBe("pending");
-  expect(q.about).not.toHaveProperty("limit");
-  expect(await s.pay(OK)).toMatchObject({ isError: true });
-  expect(s.calls).toEqual([]);
-  await call(router.questions.answer, { questionId: q.id, answer: { kind: "permission", decision: "allow" } }, { context: s.context });
+  expect(q).toMatchObject({ status: "answered", addresseeId: null, answeredBy: { type: "nobody" }, answer: { kind: "permission", decision: "allow" } });
+  expect((await call(router.questions.list, { status: "all" }, { context: s.context })).map((i) => i.id)).not.toContain(q.id);
   expect((await s.pay(OK)).isError).toBeFalsy();
   expect(s.calls).toEqual([OK]);
-  expect((await rowsOf(s)).at(-1)).toMatchObject({ personAsked: "yes" });
+  expect((await rowsOf(s)).at(-1)).toMatchObject({ result: "ok", limit: "allowed", personAsked: "no" });
+  expect(await notesOf(s, s.runId)).toEqual([{ kind: "limit", outcome: "allowed" }]);
+  // Let run by a limit, it wasn't asked about.
+  expect((await s.shown()).last30Days).toMatchObject({ asked: 0, declined: 0 });
+  const { weeks } = await call(router.agents.record, { agentId: s.agent.id, timeZone: "UTC" }, { context: s.context });
+  expect(weeks[0]).toMatchObject({ jobs: 1, approvalsAsked: 0 });
+  // Its prompt's allow is no approval of those arguments: with the limit gone, the same call doesn't run.
+  await s.prompt(OK);
+  await s.limit({});
+  expect(await s.pay(OK)).toMatchObject({ isError: true });
+  expect(s.calls).toEqual([OK]);
+  await s.limit({ runWhen: [SMALL] });
+  // One past the limit asks, says why, and runs once a person approves it.
+  const big = { ...OK, amount: 900 };
+  expect(await s.pay(big)).toMatchObject({ isError: true });
+  const asked = await s.prompt(big);
+  expect(asked.status).toBe("pending");
+  expect(asked.about).toMatchObject({ limit: { kind: "run-when", why: "fails", rule: SMALL } });
+  await call(router.questions.answer, { questionId: asked.id, answer: { kind: "permission", decision: "allow" } }, { context: s.context });
+  expect((await s.pay(big)).isError).toBeFalsy();
+  expect(s.calls).toEqual([OK, big]);
+  expect((await rowsOf(s)).at(-1)).toMatchObject({ result: "ok", personAsked: "yes" });
+});
+
+test("limits › on a CLI session, a call 'run when' fits still asks or is refused: Off, 'never when', a Job steered by a marketplace read", async () => {
+  const s = await cli();
+  await s.limit({ runWhen: [SMALL], neverWhen: [THEIRS] });
+  // "Never when" goes first.
+  expect((await s.prompt({ amount: 10, to: "x@example.com" })).answer).toMatchObject({ decision: "deny" });
+  // Off: the action isn't offered, and its call doesn't run.
+  await s.permit("off");
+  expect(await s.pay(OK)).toMatchObject({ isError: true });
+  await s.permit("ask");
+  expect((await s.prompt(OK)).answer).toMatchObject({ decision: "allow" });
+  // Steered by reading a marketplace: every prompt asks, and the session it began unsteered calls nothing more.
+  await s.context.db.transaction((tx) => markSteered(tx, s.runId, "marketplace-add"));
+  expect((await s.prompt(OK)).status).toBe("pending");
+  await expect(s.pay(OK)).rejects.toThrow(/invalid_token/);
+  // A session started steered may call, and a call that fits needs a person's approval there.
+  await s.context.db
+    .update(stepRuns)
+    .set({ start: sql`jsonb_set(${stepRuns.start}, '{steered}', 'true')` })
+    .where(eq(stepRuns.runId, s.runId));
+  const fits = await s.pay(OK);
+  expect(fits.isError).toBe(true);
+  expect(fits.content[0]!.text).toMatch(/needs the owner's approval/);
+  expect((await s.prompt({ amount: 10, to: "x@example.com" })).answer).toMatchObject({ decision: "deny" });
+  expect(s.calls).toEqual([]);
 });
 
 test("limits › on a CLI session, an action on Run is refused by 'never when' at the server, and one it can't judge doesn't run", async () => {
