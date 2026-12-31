@@ -1040,6 +1040,11 @@ test("access wait › a poll whose owner can no longer use its tool account call
       .where(eq(tools.id, "tool_mail"));
   // Custom with no one on its list, its owner's alone (Custom isn't open yet: its check lifted, as `poll-trigger.test.ts` does).
   await s.db.execute(sql`alter table tools drop constraint if exists tools_access_check`);
+  // Put back as the schema has it, for the tests after this one on this database (`poll-trigger.test.ts` does the same).
+  onTestFinished(async () => {
+    await s.db.execute(sql`update tools set access = 'workspace' where access <> 'workspace'`);
+    await s.db.execute(sql`alter table tools add constraint tools_access_check check ("tools"."access" in ('workspace'))`);
+  });
   await account("custom");
   s.mailbox.push({ id: "m1" });
   for (let i = 0; i < 2; i++) {
