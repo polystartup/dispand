@@ -137,7 +137,7 @@ const LISTED: Record<string, string[]> = {
   "agents/escalations.ts": ["insert agentEscalations"],
   // One agent each, its path's first wait among these rows: an edit, after the consult lock; a native grant, after its plugins; a CLI rule's removal, alone. A creation names the agents it
   // consults by id (`lockAgents`) before its skills and tools. A deletion, after the consult lock, before the workflows it reads. A save key-shares its tables after the consult
-  // lock, before its agent. Then rows of the agent it holds or made. Its "Can wait" switch, one agent's row alone.
+  // lock, before its agent. Then rows of the agent it holds or made. Its "Can wait" switch and what it does after a consult, one agent's row alone.
   "agents/procedures.ts": [
     "insert agentNativePlugins",
     "insert agentSkills",
@@ -149,6 +149,7 @@ const LISTED: Record<string, string[]> = {
     "lockAgents",
     // An agent's deletion: its triggers after its row (`lockAgents`), as `deleteAgents` takes them.
     "lockTriggers",
+    "update agents",
     "update agents",
     "update agents",
     "update agents",
@@ -265,8 +266,9 @@ const LISTED: Record<string, string[]> = {
   // A take: the agent shared, then its trigger, as an event's claim takes them, before the Job is made (`takeOn`); a
   // declined chain's decision, its trigger after its roots.
   "engine/take-next.ts": ["lock agents share", "lock triggers no key update skip locked", "lock triggers no key update skip locked"],
-  // The asking run's own row, marked steered as its consult is settled, after its `lockRun` (`Consulting`).
-  "engine/steering.ts": ["update runs"],
+  // The steered run's own row, in the transaction that records what steered it: marked, or else its consult-only mark cleared (one
+  // of the two matches it), after its `lockRun` where it has one (`Consulting`), else that row alone.
+  "engine/steering.ts": ["update runs", "update runs"],
   // One run's own row, after its `lockRun`.
   "engine/step-lifecycle.ts": ["update runs", "update runs", "update runs"],
   // The order: `lockAgents`, `lockTriggers`, `lockRuns` (one sorted statement, and `lockRun`'s run), `lockFires`.
