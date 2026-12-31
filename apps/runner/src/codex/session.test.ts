@@ -1071,6 +1071,21 @@ test("tiny messages waiting count for 1 KiB each: past the 4 MiB, the session en
   expect(s.events.at(-1)).toEqual({ type: "error", message: "too much text waiting for the agent: the session was stopped" });
 });
 
+test("what a turn took makes room again: messages filling most of the 4 MiB, sent after earlier ones ran, are all taken", async () => {
+  const big = (n: number) => `${n}${"x".repeat(MAX_WAITING_BYTES * 0.4)}`;
+  const s = await run({ turns: Array.from({ length: 5 }, (_, i) => [message(`Reply ${i}`)]), start: { interactive: true } });
+  s.session.send(big(1));
+  s.session.send(big(2));
+  await waitFor(async () => expect(await s.sent("turn/start")).toHaveLength(3));
+  // Counted against what still waits only: with the two that ran, this would be well past the bound.
+  s.session.send(big(3));
+  s.session.send(big(4));
+  await waitFor(async () => expect(await s.sent("turn/start")).toHaveLength(5));
+  expect(s.events.filter((e) => e.type === "error")).toEqual([]);
+  s.session.stop("test over");
+  await s.session.done;
+});
+
 test("a chat with an empty prompt starts no turn: it waits, and the owner's first message is the first turn", async () => {
   const s = await run({ turns: [[message("Hi")]], start: { interactive: true, prompt: "" } });
   // Its thread, which ran no turn, isn't reported: Codex couldn't resume it (no rollout), its next start makes a new one.

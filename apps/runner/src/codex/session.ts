@@ -312,10 +312,13 @@ function codexInput(ctx: {
    * user message; one the turn ended without (Codex drops it on an interrupt) is the next message.
    */
   const steers = new Map<string, { text: string; settle: (outcome: "steered" | "queued") => void }>();
+  /** What waits (`waiting` and `steers`) counts for, kept as messages come and go: `admit` adds no rescan per message. */
+  let bytes = waiting.reduce((sum, t) => sum + waitingSize(t), 0);
 
   /** Every message starts a turn, once the one running is done. */
   function say(text: string) {
     waiting.push(text);
+    bytes += waitingSize(text);
     void nextTurn();
   }
 
@@ -327,6 +330,7 @@ function codexInput(ctx: {
       if (state.closing) stopCodex.abort();
       return;
     }
+    bytes -= waitingSize(text);
     state.running = true;
     state.lastText = "";
     const started = ++turnsStarted;
@@ -336,6 +340,7 @@ function codexInput(ctx: {
       if (state.held) {
         state.running = false;
         waiting.unshift(text);
+        bytes += waitingSize(text);
         // Stopped meanwhile: it ends now that nothing runs.
         if (state.closing) stopCodex.abort();
         return heldOnceIdle(state, emit);
@@ -356,8 +361,6 @@ function codexInput(ctx: {
 
   /** Whether the session may take `text` on top of what waits: past its bytes, it ends. */
   function admit(text: string): boolean {
-    const texts = [...waiting, ...[...steers.values()].map((s) => s.text)];
-    const bytes = texts.reduce((sum, t) => sum + waitingSize(t), 0);
     if (bytes + waitingSize(text) <= MAX_WAITING_BYTES) return true;
     // Every error is terminal for the engine, so the session ends with it.
     finish({ type: "error", message: "too much text waiting for the agent: the session was stopped" });
@@ -382,12 +385,13 @@ function codexInput(ctx: {
       const steer = item.type === "userMessage" && item.clientId ? steers.get(item.clientId) : undefined;
       if (steer && item.type === "userMessage" && item.clientId) {
         steers.delete(item.clientId);
+        bytes -= waitingSize(steer.text);
         steer.settle("steered");
       }
     },
     /** The session ends or closes: messages still waiting start no turn. */
     drop() {
-      waiting.length = 0;
+      for (const text of waiting.splice(0)) bytes -= waitingSize(text);
     },
     send: (text: string) => {
       if (admit(text)) say(text);
@@ -403,11 +407,13 @@ function codexInput(ctx: {
       const thread = state.threadId;
       return new Promise((settle) => {
         steers.set(id, { text, settle });
+        bytes += waitingSize(text);
         // Refused (the turn ended, or can't be steered): the next message, unless its end already made it one.
         void inputOf(codex, text)
           .then((input) => codex.request("turn/steer", { threadId: thread, expectedTurnId: target, clientUserMessageId: id, input }))
           .catch(() => {
             if (!steers.delete(id)) return;
+            bytes -= waitingSize(text);
             say(text);
             settle("queued");
           });
