@@ -9,9 +9,11 @@ const answers = (...ips: string[]) => ({ blocked: new BlockList(), lookup: async
 const PUBLIC = "93.184.215.14";
 /** The first address of each range a public-only route refuses, and the first IPv4 one written as an IPv4-mapped IPv6 address. */
 const NOT_PUBLIC = [...PUBLIC_ONLY.map(([net]) => net), `::ffff:${PUBLIC_ONLY[0]![0]}`];
+/** Addresses inside ranges a mailbox must never reach, written out so a range dropped from the list still fails here. */
+const INSIDE = ["100.64.0.9", "198.18.0.5", "203.0.113.7", "224.0.0.1", "fd00::5", "64:ff9b::a01:203", "64:ff9b:1::5", "fe80::1", "2001:db8::1"];
 
 test("a mailbox that must be public: a name with any address outside the public internet is refused, public ones pass", async () => {
-  for (const ip of NOT_PUBLIC)
+  for (const ip of [...NOT_PUBLIC, ...INSIDE])
     await expect(checkedAddress("mail.example", answers(PUBLIC, ip), true), ip).rejects.toMatchObject({ say: { key: "tools.fail.mailPrivateNetwork" } });
   expect(await checkedAddress("mail.example", answers(PUBLIC), true)).toBe(PUBLIC);
   // Without the rule, only Dispand's own addresses are refused.

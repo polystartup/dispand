@@ -298,6 +298,8 @@ const installFromCatalog = permittedTo("tools")
     // The workspace's one tool of private mailboxes, holding no mailbox: the installer's own is theirs, as each member's will be.
     if (input.signInMode === "private") {
       const row = await context.db.transaction(async (tx) => {
+        // Who may add it, read again now that the mailbox answered.
+        if (!(await can(tx, context.access.workspaceId, context.actorId, "tools"))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
         const taken = await tx.select({ name: toolsTable.name }).from(toolsTable).where(eq(toolsTable.workspaceId, context.access.workspaceId));
         const named = input.name ?? freeName(new Set(taken.map((t) => t.name.toLowerCase())), entry.name, "private");
         // What the mailbox just listed, stored as any listing is (`listedAt`): when, and what the install left out, such as sending.
@@ -952,7 +954,7 @@ async function saveOwnMailbox(tx: Tx, context: Parameters<typeof calledBy>[0] & 
     .from(workspaceMembers)
     .where(and(eq(workspaceMembers.workspaceId, row.workspaceId), eq(workspaceMembers.userId, userId)))
     .for("share");
-  if (!member && (await roleIn(tx, row.workspaceId, userId)) !== "owner") throw new ORPCError("NOT_FOUND", message("tools.notFound"));
+  if (member ? member.role === "reader" : (await roleIn(tx, row.workspaceId, userId)) !== "owner") throw new ORPCError("NOT_FOUND", message("tools.notFound"));
   const own = and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, userId));
   await tx
     .insert(toolSignIns)

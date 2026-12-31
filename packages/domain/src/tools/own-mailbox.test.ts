@@ -87,6 +87,14 @@ test("own mailbox › a manager adds the tool with their own mailbox: the tool h
   });
 });
 
+test("own mailbox › a manager made a member while the mailbox answers adds no tool", async () => {
+  const s = await setup();
+  const mia = { ...(await personContext(s.owner, "mia", "manager")), tools: s.pat.tools };
+  s.during.push(() => s.owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "mia")));
+  await expect(install(mia as unknown as typeof s.owner)).rejects.toMatchObject({ code: "FORBIDDEN" });
+  expect(await s.owner.db.select().from(tools).where(eq(tools.workspaceId, s.owner.workspaceId))).toEqual([]);
+});
+
 test("own mailbox › a member adds no tool, and connects their own mailbox to the manager's: each call uses its person's", async () => {
   const s = await setup();
   await expect(
@@ -128,6 +136,13 @@ test("own mailbox › a refused password saves nothing, and a shared mailbox too
   await expect(
     call(router.tools.connectMailbox, { id: shared.tool.id, settings: { address: "pat@gmx.net", password: "p" } }, { context: s.pat }),
   ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  const connect = () =>
+    call(router.tools.connectMailbox, { id: tool.id, settings: { address: "pat@gmx.net", password: "pat-app-password" } }, { context: s.pat });
+  // Made Read-only while their server answers: nothing of theirs is saved.
+  s.during.push(() => s.owner.db.update(workspaceMembers).set({ role: "reader" }).where(eq(workspaceMembers.userId, "pat")));
+  await expect(connect()).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await own(s, tool.id, "pat")).toBeUndefined();
+  await s.owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "pat"));
   // Removed from the workspace while their server answers: nothing of theirs is saved.
   s.during.push(() => s.owner.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "pat")));
   await expect(
