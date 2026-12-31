@@ -97,7 +97,9 @@ test("account access › the dialog reads a shared account as Workspace, and a t
   const listed = await s.tool();
   await s.custom(listed);
   await save(listed);
-  expect(await rows()).toEqual([{ type: "tool", id: listed, details: { access: "workspace" } }]);
+  expect(await rows()).toEqual([
+    { type: "tool", id: listed, details: { access: "workspace", peopleAdded: 2, peopleRemoved: 0, addedUserIds: ["pat", "sam"] } },
+  ]);
 });
 
 test("account access › a Workspace account is everyone's to use; a Custom one only its list's, and changing one takes its use first", async () => {
