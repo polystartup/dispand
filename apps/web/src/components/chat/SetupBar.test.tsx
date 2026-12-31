@@ -208,3 +208,19 @@ test("SetupBar › shows nothing to another reader, without a card, or when what
   noBar();
   expect(fake.tools.setupReadiness).not.toHaveBeenCalled();
 });
+
+test("SetupBar › a member's own mailbox is theirs to connect: the bar shows it, not a manager's step", async () => {
+  const mailbox = toolRow({
+    id: "tool_mail",
+    name: "Mail (IMAP)",
+    url: "mail+imap:",
+    auth: "none",
+    catalogId: "imap",
+    signInMode: "private",
+    signIn: "needed",
+  });
+  fake.tools.setupReadiness.mockResolvedValue(setup({ steps: [{ kind: "tool-settings", toolId: mailbox.id, name: mailbox.name, own: true }] }));
+  mount({ role: "member" });
+  fake.tools.get.mockImplementation(async () => mailbox);
+  expect(within(await bar()).getByText(/Connect your mailbox to Mail \(IMAP\)/)).toBeTruthy();
+});

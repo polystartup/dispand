@@ -21,6 +21,7 @@ import {
   workspaceMembers,
 } from "../db/schema.ts";
 import { roleIn } from "../workspace/authorize.ts";
+import { privatePerson } from "../workspace/private-person.ts";
 import type { AuditDetails } from "../audit/model.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { recordSignedIn } from "../audit/tool-call.ts";
@@ -986,21 +987,44 @@ async function saveOwnMailbox(tx: Tx, context: Parameters<typeof calledBy>[0] & 
  * Connects the caller's own mailbox on a tool of private mailboxes a manager added (`id`), or another in place of theirs: any member's. It signs
  * in before it is saved: a refused password or server is said on the form, and nothing is kept.
  */
-const connectMailbox = memberProcedure.input(z.object({ id: z.string(), settings: Settings })).handler(async ({ input, context }) => {
-  const entry = ownMailboxes(await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db)));
-  const { url, headers } = entryTarget(entry, input.settings);
-  // Read now, not as the request was admitted: this connection is the first one made with it.
-  const publicOnly = !(await can(context.db, context.access.workspaceId, context.actorId, "tools"));
-  await context.tools.listActions({ url, transport: entry.transport, headers, catalogId: entry.id, ...(publicOnly ? { publicOnly } : {}) }).catch(refused);
-  const { row, replaced } = await context.db.transaction(async (tx) => {
-    const row = await find(tx, context.access.workspaceId, input.id, true, seen(context, tx));
-    ownMailboxes(row);
-    return { row, replaced: await saveOwnMailbox(tx, context, row, { url, headers }) };
+const connectMailbox = memberProcedure
+  .input(
+    z.object({
+      id: z.string(),
+      settings: Settings,
+      /** The caller's conversation whose setup card connects it: its agent carries on once the step is done. */
+      runId: z.string().max(100).optional(),
+    }),
+  )
+  .handler(async ({ input, context }) => {
+    if (input.runId !== undefined) await ownRun(context, input.runId);
+    const current = await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db));
+    const entry = ownMailboxes(current);
+    const before = (await signInBy(context.db, current.id, context.actorId)) ?? null;
+    const { url, headers } = entryTarget(entry, input.settings);
+    // Read now, not as the request was admitted: this connection is the first one made with it.
+    const publicOnly = !(await can(context.db, context.access.workspaceId, context.actorId, "tools"));
+    await context.tools.listActions({ url, transport: entry.transport, headers, catalogId: entry.id, ...(publicOnly ? { publicOnly } : {}) }).catch(refused);
+    const { row, replaced } = await context.db.transaction(async (tx) => {
+      const row = await find(tx, context.access.workspaceId, input.id, true, seen(context, tx));
+      ownMailboxes(row);
+      return { row, replaced: await saveOwnMailbox(tx, context, row, { url, headers }) };
+    });
+    // What their chats run unasked was allowed on the one replaced: they ask again (`renewChats`), as after an OAuth account's.
+    if (replaced) await renewChats(context.db, { toolId: row.id, userId: context.actorId });
+    // A step of the conversation's setup just done: its agent carries on, as after an OAuth sign-in, only where nobody else reads that
+    // it is this person's own. A wake that fails never fails the connection.
+    if (
+      input.runId &&
+      blocksSetup(current, context.tools, before) &&
+      !blocksSetup(row, context.tools, { oauthStatus: "connected" }) &&
+      (await privatePerson(context.db, input.runId)).length > 0
+    )
+      await context.engine
+        .wakeChat(input.runId, { kind: "event", event: "signed-in", toolId: row.id, name: row.name }, context.actorId)
+        .catch((error: unknown) => logError("setup wake failed", error, { ref: input.runId }));
+    return view(context, row);
   });
-  // What their chats run unasked was allowed on the one replaced: they ask again (`renewChats`), as after an OAuth account's.
-  if (replaced) await renewChats(context.db, { toolId: row.id, userId: context.actorId });
-  return view(context, row);
-});
 
 /**
  * Ends the account the caller connected: their private one, a flow not finished included, or a shared tool's, if they connected

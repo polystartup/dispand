@@ -240,7 +240,8 @@
       "harness": "Connecter un modèle d’IA pour {{name}}",
       "runner": "Connecter un runner pour {{name}}",
       "runnerAway": "Démarrer le runner de {{name}}",
-      "set-up": "Configurer {{name}}"
+      "set-up": "Configurer {{name}}",
+      "ownMailbox": "Connecter votre boîte mail à {{name}}"
     },
     "do": {
       "tool-sign-in": "Se connecter",
@@ -250,7 +251,8 @@
       "runnerAway": "Voir comment",
       "set-up": "Configurer",
       "asked": "Marquer comme fait",
-      "manager": "Envoyer à un gestionnaire"
+      "manager": "Envoyer à un gestionnaire",
+      "ownMailbox": "Connecter"
     },
     "bar": "Prochaine étape",
     "next": "À faire : {{step}}",
@@ -296,6 +298,11 @@
         "1": "Choisissez Mettre en place.",
         "2": "Choisissez sur quoi {{name}} fonctionne et lisez ce qu’il peut faire.",
         "3": "Enregistrez : {{name}} peut alors commencer."
+      },
+      "ownMailbox": {
+        "1": "Demandez un mot de passe d’application à votre fournisseur de messagerie, souvent dans les réglages de sécurité de votre compte.",
+        "2": "Saisissez ici votre adresse et ce mot de passe d’application, jamais dans la conversation, puis choisissez Connecter.",
+        "3": "Dispand se connecte une fois pour les vérifier. Personne d’autre ne voit ni n’utilise votre boîte mail."
       }
     },
     "loading": "Lecture de ce qu’il reste à faire…",

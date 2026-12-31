@@ -121,12 +121,15 @@ const domainOf = (address: string) =>
 export function ImapForm({
   microsoft,
   toolId,
+  runId,
   onPick,
   onBack,
   onInstalled,
 }: Readonly<{
   microsoft?: Entry;
   toolId?: string;
+  /** The conversation whose setup card connects it: its agent carries on once it is connected. */
+  runId?: string | undefined;
   onPick?: (entry: Entry) => void;
   onBack?: () => void;
   onInstalled: (tool: Tool) => void;
@@ -169,7 +172,7 @@ export function ImapForm({
     setError(null);
     const settings = { address, password, ...(showServers ? { ...servers, user: servers.user || address } : {}) };
     try {
-      if (toolId) return onInstalled(await connectOwn.mutateAsync({ id: toolId, settings }));
+      if (toolId) return onInstalled(await connectOwn.mutateAsync({ id: toolId, settings, ...(runId ? { runId } : {}) }));
       const result = await install.mutateAsync({ catalogId: "imap", settings, signInMode: account });
       if ("tool" in result) onInstalled(result.tool);
     } catch (e) {
@@ -276,7 +279,7 @@ export function ImapForm({
  * The person's own mailbox on the workspace's tool of private mailboxes: whether it is connected, and the form that connects it, or another in
  * its place. Nobody else's is shown, nor theirs to anyone.
  */
-export function OwnMailbox({ tool, onSaved }: Readonly<{ tool: Tool; onSaved: (tool: Tool) => void }>) {
+export function OwnMailbox({ tool, runId, onSaved }: Readonly<{ tool: Tool; runId?: string | undefined; onSaved: (tool: Tool) => void }>) {
   const { t } = useTranslation("tools");
   const id = useId();
   const connected = tool.mine?.status === "connected";
@@ -310,6 +313,7 @@ export function OwnMailbox({ tool, onSaved }: Readonly<{ tool: Tool; onSaved: (t
       {(!connected || changing) && (
         <ImapForm
           toolId={tool.id}
+          runId={runId}
           onInstalled={(saved) => {
             setChanging(false);
             onSaved(saved);
