@@ -820,19 +820,29 @@ export const agents = pgTable(
 );
 
 // Workflows: the trigger and steps live in versions; a run keeps the version it started on.
-export const workflows = pgTable("workflows", {
-  id: text("id").primaryKey(),
-  workspaceId: text("workspace_id")
-    .notNull()
-    .references(() => workspaces.id),
-  ownerId: text("owner_id").references(() => user.id, { onDelete: "set null" }),
-  name: text("name").notNull(),
-  currentVersion: integer("current_version").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  /** When its owner deleted it: it no longer lists, opens or runs, and its runs stay as history. */
-  archivedAt: timestamp("archived_at", { withTimezone: true }),
-});
+/** Who a workflow is open to (`access/kinds.ts`): its owner alone, or everyone who may open its workspace. */
+export const WORKFLOW_ACCESS = ["private", "workspace"] as const;
+export type WorkflowAccess = (typeof WORKFLOW_ACCESS)[number];
+
+export const workflows = pgTable(
+  "workflows",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id")
+      .notNull()
+      .references(() => workspaces.id),
+    ownerId: text("owner_id").references(() => user.id, { onDelete: "set null" }),
+    name: text("name").notNull(),
+    // Private: its owner alone views, runs and changes it. Workspace: everyone edits, Read-only people view and run it.
+    access: text("access", { enum: WORKFLOW_ACCESS }).notNull().default("workspace"),
+    currentVersion: integer("current_version").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    /** When its owner deleted it: it no longer lists, opens or runs, and its runs stay as history. */
+    archivedAt: timestamp("archived_at", { withTimezone: true }),
+  },
+  (t) => [oneOf(t.access, WORKFLOW_ACCESS)],
+);
 
 export const workflowVersions = pgTable(
   "workflow_versions",

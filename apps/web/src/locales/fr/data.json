@@ -49,6 +49,8 @@
         "step": "{{workflow}} : étape {{step}}",
         "page": "Page : {{name}}",
         "field": "Champ {{field}} de {{table}}",
+        "privateWorkflows_one": "{{count}} workflow privé",
+        "privateWorkflows_other": "{{count}} workflows privés",
         "list": "Où elle est utilisée"
       },
       "make": "Réserver aux gestionnaires",

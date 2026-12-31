@@ -18,6 +18,7 @@ import {
   tools,
   triggers,
   user,
+  workflows,
   workspaceMembers,
   workspaces,
 } from "../db/schema.ts";
@@ -221,6 +222,7 @@ async function fixture() {
           db.insert(harnesses).values({ ...common, workspaceId, name: id, runnerId: base.runnerId, kind: "claude-code", permissionMode: "default" }),
         account: () =>
           db.insert(tools).values({ ...common, workspaceId, name: id, kind: "http", url: `https://${id}.example.com/mcp`, transport: "streamable-http" }),
+        workflow: () => db.insert(workflows).values({ ...common, workspaceId, name: id, currentVersion: 1 }),
       };
       await insert[kind]();
       for (const { subject, level } of list)

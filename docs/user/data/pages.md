@@ -118,7 +118,7 @@ Page menu, **Versions**. Each version was approved by a person, and the list say
 
 A widget page is yours alone. Click **New widget page**, type its title and click **Create**: the page opens, pinned to your sidebar. Then click **Add widget**:
 
-- **Workflow form**: a form that starts a workflow. It shows the last run ("Last run: done", "Last run: failed"). Under a button, a line says "Everyone in this workspace can read the run it starts.": even on a Private page, every member can read a run started by a button, as with any run outside a chat (see [Jobs](../automate/jobs.md)). A trigger's button says the same.
+- **Workflow form**: a form that starts a workflow. It shows the last run ("Last run: done", "Last run: failed"). Under a button, a line says who can read the run it starts. For a Workspace workflow it says "Everyone in this workspace can read the run it starts.": even on a Private page, every member can read a run started by a button, as with any run outside a chat (see [Jobs](../automate/jobs.md)). For a Private workflow it says "Only you can read the run it starts." A trigger's button says the same, following who opens the trigger.
 - **Grid**: the rows of a table as cards. Choose its fields (the first is the card's title) and an optional **Cover** (a **Files** field). It shows the first 100 rows.
 - **Table**: the rows of a table as a table, with the fields you choose as columns and an optional **Sort by**. It shows 50 rows at a time, with **Load more**.
 - **Number**: one figure worked out from the rows of a table. See [Number widgets](#number-widgets).

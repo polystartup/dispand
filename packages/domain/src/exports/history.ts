@@ -221,7 +221,7 @@ function workflowKinds(h: Ground): Pick<HistoryModel, "deletedWorkflows" | "vers
       db.workflows,
       { where: and(eq(db.workflows.workspaceId, w), isNotNull(db.workflows.archivedAt)), order: [db.workflows.createdAt, db.workflows.id] },
       (w) => ({
-        ...{ id: named("deletedWorkflows", w.id), ownerId: its("people", w.ownerId), name: w.name, version: w.currentVersion },
+        ...{ id: named("deletedWorkflows", w.id), ownerId: its("people", w.ownerId), access: w.access, name: w.name, version: w.currentVersion },
         ...{ createdAt: w.createdAt, deletedAt: w.archivedAt! },
       }),
     ),

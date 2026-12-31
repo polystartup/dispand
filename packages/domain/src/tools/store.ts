@@ -83,7 +83,9 @@ export const STAYS: Record<Holder["key"], MessageKey> = {
   "tools.holder.anAgent": "tools.holder.stays.anAgent",
   "tools.holder.skill": "tools.holder.stays.skill",
   "tools.holder.workflow": "tools.holder.stays.workflow",
+  "tools.holder.privateWorkflows": "tools.holder.stays.privateWorkflows",
   "tools.holder.run": "tools.holder.stays.run",
+  "tools.holder.privateRuns": "tools.holder.stays.privateRuns",
 };
 
 export function bad(key: MessageKey, values?: MessageValues): never {

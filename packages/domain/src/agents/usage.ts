@@ -1,4 +1,5 @@
-import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, not, type SQL, sql } from "drizzle-orm";
+import { opensWorkflow } from "../workflows/names.ts";
 import { agents, agentSkills, agentTools, runs, skillPackages, workflows, workflowVersions } from "../db/schema.ts";
 import { requiresTool } from "./skills-and-tools.ts";
 import { openAgent, type TriggerReader } from "../triggers/access.ts";
@@ -22,12 +23,22 @@ export async function agentUsingPackage(reader: TriggerReader, packageId: string
 }
 
 /** Why a tool is held: the message's key, one of these, and the holder's name, but an agent's the reader can't open. */
-export type Holder = Message & { key: "tools.holder.agent" | "tools.holder.anAgent" | "tools.holder.skill" | "tools.holder.workflow" | "tools.holder.run" };
+export type Holder = Message & {
+  key:
+    | "tools.holder.agent"
+    | "tools.holder.anAgent"
+    | "tools.holder.skill"
+    | "tools.holder.workflow"
+    | "tools.holder.privateWorkflows"
+    | "tools.holder.run"
+    | "tools.holder.privateRuns";
+};
 
 /**
  * Why the tool can't go: an agent that has it explicitly, a skill package (of its owner) that
  * requires it, since every agent with that package gets it, or a Tool step of a workflow's current
- * version or of the version a run still going is on. Undefined when nothing holds it. An agent `reader` may open is looked for first.
+ * version or of the version a run still going is on. Undefined when nothing holds it. An agent `reader` may open is looked for first,
+ * and a workflow too: other people's Private workflows (and their runs) are counted, never named.
  * `openOnly`: one they can't open doesn't hold it, for who isn't told that there is one.
  */
 export async function toolHolder(reader: TriggerReader, workspaceId: string, toolId: string, openOnly = false): Promise<Holder | undefined> {
@@ -49,20 +60,27 @@ export async function toolHolder(reader: TriggerReader, workspaceId: string, too
     .limit(1);
   if (pkg) return { key: "tools.holder.skill", values: { name: pkg.name } };
   const usesTool = sql`${workflowVersions.def} -> 'steps' @> ${JSON.stringify([{ type: "tool", toolId }])}::jsonb`;
-  const [workflow] = await db
-    .select({ name: workflows.name })
-    .from(workflows)
-    .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
-    .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt), usesTool))
-    .limit(1);
+  const opens = sql`(${opensWorkflow(reader)}) is true`;
+  const inCurrent = (seen: SQL) =>
+    db
+      .select({ name: workflows.name })
+      .from(workflows)
+      .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
+      .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt), usesTool, seen));
+  const inGoing = (seen: SQL) =>
+    db
+      .select({ name: workflows.name })
+      .from(runs)
+      .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, runs.workflowId), eq(workflowVersions.version, runs.version)))
+      .innerJoin(workflows, eq(workflows.id, runs.workflowId))
+      .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.status, ["running", "waiting"]), usesTool, seen));
+  const [workflow] = await inCurrent(opens).limit(1);
   if (workflow) return { key: "tools.holder.workflow", values: { name: workflow.name } };
-  const [run] = await db
-    .select({ name: workflows.name })
-    .from(runs)
-    .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, runs.workflowId), eq(workflowVersions.version, runs.version)))
-    .innerJoin(workflows, eq(workflows.id, runs.workflowId))
-    .where(and(eq(runs.workspaceId, workspaceId), inArray(runs.status, ["running", "waiting"]), usesTool))
-    .limit(1);
+  const closed = (await inCurrent(not(opens))).length;
+  if (closed) return { key: "tools.holder.privateWorkflows", values: { count: closed } };
+  const [run] = await inGoing(opens).limit(1);
   if (run) return { key: "tools.holder.run", values: { name: run.name } };
+  const closedRuns = (await inGoing(not(opens))).length;
+  if (closedRuns) return { key: "tools.holder.privateRuns", values: { count: closedRuns } };
   return undefined;
 }

@@ -30,6 +30,7 @@ import {
   OAUTH_STATUSES,
   organizationMembers,
   PAGE_ACCESS,
+  WORKFLOW_ACCESS,
   PERMISSIONS,
   POLL_ITEM_STATUSES,
   TAKE_STATES,
@@ -791,6 +792,8 @@ export const JobDef = defOf(StorableText(TEXT));
 const WorkflowRecord = only({
   id: Id("workflows"),
   ownerId: Person,
+  /** `private`: its owner's alone. */
+  access: z.enum(WORKFLOW_ACCESS),
   name: SaveInput.shape.name,
   version: z.int32().min(1),
   /** Who saved this version. */

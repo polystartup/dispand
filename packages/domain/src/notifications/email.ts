@@ -1,5 +1,6 @@
 import { and, desc, eq, exists, gt, gte, inArray, isNull, ne, not, or, sql } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
+import { workflowNameFor } from "../workflows/names.ts";
 import type { Db } from "../db/client.ts";
 import {
   agents,
@@ -167,7 +168,7 @@ async function emailItems(db: Db) {
       pageRequestId: questions.pageRequestId,
       trial: sql<boolean>`(${runs.trigger}->>'trial') is not null`,
       agentName: jobAgentNameFor({ db, ownerId: notificationSettings.userId }),
-      workflowName: workflows.name,
+      workflowName: workflowNameFor({ db, ownerId: notificationSettings.userId }),
     })
     .from(questions)
     .leftJoin(runs, eq(runs.id, questions.runId))
@@ -189,7 +190,7 @@ async function emailItems(db: Db) {
       at: runs.finishedAt,
       itemId: runs.id,
       agentName: jobAgentNameFor({ db, ownerId: notificationSettings.userId }),
-      workflowName: workflows.name,
+      workflowName: workflowNameFor({ db, ownerId: notificationSettings.userId }),
     })
     .from(runs)
     .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId))

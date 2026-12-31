@@ -1,4 +1,5 @@
 import { accessible } from "../access/check.ts";
+import { opensWorkflow } from "../workflows/names.ts";
 import { ORPCError } from "@orpc/server";
 import { and, desc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
@@ -152,8 +153,9 @@ export function shownDef(def: WorkflowDef, hidden: Set<string>): WorkflowDef {
 }
 
 /**
+/**
  * What names the table now, for the manager who marks it: ids and names, of what `reader` may open: a page that shows it by its
- * powers or its widgets, as the agents and triggers.
+ * powers or its widgets, as the agents and triggers. Other people's Private workflows are counted.
  */
 export async function usesOf(reader: TriggerReader, workspaceId: string, tableId: string) {
   const { db } = reader;
@@ -177,7 +179,7 @@ export async function usesOf(reader: TriggerReader, workspaceId: string, tableId
     )
     .orderBy(triggers.name, triggers.id);
   const current = await db
-    .select({ id: workflows.id, name: workflows.name, def: workflowVersions.def })
+    .select({ id: workflows.id, name: workflows.name, open: opensWorkflow(reader).mapWith(Boolean), def: workflowVersions.def })
     .from(workflows)
     .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
     .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt)))
@@ -202,10 +204,12 @@ export async function usesOf(reader: TriggerReader, workspaceId: string, tableId
   return {
     agents: naming,
     triggers: watching,
-    workflows: current.flatMap(({ id, name, def }) => {
+    workflows: current.flatMap(({ id, name, open, def }) => {
       const steps = def.steps.flatMap((s) => (stepTable(s) === tableId ? [{ id: s.id, name: s.name }] : []));
-      return steps.length ? [{ id, name, steps }] : [];
+      return open && steps.length ? [{ id, name, steps }] : [];
     }),
+    // Other people's Private workflows on it: how many, never what they are or their steps.
+    privateWorkflows: current.filter(({ open, def }) => !open && def.steps.some((s) => stepTable(s) === tableId)).length,
     pages: [...built.filter((p) => tablesOfPowers(p.powers).includes(tableId)).map(({ id, name }) => ({ id, name })), ...showing].filter(
       (p, i, all) => all.findIndex((q) => q.id === p.id) === i,
     ),

@@ -169,13 +169,13 @@ export async function pluginUses(db: Db | Tx, workspaceId: string, pluginId: str
     }
   }
 
-  // Workflows, as their current version names them: agents (steps and a chat start), tools and tables.
+  // Workflows, as their current version names them: agents (steps and a chat start), tools and tables. A Private one, as a private agent, follows no update.
   if (agentIds.length || toolIds.length || tableIds.length) {
     const current = await db
       .select({ id: workflows.id, name: workflows.name, ownerId: workflows.ownerId, def: workflowVersions.def })
       .from(workflows)
       .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
-      .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt)))
+      .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt), everyone("workflow")))
       .orderBy(asc(workflows.id));
     for (const w of current) {
       for (const id of agentIdsOf(w.def)) if (agentIds.includes(id)) add(`agent:${id}`, "workflow", w, "step");

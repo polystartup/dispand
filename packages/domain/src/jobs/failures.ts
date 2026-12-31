@@ -1,5 +1,6 @@
 import { and, countDistinct, desc, eq, isNull, lt, lte, notInArray, or, sql } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
+import { workflowNameFor } from "../workflows/names.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { can } from "../workspace/permissions.ts";
 import { agents, runs, user, workflows } from "../db/schema.ts";
@@ -71,7 +72,7 @@ export async function failuresOf(reader: RunReader, workspaceId: string) {
       createdAt: runs.createdAt,
       finishedAt: runs.finishedAt,
       workflowId: workflows.id,
-      workflowName: workflows.name,
+      workflowName: workflowNameFor(reader),
       agentId: runs.agentId,
       agentName: jobAgentNameFor(reader),
       trigger: runs.trigger,

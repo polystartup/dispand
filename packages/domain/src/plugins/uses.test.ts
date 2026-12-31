@@ -1,3 +1,4 @@
+import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import * as schema from "../db/schema.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
@@ -5,6 +6,7 @@ import type { WorkflowDef } from "../workflows/model.ts";
 import { harnessIn, ownerContext } from "../runners/test-support.ts";
 import { REFERENCES } from "./closure.ts";
 import { FOLLOWED, pluginUses, type UsesPlan } from "./uses.ts";
+import { workflowOf } from "./readings.ts";
 
 test("every reference to an element something may need it by is followed", () => {
   // `REFERENCES` is held to the schema: a reference added there must be classed, and if it `needs` an element, followed here.
@@ -85,6 +87,14 @@ test("a workflow step naming an agent, a tool or a table", async () => {
     use("table:tb_plugin", "workflow", "wf", "step"),
     use("tool:t_plugin", "workflow", "wf", "step"),
   ]);
+});
+
+test("someone's Private workflow follows no update: its steps go into no notes", async () => {
+  const { ctx, workflow, uses } = await setUp();
+  await workflow("wf", [{ id: "s1", key: "draft", type: "agent", name: "Draft", agentId: "a_plugin", prompt: "Their own words." }]);
+  await ctx.db.update(schema.workflows).set({ access: "private" }).where(eq(schema.workflows.id, "wf"));
+  expect(await uses(agentChanged)).toEqual([]);
+  expect(await workflowOf(ctx.db, "wf")).toBeNull();
 });
 
 test("a table-change trigger's field, a poll's tool, and a table whose field names the changed one", async () => {

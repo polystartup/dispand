@@ -51,6 +51,7 @@ import {
   STEP_STATUSES,
   TURN_STATUSES,
   WAIT_KINDS,
+  WORKFLOW_ACCESS,
 } from "../db/schema.ts";
 import { MAX_HELPER_DESCRIPTION, MAX_HELPER_PROMPT, MAX_HELPER_TEXT } from "../engine/helpers.ts";
 import { ChatSelection, EFFORTS } from "../harnesses/model.ts";
@@ -133,6 +134,8 @@ const Actor = oneOf("type", [
 const DeletedWorkflowRecord = only({
   id: Id("deletedWorkflows"),
   ownerId: Person,
+  /** `private`: its owner's alone, as it was. */
+  access: z.enum(WORKFLOW_ACCESS),
   name: SaveInput.shape.name,
   version: z.int32().min(1),
   createdAt: Time,

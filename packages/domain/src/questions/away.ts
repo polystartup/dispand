@@ -1,4 +1,5 @@
 import { and, asc, eq, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import { workflowNameFor } from "../workflows/names.ts";
 import type { Db } from "../db/client.ts";
 import { agents, questions, runs, triggers, workflows } from "../db/schema.ts";
 import { nextMove } from "../engine/routing.ts";
@@ -49,7 +50,7 @@ export function awaySummary(
         // As the Inbox links it: only a run they may open.
         runId: sql<string | null>`case when ${readable} then ${runs.id} end`,
         agentName: jobAgentNameFor({ db, ownerId: userId }),
-        workflowName: workflows.name,
+        workflowName: workflowNameFor({ db, ownerId: userId }),
         answerBy: questions.answerBy,
         addresseeId: questions.addresseeId,
         route: questions.route,

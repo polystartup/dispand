@@ -194,6 +194,16 @@ test("a page keeps its owner and who opens it: a built one made private, and a p
   expect(await differences(first, await exported(at))).toEqual({ assertions: { lost: [expect.any(String)], made: [] } });
 });
 
+test("a deleted Private workflow comes back Private, its owner's alone", async () => {
+  const at = answering(await setUp());
+  const first = await fixture((given) => Object.assign(given.deletedWorkflows[0]!, { ownerId: "p2", access: "private" }));
+  await load(at, first);
+  const [bob] = await at.db.select().from(db.user).where(eq(db.user.email, "bob@example.com"));
+  const gone = await at.db.select({ ownerId: db.workflows.ownerId, access: db.workflows.access }).from(db.workflows).where(isNotNull(db.workflows.archivedAt));
+  expect(gone).toEqual([{ ownerId: bob!.id, access: "private" }]);
+  expect(await differences(first, await exported(at))).toEqual({ assertions: { lost: [expect.any(String)], made: [] } });
+});
+
 test("where nothing else is, a complete account that had two-factor on keeps it: its password alone doesn't sign in, its code does", async () => {
   const at = answering(await setUp());
   const password = await (await at.auth.$context).password.hash("bob's own password");

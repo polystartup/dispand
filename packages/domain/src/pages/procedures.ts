@@ -45,11 +45,25 @@ const Title = z.string().trim().min(1).max(100);
 /**
  * A widget as the client sees it: a workflow form, an agent trigger's form, or a widget over a table (Grid, Table, Number, Chart) with its config.
  * One of a table in `hidden`, which its person may no longer open, keeps its place alone: its title may be the table's name.
+ * So does the form of a workflow in `hidden`, one they may not open: its title may be the workflow's name.
  */
+/** Of these widgets, the workflows of forms the reader may not open, as each reader is told it now (`toWidget`). */
+async function closedFlows(context: Parameters<typeof triggerReader>[0], rows: { workflowId: string | null }[]): Promise<Set<string>> {
+  const flowIds = rows.flatMap((w) => w.workflowId ?? []);
+  const open = flowIds.length
+    ? await context.db
+        .select({ id: workflows.id })
+        .from(workflows)
+        .where(and(inArray(workflows.id, flowIds), accessible("workflow", triggerReader(context), "view")))
+    : [];
+  return new Set(flowIds.filter((id) => !open.some((w) => w.id === id)));
+}
+
 function toWidget(w: typeof widgetsTable.$inferSelect, hidden: Set<string> = new Set()) {
   const { id, pageId, title, layout } = w;
   const base = { id, pageId, title, layout };
-  if (w.type === "workflow-form") return { ...base, type: "workflow-form" as const, workflowId: w.workflowId! };
+  if (w.type === "workflow-form")
+    return { ...base, ...(hidden.has(w.workflowId!) ? { title: "" } : {}), type: "workflow-form" as const, workflowId: w.workflowId! };
   if (w.type === "trigger-form") return { ...base, type: "trigger-form" as const, triggerId: w.triggerId! };
   const closed = hidden.has(w.tableId!);
   const shown = { ...base, ...(closed ? { title: "", managersOnly: true as const } : {}), tableId: closed ? HIDDEN_TABLE : w.tableId! };
@@ -202,6 +216,7 @@ const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({
     tableCaller(context),
     rows.flatMap((w) => w.tableId ?? []),
   );
+  for (const flowId of await closedFlows(context, rows)) hidden.add(flowId);
   return { id, ownerId, title, edits, built: null, widgets: rows.map((w) => toWidget(w, hidden)) };
 });
 
@@ -407,14 +422,21 @@ const create = memberProcedure
       .select({ name: workflows.name, def: workflowVersions.def })
       .from(workflows)
       .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
-      .where(and(eq(workflows.id, input.workflowId), eq(workflows.workspaceId, page.workspaceId), isNull(workflows.archivedAt)));
+      .where(
+        and(
+          eq(workflows.id, input.workflowId),
+          eq(workflows.workspaceId, page.workspaceId),
+          accessible("workflow", triggerReader(context), "view"),
+          isNull(workflows.archivedAt),
+        ),
+      );
     if (!wf) throw new ORPCError("NOT_FOUND", message("workflows.notFound"));
     if (wf.def.trigger.type !== "manual") throw new ORPCError("BAD_REQUEST", message("pages.manualWorkflowForm"));
     // One form per workflow on a page: asking again returns it (a double click, a second visit).
     // Serialized per page, so two concurrent creates can't both insert (older duplicates stay as they are).
     const row = await context.db.transaction(async (tx) => {
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`dispand:widgets:${input.pageId}`}))`);
-      await lockedPage(tx, context, input.pageId);
+      const locked = await lockedPage(tx, context, input.pageId);
       const existing = await tx.select().from(widgetsTable).where(eq(widgetsTable.pageId, input.pageId));
       const already = existing.find((w) => w.workflowId === input.workflowId);
       if (already) return already;
@@ -433,6 +455,11 @@ const create = memberProcedure
           ),
         })
         .returning();
+      // Shared, the page opens only for people who can open the workflows its forms start: as `access.set` refuses it, nothing kept.
+      const item = { kind: "page" as const, id: input.pageId };
+      const viewers = locked.access === "private" ? [] : await holders(tx, page.workspaceId, item, "view");
+      if (viewers.length && (await missingAccess(tx, page.workspaceId, item, viewers)).people.length)
+        throw new ORPCError("BAD_REQUEST", message("pages.workflowFormClosed"));
       return inserted!;
     });
     return toWidget(row);
@@ -473,7 +500,7 @@ const update = memberProcedure
         .returning();
       return updated!;
     });
-    return toWidget(row);
+    return toWidget(row, await closedFlows(context, [row]));
   });
 
 const removeWidget = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {

@@ -379,7 +379,8 @@ test("format 4's Run or run-when rule on queue_merge comes as asking; its never-
   expect(upgraded("decisions", { ...ruled, limits: { runWhen: [rule], neverWhen: [], ended: null } }, 4)).toEqual({ ...ruled, limits: null });
   const other = { ...d, action: "create_issue" };
   expect(upgraded("decisions", other, 4)).toEqual(other);
-  expect(upgraded("manifest", { format: 4 }, 4)).toEqual({ format: 6 });
+  // Read as the current format, through every later step.
+  expect(upgraded("manifest", { format: 4 }, 4)).toEqual({ format: 7 });
   // An older file goes through every step, this one included.
   expect(upgraded("decisions", d, 3)).toEqual({ ...d, decision: "ask", strict: false });
 });

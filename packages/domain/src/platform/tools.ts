@@ -76,6 +76,7 @@ import { SHOW_DESCRIPTION as SHOW_JOB_DESCRIPTION, showJob, ShowInput as ShowJob
 import { readMemory, ReadInput, refuseProposedWrite, RemoveInput, removeMemoryTool, tablesOf, WriteInput, writeMemoryTool } from "../memory/tools.ts";
 import { rightsOf, type Rights } from "./rights.ts";
 import { isMessageKey, type Message, sentence, storedSentence, type Text } from "../messages/index.ts";
+import { opensWorkflow } from "../workflows/names.ts";
 import { decide, type Refused } from "../plugins/resolve.ts";
 import { marketplaceUrl } from "../plugins/marketplace-procedures.ts";
 import { cardTooLarge, communityCard, directorySkillsAt, recordDirectorySkills } from "../plugins/community.ts";
@@ -556,12 +557,15 @@ async function definitionChecked(app: PlatformApp, job: JobIdentity, input: unkn
   const { id, def } = input as { id?: string; def: WorkflowDef };
   const problem = definitionProblem(def, await loadTableSchemas(app.db, job.workspaceId, tableIdsOf(def)));
   if (problem) return sentence(problem);
-  const runsOn = await runsOnShown(app, job, input, "workflow");
-  if (!id || typeof runsOn === "string") return runsOn;
+  if (!id) return runsOnShown(app, job, input, "workflow");
   const [current] = await app.db
     .select({ version: workflowsTable.currentVersion, name: workflowsTable.name })
     .from(workflowsTable)
-    .where(and(eq(workflowsTable.id, id), eq(workflowsTable.workspaceId, job.workspaceId)));
+    .where(and(eq(workflowsTable.id, id), eq(workflowsTable.workspaceId, job.workspaceId), opensWorkflow(jobReader(app.db, job))));
+  // One the Job may not open is none, its name, version and schedule told to nobody: its save would refuse it the same (`workflows.find`).
+  if (!current) return sentence({ key: "workflows.notFound" });
+  const runsOn = await runsOnShown(app, job, input, "workflow");
+  if (typeof runsOn === "string") return runsOn;
   return { ...(runsOn as object | undefined), current };
 }
 
@@ -1770,6 +1774,9 @@ export const NOT_TOOLS: string[] = [
   "tools.askFor",
   // That Jobs still going are there that nobody may open: their overseer's to know and stop, never a Job's.
   "runs.closed",
+  // That other people's Private workflows are there, whose, and stopping their runs: their overseer's, never a Job's.
+  "workflows.closed",
+  "workflows.stopClosed",
   // Whether an agent's Jobs may wait: a manager's switch, never an agent's (a proposal may only turn it off, as it makes one: `agents.create`).
   "agents.setCanWait",
   // Whether an agent may push to a default branch: a person's switch on its page, never an agent's nor a proposal's.

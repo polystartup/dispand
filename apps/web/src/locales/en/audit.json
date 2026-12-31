@@ -167,6 +167,11 @@
       "requestsStopped": "Requests from a page stopped",
       "requestsResumed": "Requests from a page taken again"
     },
+    "workflow": {
+      "accessChanged": "Who opens a workflow changed",
+      "deleted": "Workflow deleted",
+      "runsStopped": "Runs of a workflow stopped"
+    },
     "plugin": {
       "installed": "Plugin installed",
       "updated": "Plugin updated",
@@ -370,6 +375,9 @@
     "leftPages": "Pages that stayed theirs",
     "leftPrivatePages": "Of those, private pages the remover doesn’t oversee",
     "workflows": "Workflows",
+    "deletedWorkflows": "Private workflows deleted",
+    "leftWorkflows": "Workflows that stayed theirs",
+    "leftPrivateWorkflows": "Of those, private workflows the remover didn’t delete",
     "leftBehind": "Left behind",
     "flagged": "Values that look like a key",
     "added": "Offered by the new version",
@@ -531,6 +539,7 @@
     "trigger": "Triggers",
     "table": "Tables",
     "page": "Pages",
+    "workflow": "Workflows",
     "plugin": "Plugin changes",
     "setup": "Setup exports",
     "workspace": "Workspace access",

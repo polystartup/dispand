@@ -71,7 +71,14 @@ export function TriggerWidget({ widget, editing }: Props) {
           onNewConversation={trigger.data.enabled ? () => setChosen(null) : undefined}
         />
       ) : (
-        <StartButton label={trigger.data.name} runId={runId} start={startFromButton} onRunStarted={setButtonRun} disabled={!trigger.data.enabled} />
+        <StartButton
+          label={trigger.data.name}
+          access={trigger.data.access}
+          runId={runId}
+          start={startFromButton}
+          onRunStarted={setButtonRun}
+          disabled={!trigger.data.enabled}
+        />
       )}
     </section>
   );

@@ -406,6 +406,7 @@ Format 3: a plugin's native pin names the manifest files its review read (`nativ
 written; a format-2 pin names format 2's list). On loading, a pin whose native files hold a listed manifest it doesn't
 name is approved again by a manager.
 Format 4: a page has `ownerId` and `access`. A format-3 `pages` record comes with no owner and `workspace`, and an `ownPages` one `private`, as they were.
+Format 7: a workflow has `access`. A format-6 `workflows` record comes with `workspace`, as every workflow was.
 
 It trusts nothing in the archive. In order, each only once the one before found nothing:
 

@@ -1,8 +1,8 @@
 import { everyone } from "../access/kinds.ts";
 import { cliTooOld, SessionStart, TEXT } from "@dispand/runner-protocol";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, type Placement, type runners } from "../db/schema.ts";
+import { agents, type Placement, type runners, type WorkflowAccess } from "../db/schema.ts";
 import { personalOnly, PROVIDER } from "../runners/grants.ts";
 import { type Message, type MessageKey, say, stored } from "../messages/index.ts";
 import { markedTables } from "../data/table-access.ts";
@@ -79,11 +79,18 @@ export async function credentialProblem(
   return cliProblem(kind, runner);
 }
 
-/** What keeps `def` from running: its own issues, its agents', data steps' and Tool steps' against the workspace's agents, tables and tools. */
-export async function runIssues(db: Db | Tx, workspaceId: string, def: WorkflowDef): Promise<WorkflowIssue[]> {
+/** Whom a workflow is private to, whose own private agents its steps may run: its owner, while it is Private. */
+export const privateTo = (workflow: { access: WorkflowAccess; ownerId: string | null }): string | null =>
+  workflow.access === "private" ? workflow.ownerId : null;
+
+/**
+ * What keeps `def` from running: its own issues, its agents', data steps' and Tool steps' against the workspace's agents,
+ * tables and tools. `owner`: whom the workflow is private to (`privateTo`), whose private agents it may run.
+ */
+export async function runIssues(db: Db | Tx, workspaceId: string, def: WorkflowDef, owner: string | null = null): Promise<WorkflowIssue[]> {
   return [
     ...validateWorkflow(def),
-    ...validateAgents(def, await presentAgents(db, workspaceId, agentIdsOf(def))),
+    ...validateAgents(def, await presentAgents(db, workspaceId, agentIdsOf(def), owner)),
     ...validateDataSteps(def, await loadTableSchemas(db, workspaceId, tableIdsOf(def))),
     ...validateToolSteps(def, await loadToolSchemas(db, workspaceId, toolIdsOf(def))),
   ];
@@ -97,25 +104,30 @@ export async function runRefusal(
   db: Db | Tx,
   workspaceId: string,
   def: WorkflowDef,
+  owner: string | null = null,
   among: (issue: WorkflowIssue) => boolean = () => true,
 ): Promise<Message | undefined> {
-  const issue = (await runIssues(db, workspaceId, def)).find(among);
+  const issue = (await runIssues(db, workspaceId, def, owner)).find(among);
   const step = def.steps.find((s) => s.id === issue?.nodeId);
   const table = stepTable(step);
   const closed = !!table && (await markedTables(db, workspaceId, [table])).length > 0;
   return closed ? say("data.table.managersOnlyUse") : issue?.message;
 }
 
-/** Those of these agents that are the workspace's still: a workflow's runs are everyone's, so a private agent is in none. */
-async function presentAgents(db: Db | Tx, workspaceId: string, ids: string[]): Promise<Set<string>> {
+/**
+ * Those of these agents that are the workspace's still: a Workspace workflow's runs are everyone's, so a private agent is in
+ * none; a Private workflow's are its owner's (`owner`), who may run their own.
+ */
+async function presentAgents(db: Db | Tx, workspaceId: string, ids: string[], owner: string | null): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
+  const open = owner ? or(everyone("agent"), eq(agents.ownerId, owner)) : everyone("agent");
   const rows = await db
     .select({ id: agents.id })
     .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, ids), everyone("agent")));
+    .where(and(eq(agents.workspaceId, workspaceId), inArray(agents.id, ids), open));
   return new Set(rows.map((r) => r.id));
 }
 
-/** Whether each of these agents (each id once) is the workspace's still. */
-export const hasAgents = async (db: Db | Tx, workspaceId: string, ids: string[]): Promise<boolean> =>
-  (await presentAgents(db, workspaceId, ids)).size === ids.length;
+/** Whether each of these agents (each id once) is the workspace's still, or the own of whom the workflow is private to. */
+export const hasAgents = async (db: Db | Tx, workspaceId: string, ids: string[], owner: string | null = null): Promise<boolean> =>
+  (await presentAgents(db, workspaceId, ids, owner)).size === ids.length;

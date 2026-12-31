@@ -1,9 +1,10 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agentTables, artifacts, messages, pages, pageVersions, proposals, questions, triggers as triggersTable, widgets } from "../db/schema.ts";
+import { agentTables, artifacts, messages, pages, pageVersions, proposals, questions, runs, triggers as triggersTable, widgets } from "../db/schema.ts";
 import { say } from "../messages/index.ts";
 import { itemsView } from "../platform/proposals.ts";
+import { setAccess } from "../access/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, jobIdentity, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { callPlatformTool } from "../platform/call.ts";
@@ -88,6 +89,7 @@ test("managers only › marking a table keeps all that names it, and answers wha
   const s = await setup();
   const { uses } = await s.mark(true);
   expect(uses).toEqual({
+    privateWorkflows: 0,
     agents: [{ id: s.clerk.id, name: "Clerk" }],
     triggers: [{ id: s.trigger.id, name: "New pay", agentId: s.clerk.id }],
     workflows: [{ id: s.workflow.id, name: "Payday", steps: [{ id: "write", name: "Write" }] }],
@@ -174,6 +176,8 @@ test("managers only › what reaches it is a manager's to change and delete, who
   ];
   for (const [name, procedure, input] of acts)
     await expect(call(procedure as never, input as never, { context: s.member }), name).rejects.toMatchObject(LOCKED);
+  // Who opens it is a change of it too.
+  await expect(setAccess(s.member, "workflow", s.workflow.id, "private"), "access.set").rejects.toMatchObject(LOCKED);
   await call(router.triggers.update, { id: s.button.id, name: "Went" }, { context: s.manager });
   await call(router.triggers.delete, { id: s.trigger.id }, { context: s.manager });
   await call(router.workflows.delete, { id: onAgent.id }, { context: s.manager });
@@ -415,6 +419,10 @@ test("managers only › once it is deleted, what still names it tells a member n
   const s = await setup();
   await s.mark(true);
   // Its workflow goes on to another table: the version its past runs started on still names it.
+  await s.owner.db.insert(runs).values({
+    ...{ id: "run_payday_v1", workspaceId: s.owner.workspaceId, ownerId: s.manager.ownerId, source: "workflow" as const },
+    ...{ workflowId: s.workflow.id, version: 1, status: "succeeded" as const, trigger: { own: true, type: "manual" as const } },
+  });
   await call(router.workflows.update, { id: s.workflow.id, name: "Payday", def: s.defOn(s.clients.id, s.clients.fields[0]!.id) }, { context: s.manager });
   await call(router.fields.delete, { id: s.link.id }, { context: s.manager });
   await call(router.triggers.update, { id: s.trigger.id, enabled: false }, { context: s.manager });

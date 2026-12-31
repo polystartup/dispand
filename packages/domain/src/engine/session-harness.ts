@@ -1,7 +1,7 @@
-import { and, eq, exists, isNull, type Placeholder } from "drizzle-orm";
+import { and, eq, exists, isNull, or, type Placeholder } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { AgentSnapshot } from "../db/jsonb.ts";
-import { agents, harnesses, runners, runs, stepRuns } from "../db/schema.ts";
+import { agents, harnesses, runLimits, runners, runs, stepRuns } from "../db/schema.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
 import type { WorkflowNode } from "../workflows/model.ts";
 import { CLOUD_SOURCE, type CliHarness, type Harness } from "./harness.ts";
@@ -85,7 +85,7 @@ export async function sessionHarness(
           and(
             eq(agents.id, node.agentId ?? ""),
             eq(agents.workspaceId, run.workspaceId),
-            run.source === "workflow" ? everyone("agent") : openAgent(runReader(db, run)),
+            run.source === "workflow" ? workflowAgent(db, run) : openAgent(runReader(db, run)),
           ),
         );
   if (!run.snapshot && !current && node.agentId && (await agentThere(db, run.workspaceId, node.agentId))) return { problem: stored("agent.closed") };
@@ -191,3 +191,24 @@ const agentThere = async (db: Db | Tx, workspaceId: string, agentId: string) =>
       .from(agents)
       .where(and(eq(agents.id, agentId), eq(agents.workspaceId, workspaceId)))
   ).length > 0;
+
+/**
+ * Which agent a workflow run's step may run, as a condition on its row: one everyone may open, or the run's person's own that its
+ * start kept as a limit, as a Private workflow's run does (`limitWorkflowRun`): who reads the run must open it too. A workflow chat
+ * has no workflow.
+ */
+const workflowAgent = (db: Db | Tx, run: Pick<RunRow, "id" | "workflowId" | "ownerId">) =>
+  run.workflowId && run.ownerId
+    ? or(
+        everyone("agent"),
+        and(
+          eq(agents.ownerId, run.ownerId),
+          exists(
+            db
+              .select({ id: runLimits.runId })
+              .from(runLimits)
+              .where(and(eq(runLimits.runId, run.id), eq(runLimits.itemType, "agent"), eq(runLimits.itemId, agents.id))),
+          ),
+        ),
+      )
+    : everyone("agent");
