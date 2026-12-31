@@ -55,7 +55,7 @@ const OTHERS: Record<string, string> = {
   "a page, a widget, a table, its fields and rows, which hold no agent: a page is read by `pages.get` and `pages.versions`, a widget by the first":
     "pages.create pages.use questions.pageRequests questions.stopPageRequests questions.resumePageRequests widgets.update widgets.delete widgets.saveLayout tables.create tables.setPrimitive fields.create fields.update fields.reorder fields.retype fields.delete rows.get rows.summary rows.create rows.import rows.importFile rows.importNew rows.update rows.editFiles rows.delete rows.stream files.upload files.hold",
   "a tool's own fields and accounts, answered as `tools.get` shows them":
-    "tools.create tools.add tools.refresh tools.authorize tools.connect tools.disconnectMine tools.shareMine tools.deleteMine tools.catalog tools.installFromCatalog tools.addFromCatalog tools.fillSettings",
+    "tools.create tools.add tools.refresh tools.authorize tools.connect tools.connectMailbox tools.disconnectMine tools.shareMine tools.deleteMine tools.catalog tools.installFromCatalog tools.addFromCatalog tools.fillSettings",
   "whom to ask for an account an agent or trigger can't use: only on one the reader manages, else not found, naming no agent (`tools/account-access.test.ts`)":
     "tools.askFor",
   "how many agents a person owns, by access, before their removal: counts, never which": "workspace.ownedBy organization.ownedBy",

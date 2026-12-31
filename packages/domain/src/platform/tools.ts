@@ -1862,6 +1862,7 @@ export const NOT_TOOLS: string[] = [
   "tools.authorize",
   // A person's own sign-in is theirs alone: never a Job's.
   "tools.connect",
+  "tools.connectMailbox",
   "tools.disconnectMine",
   "tools.allowedAgents",
   "tools.removeAllowedAgent",

@@ -30,7 +30,7 @@ import { BudgetInput, JobLimitInput, PriceInput, TimeZoneInput } from "../spendi
 import { namedZone } from "../spending/settings.ts";
 import { NAMES } from "../workspace/permissions.ts";
 import { MAX_ACTIONS } from "../tools/inbound.ts";
-import { IMAP_ENTRY, parseMailUrl } from "../tools/mail/address.ts";
+import { IMAP_ENTRY, MAIL_SCHEME, parseMailUrl } from "../tools/mail/address.ts";
 import { MAX_ITEM_BYTES } from "../tools/poll.ts";
 import { OAuthClient } from "../tools/procedures.ts";
 import { Headers, MAX_HEADERS, Name as ToolName, Url } from "../tools/store.ts";
@@ -269,8 +269,8 @@ export const PRODUCT: { [K in SetupKind | LaterKind]: Record<string, Check<K>> }
     actions: ({ actions, actionsLeftOut }) => (actions.length + actionsLeftOut.length > MAX_ACTIONS ? { at: "actions", max: MAX_ACTIONS } : undefined),
     fields: (tool) => said(z.object({ name: ToolName }), tool),
     address(tool, known) {
-      // A mailbox's, which only its catalog entry has.
-      if (tool.kind === "runner" || (tool.catalog === IMAP_ENTRY && parseMailUrl(tool.url))) return undefined;
+      // A mailbox's, which only its catalog entry has; a tool of private mailboxes has its scheme alone.
+      if (tool.kind === "runner" || (tool.catalog === IMAP_ENTRY && (parseMailUrl(tool.url) || tool.url === MAIL_SCHEME))) return undefined;
       const problem = said(Url, tool.url, "url");
       // Placeholders may be longer than what they stand for: past the limit, it must be what a whole address, itself within it, shows.
       return problem?.max !== undefined && known.shows(tool.id, tool.url) ? undefined : problem;

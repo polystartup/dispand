@@ -44,7 +44,8 @@ Most providers make you turn on two-step verification first.
 1. Open the account menu, then **Plugins**, then the **Tools** tab, click **Browse catalog**, pick **Mail**, then **Other provider**.
 2. Enter the **Email address** and the **App password**. For a provider Dispand knows, it shows the servers it will use: click **Change** to enter others.
    Changing the address to another domain clears the app password and the servers: enter those for the new mailbox.
-3. Click **Connect**. Dispand signs in once to check them, and adds the tool only if the sign-in works. The tool is named after the address.
+3. Under **Private or shared?**, keep **Private: only for your own work**, or pick **Shared with the workspace**. See [Private or shared](#private-or-shared).
+4. Click **Connect**. Dispand signs in once to check them, and adds the tool only if the sign-in works. A shared mailbox's tool is named after the address; the private one is named **Mail (IMAP)**.
 
 Dispand knows the servers of the providers listed above. For another domain, it asks for the servers and the user name (the address by default): your provider or IT team gives them. It accepts these ports only:
 
@@ -60,6 +61,13 @@ A company server whose certificate comes from your own certificate authority: gi
 :::
 
 To change the app password, open the tool and enter its settings again. Another server or port is another mailbox: connect it again.
+
+## Private or shared
+
+- **Private**: the workspace's one **Mail (IMAP)** tool holds each person's own mailbox, as a [private account](tools.md#private-and-shared-accounts). Agents use it only in your own chats, and in each of your triggers once you allow it there. Someone with **Set up tools** adds the tool, with their own mailbox. Then any member opens it and, under **Your account**, enters their own address and app password and clicks **Connect**. Dispand signs in once to check them first. **Connect another mailbox** replaces yours; the same address keeps what you allowed agents to do with it, and another address starts again. **Disconnect my account** removes yours. Nobody sees or uses another person's mailbox, and a private mailbox can't be shared: add it as a shared mailbox instead.
+- **Shared**: one mailbox, its own tool, for everyone in the workspace. Agents you give it to use it for anyone's work.
+
+A person removed from the workspace loses their private mailbox. Moving the workspace to another install carries the **Mail (IMAP)** tool without anyone's mailbox: each person connects theirs again.
 
 ## Start a Job for each new message
 
@@ -77,4 +85,4 @@ On an agent, add a **Poll** trigger and pick the mailbox. The preset searches th
 
 ## Remove access
 
-Revoke the app password at your provider, then delete the tool in Dispand.
+Revoke the app password at your provider, then delete the tool in Dispand. For a private mailbox, click **Disconnect my account** on the **Mail (IMAP)** tool instead: the tool stays for the others.

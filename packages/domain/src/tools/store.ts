@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { IMAP_ENTRY, parseMailUrl } from "./mail/address.ts";
+import { IMAP_ENTRY, MAIL_SCHEME, parseMailUrl } from "./mail/address.ts";
 import { openAccount } from "./access.ts";
 import type { Caller } from "../access/check.ts";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -32,7 +32,7 @@ import { workspacePeopleRows } from "../workspace/people.ts";
 import { catalogEntry, oauthStatusOf, type ProvidesClient, signInOf } from "./catalog.ts";
 import { signInAsked, ToolError, type ToolAction, type ToolAuth, type ToolConnector, type ToolTarget, type ToolTransport } from "./mcp.ts";
 import { type OAuthStore, ReauthorizeError, secureAddress } from "./oauth-provider.ts";
-import { endSignIns, NO_GRANT, oauthStore, openState, personStore, signInMark, UNOPENED } from "./oauth-store.ts";
+import { endSignIns, NO_GRANT, oauthStore, openState, ownKey, personStore, signInMark, UNOPENED } from "./oauth-store.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import type { NoSignIn, SignIn } from "./sign-in-for.ts";
 import { uniqueConstraint } from "../db/unique.ts";
@@ -48,6 +48,14 @@ export type Row = typeof toolsTable.$inferSelect;
 export const headerAad = (toolId: string, name: string, url: string) => secretAad("tools", toolId, `header:${name}`, originOf(url));
 /** Where a tool's secret URL is sealed. */
 export const urlAad = (toolId: string) => secretAad("tools", toolId, "url");
+/** Where a person's own mailbox on a tool is sealed (`tool_sign_ins.settings_sealed`), from its key (`ownKey`): it opens from no one else's row. */
+export const mailboxAad = (key: string) => secretAad("tool_sign_ins", key, "settings");
+/** A person's own mailbox on a tool of private mailboxes: its address, and the headers it signs in with. */
+export type Mailbox = { url: string; headers: Record<string, string> };
+export const sealMailbox = (secrets: SecretBox, toolId: string, userId: string, mailbox: Mailbox) =>
+  secrets.seal(JSON.stringify(mailbox), mailboxAad(ownKey(toolId, userId)));
+export const openMailbox = (secrets: SecretBox, toolId: string, userId: string, sealed: string) =>
+  JSON.parse(secrets.open(sealed, mailboxAad(ownKey(toolId, userId)))) as Mailbox;
 
 export const MAX_HEADERS = 20;
 
@@ -236,6 +244,8 @@ async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<str
       status: toolSignIns.oauthStatus,
       // The caller's alone is opened, below.
       sealed: toolSignIns.oauthSealed,
+      // A mailbox's, never opened here.
+      mailbox: sql<boolean>`${toolSignIns.settingsSealed} is not null`,
     })
     .from(toolSignIns)
     .where(and(inArray(toolSignIns.toolId, ids), manages ? undefined : eq(toolSignIns.userId, actorId)));
@@ -252,7 +262,10 @@ async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<str
       return [
         id,
         {
-          mine: mine?.sealed ? { ...(job ? {} : { id: mine.id }), status: mine.status, ...ownState(caller, id, mine.sealed) } : null,
+          mine:
+            mine?.sealed || mine?.mailbox
+              ? { ...(job ? {} : { id: mine.id }), status: mine.status, ...(mine.sealed ? ownState(caller, id, mine.sealed) : { error: null }) }
+              : null,
           ...(manages ? { people } : {}),
         },
       ];
@@ -442,6 +455,11 @@ export function toolTarget(row: Row, secrets: SecretBox): ToolTarget {
  * so a sign-in that stopped working is never tried again until its owner re-authorizes it.
  */
 export function connectionTarget(db: Db, secrets: SecretBox, { tool: row, mine }: Pick<SignIn, "tool" | "mine">): ToolTarget {
+  // A person's own mailbox: its address and sign-in are theirs, the tool holds neither.
+  if (mine?.settingsSealed) {
+    const own = openMailbox(secrets, row.id, mine.userId, mine.settingsSealed);
+    return { url: own.url, transport: row.transport!, headers: own.headers, ...(row.catalogId ? { catalogId: row.catalogId } : {}) };
+  }
   const target = toolTarget(row, secrets);
   if (mine) return { ...target, oauth: personStore(db, secrets, row, mine) };
   // A catalog tool added before its key: never called without it (some servers answer keyless).
@@ -604,7 +622,16 @@ export async function refreshOwn(
     await own?.change((state) => void (state.failed = why.stored));
     throw why;
   }
-  const works = (tx: Tx) => personStore(tx, secrets, row, mine).change((state) => void delete state.failed);
+  // A mailbox keeps no failure; it works while its sign-in is still the one read.
+  const works = async (tx: Tx) =>
+    mine.settingsSealed
+      ? (
+          await tx
+            .select({ id: toolSignIns.id })
+            .from(toolSignIns)
+            .where(and(eq(toolSignIns.id, mine.id), eq(toolSignIns.oauthStatus, "connected")))
+        ).length > 0
+      : personStore(tx, secrets, row, mine).change((state) => void delete state.failed);
   const now = await storeListing(db, row, asked, values, async (_, tx) => (await works(tx)) && store && can(tx, row.workspaceId, userId, "tools"));
   return { row: now, stored: now.refreshedAt?.getTime() === asked.getTime() };
 }
@@ -729,12 +756,14 @@ export async function insertTool(db: Db | Tx, secrets: SecretBox, ownerId: strin
   // Every path in (form, catalog, plugin) is held to the form's rules.
   if (!Name.safeParse(input.name).success) bad("tools.name");
   // An IMAP mailbox's reserved address, exactly as it is built, only for its catalog entry.
-  const mailbox = input.catalogId === IMAP_ENTRY && !input.secretUrl && parseMailUrl(input.url) !== null;
+  // A tool of private mailboxes has only the scheme: each person's own address is on their sign-in (`sealMailbox`).
+  const ownMailboxes = input.catalogId === IMAP_ENTRY && input.signInMode === "private" && input.url === MAIL_SCHEME && !input.secretUrl;
+  const mailbox = input.catalogId === IMAP_ENTRY && !input.secretUrl && (parseMailUrl(input.url) !== null || ownMailboxes);
   if ((!mailbox && !Url.safeParse(input.secretUrl?.url ?? input.url).success) || input.url.length > 2000) bad("tools.notUrl");
   if (!Headers.safeParse(input.headers).success) bad("tools.headersInvalid");
   const headers = normalize(input.headers);
   for (const [name, value] of Object.entries(headers)) if (!value) bad("tools.headerNoValue", { header: name });
-  if (input.signInMode === "private" && !input.oauth) bad("tools.notOauth");
+  if (input.signInMode === "private" && !input.oauth && !(ownMailboxes && Object.keys(headers).length === 0)) bad("tools.notOauth");
   if (input.oauth && (Object.keys(headers).length > 0 || input.secretUrl)) bad("tools.oauthNoHeaders");
   checkTarget(input.secretUrl?.url ?? input.url, Object.keys(headers).length > 0 || input.secretUrl !== undefined || input.oauth === true);
   const id = newId("tool");

@@ -1,0 +1,124 @@
+import { call } from "@orpc/server";
+import { and, eq } from "drizzle-orm";
+import { expect, test } from "vitest";
+import { tools, toolSignIns } from "../db/schema.ts";
+import { router } from "../rpc/router.ts";
+import { ownerContext, personContext } from "../runners/test-support.ts";
+import { MAIL_SCHEME } from "./mail/address.ts";
+import { ToolError, type ToolConnector, type ToolTarget } from "./mcp.ts";
+import { connectionTarget, find } from "./store.ts";
+
+// A tool of private mailboxes: the workspace's one IMAP tool holds no mailbox, and each person's own address and app password are on their
+// sign-in, sealed for them, used for their own work alone.
+
+const FASTMAIL = "mail+imap://imap.fastmail.com:993?smtp=smtp.fastmail.com:465";
+
+/** The owner's workspace, Pat a member, and a mail server that answers any password but "wrong", recording each sign-in. */
+async function setup() {
+  const signIns: ToolTarget[] = [];
+  const connector = {
+    listActions: async (target: ToolTarget) => {
+      signIns.push(target);
+      if (target.headers.password === "wrong") throw new ToolError("tools.fail.listFailed");
+      return [];
+    },
+  } as unknown as ToolConnector;
+  const owner = { ...(await ownerContext()), tools: connector };
+  const pat = { ...(await personContext(owner, "pat", "member")), tools: connector };
+  return { owner, pat, signIns };
+}
+
+/** Adds the workspace's tool of private mailboxes, with the owner's own. */
+async function install(owner: Awaited<ReturnType<typeof setup>>["owner"], password = "owner-app-password") {
+  const made = await call(
+    router.tools.installFromCatalog,
+    { catalogId: "imap", settings: { address: "ada@fastmail.com", password }, signInMode: "private" },
+    { context: owner },
+  );
+  if (!("tool" in made)) throw new Error("no tool");
+  return made.tool;
+}
+
+const own = (s: Awaited<ReturnType<typeof setup>>, toolId: string, userId: string) =>
+  s.owner.db
+    .select()
+    .from(toolSignIns)
+    .where(and(eq(toolSignIns.toolId, toolId), eq(toolSignIns.userId, userId)))
+    .then(([row]) => row);
+
+/** The address and sign-in a call of the tool with `userId`'s own sign-in reaches. */
+async function reached(s: Awaited<ReturnType<typeof setup>>, toolId: string, userId: string) {
+  const tool = await find(s.owner.db, s.owner.workspaceId, toolId);
+  const mine = await own(s, toolId, userId);
+  const { url, headers } = connectionTarget(s.owner.db, s.owner.secrets, { tool, mine: mine! });
+  return { url, user: headers.user, password: headers.password };
+}
+
+test("own mailbox › a manager adds the tool with their own mailbox: the tool holds none, theirs is sealed on their sign-in", async () => {
+  const s = await setup();
+  const tool = await install(s.owner);
+  const [row] = await s.owner.db.select().from(tools).where(eq(tools.id, tool.id));
+  expect(row).toMatchObject({ name: "Mail (IMAP)", signInMode: "private", url: MAIL_SCHEME, headersSealed: {}, auth: "none" });
+  const mine = await own(s, tool.id, s.owner.ownerId);
+  expect(mine).toMatchObject({ oauthStatus: "connected", oauthSealed: null });
+  expect(mine!.settingsSealed).not.toContain("owner-app-password");
+  expect(await reached(s, tool.id, s.owner.ownerId)).toEqual({ url: FASTMAIL, user: "ada@fastmail.com", password: "owner-app-password" });
+  // It signed in before anything was saved.
+  expect(s.signIns.map((t) => t.url)).toEqual([FASTMAIL]);
+});
+
+test("own mailbox › a member adds no tool, and connects their own mailbox to the manager's: each call uses its person's", async () => {
+  const s = await setup();
+  await expect(
+    call(
+      router.tools.installFromCatalog,
+      { catalogId: "imap", settings: { address: "pat@gmx.net", password: "p" }, signInMode: "private" },
+      { context: s.pat },
+    ),
+  ).rejects.toMatchObject({ code: "FORBIDDEN" });
+  const tool = await install(s.owner);
+  await call(router.tools.connectMailbox, { id: tool.id, settings: { address: "pat@gmx.net", password: "pat-app-password" } }, { context: s.pat });
+  expect(await reached(s, tool.id, "pat")).toEqual({
+    url: "mail+imap://imap.gmx.net:993?smtp=mail.gmx.net:465",
+    user: "pat@gmx.net",
+    password: "pat-app-password",
+  });
+  expect(await reached(s, tool.id, s.owner.ownerId)).toMatchObject({ user: "ada@fastmail.com" });
+});
+
+test("own mailbox › a refused password saves nothing, and a shared mailbox tool takes no one's own", async () => {
+  const s = await setup();
+  const tool = await install(s.owner);
+  await expect(
+    call(router.tools.connectMailbox, { id: tool.id, settings: { address: "pat@gmx.net", password: "wrong" } }, { context: s.pat }),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(await own(s, tool.id, "pat")).toBeUndefined();
+  const shared = await call(
+    router.tools.installFromCatalog,
+    { catalogId: "imap", name: "Team inbox", settings: { address: "team@fastmail.com", password: "team-app-password" } },
+    { context: s.owner },
+  );
+  if (!("tool" in shared)) throw new Error("no tool");
+  await expect(
+    call(router.tools.connectMailbox, { id: shared.tool.id, settings: { address: "pat@gmx.net", password: "p" } }, { context: s.pat }),
+  ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+});
+
+test("own mailbox › the same address again is the same sign-in, another is another; disconnecting ends it, and it can't be shared", async () => {
+  const s = await setup();
+  const tool = await install(s.owner);
+  const connect = (address: string, password: string) =>
+    call(router.tools.connectMailbox, { id: tool.id, settings: { address, password } }, { context: s.pat });
+  await connect("pat@gmx.net", "first");
+  const first = (await own(s, tool.id, "pat"))!.id;
+  await connect("pat@gmx.net", "second");
+  expect((await own(s, tool.id, "pat"))!.id).toBe(first);
+  expect(await reached(s, tool.id, "pat")).toMatchObject({ password: "second" });
+  await connect("pat@fastmail.com", "third");
+  expect((await own(s, tool.id, "pat"))!.id).not.toBe(first);
+  await expect(call(router.tools.shareMine, { id: tool.id, name: "Pat's mail" }, { context: s.pat })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  await call(router.tools.disconnectMine, { id: tool.id }, { context: s.pat });
+  expect(await own(s, tool.id, "pat")).toMatchObject({ oauthStatus: "authorize", settingsSealed: null });
+  // The owner's stays.
+  expect(await reached(s, tool.id, s.owner.ownerId)).toMatchObject({ user: "ada@fastmail.com" });
+});

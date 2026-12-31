@@ -18,7 +18,7 @@ The page has three buttons: **Browse catalog**, **Add MCP server** and **Add run
 
 A runner tool works only for agents on a CLI harness of that runner. A cloud harness can't use one.
 
-A tool belongs to the workspace, not to a person. Its headers, key or OAuth sign-in act as one account for every agent and workflow of the workspace that uses it. Connect a tool with an account you are happy to share that way. A tool that signs in with OAuth can also hold [private accounts](#private-and-shared-accounts), each person's own.
+A tool belongs to the workspace, not to a person. Its headers, key or OAuth sign-in act as one account for every agent and workflow of the workspace that uses it. Connect a tool with an account you are happy to share that way. A tool that signs in with OAuth, or a mailbox connected by IMAP, can also hold [private accounts](#private-and-shared-accounts), each person's own.
 
 :::note[Who can do what]
 Any member sees the tools and the catalog, connects a private or a shared account on an OAuth tool a manager already added, refreshes a tool's actions, turns actions on or off and chooses what polls may read. Adding, editing and deleting tools, installing from the catalog, saving a catalog tool's settings and entering an OAuth client take the **Set up tools** permission; whoever connected a shared account, or added it, may also rename it. The buttons stay visible to members, but the server refuses them, and the page then shows only a general failure such as "Could not save the tool. Check the details and try again."
@@ -115,7 +115,7 @@ The server sends you back to `https://app.dispand.com/oauth/callback`. Register 
 
 ## Private and shared accounts
 
-A tool that signs in with OAuth can hold two kinds of account:
+A tool that signs in with OAuth can hold two kinds of account. So can mail connected by IMAP: see [Mail by IMAP](imap.md#private-or-shared).
 
 - **Shared** accounts, each with a name such as "support@". Everyone in the workspace sees them, and an agent may be given one.
 - **Private** accounts: each person's own sign-in on the tool. Nobody else sees what an agent brings back from it.
@@ -136,8 +136,6 @@ Signing in from a conversation's setup card asks the same question, then comes b
 Any member may add either kind, but only on a tool a manager already added: a new kind of tool stays a manager's to add. A shared account reaches no agent until someone gives it to one, on the agent's page under **Tools**.
 
 Whoever connected or shared an account can disconnect it. Whoever connected a shared account, or someone with **Set up tools**, can rename it from its own page; only someone with **Set up tools** removes it. Sharing, disconnecting and removing each write a row in the [Audit](../workspace/audit.md).
-
-Mail connected with a password (IMAP) stays one shared account for now.
 
 ### Your account
 

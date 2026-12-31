@@ -2034,6 +2034,8 @@ export function signInOf(
 ): "needed" | "connected" | "none" {
   if (row.kind !== "http") return "none";
   if (row.auth === "oauth") return oauthStatusOf(row, tools, mine) === "connected" ? "connected" : "needed";
+  // A tool of private mailboxes: each person's own, as an OAuth one's (`tools/store.ts` `sealMailbox`).
+  if (row.signInMode === "private") return mine === undefined || mine?.oauthStatus === "connected" ? "connected" : "needed";
   const entry = catalogEntry(row.catalogId);
   if (entry?.kind === "http" && entry.settings.length > 0) {
     // Every header a setting fills is there: a fixed one (GitHub's toolsets) carries no credential.

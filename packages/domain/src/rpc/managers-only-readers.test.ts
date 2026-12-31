@@ -231,7 +231,7 @@ const OTHERS: Record<string, string[]> = {
   ),
   "tools and skills, which name no table": [
     ...paths("tools", "list get refresh authorize catalog pollable setPollable setActionEnabled"),
-    ...paths("tools", "connect disconnectMine shareMine deleteMine"),
+    ...paths("tools", "connect connectMailbox disconnectMine shareMine deleteMine"),
     ...paths("tools", "allowedAgents removeAllowedAgent"),
     ...paths("tools", "create add update delete installFromCatalog addFromCatalog fillSettings"),
     ...paths("skills", "create update delete list get setFile removeFile readFile"),

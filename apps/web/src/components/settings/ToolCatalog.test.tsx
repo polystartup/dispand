@@ -129,14 +129,19 @@ test("another provider: known servers, an Outlook address, a domain change that 
         smtpPort: "587",
         user: "sam@example-firm.invalid",
       },
+      // Each person's own mailbox, unless they pick Shared.
+      signInMode: "private",
     },
     expect.anything(),
   );
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: /Private/ }).checked).toBe(true);
 
   const tool = { id: "tool_1" };
   fake.tools.installFromCatalog.mockResolvedValueOnce({ tool } as never);
+  await user.click(screen.getByRole("radio", { name: /Shared with the workspace/ }));
   await user.click(screen.getByRole("button", { name: "Connect" }));
   await waitFor(() => expect(onInstalled).toHaveBeenCalledWith(tool));
+  expect(fake.tools.installFromCatalog).toHaveBeenLastCalledWith(expect.objectContaining({ signInMode: "shared" }), expect.anything());
 
   await user.click(screen.getByRole("button", { name: "Back" }));
   expect(screen.getByText("Connect your mail")).toBeTruthy();

@@ -244,7 +244,7 @@ export async function endOwn(tx: Tx, of: SQL | undefined): Promise<(typeof toolS
   for (const was of held)
     await tx
       .update(toolSignIns)
-      .set({ oauthSealed: null, oauthStateHash: null, oauthGrant: NO_GRANT, oauthStatus: "authorize", updatedAt: new Date() })
+      .set({ oauthSealed: null, settingsSealed: null, oauthStateHash: null, oauthGrant: NO_GRANT, oauthStatus: "authorize", updatedAt: new Date() })
       .where(eq(toolSignIns.id, await renamed(tx, was)));
   return held;
 }
