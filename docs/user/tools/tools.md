@@ -128,7 +128,7 @@ The tool's page lists **Accounts**: the shared ones by name, each with its state
 
 Open the tool and click **Connect**, or **Connect an account** once it has accounts. Dispand asks **Private or shared?**
 
-- **Private: only for your own work**: "Agents use it only in your own chats, and in each of your triggers once you allow it there. Nobody else sees what it brings back, unless you open such a trigger to the workspace." It is selected for Gmail, Microsoft mail and Microsoft calendar.
+- **Private: only for your own work**: "Agents use it only in your own chats, and in each of your triggers once you allow it there. Nobody else sees what it brings back, unless you open such a trigger to the workspace." It is selected for mail, calendars and files: Gmail, Microsoft mail, Microsoft calendar, Google Calendar, Calendly, Google Drive, Docs and Sheets, Dropbox and Box. You can still pick the other.
 - **Shared with the workspace**: "Agents you allow use it for anyone's work, and everyone in the workspace reads what it brings back." Dispand asks **Name of this account**, then signs you in. On a tool never connected, keep its name to connect that tool itself; another name adds an account under the tool. Everyone sees it.
 
 Signing in from a conversation's setup card asks the same question, then comes back to the conversation.
