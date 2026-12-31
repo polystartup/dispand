@@ -3,7 +3,7 @@ import { eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { hasLevel } from "../access/items.ts";
 import { missingAccess } from "../access/missing.ts";
-import { accessGrants, agents, agentTools, audit, runLimits, runs, tools, triggers } from "../db/schema.ts";
+import { accessGrants, agents, agentTools, audit, runLimits, runs, tools, triggers, workspaceMembers } from "../db/schema.ts";
 import { limitsOpenTo } from "../access/limits.ts";
 import { limitUsed } from "../access/limit-writes.ts";
 import { callPlatformTool } from "../platform/call.ts";
@@ -559,4 +559,38 @@ test("account access › a Job told an account's details keeps it as a limit; it
   const gmailReader = await job("run_gmail_did", "pat");
   expect(JSON.stringify(await callPlatformTool(s.owner, gmailReader, "jobs_did", { runId: gmailUser.runId }))).toContain("Gmail");
   expect(await limitsOf(gmailReader.runId)).toEqual([gmail]);
+});
+
+test("account access › who manages a trigger or an agent refused an account reads whom to ask: its connector, then who sets up tools", async () => {
+  const s = await setup();
+  const { db } = s.owner;
+  const listed = await s.tool({ name: "Payroll", ownerId: "pat", connectedBy: "pat" });
+  await s.custom(listed);
+  const poller = await s.agent("Poller");
+  const poll = async (id: string, ownerId: string, toolId = listed) =>
+    db.insert(triggers).values({
+      id,
+      agentId: poller,
+      ownerId,
+      name: id,
+      kind: "poll",
+      config: { toolId, action: "search", arguments: {}, itemsPath: "items", idPath: "id" } as never,
+    });
+  await poll("trigger_sam", "sam");
+  await poll("trigger_pat", "pat");
+  const ask = (context: typeof s.sam, id: string, toolId = listed) => call(router.tools.askFor, { toolId, item: { kind: "trigger", id } }, { context });
+  // Sam's trigger can't use it: Sam reads whom to ask, the account unnamed.
+  const asked = await ask(s.sam, "trigger_sam");
+  expect(asked.account).toBeNull();
+  expect(asked.people.map((p) => p.userId)).toEqual(["pat", s.owner.ownerId]);
+  expect((await ask(s.pat, "trigger_pat")).account).toBe("Payroll");
+  // Only who manages the trigger, and only for the account it reads.
+  const missing = { code: "NOT_FOUND" };
+  await expect(ask(s.pat, "trigger_sam")).rejects.toMatchObject(missing);
+  await expect(ask(s.sam, "trigger_sam", await s.tool())).rejects.toMatchObject(missing);
+  // An agent's, the same; and once its connector has left the workspace, who sets up tools alone.
+  await db.insert(agentTools).values({ agentId: poller, toolId: listed });
+  await db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "pat"));
+  const forAgent = await call(router.tools.askFor, { toolId: listed, item: { kind: "agent", id: poller } }, { context: s.owner });
+  expect(forAgent.people.map((p) => p.userId)).toEqual([s.owner.ownerId]);
 });

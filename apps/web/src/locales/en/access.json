@@ -135,5 +135,9 @@
   "onlyNobody": "Nobody so far. Add a person or a team, or choose Private.",
   "mineNoOwner": "{{item}} will be yours.",
   "notFound": "You can’t open this item, or it no longer exists.",
-  "subtitle_none": "{{kind}} · No owner"
+  "subtitle_none": "{{kind}} · No owner",
+  "askFor": {
+    "named": "Ask {{people}} for access to {{account}}.",
+    "restricted": "Ask {{people}} for access to a restricted item it uses."
+  }
 }

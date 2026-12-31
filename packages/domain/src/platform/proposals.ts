@@ -15,7 +15,6 @@ import {
   type CREATED_KINDS,
   fields,
   harnesses,
-  organizationMembers,
   pages,
   pageVersions,
   pluginReadings,
@@ -33,7 +32,6 @@ import {
   triggers,
   user,
   workflows,
-  workspaceMembers,
   type ManagerStep,
   type NotesDraft,
   type AccountShown,
@@ -79,12 +77,12 @@ import { toolIdsOf } from "../workflows/tool-steps.ts";
 import { readableRun } from "../workspace/access.ts";
 import { canRead, placeOfRun } from "../workspace/authorize.ts";
 import { notHeld } from "../workspace/gate.ts";
-import { workspacePeopleRows } from "../workspace/people.ts";
+import { holdersIn } from "../workspace/holders.ts";
 import { identities, isConversation, leaveOut, type LeftOut, managerStepTitle } from "./manager-items.ts";
 import type { BuildInput } from "../pages/build.ts";
 import type { JobIdentity, PlatformApp } from "./call.ts";
 import type { PlatformTool } from "./tools.ts";
-import { can, permissionsOf, permissionsOfEach } from "../workspace/permissions.ts";
+import { can, permissionsOf } from "../workspace/permissions.ts";
 
 // Proposals: what changes what agents may do is a person's decision. An agent lists the exact
 // writes it wants to make (each a configuration write, with its input), asks for them with
@@ -480,18 +478,7 @@ async function unapprovable(db: Db, job: JobIdentity, needs: readonly Permission
  * and owner): whom to ask for what only they may approve. Their permissions read in one query, whatever their number.
  */
 export async function managersOf(db: Db | Tx, runId: string, needs: readonly Permission[] = PERMISSIONS): Promise<{ userId: string; name: string }[]> {
-  const place = (await placeOfRun(db, runId))!;
-  const people = await workspacePeopleRows(
-    db,
-    place,
-    and(isNull(user.archivedAt), or(eq(organizationMembers.role, "owner"), inArray(workspaceMembers.role, ["manager", "member"]))),
-  );
-  const held = await permissionsOfEach(
-    db,
-    place.workspaceId,
-    people.map((p) => ({ userId: p.userId, role: p.organizationRole === "owner" ? ("owner" as const) : p.workspaceRole })),
-  );
-  return people.filter((p) => needs.every((n) => held.get(p.userId)!.includes(n))).map((p) => ({ userId: p.userId, name: p.name }));
+  return holdersIn(db, (await placeOfRun(db, runId))!, needs);
 }
 
 /** Their names, for a refusal to say. */

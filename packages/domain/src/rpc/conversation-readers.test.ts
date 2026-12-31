@@ -38,6 +38,7 @@ const OTHERS: Record<string, string[]> = {
       "tools.get",
       "tools.allowedAgents",
       "tools.pollable",
+      "tools.askFor",
       "skills.get",
       "skills.readFile",
       "workflows.get",

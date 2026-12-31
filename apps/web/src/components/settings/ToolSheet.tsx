@@ -20,6 +20,7 @@ import { Overridden } from "./Overridden.tsx";
 import { StemMarks } from "./StemMarks.tsx";
 import { useStored, useText } from "@/lib/message";
 import { useCan } from "../../lib/can.ts";
+import { ItemAccess } from "../access/ItemAccess.tsx";
 
 export type Tool = Awaited<ReturnType<typeof api.tools.list>>[number];
 type Action = Tool["actions"][number];
@@ -234,6 +235,8 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
           <SheetDescription>{t("sheet.description")}</SheetDescription>
         </SheetHeader>
         <div className="space-y-8 px-6 pb-6">
+          {/* Who may use its shared account: never one of private accounts (each person's own sign-in) or a plugin's. */}
+          {current && !accounts && !current.plugin && <ItemAccess item={{ kind: "account", id: current.id }} />}
           {current?.plugin && <PluginFields tool={current} plugin={current.plugin.name} onTaken={takePlugins} />}
           <form
             className="space-y-5"

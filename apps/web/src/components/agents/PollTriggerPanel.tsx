@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
+import { AskForAccount } from "../access/AskForAccount.tsx";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -178,6 +179,7 @@ export function PollTriggerPanel({
                   <span className="text-muted">{when(p.at)}</span>
                   <span className={p.status === "failed" || p.status === "skipped" ? "text-danger" : undefined}>{pollText(p)}</span>
                 </div>
+                {trigger && p === polls[0] && <AskForAccount failure={p.message} toolId={config.toolId} item={{ kind: "trigger", id: trigger.id }} />}
                 {p.items.length > 0 && p.status === "polled" && (
                   <ul className="mt-1 space-y-0.5 pl-4 text-[13px]">
                     {p.items.map((i) => (
