@@ -55,6 +55,8 @@ Model keys are added by the supervisor on the provider's model requests only. Se
 
 A session's tools (the Job's own tools, tools added by URL, runner tools) are connected by the supervisor. The CLI reaches them only through its own channel, and each call is checked by the permission broker first. No process in the worker holds a tool's address, token or command. See [Tool permissions](../inbox/permissions.md).
 
+Only a container runner offers Claude Code's [workflows](../automate/jobs.md#workflows) and its messages to a helper: there, a workflow's agents and the helpers stay in the session's worker. A session on a person's own subscription doesn't offer them.
+
 ### gVisor or runc
 
 At each start, the runner uses gVisor when Docker has `runsc` and a probe worker runs under it. It asks up to 5 times, 2 seconds apart, when Docker or the probe fails. While the probe fails because the disk is full, it keeps asking, and connects to Dispand only once there is room. Otherwise it uses Docker's default runtime (runc). Under runc:

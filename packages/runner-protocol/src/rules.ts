@@ -2,7 +2,7 @@ import { storable } from "./bounds.ts";
 
 export const MAX_CLI_RULE_LENGTH = 1000;
 export type CliRule =
-  | { cli: "claude-code"; kind: "tool"; tool: "Bash" | "Edit" | "Write" | "NotebookEdit" }
+  | { cli: "claude-code"; kind: "tool"; tool: "Bash" | "Edit" | "Write" | "NotebookEdit" | "Workflow" }
   | { cli: "claude-code"; kind: "domain"; domain: string }
   | { cli: "claude-code" | "codex"; kind: "exact"; command: string }
   | { cli: "claude-code" | "codex"; kind: "prefix"; words: string[] }
@@ -34,7 +34,8 @@ function literalWords(command: string): string[] | null {
 export function parseRule(cli: string, source: string): CliRule | null {
   if (!source || source.length > MAX_CLI_RULE_LENGTH || !storable(source)) return null;
   if (cli === "claude-code") {
-    if (source === "Bash" || source === "Edit" || source === "Write" || source === "NotebookEdit") return { cli, kind: "tool", tool: source };
+    if (source === "Bash" || source === "Edit" || source === "Write" || source === "NotebookEdit" || source === "Workflow")
+      return { cli, kind: "tool", tool: source };
     if (source.startsWith("Bash(") && source.endsWith(")")) {
       const command = source.slice(5, -1);
       if (!command.trim()) return null;

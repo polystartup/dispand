@@ -476,9 +476,13 @@
   other name again at the call, and a subagent whose `isolation` isn't a worktree here. The CLI's settings drop the
   account's connectors (`disableClaudeAiConnectors`), Remote Control (`disableRemoteControl`) and messages from the
   user's other sessions (`crossSessionInbound: "refuse"`), and `--no-chrome` their browser, and the memory
-  their other sessions may have written (`autoMemoryEnabled: false`). `SendMessage` and `Workflow` are off whole: the first reaches
-  a subagent and another session alike, the second's script can ask for a cloud agent. An agent starts a new subagent
-  instead of writing to one that ended.
+  their other sessions may have written (`autoMemoryEnabled: false`). `SendMessage` and `Workflow` come only in a container worker's
+  session that isn't personal or restricted (`WORKER_TOOLS`, `workerToolsOn`): the worker holds no other session for a
+  message to reach, and its only way to the provider sends model calls alone, so a workflow's agent can't be sent to
+  the cloud. A personal session keeps them off: its relay carries a person's subscription. Off on the bare install for
+  good. `toolVerdict` takes a workflow from its `script` alone (never a saved one, a file or a resumed run), and asks the
+  owner about each one in every mode, showing its script, unless the agent's `Workflow` CLI rule allows or denies it.
+  A workflow's agents' calls go through the same checks as any other.
   The runner sets no number limit on a Job's subagents (its helpers): the Job's spending and time limits and its
   container's memory, CPU and process limits bound them, and the CLI's own limits apply.
   **Codex** takes no such list: `OUTSIDE` in `apps/runner/src/codex/config.ts` turns off its apps (the account's
@@ -502,7 +506,8 @@
   In the container image the same holds, and the account is out of reach anyway: a worker's only way to the provider is
   a forwarder or relay that sends model calls alone (above), and its home is fresh.
   Tests: `claude-parts.test.ts` (the list and the settings), `claude-verdict.test.ts` ("a subagent (%s) runs inside the
-  session…" and the refused tools in every mode),
+  session…", "SendMessage and Workflow are off where the session has no workflows…", "in a container worker, a message
+  to a helper goes as any call…", and the refused tools in every mode),
   `codex/config.test.ts` ("no session (%o) reaches the machine user's
   account, browser, desktop or other sessions", "a session (%o) leaves Codex's helpers to Codex's own limits"), and `codex/restricted-tools.test.ts`, which fails on a tool Codex offers
   that nobody has classified, and on a type of item or a subagent call missing from those two lists: in CI it runs on the

@@ -91,7 +91,7 @@ A CLI session gets at most 50 skills and 20 runner tools. If the agent has more,
 
 **Native plugins** lists the plugins installed from a marketplace. In a container runner, this agent's conversations run each plugin you tick whole, its hooks and servers included, inside their sandbox. People who hold **Install plugins** tick them; everyone else reads the list.
 
-**Remembered CLI permissions** lists the **Allow** and **Deny** rules saved when someone chose "Remember this for this and all future runs" on an approval. **Remove** a rule and it stops applying when the agent starts its next session.
+**Remembered CLI permissions** lists the **Allow** and **Deny** rules saved when someone chose "Remember this for this and all future runs" on an approval. **Remove** a rule and it stops applying when the agent starts its next session. A **Workflow** rule decides the agent's [workflows](../automate/jobs.md#workflows): Allow runs them without asking, Deny turns them off.
 
 ### What its Jobs may do
 

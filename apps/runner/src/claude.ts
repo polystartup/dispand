@@ -163,8 +163,7 @@ const SUBMIT_OUTPUTS = "mcp__dispand__submit_outputs";
 /**
  * The CLI's own tools a session may have: those that stay inside it. Any other is off, one a later
  * version adds included: the CLI also offers the machine user's other sessions, cloud and scheduled
- * agents and publishing. `SendMessage` goes with them (it reaches a subagent and another session
- * alike), and `Workflow` too (its script can ask for a cloud agent, which no check here can read).
+ * agents and publishing. `SendMessage` and `Workflow` come only in a container worker (`WORKER_TOOLS`).
  */
 export const CLI_TOOLS = [
   "Agent",
@@ -202,6 +201,19 @@ export const CLI_TOOLS = [
   "WebSearch",
   "Write",
 ];
+/**
+ * The CLI's tools a session has only in a container worker, never a personal one's: there `SendMessage` reaches only the
+ * session's own helpers (the worker holds no other session), and a workflow's agents reach nothing the worker doesn't.
+ */
+const WORKER_TOOLS = new Set(["SendMessage", "Workflow"]);
+/** Whether a session gets `WORKER_TOOLS`. */
+export const workerToolsOn = (start: Pick<ClaudeSessionStart, "restricted" | "grant">, deps: Pick<ClaudeDeps, "launch">) =>
+  deps.launch !== undefined && start.restricted !== true && start.grant === undefined;
+/** What a `Workflow` call may hold: a script, its arguments, and the two fields the CLI ignores. */
+const WORKFLOW_INPUT = new Set(["script", "args", "description", "title"]);
+export const WORKFLOW_SCRIPT_ONLY =
+  "A workflow runs from the script given in this call (`script`) only: `scriptPath`, `name` and `resumeFromRunId` are off here.";
+const WORKFLOW_ASK = "Dispand asks the owner about every workflow, showing its script.";
 /** `Task`: what older versions call `Agent`. */
 const SUBAGENT_TOOLS = new Set(["Agent", "Task"]);
 const KNOWN_TOOLS = new Set([...CLI_TOOLS, ...SUBAGENT_TOOLS, ...Object.keys(TOOL_SHAPES)]);
@@ -600,6 +612,8 @@ type PermissionContext = {
   expectApproval: () => void;
   turnApproved: () => Promise<boolean>;
   isRelayed: (name: string) => boolean;
+  /** Whether the session has `WORKER_TOOLS` (`workerToolsOn`). */
+  workerTools?: boolean;
 };
 
 /**
@@ -631,13 +645,14 @@ const NATIVE_DENIAL = "This native CLI rule is denied for this session.";
  * 3. Dispand's own tools (`request_approval` asks the owner itself, in the agent's words);
  * 4. a relayed tool, which the relay decides at the call;
  * 5. any other MCP call, one owner question at a time, whatever a rule says;
- * 5b. a tool of the CLI's that isn't in `CLI_TOOLS`, and a subagent started outside the session: refused;
- *     so is a personal session's `WebFetch`, with where to fetch instead;
+ * 5b. a tool of the CLI's that isn't in `CLI_TOOLS` (nor `WORKER_TOOLS` where they're on), and a subagent started outside the
+ *     session: refused; so is a personal session's `WebFetch`, with where to fetch instead, and a workflow from anything but its script;
  * 6. the file boundary's refusals and allowed reads;
  * 7. a native rule's denial;
  * 8. a path the boundary can't decide on: the owner, never a rule or bypass;
  * 9. `AskUserQuestion`, the owner's choices;
  * 10. a native rule's allowance;
+ * 10a. every other workflow, outside bypass too;
  * 10b. a steered session's edits inside the boundary (its own CLI rules can't allow one);
  * 11. every shell command, outside bypass (the CLI would auto-approve some);
  * 12. bypass, then the CLI's own mode and rules.
@@ -651,9 +666,12 @@ export async function toolVerdict(ctx: PermissionContext, name: string, input: R
   if (name === SUBMIT_OUTPUTS || name === REQUEST_APPROVAL_TOOL || (name === ASK_TOOL && asks)) return { decision: "cli", then: "allow" }; // NOSONAR: `then` is a word, not a function
   if (isRelayed(name)) return { decision: "allow" };
   if (isMcpTool(name)) return policy === "ask" ? { decision: "ask", reason: MCP_ASK, question: "mcp" } : { decision: "cli", then: "mcp" }; // NOSONAR: `then` is a word, not a function
-  if (!name.startsWith("mcp__") && !KNOWN_TOOLS.has(name)) return { decision: "deny", reason: OUTSIDE_TOOL };
+  const workerTool = WORKER_TOOLS.has(name) && ctx.workerTools === true;
+  if (!name.startsWith("mcp__") && !KNOWN_TOOLS.has(name) && !workerTool) return { decision: "deny", reason: OUTSIDE_TOOL };
   if (SUBAGENT_TOOLS.has(name) && input.isolation !== undefined && input.isolation !== "worktree") return { decision: "deny", reason: OUTSIDE_AGENT };
   if (name === "WebFetch" && start.grant) return { decision: "deny", reason: PERSONAL_WEB_FETCH };
+  if (name === "Workflow" && !(typeof input.script === "string" && input.script !== "" && Object.keys(input).every((key) => WORKFLOW_INPUT.has(key))))
+    return { decision: "deny", reason: WORKFLOW_SCRIPT_ONLY };
   const edit = boundary.editDecision(name, input, current);
   const read = boundary.readDecision(name, input, current);
   const unsure = edit === "ask" || read === "ask";
@@ -668,6 +686,7 @@ export async function toolVerdict(ctx: PermissionContext, name: string, input: R
   if (unsure) return { decision: "ask", reason: READ_ASK, question: "unsure" };
   if (name === "AskUserQuestion") return { decision: "cli", then: "choices" }; // NOSONAR: `then` is a word, not a function
   if (rule === "allow") return { decision: "allow" };
+  if (name === "Workflow") return { decision: "ask", reason: WORKFLOW_ASK, question: "tool" };
   // A steered session's edits ask whatever else would allow them (a managed policy the user settings don't hold).
   if (start.steered && edit === "allow") return { decision: "ask", reason: STEERED_EDIT_ASK, question: "tool" };
   const bypass = start.permissionMode === "bypassPermissions";
@@ -804,6 +823,7 @@ export function claudeOptions(ctx: {
 }): Options {
   const { start, cwd, deps, pluginRoots, nativePlugins, boundary, tools, queryAbort, sdkServers, canUseTool, hook } = ctx;
   const restricted = start.restricted === true;
+  const workerTools = workerToolsOn(start, deps);
   // Steered (`asRun`): no user settings either (their hooks, allow rules and plugins), and only the servers given here.
   const strict = restricted || start.steered === true;
   return {
@@ -813,7 +833,7 @@ export function claudeOptions(ctx: {
     // hooks, .mcp.json) never loads by itself, on start or resume.
     // Restricted: not even the user's settings (their hooks, their MCP servers), no built-in tool, and only the servers given here.
     settingSources: strict ? [] : ["user"],
-    tools: restricted ? [] : CLI_TOOLS,
+    tools: restricted ? [] : workerTools ? [...CLI_TOOLS, ...WORKER_TOOLS] : CLI_TOOLS,
     ...(strict ? { strictMcpConfig: true } : {}),
     systemPrompt: { type: "preset", preset: "claude_code", append: start.systemPrompt },
     ...(start.resumeCliSessionId ? { resume: start.resumeCliSessionId } : {}),
@@ -1376,7 +1396,7 @@ export function startClaudeSession(start: ClaudeSessionStart, cwd: string, sessi
   const isRelayed = (name: string) => Object.keys(relayed).some((server) => name.startsWith(`mcp__${server}__`));
   // Before the messages are read (`claudeMessages`): its helpers, for the Job's page.
   const helpers = claudeHelpers(emit);
-  const permissions = { start, tools, boundary, native, ask, asks, expectApproval, turnApproved, isRelayed };
+  const permissions = { start, tools, boundary, native, ask, asks, expectApproval, turnApproved, isRelayed, workerTools: workerToolsOn(start, deps) };
   const sdkServers = {
     ...relayed,
     dispand: createSdkMcpServer({
