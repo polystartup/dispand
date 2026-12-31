@@ -23,8 +23,8 @@ const { ClosedWorkflows } = await import("./ClosedWorkflows.tsx");
 beforeEach(() => {
   workspace.role = "manager";
   fake.workflows.closed.mockReset().mockResolvedValue([
-    { id: "wf_9", owner: { name: "Ann" }, running: true },
-    { id: "wf_8", owner: null, running: false },
+    { id: "wf_9", owner: { name: "Ann" }, createdAt: new Date("2026-12-01T09:00:00Z"), running: true },
+    { id: "wf_8", owner: null, createdAt: new Date("2026-12-01T09:00:00Z"), running: false },
   ]);
   fake.workflows.stopClosed.mockReset().mockResolvedValue(undefined as never);
   fake.workflows.delete.mockReset().mockResolvedValue(undefined as never);
@@ -49,7 +49,7 @@ test("whoever oversees private items reads that another person's private workflo
   expect(screen.getByText("A run is going")).toBeTruthy();
   // Only a workflow with a run going offers to stop it.
   expect(screen.queryByRole("button", { name: "Stop the runs of someone's private workflow" })).toBeNull();
-  fake.workflows.closed.mockResolvedValue([{ id: "wf_9", owner: { name: "Ann" }, running: false }]);
+  fake.workflows.closed.mockResolvedValue([{ id: "wf_9", owner: { name: "Ann" }, createdAt: new Date("2026-12-01T09:00:00Z"), running: false }]);
   await user.click(screen.getByRole("button", { name: "Stop the runs of Ann's private workflow" }));
   expect(fake.workflows.stopClosed.mock.calls[0]?.[0]).toEqual({ id: "wf_9" });
   await waitFor(() => expect(screen.queryByText("A run is going")).toBeNull());
@@ -58,7 +58,7 @@ test("whoever oversees private items reads that another person's private workflo
   const dialog = await screen.findByRole("dialog", { name: "Delete Ann's private workflow?" });
   expect(within(dialog).getByText(/^It is deleted with its schedule and its buttons on pages, for Ann too\./)).toBeTruthy();
   expect(fake.workflows.delete).not.toHaveBeenCalled();
-  fake.workflows.closed.mockResolvedValue([{ id: "wf_8", owner: null, running: false }]);
+  fake.workflows.closed.mockResolvedValue([{ id: "wf_8", owner: null, createdAt: new Date("2026-12-01T09:00:00Z"), running: false }]);
   await user.click(within(dialog).getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(fake.workflows.delete.mock.calls[0]?.[0]).toEqual({ id: "wf_9" }));
   await waitFor(() => expect(screen.queryByText("Private workflow, Ann's")).toBeNull());

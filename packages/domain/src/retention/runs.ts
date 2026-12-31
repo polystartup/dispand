@@ -79,6 +79,8 @@ export const RUN_ROWS = [
       "steeredByConsult",
       // Whether only managers read it: no content, and kept so its record stays theirs.
       "managersOnly",
+      // Whether a Private workflow started it: a flag, no content, and kept so who reads the record stays the same.
+      "privateStart",
       // Whose conversation it is, and since when it is shared: who reads the record.
       "conversationId",
       "sharedAt",

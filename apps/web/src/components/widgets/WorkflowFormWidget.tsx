@@ -90,7 +90,7 @@ function ButtonField({
 }: {
   workflowId: string;
   def: WorkflowDef;
-  access: "private" | "workspace" | undefined;
+  access: "private" | "workspace" | "custom" | undefined;
   runId: string | null;
   onRunStarted: (id: string) => void;
 }) {

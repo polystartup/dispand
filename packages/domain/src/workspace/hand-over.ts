@@ -78,6 +78,7 @@ export type HandedOver = {
   leftCustomAgents: number;
   leftCustomTriggers: number;
   leftCustomPages: number;
+  leftCustomWorkflows: number;
 };
 
 /** Who removes the person: they take what isn't handed to someone else. */
@@ -145,6 +146,7 @@ export async function handOver(
           leftCustomAgents: oversees ? 0 : left.customAgents,
           leftCustomTriggers: oversees ? 0 : left.customTriggers,
           leftCustomPages: oversees ? 0 : left.customPages,
+          leftCustomWorkflows: oversees ? 0 : left.customWorkflows,
         };
       }),
     );
@@ -164,7 +166,7 @@ const currentOf = and(eq(workflowVersions.workflowId, workflows.id), eq(workflow
 async function giveAway(tx: Tx, here: Here, { from, to, withPrivate, withCustom }: { from: string; to: string; withPrivate: boolean; withCustom: boolean }) {
   const { workspaceId } = here.access;
   // Which of theirs go: all, all but the Private ones, or the Workspace ones.
-  const which = (access: typeof agents.access | typeof triggers.access | typeof pages.access) =>
+  const which = (access: typeof agents.access | typeof triggers.access | typeof pages.access | typeof workflows.access) =>
     withPrivate ? undefined : withCustom ? ne(access, "private") : eq(access, "workspace");
   // Loaded when used: its module imports the removal paths that import this one.
   const { handTrigger } = await import("../triggers/procedures.ts");
@@ -194,15 +196,8 @@ async function giveAway(tx: Tx, here: Here, { from, to, withPrivate, withCustom 
     .select({ id: workflows.id, def: workflowVersions.def })
     .from(workflows)
     .innerJoin(workflowVersions, currentOf)
-    .where(
-      and(
-        eq(workflows.workspaceId, workspaceId),
-        eq(workflows.ownerId, from),
-        isNull(workflows.archivedAt),
-        withPrivate ? undefined : eq(workflows.access, "workspace"),
-      ),
-    )
-    // Locked as `access.set` locks it: one made Private meanwhile is read as it is now, and stays with its owner.
+    .where(and(eq(workflows.workspaceId, workspaceId), eq(workflows.ownerId, from), isNull(workflows.archivedAt), which(workflows.access)))
+    // Locked as `access.set` locks it: one made Private meanwhile is read as it is now, and stays with its owner. A Custom one goes with its list.
     .for("update", { of: workflows });
   const workflowIds: string[] = [];
   for (const { id, def } of ownFlows) if (await allows(refuseWorkflow(tx, here, def, null))) workflowIds.push(id);
@@ -217,7 +212,10 @@ async function giveAway(tx: Tx, here: Here, { from, to, withPrivate, withCustom 
       and(
         eq(schedules.ownerId, from),
         eq(workflows.workspaceId, workspaceId),
-        or(eq(workflows.access, "workspace"), workflowIds.length ? inArray(workflows.id, workflowIds) : sql`false`),
+        or(
+          withCustom ? ne(workflows.access, "private") : eq(workflows.access, "workspace"),
+          workflowIds.length ? inArray(workflows.id, workflowIds) : sql`false`,
+        ),
       ),
     );
   const flowIds: string[] = [];
@@ -276,7 +274,11 @@ async function stillTheirs(tx: Tx, workspaceId: string, from: string) {
     .from(triggers)
     .where(and(inArray(triggers.agentId, there), eq(triggers.ownerId, from)));
   const [w] = await tx
-    .select({ n: count(), closed: count(sql`case when ${workflows.access} = 'private' then 1 end`) })
+    .select({
+      n: count(),
+      closed: count(sql`case when ${workflows.access} = 'private' then 1 end`),
+      listed: count(sql`case when ${byListAt(workflows.access)} then 1 end`),
+    })
     .from(workflows)
     .where(and(eq(workflows.workspaceId, workspaceId), eq(workflows.ownerId, from), isNull(workflows.archivedAt)));
   const [s] = await tx
@@ -295,7 +297,7 @@ async function stillTheirs(tx: Tx, workspaceId: string, from: string) {
   return {
     ...{ agents: a!.n, triggers: t!.n, workflows: w!.n, schedules: s!.n, pages: p!.n },
     ...{ privateAgents: a!.closed, privateTriggers: t!.closed, privateWorkflows: w!.closed, privatePages: p!.closed },
-    ...{ customAgents: a!.listed, customTriggers: t!.listed, customPages: p!.listed },
+    ...{ customAgents: a!.listed, customTriggers: t!.listed, customPages: p!.listed, customWorkflows: w!.listed },
   };
 }
 
@@ -446,7 +448,7 @@ export type Left = {
   /** Private ones, closed and stopped: only someone who oversees private items hands them over. */
   private: { agents: number; triggers: number; pages: number; workflows: number };
   /** Custom ones, open to their lists still: only someone who oversees private items hands them over. */
-  custom: { agents: number; triggers: number; pages: number };
+  custom: { agents: number; triggers: number; pages: number; workflows: number };
   /** Ones that name a table only managers open: a manager takes them over. */
   restricted: { agents: number; triggers: number; workflows: number; schedules: number; pages: number };
 };
@@ -462,7 +464,7 @@ export function leftOf(handed: Iterable<HandedOver | undefined>): { left: Left }
     pages: sum("leftPrivatePages"),
     workflows: sum("leftPrivateWorkflows"),
   };
-  const listed = { agents: sum("leftCustomAgents"), triggers: sum("leftCustomTriggers"), pages: sum("leftCustomPages") };
+  const listed = { agents: sum("leftCustomAgents"), triggers: sum("leftCustomTriggers"), pages: sum("leftCustomPages"), workflows: sum("leftCustomWorkflows") };
   return {
     left: {
       private: closed,
@@ -470,7 +472,7 @@ export function leftOf(handed: Iterable<HandedOver | undefined>): { left: Left }
       restricted: {
         agents: sum("leftAgents") - closed.agents - listed.agents,
         triggers: sum("leftTriggers") - closed.triggers - listed.triggers,
-        workflows: sum("leftWorkflows") - closed.workflows,
+        workflows: sum("leftWorkflows") - closed.workflows - listed.workflows,
         schedules: sum("leftSchedules"),
         pages: sum("leftPages") - closed.pages - listed.pages,
       },

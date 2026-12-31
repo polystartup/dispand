@@ -405,6 +405,7 @@ function jobKinds(h: Ground): Pick<HistoryModel, "roots" | "jobs" | "cases"> {
         },
         shareVersion: r.shareVersion,
         managersOnly: r.managersOnly,
+        privateStart: r.privateStart,
         agentChanged: r.agentPrint === null ? null : changed.get(r.id)!,
         ...{ setupWakeAt: r.setupWakeAt, setupPostponedAt: r.setupPostponedAt, planOverrideUntil: r.planOverrideUntil },
       }),

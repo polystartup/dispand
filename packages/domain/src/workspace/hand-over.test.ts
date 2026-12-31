@@ -16,6 +16,7 @@ import {
   teamPermissions,
   teams,
   triggers,
+  workflows,
   workspaceMembers,
 } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
@@ -30,7 +31,7 @@ import { ensureBuiltinTeams } from "./permissions.ts";
 
 const NONE_LEFT = {
   private: { agents: 0, triggers: 0, pages: 0, workflows: 0 },
-  custom: { agents: 0, triggers: 0, pages: 0 },
+  custom: { agents: 0, triggers: 0, pages: 0, workflows: 0 },
   restricted: { agents: 0, triggers: 0, schedules: 0, pages: 0, workflows: 0 },
 };
 const BUTTON: TriggerConfig = { kind: "manual", placement: "button" };
@@ -231,6 +232,7 @@ test("made Read-only, they hand over what they own there as when removed; a role
           leftCustomAgents: 0,
           leftCustomTriggers: 0,
           leftCustomPages: 0,
+          leftCustomWorkflows: 0,
         }),
       ),
     );
@@ -258,7 +260,7 @@ test("someone with People but not Oversee removes them all the same: the Workspa
     removed: true,
     left: {
       private: { agents: 1, triggers: 2, pages: 0, workflows: 0 },
-      custom: { agents: 0, triggers: 0, pages: 0 },
+      custom: { agents: 0, triggers: 0, pages: 0, workflows: 0 },
       restricted: { agents: 0, triggers: 0, schedules: 0, pages: 0, workflows: 0 },
     },
   });
@@ -302,7 +304,7 @@ test("an item naming a table only managers open is handed over only by a manager
     removed: true,
     left: {
       private: { agents: 1, triggers: 2, pages: 0, workflows: 0 },
-      custom: { agents: 0, triggers: 0, pages: 0 },
+      custom: { agents: 0, triggers: 0, pages: 0, workflows: 0 },
       restricted: { agents: 1, triggers: 1, schedules: 0, pages: 0, workflows: 0 },
     },
   });
@@ -332,7 +334,7 @@ test("someone who oversees but isn't a manager: a private item naming a managers
     removed: true,
     left: {
       private: { agents: 0, triggers: 0, pages: 0, workflows: 0 },
-      custom: { agents: 0, triggers: 0, pages: 0 },
+      custom: { agents: 0, triggers: 0, pages: 0, workflows: 0 },
       restricted: { agents: 1, triggers: 1, schedules: 0, pages: 0, workflows: 0 },
     },
   });
@@ -545,7 +547,23 @@ test("deleting the private items, the remover takes the Custom ones with their l
     pages: 1,
     leftCustomAgents: 0,
     leftCustomPages: 0,
+    leftCustomWorkflows: 0,
   });
+});
+
+test("a Custom workflow goes as a Custom agent does: to the remover with its list, deleting the private items; without Oversee it stays, counted apart", async () => {
+  for (const oversees of [true, false]) {
+    const s = await setup();
+    const { db, workspaceId } = s.owner;
+    const flow = await call(router.workflows.create, { name: "Close" }, { context: s.pat });
+    await db.update(workflows).set({ access: "custom" }).where(eq(workflows.id, flow.id));
+    await db.insert(accessGrants).values({ id: "grant_flow", workspaceId, itemType: "workflow", itemId: flow.id, userId: "sam", level: "view" });
+    const removed = oversees ? await s.remove({ deletePrivate: true }) : await (await samHasPeople(s))({ deletePrivate: true });
+    expect(removed).toMatchObject({ removed: true, left: { custom: { workflows: oversees ? 0 : 1 }, restricted: { workflows: 0 } } });
+    const [row] = await db.select({ ownerId: workflows.ownerId }).from(workflows).where(eq(workflows.id, flow.id));
+    expect(row!.ownerId, String(oversees)).toBe(oversees ? s.owner.ownerId : "pat");
+    expect(await db.select({ id: accessGrants.id }).from(accessGrants).where(eq(accessGrants.itemId, flow.id))).toEqual([{ id: "grant_flow" }]);
+  }
 });
 
 test("without Oversee, a Custom item stays with its list, counted apart from the private ones and from those a table keeps", async () => {
@@ -557,7 +575,7 @@ test("without Oversee, a Custom item stays with its list, counted apart from the
     left: {
       // Its private triggers, the one on the Custom agent too, stay closed.
       private: { agents: 0, triggers: 2, pages: 0, workflows: 0 },
-      custom: { agents: 1, triggers: 0, pages: 1 },
+      custom: { agents: 1, triggers: 0, pages: 1, workflows: 0 },
       restricted: { agents: 0, triggers: 0, schedules: 0, pages: 0, workflows: 0 },
     },
   });

@@ -1,6 +1,6 @@
 {
-  "id": "08465fc1-df41-4bdc-9e2a-c4527e4b7b11",
-  "prevId": "63228883-4c20-4491-b94a-82d601eb312c",
+  "id": "f78bf6a8-295f-4f97-b984-e7b872afcbd4",
+  "prevId": "7323c0b4-6acc-43dc-80ed-ce32ec794260",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1260,7 +1260,7 @@
       "checkConstraints": {
         "agents_access_check": {
           "name": "agents_access_check",
-          "value": "\"agents\".\"access\" in ('private', 'workspace')"
+          "value": "\"agents\".\"access\" in ('private', 'workspace', 'custom')"
         },
         "agents_consult_mode_check": {
           "name": "agents_consult_mode_check",
@@ -10862,6 +10862,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "private_start": {
+          "name": "private_start",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "def": {
           "name": "def",
           "type": "jsonb",
@@ -16166,7 +16173,7 @@
         },
         "triggers_access_check": {
           "name": "triggers_access_check",
-          "value": "\"triggers\".\"access\" in ('private', 'workspace')"
+          "value": "\"triggers\".\"access\" in ('private', 'workspace', 'custom')"
         },
         "triggers_concurrency_check": {
           "name": "triggers_concurrency_check",
@@ -17197,7 +17204,7 @@
       "checkConstraints": {
         "workflows_access_check": {
           "name": "workflows_access_check",
-          "value": "\"workflows\".\"access\" in ('private', 'workspace')"
+          "value": "\"workflows\".\"access\" in ('private', 'workspace', 'custom')"
         }
       },
       "isRLSEnabled": false

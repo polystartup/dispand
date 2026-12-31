@@ -46,6 +46,7 @@ const EXCUSED: Record<string, string> = {
   "triggers/access-wait.ts":
     "the trigger an access item is about, named only as `recordedName` reads its access; a Private workflow whose owner left, whose schedule waits for nobody",
   "triggers/access.ts": "whether a trigger is open to everyone, so that its Jobs stand as the workspace's (`standing`)",
+  "workflows/names.ts": "what a workflow is called to whoever can't open it: Private, or restricted for one on a list",
   "workspace/hand-over.ts": "a removed person's own private ones, which their removal deletes when it is chosen",
 };
 

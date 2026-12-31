@@ -670,7 +670,7 @@ test("someone without Oversee hands over what they may: the private items are to
     removed: true,
     left: {
       private: { agents: 1, triggers: 2, pages: 0, workflows: 0 },
-      custom: { agents: 0, triggers: 0, pages: 0 },
+      custom: { agents: 0, triggers: 0, pages: 0, workflows: 0 },
       restricted: { agents: 0, triggers: 1, workflows: 0, schedules: 0, pages: 0 },
     },
   });
@@ -756,7 +756,7 @@ test("items on a list are counted apart: deleting the private items gives them t
     removed: true,
     left: {
       private: { agents: 1, triggers: 2, pages: 0, workflows: 0 },
-      custom: { agents: 1, triggers: 0, pages: 2 },
+      custom: { agents: 1, triggers: 0, pages: 2, workflows: 0 },
       restricted: { agents: 0, triggers: 0, workflows: 0, schedules: 0, pages: 0 },
     },
   });
@@ -806,7 +806,7 @@ test("made Read-only, what they own is asked about too: whoever oversees may del
     changed: true,
     left: {
       private: { agents: 0, triggers: 0, pages: 0, workflows: 0 },
-      custom: { agents: 0, triggers: 0, pages: 0 },
+      custom: { agents: 0, triggers: 0, pages: 0, workflows: 0 },
       restricted: { agents: 0, triggers: 0, workflows: 0, schedules: 0, pages: 0 },
     },
   });

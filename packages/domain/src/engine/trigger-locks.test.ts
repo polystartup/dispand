@@ -111,8 +111,8 @@ test("the scan finds what a statement locks or writes, and the order's helpers",
  */
 const LISTED: Record<string, string[]> = {
   // A Job's use of an item (`limitUsed`) and of a restricted account (`limitAccount`): each its conversation's own row alone, shared, in a
-  // transaction of its own.
-  "access/limit-writes.ts": ["lock runs share", "lock runs share"],
+  // transaction of its own. And a workflow's new run, once: its own row, inserted in the same transaction and seen by no other yet.
+  "access/limit-writes.ts": ["lock runs share", "lock runs share", "update runs"],
   // Who has access to an item: a table chosen at run time, its rows locked by id in a fixed order first (`set`), after the consult lock when
   // an agent is among them, or a change tried in a transaction never kept (`preview`); a trigger's goes on through its own path (`updateIn`).
   "access/procedures.ts": ["update ?", "update ?"],
@@ -305,7 +305,7 @@ const LISTED: Record<string, string[]> = {
   // table is the apps' tokens and consents.
   "imports/people.ts": ["delete ?", "delete user"],
   // Of the workspace it writes: every row there was made in this transaction, and is seen by no other. The other table is its cloud sessions.
-  "imports/write.ts": ["update ?", "update runs", "update triggers", "update triggers"],
+  "imports/write.ts": ["update ?", "update runs", "update runs", "update triggers", "update triggers"],
   // A failure's item, locked through `lockRuns` first.
   "jobs/failures.ts": ["lockRuns", "update runs"],
   // A Job's proof: its run, which `report_proof` locks first (`lockRun`), and `Engine.finishRun` and a runner's check

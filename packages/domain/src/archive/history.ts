@@ -351,6 +351,9 @@ const JobRecord = only({
   shareVersion: Count32,
   /** A managers' record: it used a table only managers open, and only they read it, where it goes as where it was. */
   managersOnly: z.boolean(),
+  /** Started by a Private workflow: its steps may run its person's private agents. Null in an archive from before Custom workflows,
+   * read from its limits as restored: then only a Private workflow kept itself as one. */
+  privateStart: z.boolean().nullable(),
   /** Whether its agent was changed since its person last wrote there; null until they do. */
   agentChanged: z.boolean().nullable(),
   setupWakeAt: Time.nullable(),

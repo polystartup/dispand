@@ -191,7 +191,7 @@ test("removed from the organization, what they own goes to the person chosen: no
     removed: true,
     left: {
       private: { agents: 0, triggers: 1, pages: 0, workflows: 0 },
-      custom: { agents: 0, triggers: 0, pages: 0 },
+      custom: { agents: 0, triggers: 0, pages: 0, workflows: 0 },
       restricted: { agents: 0, triggers: 0, workflows: 0, schedules: 0, pages: 0 },
     },
   });

@@ -832,6 +832,7 @@ const job = (id: string, over: Partial<HistoryRecord<"jobs">> = {}): HistoryReco
   sharedAt: null,
   shareVersion: 0,
   managersOnly: false,
+  privateStart: false,
   agentChanged: null,
   setupWakeAt: null,
   setupPostponedAt: null,

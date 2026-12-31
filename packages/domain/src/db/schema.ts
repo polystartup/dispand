@@ -823,8 +823,8 @@ export const agents = pgTable(
 );
 
 // Workflows: the trigger and steps live in versions; a run keeps the version it started on.
-/** Who a workflow is open to (`access/kinds.ts`): its owner alone, or everyone who may open its workspace. */
-export const WORKFLOW_ACCESS = ["private", "workspace"] as const;
+/** Who a workflow is open to (`access/kinds.ts`): its owner alone, everyone who may open its workspace, or its owner and a list. */
+export const WORKFLOW_ACCESS = ["private", "workspace", "custom"] as const;
 export type WorkflowAccess = (typeof WORKFLOW_ACCESS)[number];
 
 export const workflows = pgTable(
@@ -836,7 +836,8 @@ export const workflows = pgTable(
       .references(() => workspaces.id),
     ownerId: text("owner_id").references(() => user.id, { onDelete: "set null" }),
     name: text("name").notNull(),
-    // Private: its owner alone views, runs and changes it. Workspace: everyone edits, Read-only people view and run it.
+    // Private: its owner alone views, runs and changes it. Workspace: everyone edits, Read-only people view and run it. Custom:
+    // its owner and its list, at each one's level (`access_grants`).
     access: text("access", { enum: WORKFLOW_ACCESS }).notNull().default("workspace"),
     currentVersion: integer("current_version").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1312,6 +1313,8 @@ export const runs = pgTable(
     jobTriggerId: text("job_trigger_id"),
     jobTriggerName: text("job_trigger_name"),
     jobLimitCents: bigint("job_limit_cents", { mode: "number" }),
+    // Started by a Private workflow: its steps may run its person's own private agents (`workflowAgent`). Written at the start, never after.
+    privateStart: boolean("private_start").notNull().default(false),
     def: jsonb("def").$type<WorkflowDef>(),
     snapshot: jsonb("snapshot").$type<AgentSnapshot>(),
     remembered: jsonb("remembered").$type<RememberedPermissions>().notNull().default({ allow: [], deny: [] }),

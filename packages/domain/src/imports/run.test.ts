@@ -690,3 +690,23 @@ test.skipIf(!onPostgres)("a database login without the right to create temporary
   expect(done.counts).toMatchObject({ people: setup().people.length });
   expect(await at.db.select().from(db.workspaceMembers)).toHaveLength(2);
 });
+
+test("a Job of an archive from before Custom workflows is told a Private workflow's start by its workflow limit; a later one as written", async () => {
+  /** Each loaded run's `privateStart`, with whether a workflow is one of its limits; `format`: of the archive. */
+  const loaded = async (format: number | null) => {
+    const at = await setUp();
+    const file = await fixture((given) =>
+      given.limits.push({ id: "lm9", jobId: "j1", item: { kind: "workflow", id: "w1" }, createdAt: given.limits[0]!.createdAt }),
+    );
+    if (format !== null) editManifest(file, (m) => Object.assign(m, { format }));
+    await load(at, file);
+    const kept = await at.db.select({ runId: db.runLimits.runId }).from(db.runLimits).where(eq(db.runLimits.itemType, "workflow"));
+    const limited = new Set(kept.map((l) => l.runId));
+    const rows = await at.db.select({ id: db.runs.id, privateStart: db.runs.privateStart }).from(db.runs);
+    return rows.map((r) => [limited.has(r.id), r.privateStart]);
+  };
+  const older = await loaded(8);
+  expect(older).toContainEqual([true, true]);
+  expect(older.every(([limited, started]) => limited === started)).toBe(true);
+  expect((await loaded(null)).every(([, started]) => started === false)).toBe(true);
+});

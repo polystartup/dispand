@@ -58,10 +58,9 @@ test("a workflow's agent step runs the agent as it is now, while everyone may op
     .insert(workflows)
     .values({ id: "wf_theirs", workspaceId: context.workspaceId, ownerId: context.ownerId, name: "Theirs", access: "private", currentVersion: 1 });
   await context.db.insert(runLimits).values({ runId: run.id, itemType: "agent", itemId: node.agentId! });
-  // Private now, but not when it started: no workflow limit, so its step doesn't run the agent.
+  // Private now, but not when it started: its step doesn't run the agent.
   expect(await sessionHarness(context.db, theirRun, node, step)).toEqual({ problem: stored("agent.closed") });
-  await context.db.insert(runLimits).values({ runId: run.id, itemType: "workflow", itemId: "wf_theirs" });
-  expect(await sessionHarness(context.db, theirRun, node, step)).toHaveProperty("h");
+  expect(await sessionHarness(context.db, { ...theirRun, privateStart: true }, node, step)).toHaveProperty("h");
 });
 
 test("a harness or runner of another workspace never runs a Job, even its starter's own", async () => {
