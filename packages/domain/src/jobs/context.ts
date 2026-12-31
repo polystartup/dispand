@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { messages, type runs, stepRuns } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
@@ -71,14 +71,13 @@ export async function unreadBytes(db: Db | Tx, runId: string, readerId: string):
 }
 
 /**
- * Of the reader's messages to the Job, those its agent hasn't read, as a condition on `messages` (`unreadContext`): read once a
- * turn its session finished answered it (`transcriptInput`, protocol 62), never merely as its runner queued it (`deliveredAt`).
+ * Of the reader's messages to the Job, those its agent hasn't read, as a condition on `messages` (`unreadContext`), never read
+ * merely as its runner queued it (`deliveredAt`): read once a turn it finished answered it (`transcriptInput`, protocol 62) on
+ * Claude Code, which says which; on a session that doesn't say (Codex, Dispand's own), once a turn ended after it reached it.
  */
 function unread(runId: string, readerId: string): SQL {
-  return and(
-    eq(messages.runId, runId),
-    eq(messages.role, "user"),
-    eq(messages.ownerId, readerId),
-    or(isNull(messages.deliveredAt), isNull(messages.transcriptInput)),
-  )!;
+  const tellsAnswers = sql`exists (select 1 from ${stepRuns} where ${stepRuns.id} = ${messages.stepRunId} and ${stepRuns.harness}->>'kind' = 'claude-code')`;
+  const endedSince = sql`exists (select 1 from ${messages} as turn_ended where turn_ended.step_run_id = ${messages.stepRunId} and turn_ended.role = 'assistant' and turn_ended.ended_at >= ${messages.deliveredAt})`;
+  const read = or(isNotNull(messages.transcriptInput), and(not(tellsAnswers), endedSince));
+  return and(eq(messages.runId, runId), eq(messages.role, "user"), eq(messages.ownerId, readerId), or(isNull(messages.deliveredAt), not(read!)))!;
 }

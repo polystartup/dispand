@@ -137,10 +137,9 @@ export async function foldParts(tx: Tx, stepRunId: string): Promise<string[]> {
  * A chat's turn ended: the step's latest message shows when, as Dispand heard of it (a later turn that ends on the same
  * message moves it), and goes to its readers whole. Not when that message is the person's: a turn that wrote nothing
  * since (stopped at once, a fresh session's empty start) leaves the answer before it as it was. A Job outside a chat
- * shows no end of its own: its only turn ends hold it at a limit, and it goes on after.
+ * keeps it too, unshown: what its person added before it counts as read by then (`jobs/context.ts`).
  */
 export async function turnEndShown(tx: Tx, step: { id: string; start: { interactive: boolean } | null }, out: Out[]): Promise<void> {
-  if (!step.start?.interactive) return;
   const [latest] = await tx
     .select({ id: messages.id, role: messages.role })
     .from(messages)

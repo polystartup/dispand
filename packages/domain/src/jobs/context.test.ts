@@ -12,10 +12,16 @@ import { asCli, ownerContext, personContext, refusing, runnerWithClis } from "..
 
 // A person adds context to a running or waiting Job that runs for them (`runs.addContext`).
 
-async function setup() {
+async function setup(kind: "claude-code" | "codex" = "claude-code") {
   const context = await ownerContext();
   const { runnerId } = await runnerWithClis(context);
-  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "acceptEdits" }, { context }));
+  const harness = asCli(
+    await call(
+      router.harnesses.create,
+      kind === "codex" ? { name: "Agent", runnerId, kind, permissionMode: "default" } : { name: "Agent", runnerId, kind, permissionMode: "acceptEdits" },
+      { context },
+    ),
+  );
   await context.db.update(harnesses).set({ maxWorking: 100 }).where(eq(harnesses.id, harness.id));
   const agent = await call(router.agents.create, { name: "Writer", harnessId: harness.id, systemPrompt: "" }, { context });
   const trigger = (placement: "button" | "chat") =>
@@ -139,6 +145,21 @@ test("what its agent hasn't read yet is bounded in bytes: past it, a new message
     .update(messages)
     .set({ deliveredAt: new Date(), transcriptInput: 1 })
     .where(and(eq(messages.runId, runId), eq(messages.role, "user")));
+  expect(await refusal(add(long(3)))).toBeNull();
+});
+
+test("on a session that doesn't say what a turn answered, what reached it counts as read once a turn ended after it", async () => {
+  const s = await setup("codex");
+  const { runId, sessionId } = await s.job();
+  const long = (n: number) => `${n}${"€".repeat(99_999)}`;
+  const add = (text: string) => call(router.runs.addContext, { runId, text }, { context: s.as });
+  for (let i = 0; i < 3; i++) await add(long(i));
+  await s.engine.idle();
+  await s.emit(sessionId, { type: "text", delta: "Working." });
+  await s.engine.idle();
+  expect(await refusal(add(long(3)))).toBe("BAD_REQUEST");
+  await s.emit(sessionId, { type: "turn-end" });
+  await s.engine.idle();
   expect(await refusal(add(long(3)))).toBeNull();
 });
 
