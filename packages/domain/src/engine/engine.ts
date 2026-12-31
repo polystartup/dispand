@@ -97,7 +97,7 @@ import { JOB } from "../triggers/model.ts";
 import { issueJobToken } from "../platform/token.ts";
 import type { SecretBox } from "../secrets.ts";
 import { JOB_STEP, jobDef, NOTES_PROPOSE_NAME } from "./job-def.ts";
-import { MAX_CONTEXT, MAX_CONTEXT_BYTES, takesContext } from "../jobs/context.ts";
+import { MAX_UNREAD_CONTEXT_BYTES, takesContext, unreadBytes, unreadSize } from "../jobs/context.ts";
 import { caseOf, currentCaseRun, type KeptInput, startOf } from "./kept-input.ts";
 import { inheritFromRow, inheritMark, markManagersOnly } from "./managers-mark.ts";
 import { inheritLimits, limitJobsOf, limitStart } from "../access/limit-writes.ts";
@@ -1382,13 +1382,8 @@ export class Engine {
         .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, JOB_STEP), inArray(stepRuns.status, OPEN_STEP)))
         .for("update");
       if (!step) return null;
-      // Theirs on this Job so far, in all: the row lock above keeps two at once from passing it.
-      const [taken] = await tx
-        .select({ n: count(), bytes: sql<number>`coalesce(sum(octet_length(${messages.text})), 0)::int` })
-        .from(messages)
-        .where(and(eq(messages.runId, runId), eq(messages.role, "user"), eq(messages.ownerId, userId)));
-      if (taken!.n >= MAX_CONTEXT || taken!.bytes + Buffer.byteLength(text) > MAX_CONTEXT_BYTES)
-        throw new EngineError("INVALID", message("engine.contextFull", { max: MAX_CONTEXT }));
+      // Theirs its agent hasn't read yet, never what it has: the row lock above keeps two at once from passing it.
+      if ((await unreadBytes(tx, runId, userId)) + unreadSize(text) > MAX_UNREAD_CONTEXT_BYTES) throw new EngineError("INVALID", message("engine.contextFull"));
       const [said] = await tx
         .insert(messages)
         .values({ id: newId("msg"), ownerId: userId, runId, stepRunId: step.id, role: "user", text })
@@ -3276,12 +3271,7 @@ export class Engine {
         if (!step.start?.interactive && !step.start?.expectedOutputs.length) return null;
         return (await this.complete(tx, step, event.values, out)) ? "advance" : null;
       case "result":
-        // With expected outputs, only `outputs-accepted` completes a step.
-        if (step.start?.expectedOutputs.length) {
-          await this.fail(tx, step, stored("engine.fail.noOutputs"), out);
-          return null;
-        }
-        return (await this.complete(tx, step, { result: event.text }, out)) ? "advance" : null;
+        return this.resulted(tx, step, event.text, out);
       case "error":
         // Its runner stopped this personal worker because its grant ended (`GRANT_ENDED`, whatever kind marks it):
         // its enrollment ended, a check denied it, or its deadline passed while Dispand couldn't renew it. The
@@ -3482,6 +3472,17 @@ export class Engine {
     await this.consults.expire(tx, and(eq(questions.stepRunId, step.id), eq(questions.orphaned, true), ne(questions.kind, "consult"))!, out);
     await this.consults.sendAnswer(tx, runBound(made), out);
     return made;
+  }
+
+  /** A session's result, for `apply`: it completes its step, its last turn ended, so what reached it is read (`unreadContext`). */
+  private async resulted(tx: Tx, step: StepRow, text: string, out: Out[]): Promise<"advance" | null> {
+    // With expected outputs, only `outputs-accepted` completes a step.
+    if (step.start?.expectedOutputs.length) {
+      await this.fail(tx, step, stored("engine.fail.noOutputs"), out);
+      return null;
+    }
+    await turnEndShown(tx, step, out);
+    return (await this.complete(tx, step, { result: text }, out)) ? "advance" : null;
   }
 
   /**

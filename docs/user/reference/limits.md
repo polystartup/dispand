@@ -32,6 +32,7 @@ See [Budgets and spending](../automate/budgets.md) and [Checkpoints and limits](
 | --- | --- | --- |
 | A chat completes after | 30 minutes without activity; a new message reopens it | Fixed |
 | Message length | 100,000 characters | Fixed |
+| Size of your messages to a running Job its agent hasn't read yet | 1 MB, each message counting for at least 1 KB (each is kept and held on a runner shared with other work, whatever its length); what it has read isn't limited | Fixed |
 | Sessions working at once on a harness | 5, from 1 to 100; the rest queue | The account menu, then **Harnesses**, in the **Sessions at once** section (managers; the section shows once a harness exists) |
 | A Question asked outside a conversation | 72 hours for each person asked, then the next; when nobody is left, the agent is told that nobody answered | Fixed |
 | A Question asked in the chat itself | Waits with no time limit | Fixed |

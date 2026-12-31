@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { messages, type runs, stepRuns } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
@@ -6,12 +6,19 @@ import { JOB_STEP } from "../engine/job-def.ts";
 import { OPEN_STEP } from "../engine/step-status.ts";
 
 /**
- * The messages a Job takes from its person in all: past them, they go on in a conversation. A runner holds 20 for a session at
- * most, its start's prompt among them while a Codex thread opens: all of these at once still leave it room.
+ * The size of its person's messages a Job's agent hasn't read yet (`unreadContext`): past it, a new one waits until it has.
+ * Well within a runner's bound on the text waiting for a session (4 MiB, `apps/runner/src/outcome.ts`), past which it stops the
+ * session, whatever else waits with them. What the agent has read counts for nothing, however many messages.
  */
-export const MAX_CONTEXT = 19;
-/** Their bytes in all, well within a runner's own bound on what waits for a session (4 MiB), whatever reaches it at once. */
-export const MAX_CONTEXT_BYTES = 1024 * 1024;
+export const MAX_UNREAD_CONTEXT_BYTES = 1024 * 1024;
+/**
+ * What an unread message counts for at least: each is a row the database keeps and a runner shared with other work holds,
+ * whatever its text, so a flood of tiny ones fills the bound too (about 1,000 unread), which no person typing reaches.
+ */
+export const MIN_UNREAD_BYTES = 1024;
+
+/** The size a message counts for while unread (`MAX_UNREAD_CONTEXT_BYTES`). */
+export const unreadSize = (text: string) => Math.max(Buffer.byteLength(text), MIN_UNREAD_BYTES);
 
 type Run = Pick<typeof runs.$inferSelect, "source" | "conversationId" | "status" | "contentRemovedAt">;
 
@@ -46,25 +53,32 @@ export async function onOwnSubscription(db: Db | Tx, run: { id: string; ownerId:
 
 /**
  * The reader's own messages a finished Job's agent never took: never passed to its session (`deliveredAt` unset), or passed
- * but with nothing its agent wrote after them, as a runner acknowledges what it queues before a turn takes it. Its page marks
+ * but answered by no turn it finished (`transcriptInput` unset), as a runner acknowledges what it queues before a turn takes it. Its page marks
  * them unread and puts them in the draft of a new conversation, so they aren't typed again. Their own words, to no one else.
  */
 export async function unreadContext(db: Db | Tx, runId: string, readerId: string): Promise<string[]> {
-  const [last] = await db
-    .select({ at: sql<number | null>`max(${messages.position})` })
-    .from(messages)
-    .where(and(eq(messages.runId, runId), eq(messages.role, "assistant")));
-  const rows = await db
-    .select({ text: messages.text })
-    .from(messages)
-    .where(
-      and(
-        eq(messages.runId, runId),
-        eq(messages.role, "user"),
-        eq(messages.ownerId, readerId),
-        or(isNull(messages.deliveredAt), sql`${messages.position} > ${last?.at ?? 0}`),
-      ),
-    )
-    .orderBy(asc(messages.position));
+  const rows = await db.select({ text: messages.text }).from(messages).where(unread(runId, readerId)).orderBy(asc(messages.position));
   return rows.map((r) => r.text);
+}
+
+/** The size of the reader's messages to a running Job its agent hasn't read yet, as `unreadContext` tells them (`unreadSize`). */
+export async function unreadBytes(db: Db | Tx, runId: string, readerId: string): Promise<number> {
+  const [row] = await db
+    .select({ bytes: sql<number>`coalesce(sum(greatest(octet_length(${messages.text}), ${MIN_UNREAD_BYTES})), 0)::int` })
+    .from(messages)
+    .where(unread(runId, readerId));
+  // An aggregate: always one row.
+  return row!.bytes;
+}
+
+/**
+ * Of the reader's messages to the Job, those its agent hasn't read, as a condition on `messages` (`unreadContext`), never read
+ * merely as its runner queued it (`deliveredAt`): read once a turn it finished answered it (`transcriptInput`, protocol 62) on
+ * Claude Code, which says which; on a session that doesn't say (Codex, Dispand's own), once a turn ended after it reached it.
+ */
+function unread(runId: string, readerId: string): SQL {
+  const tellsAnswers = sql`exists (select 1 from ${stepRuns} where ${stepRuns.id} = ${messages.stepRunId} and ${stepRuns.harness}->>'kind' = 'claude-code')`;
+  const endedSince = sql`exists (select 1 from ${messages} as turn_ended where turn_ended.step_run_id = ${messages.stepRunId} and turn_ended.role = 'assistant' and turn_ended.ended_at >= ${messages.deliveredAt})`;
+  const read = or(isNotNull(messages.transcriptInput), and(not(tellsAnswers), endedSince));
+  return and(eq(messages.runId, runId), eq(messages.role, "user"), eq(messages.ownerId, readerId), or(isNull(messages.deliveredAt), not(read!)))!;
 }

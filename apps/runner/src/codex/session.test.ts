@@ -9,7 +9,7 @@ import { machineConfigPaths } from "../config.ts";
 import { CODEX_DENIAL_UNSUPPORTED } from "../native-permissions.ts";
 import { fakeCodex } from "../fixtures/fake-codex-bin.ts";
 import { npmCodex, runningCodex } from "../fixtures/npm-codex.ts";
-import { BypassRefused, type HarnessSession } from "../outcome.ts";
+import { BypassRefused, type HarnessSession, MAX_WAITING_BYTES, MIN_WAITING_BYTES } from "../outcome.ts";
 import { connectTools } from "../sandbox/tools.ts";
 import { type CodexDeps, type CodexSessionStart, connectorOff, mcpNameRefused, printsSkillFiles, PROFILE_REFUSED, startCodexSession } from "./session.ts";
 
@@ -1046,6 +1046,42 @@ test("the prompt runs first, even when a message arrives while the thread opens"
   s.session.send("And then this");
   await waitFor(async () => expect(await s.sent("turn/start")).toHaveLength(2));
   expect((await s.sent("turn/start")).map((m) => (m.params as { input: { text: string }[] }).input[0]!.text)).toEqual(["Summarize", "And then this"]);
+  s.session.stop("test over");
+  await s.session.done;
+});
+
+test("well over 20 messages, some sent while the thread opens and some while a turn runs, each reach the agent once, in order", async () => {
+  const notes = Array.from({ length: 30 }, (_, i) => `Note ${i}`);
+  const s = await run({ turns: Array.from({ length: notes.length + 1 }, (_, i) => [message(`Reply ${i}`)]), start: { interactive: true } });
+  for (const note of notes.slice(0, 25)) s.session.send(note);
+  await waitFor(async () => expect((await s.sent("turn/start")).length).toBeGreaterThan(0));
+  for (const note of notes.slice(25)) s.session.send(note);
+  const texts = async () => (await s.sent("turn/start")).flatMap((m) => (m.params as { input: { text: string }[] }).input.map((i) => i.text));
+  await waitFor(async () => expect(await texts()).toEqual(["Summarize", ...notes]));
+  expect(s.events.filter((e) => e.type === "error")).toEqual([]);
+  s.session.stop("test over");
+  await s.session.done;
+});
+
+test("tiny messages waiting count for 1 KiB each: past the 4 MiB, the session ends with an error", async () => {
+  const s = await run({ turns: [[message("Reply")]], start: { interactive: true } });
+  // All sent while the thread opens, so they all wait.
+  for (let i = 0; i <= MAX_WAITING_BYTES / MIN_WAITING_BYTES; i++) s.session.send("k");
+  await s.ended();
+  expect(s.events.at(-1)).toEqual({ type: "error", message: "too much text waiting for the agent: the session was stopped" });
+});
+
+test("what a turn took makes room again: messages filling most of the 4 MiB, sent after earlier ones ran, are all taken", async () => {
+  const big = (n: number) => `${n}${"x".repeat(MAX_WAITING_BYTES * 0.4)}`;
+  const s = await run({ turns: Array.from({ length: 5 }, (_, i) => [message(`Reply ${i}`)]), start: { interactive: true } });
+  s.session.send(big(1));
+  s.session.send(big(2));
+  await waitFor(async () => expect(await s.sent("turn/start")).toHaveLength(3));
+  // Counted against what still waits only: with the two that ran, this would be well past the bound.
+  s.session.send(big(3));
+  s.session.send(big(4));
+  await waitFor(async () => expect(await s.sent("turn/start")).toHaveLength(5));
+  expect(s.events.filter((e) => e.type === "error")).toEqual([]);
   s.session.stop("test over");
   await s.session.done;
 });

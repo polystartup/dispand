@@ -815,7 +815,7 @@
     "stoppedAtCheckpoint": "Arrêté à un point de contrôle.",
     "rootNotFound": "Cette cause racine n’existe pas.",
     "runOver": "Cette exécution est terminée.",
-    "contextFull": "Ce Job accepte {{max}} de vos messages au plus, et 1 Mo de texte en tout. Pour en dire plus, utilisez Continuer dans une conversation une fois qu’il est terminé.",
+    "contextFull": "Attendez que l’agent ait lu vos derniers messages, puis envoyez celui-ci.",
     "chatOver": "La conversation est terminée.",
     "laterAgentGone": "Cette conversation ne peut pas continuer : une étape suivante utilise un agent qui n’existe plus. Relancez le workflow.",
     "helperStopTooOld": "Le runner de ce Job est trop ancien pour arrêter un seul assistant : mettez-le à jour, ou arrêtez le Job.",
