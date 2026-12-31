@@ -16,7 +16,8 @@
     "files": "Files",
     "editLabel": "Edit {{name}}",
     "edit": "Edit",
-    "requires": "Requires {{tools}}"
+    "requires": "Requires {{tools}}",
+    "private": "Private · "
   },
   "files": {
     "resetLabel": "Reset {{path}} to the plugin's",
@@ -59,5 +60,19 @@
     "save": "Save",
     "cancel": "Cancel",
     "delete": "Delete"
+  },
+  "access": {
+    "narrow": "Agents that use it keep it for you. For anyone else, they stop at their next use, saying why.",
+    "builtIn": "The built-in skill stays the workspace's.",
+    "plugin": "A skill from a plugin stays the workspace's.",
+    "onStem": "Stem carries this skill, so it stays the workspace's. To make it private, take it off <stem>Stem's skills</stem> first.",
+    "someone": "someone",
+    "managerRow": "Private, {{person}}'s",
+    "managerDelete": "Delete",
+    "managerDeleteNamed": "Delete {{person}}'s private skill made {{date}}",
+    "deleteTitle": "Delete {{person}}'s private skill made {{date}}?",
+    "deleteText": "Its instructions and files are deleted with it. This can't be undone.",
+    "deleteCancel": "Cancel",
+    "made": "Made {{date}}"
   }
 }

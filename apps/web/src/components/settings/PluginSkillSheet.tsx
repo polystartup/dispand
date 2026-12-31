@@ -13,6 +13,7 @@ import { refusal } from "../../lib/refusal.ts";
 import { toBase64 } from "../../lib/utils.ts";
 import { FormField } from "./parts.tsx";
 import type { SkillPackage } from "./SkillEditor.tsx";
+import { SkillAccess } from "./SkillAccess.tsx";
 import { SkillFiles } from "./SkillFiles.tsx";
 import { StemMarks } from "./StemMarks.tsx";
 
@@ -78,6 +79,7 @@ export function PluginSkillSheet({ pkg, onClose }: { pkg: SkillPackage; onClose:
           <SheetDescription>{t("skillSheet.description", { plugin: pkg.plugin && visibleText(pkg.plugin.name) })}</SheetDescription>
         </SheetHeader>
         <div className="space-y-5 px-6 pb-6">
+          <SkillAccess pkg={pkg} />
           {error && (
             <p role="alert" className="text-[13px] text-danger">
               {error}

@@ -77,6 +77,16 @@ A skill can require tools. Every agent that has the skill gets those tools too, 
 
 Click **Edit** on the skill, then **Delete**. It is refused while an agent uses it ("The agent “`<name>`” uses this skill."): remove it from the agent first. A colleague's private agent doesn't hold it back: that agent loses the skill.
 
+## Private skills
+
+A skill is the workspace's, or private to its owner: only they open it, give it to an agent and use it. To change it, choose **Edit** on its row, then **Change** under **Who has access**. The dialog offers **Private** and **Workspace**, each with what it means.
+
+- Choosing **Private** for a skill of the workspace says "Agents that use it keep it for you. For anyone else, they stop at their next use, saying why." It names the people who lose it, and the agents that will stop for them. A private skill goes only on an agent only its owner opens.
+- A skill from a plugin and the built-in one stay the workspace's. So does a skill Stem carries: "Stem carries this skill, so it stays the workspace's. To make it private, take it off Stem's skills first." The link opens Stem's page at its skills.
+- The rows of the **Skills** list show "Private" on your private skills. On an agent's page, a skill you can't open shows as "A restricted item", with **Remove** to take it off that agent.
+
+People who may oversee private items see other people's private skills under the **Skills** list, each as "Private, {person}'s" with the date it was made, and **Delete**. They never read its name or its files. **Delete** asks "Delete {person}'s private skill made {date}?". When a person is purged, their private skills go with them.
+
 ## Skills an agent writes
 
 An agent can propose a new skill, or a change of a skill of the workspace's own, when you correct how it does a kind of work or walk it through a task ("make that a skill"). Nothing is saved until you approve it.

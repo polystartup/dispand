@@ -349,3 +349,18 @@ test("a private agent's deletion that fails says why and keeps it; Cancel or Esc
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(fake.agents.delete).toHaveBeenCalledTimes(1);
 });
+
+test("a skill of the agent its reader can't open is a restricted item, never named, which they may remove before saving", async () => {
+  fake.agents.update.mockResolvedValue(agentRow({ id: "agent_1" }) as never);
+  const user = edit({
+    skills: [
+      { packageId: "sk_closed", name: "A restricted item", requiredToolIds: [], restricted: true },
+      { packageId: "sk_other", name: "A restricted item", requiredToolIds: [], restricted: true },
+    ],
+  });
+  expect(await screen.findAllByText("A restricted item")).toHaveLength(2);
+  await user.click(screen.getByRole("button", { name: "Remove restricted item 1" }));
+  expect(screen.getAllByText("A restricted item")).toHaveLength(1);
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() => expect(fake.agents.update.mock.calls[0]?.[0]).toMatchObject({ skillPackageIds: ["sk_other"] }));
+});

@@ -35,8 +35,9 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // A runner's harnesses moved: the harnesses list names their runner.
   "runners.move": ["runners", "harnesses"],
   // Its triggers and memory follow it.
-  // Who may open an agent, a trigger, a page or a workflow: what lists them, an agent's memory, which opening it forgets, and an open workflow's schedule, which going Private gives its owner.
-  "access.set": ["access", "agents", "triggers", "pages", "memories", "workflows.list", "workflows.get"],
+  // Who may open an agent, a trigger, a page, a workflow or a skill: what lists them, an agent's memory, which opening it
+  // forgets, and an open workflow's schedule, which going Private gives its owner.
+  "access.set": ["access", "agents", "triggers", "pages", "memories", "workflows.list", "workflows.get", "skills"],
   "agents.privateCopy": ["agents", "memories"],
   "agents.delete": ["agents", "triggers", "spending"],
   // An agent lists its tools and what each allows.
@@ -81,7 +82,7 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "organization.confirm": ["organization.confirmation"],
   // The deleted one's own read would answer "not found" (and be retried) while its screen is still
   // open, so only the lists, and what went with it, are read again.
-  "skills.delete": ["skills.list"],
+  "skills.delete": ["skills.list", "skills.closed"],
   "pages.delete": ["pages.list"],
   // Its dialog closes: the versions are read again when it next opens.
   "pages.restore": ["pages.list", "pages.get"],

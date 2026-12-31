@@ -19,12 +19,15 @@ import {
   skillPackageTools,
   skills as skillsTable,
   tools as toolsTable,
+  user,
 } from "../db/schema.ts";
 import { type AuditEntry, calledBy, recordAudit } from "../audit/record.ts";
 import { RESTRICTED_ITEM } from "../audit/list.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { newId } from "../ids.ts";
-import { holds, memberProcedure } from "../rpc/context.ts";
+import { holds, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
+import { restricted } from "../access/kinds.ts";
+import { hasRole } from "../workspace/authorize.ts";
 import { accessible } from "../access/check.ts";
 import type { AccessLevel } from "../db/schema.ts";
 import { onStem } from "./stem.ts";
@@ -541,4 +544,37 @@ const get = memberProcedure.input(PackageId).handler(async ({ input, context }) 
   };
 });
 
-export const skills = { create, update, delete: remove, list, get, setFile, removeFile, readFile };
+/**
+ * To whoever oversees private items, the skills they can't open, other people's private ones: that each is there, and whose (`owner`
+ * null once they may no longer open the workspace), never its name or text; they may delete it. Never a Job's read.
+ */
+const closed = permittedTo("oversee")
+  .use(notJob)
+  .handler(async ({ context }) => {
+    const { db, access } = context;
+    const rows = await db
+      .select({ id: skillPackages.id, ownerId: skillPackages.ownerId, createdAt: skillPackages.createdAt })
+      .from(skillPackages)
+      .where(
+        and(
+          eq(skillPackages.workspaceId, access.workspaceId),
+          restricted("skill"),
+          sql`(${accessible("skill", { db, ownerId: context.actorId }, "view")}) is not true`,
+        ),
+      )
+      .orderBy(asc(skillPackages.createdAt), asc(skillPackages.id));
+    const ids = rows.flatMap((r) => r.ownerId ?? []);
+    const owners = ids.length
+      ? await db
+          .select({ id: user.id, name: user.name })
+          .from(user)
+          .where(and(inArray(user.id, ids), hasRole(db, user.id, access.workspaceId)))
+      : [];
+    // When it was made tells one of a person's skills from another, never naming it.
+    return rows.map(({ id, ownerId, createdAt }) => {
+      const owner = owners.find((o) => o.id === ownerId);
+      return { id, owner: owner ? { name: owner.name } : null, createdAt };
+    });
+  });
+
+export const skills = { create, update, delete: remove, list, get, setFile, removeFile, readFile, closed };

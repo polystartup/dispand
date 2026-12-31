@@ -210,12 +210,16 @@ test("skills access › a purged person's Private skills go with them, their nam
   expect(await read(kept)).toContain("notes");
 });
 
-test("skills access › whoever oversees private items deletes a Private skill without reading its name; a colleague can't", async () => {
+test("skills access › whoever oversees private items is told a Private skill is there and whose, and deletes it without reading its name; a colleague can't", async () => {
   const s = await setup();
   const id = await s.skill(s.pat, "ledger");
   await s.setAccess(s.pat, id, "private");
   await expect(call(router.skills.delete, { packageId: id }, { context: s.sam })).rejects.toMatchObject(notFound);
+  // Who oversees is told that it is there and whose, never its name; nobody else is, and its owner reads it as their own.
+  expect(await call(router.skills.closed, undefined, { context: s.owner })).toEqual([{ id, owner: { name: "pat" }, createdAt: expect.any(Date) }]);
+  await expect(call(router.skills.closed, undefined, { context: s.sam })).rejects.toMatchObject({ code: "FORBIDDEN" });
   await call(router.skills.delete, { packageId: id }, { context: s.owner });
+  expect(await call(router.skills.closed, undefined, { context: s.owner })).toEqual([]);
   const [row] = await s.owner.db
     .select({ details: audit.details })
     .from(audit)
