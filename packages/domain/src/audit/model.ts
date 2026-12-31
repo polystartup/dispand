@@ -117,6 +117,7 @@ export const AUDIT_ACTIONS = [
   "page.requestsResumed",
   "workflow.accessChanged",
   "workflow.deleted",
+  "workflow.runsStopped",
   "plugin.installed",
   "plugin.updated",
   "plugin.uninstalled",

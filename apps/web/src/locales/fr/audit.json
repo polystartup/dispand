@@ -169,7 +169,8 @@
     },
     "workflow": {
       "accessChanged": "Accès à un workflow modifié",
-      "deleted": "Workflow supprimé"
+      "deleted": "Workflow supprimé",
+      "runsStopped": "Exécutions d’un workflow arrêtées"
     },
     "plugin": {
       "installed": "Plugin installé",

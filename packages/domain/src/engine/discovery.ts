@@ -244,6 +244,21 @@ export const leftConversation = (db: Db | Tx) =>
         and(eq(conversation.id, runs.conversationId), notHeld(conversation.workspaceId), not(hasRole(db, conversation.ownerId, conversation.workspaceId))),
       ),
   );
+/**
+ * A run of a Private workflow whose person may no longer open its workspace (`Engine.endLeft`): it stops, as their conversations do. A
+ * Workspace one's runs are the workspace's and go on.
+ */
+export const leftPrivateRun = (db: Db | Tx) =>
+  and(
+    notHeld(runs.workspaceId),
+    not(hasRole(db, runs.ownerId, runs.workspaceId)),
+    exists(
+      db
+        .select({ id: workflows.id })
+        .from(workflows)
+        .where(and(eq(workflows.id, runs.workflowId), eq(workflows.access, "private"))),
+    ),
+  )!;
 /** A step at work or waiting: its run may be over, a branch's turn being left to finish (`Engine.closeEnded`). */
 export const activeStep = inArray(stepRuns.status, ACTIVE_STEP);
 /** What still waits for an answer in a run, whether it goes on or not; a checkpoint's Approval is its root's. */
@@ -347,7 +362,7 @@ export function escalationScopes(db: Db, now: Date, limits = true): Promise<Scop
   );
 }
 
-/** Workspaces with a conversation of someone who left that goes on, or that a question still waits in (`Engine.endLeft`). */
+/** Workspaces with a conversation of someone who left that goes on, or that a question still waits in, or a run of their Private workflow (`Engine.endLeft`). */
 export function leftScopes(db: Db): Promise<Scope[]> {
   return listed(
     () => ofRuns(db).where(and(activeRun, leftConversation(db))),
@@ -359,6 +374,7 @@ export function leftScopes(db: Db): Promise<Scope[]> {
       ofRuns(db)
         .innerJoin(questions, eq(questions.runId, runs.id))
         .where(and(asksInRun, leftConversation(db))),
+    () => ofRuns(db).where(and(activeRun, leftPrivateRun(db))),
   );
 }
 

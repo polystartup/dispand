@@ -169,7 +169,8 @@
     },
     "workflow": {
       "accessChanged": "Who opens a workflow changed",
-      "deleted": "Workflow deleted"
+      "deleted": "Workflow deleted",
+      "runsStopped": "Runs of a workflow stopped"
     },
     "plugin": {
       "installed": "Plugin installed",

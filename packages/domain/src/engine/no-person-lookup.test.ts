@@ -499,7 +499,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "push/sender.ts",
     "failedItems",
-    "return db .select({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, itemId: runs.id, agentName: jobAgentNameFor({ db, ownerId: pushSubscriptions.ownerId }), workflowName: workflows.name, subscriptionId: pushSubscriptions.id, ownerId: pushSubscriptions.ownerId, endpoint: pushSubscriptions.endpoint, keys: pushSubscriptions.keys, language: pushSubscriptions.language, chosen: user.language, }) .from(runs) .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId)) .innerJoin(pushSubscriptions, eq(pushSubscriptions.ownerId, runs.ownerId)) .innerJoin(user, eq(user.id, pushSubscriptions.ownerId)) .leftJoin(agents, eq(agents.id, runs.agentId)) .leftJoin(workflows, eq(workflows.id, runs.workflowId)) .where(failing) .orderBy(desc(runs.finishedAt), desc(runs.id));",
+    "return db .select({ organizationId: workspaces.organizationId, workspaceId: workspaces.id, itemId: runs.id, agentName: jobAgentNameFor({ db, ownerId: pushSubscriptions.ownerId }), workflowName: workflowNameFor({ db, ownerId: pushSubscriptions.ownerId }), subscriptionId: pushSubscriptions.id, ownerId: pushSubscriptions.ownerId, endpoint: pushSubscriptions.endpoint, keys: pushSubscriptions.keys, language: pushSubscriptions.language, chosen: user.language, }) .from(runs) .innerJoin(workspaces, eq(workspaces.id, runs.workspaceId)) .innerJoin(pushSubscriptions, eq(pushSubscriptions.ownerId, runs.ownerId)) .innerJoin(user, eq(user.id, pushSubscriptions.ownerId)) .leftJoin(agents, eq(agents.id, runs.agentId)) .leftJoin(workflows, eq(workflows.id, runs.workflowId)) .where(failing) .orderBy(desc(runs.finishedAt), desc(runs.id));",
     1,
     "identity",
   ],

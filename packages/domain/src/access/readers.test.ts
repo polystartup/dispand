@@ -20,9 +20,11 @@ const OWN = "a person's own private one, as its owner reads or makes it";
 const CARRIED = "carries the column to what decides, in the code that reads it";
 
 const EXCUSED: Record<string, string> = {
+  "access/procedures.ts": "a Private workflow's schedule, moved to its owner as the save that makes it Private",
   "agents/access.ts": OWN,
   "agents/chat-trigger.ts": OWN,
   "agents/consults.ts": CARRIED,
+  "engine/discovery.ts": "a run of a Private workflow whose own person left, which stops as their conversations do",
   "engine/engine.ts": CARRIED,
   "engine/helpers.ts": CARRIED,
   "engine/poll-retry.ts": CARRIED,

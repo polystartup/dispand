@@ -24,6 +24,7 @@ import {
   asksInRun,
   handedStep,
   leftConversation,
+  leftPrivateRun,
   consultToOpen,
   heldStep,
   heldWork,
@@ -1147,8 +1148,9 @@ export class Engine {
   /**
    * Stops, as a person's stop does, the conversations of people who may no longer open their
    * workspace (`leftConversation`), with the agents each consulted and the questions, proposals and
-   * queued messages that wait there. Membership is read here and nothing is kept: someone back writes
-   * in their chat and it goes on. What a conversation set off outside it is the workspace's and goes on.
+   * queued messages that wait there, and the runs of their Private workflows (`leftPrivateRun`). Membership is read here and
+   * nothing is kept: someone back writes in their chat and it goes on. What a conversation set off outside it is the workspace's
+   * and goes on.
    */
   async endLeft(): Promise<void> {
     const inLeft = leftConversation(this.db);
@@ -1165,6 +1167,23 @@ export class Engine {
       .where(and(asksInRun, inLeft));
     for (const id of new Set([...going, ...working, ...asking].map((r) => r.id!)))
       await inRunScope(this.db, id, () => this.endConversation(id)).catch((err: unknown) => logError("engine.endLeft failed", err, { ref: id }));
+    // Their Private workflows' runs too: nobody else may open them, and their private agents work for nobody now.
+    const flows = await this.db
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(activeRun, leftPrivateRun(this.db)));
+    for (const { id } of flows)
+      await inRunScope(this.db, id, () =>
+        this.stopAll(async (tx, out) => {
+          // Read again under its lock: its person may be back.
+          if (!(await lockRun(tx, id))) return [];
+          const [still] = await tx
+            .select({ id: runs.id })
+            .from(runs)
+            .where(and(eq(runs.id, id), activeRun, leftPrivateRun(tx)));
+          return still ? this.stopIn(tx, id, out, "stopped-left") : [];
+        }),
+      ).catch((err: unknown) => logError("engine.endLeft failed", err, { ref: id }));
   }
 
   private endConversation(id: string): Promise<void> {

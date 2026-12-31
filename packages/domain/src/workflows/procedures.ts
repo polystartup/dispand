@@ -503,7 +503,12 @@ const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async
     await tx.delete(schedules).where(eq(schedules.workflowId, input.id));
     await tx.delete(widgets).where(eq(widgets.workflowId, input.id));
     // By id alone: who deleted it, someone who oversees another person's Private one included, never its name.
-    await recordAudit(tx, { ...calledBy(context), action: "workflow.deleted", resource: { type: "workflow", id: input.id }, details: { access: workflow.access } });
+    await recordAudit(tx, {
+      ...calledBy(context),
+      action: "workflow.deleted",
+      resource: { type: "workflow", id: input.id },
+      details: { access: workflow.access },
+    });
   });
 });
 
@@ -549,13 +554,35 @@ const stopClosed = permittedTo("oversee")
       .from(workflowsTable)
       .where(and(eq(workflowsTable.id, workflow.id), closedTo(context)));
     if (!closed) throw new ORPCError("NOT_FOUND", message("workflows.notFound"));
-    // Still closed as the runs are read, in the same statement: one reopened meanwhile has its runs stopped by their starters.
-    const going = await context.db
-      .select({ id: runsTable.id })
-      .from(runsTable)
-      .innerJoin(workflowsTable, eq(workflowsTable.id, runsTable.workflowId))
-      .where(and(eq(runsTable.workflowId, workflow.id), inArray(runsTable.status, ["running", "waiting"]), closedTo(context)));
-    for (const run of going) await context.engine.stopRun(run.id).catch(engineError);
+    // Still closed as the runs are read, in the same statement, and again under their locks: one reopened meanwhile has its runs
+    // stopped by their starters.
+    const going = (db: Db | Tx, ids?: string[]) =>
+      db
+        .select({ id: runsTable.id })
+        .from(runsTable)
+        .innerJoin(workflowsTable, eq(workflowsTable.id, runsTable.workflowId))
+        .where(
+          and(
+            eq(runsTable.workflowId, workflow.id),
+            ids ? inArray(runsTable.id, ids) : undefined,
+            inArray(runsTable.status, ["running", "waiting"]),
+            closedTo({ ...context, db }),
+          ),
+        )
+        .then((rows) => rows.map((r) => r.id));
+    const { out } = await context.db.transaction(async (tx) => {
+      const done = await context.engine.stopRuns(tx, await going(tx), (locked) => going(tx, locked));
+      // Who stopped another person's runs, by the workflow's id alone.
+      if (done.stopped.length)
+        await recordAudit(tx, {
+          ...calledBy(context),
+          action: "workflow.runsStopped",
+          resource: { type: "workflow", id: workflow.id },
+          details: { jobs: done.stopped.length },
+        });
+      return done;
+    });
+    context.engine.settled(out);
   });
 
 /** Whether the caller reads a run of the workflow that started on `version`. */

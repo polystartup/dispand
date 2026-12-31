@@ -95,7 +95,10 @@ export async function handOver(
       workspaceId,
       await inScope({ userId: remover.actorId, organizationId, workspaceId }, async () => {
         const oversees = await can(tx, workspaceId, remover.actorId, "oversee");
-        const deleted = oversees && "deletePrivate" in choice ? await deletePrivate(tx, here, from, out) : { agents: 0, triggers: 0, pages: 0, workflows: 0, busyWorkflows: 0 };
+        const deleted =
+          oversees && "deletePrivate" in choice
+            ? await deletePrivate(tx, here, from, out)
+            : { agents: 0, triggers: 0, pages: 0, workflows: 0, busyWorkflows: 0 };
         const given = await giveAway(tx, here, { from, to, withPrivate: oversees && "to" in choice });
         const left = await stillTheirs(tx, workspaceId, from);
         return {
@@ -346,13 +349,16 @@ async function deletePrivate(tx: Tx, here: Here, from: string, out: Out[]) {
   return { agents: agentIds.length, triggers: gone.length, pages: pageIds.length, workflows: flows.deleted, busyWorkflows: flows.busy };
 }
 
-/** `from`'s workflows' schedules, locked before the workflows, in the order a workflow's own changes lock them (`lockSchedule`). */
+/**
+ * `from`'s workflows' schedules, and the schedules they set on others' workflows, locked before the workflows, in the order a
+ * workflow's own changes lock them (`lockSchedule`): one made Private meanwhile is read with its schedule its owner's.
+ */
 async function lockTheirSchedules(tx: Tx, workspaceId: string, from: string) {
   await tx
     .select({ id: schedules.workflowId })
     .from(schedules)
     .innerJoin(workflows, eq(workflows.id, schedules.workflowId))
-    .where(and(eq(workflows.workspaceId, workspaceId), eq(workflows.ownerId, from)))
+    .where(and(eq(workflows.workspaceId, workspaceId), or(eq(workflows.ownerId, from), eq(schedules.ownerId, from))))
     .for("update", { of: schedules });
 }
 
@@ -388,7 +394,8 @@ async function deletePrivateWorkflows(tx: Tx, here: Here, from: string): Promise
     await tx.delete(widgets).where(inArray(widgets.workflowId, ids));
   }
   // By id alone: a Private workflow's name is its owner's.
-  for (const id of ids) await recordAudit(tx, { ...calledBy(here), action: "workflow.deleted", resource: { type: "workflow", id }, details: { access: "private" } });
+  for (const id of ids)
+    await recordAudit(tx, { ...calledBy(here), action: "workflow.deleted", resource: { type: "workflow", id }, details: { access: "private" } });
   return { deleted: ids.length, busy: busy.size };
 }
 

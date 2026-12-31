@@ -182,10 +182,13 @@ function openPages(reader: TriggerReader, workspaceId: string): SQL | undefined 
   return sql`(${id} is null or ${id} in ${opens} or not exists (select 1 from ${pages} where ${pages.id} = ${id}))`;
 }
 
-/** To a Job, no row about a workflow it may not open: the workflows closed to it, read once for the page. */
+/** No row about a workflow the reader may not open, but what a person did themselves: the workflows closed to them, read once for the page. */
 function openWorkflows(reader: TriggerReader, workspaceId: string): SQL {
   const closed = sql`(select ${workflows.id} from ${workflows} where ${workflows.workspaceId} = ${workspaceId} and not ${opensWorkflow(reader)})`;
-  return sql`coalesce(case when ${audit.resourceType} = 'workflow' then ${audit.resourceId} end not in ${closed}, true)`;
+  const theirs = reader.job
+    ? sql`false`
+    : sql`${audit.ownerId} is not distinct from ${reader.ownerId} or ${audit.actor}->>'userId' is not distinct from ${reader.ownerId}`;
+  return sql`(coalesce(case when ${audit.resourceType} = 'workflow' then ${audit.resourceId} end not in ${closed}, true) or ${theirs})`;
 }
 
 /** What a row shows, to someone who can't open it, where a restricted item a run used would be named. */
@@ -249,7 +252,7 @@ function matching(reader: Reader, workspaceId: string, filter: AuditFilter, tabl
     openAgents(reader, workspaceId),
     openPages(reader, workspaceId),
     reader.job ? readableRows(readableRun(reader)!) : undefined,
-    reader.job ? openWorkflows(reader, workspaceId) : undefined,
+    openWorkflows(reader, workspaceId),
     reader.job || reader.noAccounts ? notInArray(audit.action, [...ACCOUNT_ACTIONS]) : undefined,
   ];
   if (filter.actorType) where.push(sql`${audit.actor}->>'type' = ${filter.actorType}`);

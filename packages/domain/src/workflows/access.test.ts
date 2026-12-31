@@ -191,6 +191,8 @@ test("who oversees private items sees that a Private workflow is there and whose
 
   await expect(call(router.workflows.delete, { id: created.id }, { context: owner })).rejects.toMatchObject({ code: "CONFLICT" });
   await call(router.workflows.stopClosed, { id: created.id }, { context: owner });
+  const stopped = await owner.db.select({ ownerId: audit.ownerId, details: audit.details }).from(audit).where(eq(audit.action, "workflow.runsStopped"));
+  expect(stopped).toEqual([{ ownerId: owner.ownerId, details: { jobs: 1 } }]);
   expect(await owner.db.select({ status: runs.status }).from(runs).where(eq(runs.id, run.runId))).not.toEqual([{ status: "running" }]);
   await call(router.workflows.delete, { id: created.id }, { context: owner });
   expect(await call(router.workflows.list, undefined, { context: bo })).toEqual([]);
@@ -244,19 +246,24 @@ test("a Private workflow's schedule is its owner's: made Private, the schedule m
   });
 });
 
-test("a removed person's Private workflow left with them starts nothing on its schedule, as their private triggers fire nothing", async () => {
-  const { owner, bo } = await setup();
+test("a removed person's Private workflow left with them: its run going stops, and it starts nothing on its schedule, as their private triggers", async () => {
+  const { owner, bo, agent, runnerId } = await setup();
+  await owner.db.update(runners).set({ ownerId: bo.ownerId }).where(eq(runners.id, runnerId));
   const created = await call(router.workflows.create, { name: "Weekly" }, { context: bo });
-  await call(router.workflows.update, { id: created.id, name: "Weekly", def: onSchedule(created.def, "0 9 * * *") }, { context: bo });
+  const def = onSchedule(withStep(created.def, agent.id), "0 9 * * *");
+  await call(router.workflows.update, { id: created.id, name: "Weekly", def }, { context: bo });
   await setAccess(bo, "workflow", created.id, "private");
+  const { runId } = await call(router.runs.start, { workflowId: created.id }, { context: bo });
   await call(router.workspace.removePerson, { organizationId: owner.organizationId, workspaceId: owner.workspaceId, userId: "bo" }, { context: owner });
+  await owner.engine.endLeft();
+  expect((await owner.db.select({ status: runs.status }).from(runs).where(eq(runs.id, runId)))[0]?.status).not.toMatch(/running|waiting/);
   const yesterday = new Date(Date.now() - 25 * 60 * 60 * 1000);
   await owner.db.update(schedules).set({ nextFireAt: yesterday, lastCheckedAt: yesterday });
   await new Scheduler(owner.db, owner.engine).tick();
   expect(await owner.db.select({ status: scheduleFires.status, message: scheduleFires.message }).from(scheduleFires)).toEqual([
     { status: "refused", message: stored("workflows.ownerLeft") },
   ]);
-  expect(await owner.db.select().from(runs)).toEqual([]);
+  expect(await owner.db.select({ id: runs.id }).from(runs)).toEqual([{ id: runId }]);
 });
 
 test("a page's workflow form is refused when someone who opens the page can't open the workflow", async () => {
@@ -343,7 +350,7 @@ test("a page's form of a workflow made Private since keeps its place, untitled, 
   expect(await call(router.widgets.update, { id: form!.id, title: "Run it" }, { context: bo })).toMatchObject({ title: "" });
 });
 
-test("a Job reads no Audit row about a workflow it may not open; its person, who oversees nothing, the rows of their own", async () => {
+test("no one reads an Audit row about a workflow they may not open, a Job nor its person, but the rows of their own", async () => {
   const { owner, bo } = await setup();
   const created = await call(router.workflows.create, { name: "Bo's plan" }, { context: bo });
   await setAccess(bo, "workflow", created.id, "private");
@@ -351,5 +358,6 @@ test("a Job reads no Audit row about a workflow it may not open; its person, who
     rows.filter((r) => r.action === "workflow.accessChanged" && r.resourceId === created.id);
   const job = await jobIdentity(owner);
   expect(changed((await listAudit(owner.db, { id: owner.ownerId, job }, owner.workspaceId, {})).rows)).toEqual([]);
+  expect(changed((await listAudit(owner.db, owner.ownerId, owner.workspaceId, {})).rows)).toEqual([]);
   expect(changed((await listAudit(bo.db, bo.ownerId, bo.workspaceId, {})).rows)).toHaveLength(1);
 });
