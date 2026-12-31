@@ -6,6 +6,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Empty, List } from "../components/settings/parts.tsx";
 import { PageHeader } from "../components/Placeholder.tsx";
+import { ClosedWorkflows } from "../components/workflow/ClosedWorkflows.tsx";
 import { WorkflowsTabs } from "../components/workflow/Runs.tsx";
 import { orpc } from "../lib/api.ts";
 import { useFormat } from "../lib/format.ts";
@@ -71,6 +72,7 @@ function Workflows() {
           ))}
         </List>
       )}
+      <ClosedWorkflows />
     </>
   );
 }

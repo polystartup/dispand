@@ -263,5 +263,21 @@
     "then": "Chemin « Alors » : dès que ce qu’elle attend arrive.",
     "else": "Chemin « Sinon » : si l’échéance passe, ou si quelqu’un choisit Continuer maintenant, comme si ce qu’elle attend n’était pas arrivé.",
     "thenTime": "Chemin « Alors » : à cette heure, ou quand quelqu’un choisit Continuer maintenant."
+  },
+  "access": {
+    "open": "Tout l’espace de travail pourra le lister, le lancer et le modifier, et lira les exécutions qu’il lance.",
+    "narrow": "Seul son propriétaire pourra le lister, l’ouvrir, le lancer et le modifier, et lira les exécutions qu’il lance à partir de là. Les exécutions déjà lancées restent lisibles par ceux qui pouvaient les lire, sans son nom pour ceux qui ne peuvent pas l’ouvrir."
+  },
+  "closed": {
+    "someone": "quelqu’un",
+    "row": "Workflow privé, de {{person}}",
+    "running": "Une exécution est en cours",
+    "stop": "Arrêter ses exécutions",
+    "stopNamed": "Arrêter les exécutions du workflow privé de {{person}}",
+    "delete": "Supprimer",
+    "deleteNamed": "Supprimer le workflow privé de {{person}}",
+    "deleteTitle": "Supprimer le workflow privé de {{person}} ?",
+    "deleteText": "Il est supprimé avec sa planification et ses boutons sur les pages, pour {{person}} aussi. Les exécutions qu’il a lancées restent lisibles par ceux qui pouvaient les lire. Cette action est définitive.",
+    "cancel": "Annuler"
   }
 }

@@ -477,3 +477,23 @@ test("on a phone, opening a step brings its settings into view, the step already
     scrollIntoView.mockClear();
   }
 });
+
+test("the workflow page says who has access to it, with Change to whoever manages it", async () => {
+  fake.workflows.get.mockResolvedValue(saved("wf_access", 3, "Start"));
+  fake.access.get.mockResolvedValue({
+    version: "v1",
+    name: "Invoices",
+    owner: { userId: "ana", name: "Ana Diaz" },
+    access: "private",
+    settings: ["private", "workspace"],
+    gives: "edit",
+    grants: [],
+    manage: true,
+    you: "ana",
+    workspace: "Acme",
+  });
+  show("wf_access");
+  expect(await screen.findByText("Who has access: Private")).toBeTruthy();
+  expect(fake.access.get).toHaveBeenCalledWith({ kind: "workflow", id: "wf_access" });
+  expect(screen.getByRole("button", { name: "Change" })).toBeTruthy();
+});

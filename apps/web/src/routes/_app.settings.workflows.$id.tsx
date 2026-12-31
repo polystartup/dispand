@@ -11,6 +11,8 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { ItemAccess } from "../components/access/ItemAccess.tsx";
+import { extraOf } from "../components/access/KindNotes.tsx";
 import { AddToPage } from "../components/dashboard/AddToPage.tsx";
 import { BannerSlot, focusOnMount } from "../components/settings/parts.tsx";
 import { Canvas } from "../components/workflow/Canvas.tsx";
@@ -122,6 +124,15 @@ function useDeleteWorkflow(getKey: readonly unknown[]) {
         queryClient.removeQueries({ queryKey: getKey });
       },
     }),
+  );
+}
+
+/** Who has access to the workflow: its line, with the dialog any item has behind Change. */
+function WorkflowAccess({ id }: { id: string }) {
+  return (
+    <div className="mb-4">
+      <ItemAccess item={{ kind: "workflow", id }} extraOf={extraOf} />
+    </div>
   );
 }
 
@@ -277,6 +288,7 @@ function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
           </DropdownMenuContent>
         </DropdownMenu>
       </header>
+      <WorkflowAccess id={workflow.id} />
       {forbidden && (
         <p ref={focusOnMount} tabIndex={-1} role="alert" className="mb-4 text-[14px] text-danger">
           {forbidden}
