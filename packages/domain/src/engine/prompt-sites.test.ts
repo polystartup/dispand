@@ -37,7 +37,11 @@ const CLASSIFIED: Record<string, [Kind, number, string]> = {
   "engine/engine.ts#Engine.addContext": ["own", 1, "the message of the person a Job runs for, stored to send at its next turn"],
   "engine/chats.ts#Chats.steer": ["own", 1, "the person's own queued message, stored to steer with"],
   "engine/chats.ts#Chats.sendQueued": ["own", 1, "the person's own queued messages, stored to go with a wake"],
-  "engine/helpers.ts#reported": ["none", 1, "what a helper was asked, kept for its Job's page: no session is given it"],
+  "engine/helpers.ts#reported": [
+    "none",
+    2,
+    "what a helper was asked, kept for its Job's page at its start or at its first report that tells it: no session is given it",
+  ],
   "engine/may-have-run.ts#noteMayHaveRun": ["own", 1, "the platform's fixed text that an answer may already have run, shown in the transcript"],
   "engine/session-resumes.ts#SessionResumes.resumeHere": ["carried", 2, "`resumePrompt`: the start's prompt, `answerText`'s answers and the owner's messages"],
   "engine/session-starts.ts#SessionStarts.launchHere": [
