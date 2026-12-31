@@ -179,10 +179,13 @@ export async function limitWorkflowRun(tx: Tx, runId: string, workflowId: string
   const agents = agentIds.length
     ? sql` union all select ${runId}::text, 'agent', ${agentTable.id} from ${agentTable} where ${and(inArray(agentTable.id, agentIds), restricted("agent"))}`
     : sql``;
-  // And the skills not everyone may open that those agents carry: their sessions get only skills the run holds (`unheldSkills`).
+  // And the skills not everyone may open that those agents carry, of those its person may open: their sessions get only skills
+  // the run holds (`unheldSkills`), and never one closed to its person (`closedSkills`), which then limits nothing.
+  const [run] = await tx.select({ ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId));
+  const theirs = accessible("skill", { db: tx, ownerId: run?.ownerId ?? "" }, "view");
   const skills = agentIds.length
     ? sql` union all select ${runId}::text, 'skill', ${skillPackages.id} from ${skillPackages} join ${agentSkills} on ${agentSkills.packageId} = ${skillPackages.id}
-        where ${and(inArray(agentSkills.agentId, agentIds), restricted("skill"))}`
+        where ${and(inArray(agentSkills.agentId, agentIds), restricted("skill"), sql`(${theirs}) is true`)}`
     : sql``;
   await tx.execute(
     sql`insert into ${runLimits} (run_id, item_type, item_id) select ${runId}::text, 'workflow', ${workflowId}::text${agents}${skills} on conflict do nothing`,

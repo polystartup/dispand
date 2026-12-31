@@ -3,7 +3,8 @@ import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { ServerToRunner } from "@dispand/runner-protocol";
 import { agentSkills, audit, runLimits, runs, skillPackages, skills, user } from "../db/schema.ts";
-import { checked } from "../access/test-support.ts";
+import { checked, setAccess } from "../access/test-support.ts";
+import { addStep, type AgentStep } from "../workflows/model.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { toolingOf } from "../engine/tooling.ts";
@@ -246,4 +247,25 @@ test("skills access › an approved change of a skill Stem carries saves only fo
   await approveAs(s.owner.db, proposalId, "pat");
   expect(await callPlatformTool(s.owner, job, "skills_write", change)).toMatchObject({ ok: false, error: expect.stringContaining("Stem carries this skill") });
   expect((await call(router.skills.get, { packageId: shared }, { context: s.owner })).instructions).toBe("Use quoting.\n");
+});
+
+test("skills access › a Private workflow's run keeps the restricted skills its steps' agents carry that its person may open, and only those", async () => {
+  const s = await setup();
+  const mine = await s.skill(s.pat, "mine");
+  const theirs = await s.skill(s.sam, "theirs");
+  const agent = await s.agent(s.pat, "Writer", { access: "private", skillPackageIds: [mine] });
+  await s.owner.db.insert(agentSkills).values({ agentId: agent.id, packageId: theirs });
+  await s.setAccess(s.pat, mine, "private");
+  await s.setAccess(s.sam, theirs, "private");
+  const created = await call(router.workflows.create, { name: "Ship" }, { context: s.pat });
+  await setAccess(s.pat, "workflow", created.id, "private");
+  const def = addStep(created.def, { after: created.def.trigger.field.id }, "n_step", "agent");
+  Object.assign(def.steps[0] as AgentStep, { agentId: agent.id, prompt: "Write." });
+  await call(router.workflows.update, { id: created.id, name: "Ship", def }, { context: s.pat });
+  const { runId } = await call(router.runs.start, { workflowId: created.id }, { context: s.pat });
+  const limits = await s.owner.db.select({ itemType: runLimits.itemType, itemId: runLimits.itemId }).from(runLimits).where(eq(runLimits.runId, runId));
+  expect(limits).toContainEqual({ itemType: "skill", itemId: mine });
+  // Sam's, closed to its person, never reaches its sessions and limits nothing: the run stays theirs to read.
+  expect(limits).not.toContainEqual({ itemType: "skill", itemId: theirs });
+  expect(await call(router.runs.get, { runId }, { context: s.pat })).toMatchObject({});
 });
