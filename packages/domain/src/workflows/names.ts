@@ -13,5 +13,5 @@ export const opensWorkflow = (reader: Caller): SQL => sql`(${accessible("workflo
 export const workflowNameFor = <T extends string | null = string | null>(reader: Caller) =>
   sql<T>`case when ${workflows.id} is not null and not ${opensWorkflow(reader)} then ${PRIVATE_WORKFLOW} else ${workflows.name} end`;
 
-/** A workflow's name for what others read, outliving any reader's check (an overseer's list, a plugin's notes): a Private one's never. */
-export const recordedWorkflowName = sql<string>`case when ${everyone("workflow")} then ${workflows.name} else ${PRIVATE_WORKFLOW} end`;
+/** A workflow's name for what others read, outliving any reader's check (an overseer's list, a plugin's notes): a Private one's never; null where there is no workflow. */
+export const recordedWorkflowName = sql<string>`case when ${workflows.id} is null or ${everyone("workflow")} then ${workflows.name} else ${PRIVATE_WORKFLOW} end`;

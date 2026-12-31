@@ -252,8 +252,10 @@ async function requireAgents(saving: Saving, def: WorkflowDef, owner: string | n
       else if (!known.includes(id)) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
     }
     const privateFits = saving.ownerId !== null && closed.every((a) => a.ownerId === saving.ownerId);
-    const refused = message("workflows.privateAgent");
-    throw new ORPCError("BAD_REQUEST", { ...refused, data: { ...refused.data, agents: named, restricted: closed.length - named.length, privateFits } });
+    const refused = new ORPCError("BAD_REQUEST", message("workflows.privateAgent"));
+    // Its two ways out, for the editor: the agents named to the saver, how many more stay unnamed, and whether Private fits.
+    Object.assign(refused.data, { agents: named, restricted: closed.length - named.length, privateFits });
+    throw refused;
   }
   if (!(await hasAgents(db, workspaceId, ids, owner))) throw new ORPCError("NOT_FOUND", message("workflows.agentNotFound"));
 }
@@ -379,16 +381,16 @@ async function save(
     if (!current || current.archivedAt) throw new ORPCError("NOT_FOUND", message("workflows.notFound"));
     if (privateTo(current) !== owner) await requireAgents({ ...saving, db: tx }, input.def, privateTo(current), known);
     const over = context.approvedOver;
-    if (over && (over.version !== current!.currentVersion || over.name !== current!.name)) throw new ORPCError("CONFLICT", message("workflows.moved"));
+    if (over && (over.version !== current.currentVersion || over.name !== current.name)) throw new ORPCError("CONFLICT", message("workflows.moved"));
     const [stored] = await tx
       .select({ def: workflowVersions.def })
       .from(workflowVersions)
-      .where(and(eq(workflowVersions.workflowId, workflow.id), eq(workflowVersions.version, current!.currentVersion)));
+      .where(and(eq(workflowVersions.workflowId, workflow.id), eq(workflowVersions.version, current.currentVersion)));
     // A save that holds only while the workflow is as it was read (an approved fix): a save meanwhile is never undone.
-    if (context.expectState && canonicalHash({ id: workflow.id, name: current!.name, def: stored!.def }) !== context.expectState)
+    if (context.expectState && canonicalHash({ id: workflow.id, name: current.name, def: stored!.def }) !== context.expectState)
       throw new ORPCError("CONFLICT", message("triggers.fieldChanged"));
     await refuseWorkflow(tx, context, stored!.def, input.def);
-    let version = current!.currentVersion;
+    let version = current.currentVersion;
     if (canonical(stored!.def) !== canonical(input.def)) {
       if (input.version !== undefined && input.version !== version) throw new ORPCError("CONFLICT", message("workflows.changed"));
       version += 1;
@@ -399,7 +401,7 @@ async function save(
       .set({ name: input.name, currentVersion: version, updatedAt: new Date() })
       .where(eq(workflowsTable.id, workflow.id))
       .returning();
-    await syncSchedule(tx, context, workflow.id, input.def, { ...ask, now, privateTo: privateTo(current!) });
+    await syncSchedule(tx, context, workflow.id, input.def, { ...ask, now, privateTo: privateTo(current) });
     return row!;
   });
   // As `get` gives it: the editor keeps the saved workflow as its cached `get`.
