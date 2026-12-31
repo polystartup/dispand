@@ -9,7 +9,7 @@ import { machineConfigPaths } from "../config.ts";
 import { CODEX_DENIAL_UNSUPPORTED } from "../native-permissions.ts";
 import { fakeCodex } from "../fixtures/fake-codex-bin.ts";
 import { npmCodex, runningCodex } from "../fixtures/npm-codex.ts";
-import { BypassRefused, type HarnessSession } from "../outcome.ts";
+import { BypassRefused, type HarnessSession, MAX_WAITING_BYTES, MIN_WAITING_BYTES } from "../outcome.ts";
 import { connectTools } from "../sandbox/tools.ts";
 import { type CodexDeps, type CodexSessionStart, connectorOff, mcpNameRefused, printsSkillFiles, PROFILE_REFUSED, startCodexSession } from "./session.ts";
 
@@ -1061,6 +1061,14 @@ test("well over 20 messages, some sent while the thread opens and some while a t
   expect(s.events.filter((e) => e.type === "error")).toEqual([]);
   s.session.stop("test over");
   await s.session.done;
+});
+
+test("tiny messages waiting count for 1 KiB each: past the 4 MiB, the session ends with an error", async () => {
+  const s = await run({ turns: [[message("Reply")]], start: { interactive: true } });
+  // All sent while the thread opens, so they all wait.
+  for (let i = 0; i <= MAX_WAITING_BYTES / MIN_WAITING_BYTES; i++) s.session.send("k");
+  await s.ended();
+  expect(s.events.at(-1)).toEqual({ type: "error", message: "too much text waiting for the agent: the session was stopped" });
 });
 
 test("a chat with an empty prompt starts no turn: it waits, and the owner's first message is the first turn", async () => {
