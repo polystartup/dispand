@@ -143,6 +143,10 @@ test("own mailbox › a refused password saves nothing, and a shared mailbox too
   await expect(connect()).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await own(s, tool.id, "pat")).toBeUndefined();
   await s.owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "pat"));
+  // The organization's owner, though their workspace row says Read-only, still connects theirs.
+  await s.owner.db.update(workspaceMembers).set({ role: "reader" }).where(eq(workspaceMembers.userId, s.owner.ownerId));
+  await call(router.tools.connectMailbox, { id: tool.id, settings: { address: "ada@gmx.net", password: "again" } }, { context: s.owner });
+  expect(await own(s, tool.id, s.owner.ownerId)).toMatchObject({ oauthStatus: "connected" });
   // Removed from the workspace while their server answers: nothing of theirs is saved.
   s.during.push(() => s.owner.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "pat")));
   await expect(

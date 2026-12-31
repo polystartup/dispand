@@ -954,7 +954,9 @@ async function saveOwnMailbox(tx: Tx, context: Parameters<typeof calledBy>[0] & 
     .from(workspaceMembers)
     .where(and(eq(workspaceMembers.workspaceId, row.workspaceId), eq(workspaceMembers.userId, userId)))
     .for("share");
-  if (member ? member.role === "reader" : (await roleIn(tx, row.workspaceId, userId)) !== "owner") throw new ORPCError("NOT_FOUND", message("tools.notFound"));
+  // The organization's owner is one whatever their row says, Read-only included (`roleOf`).
+  if ((!member || member.role === "reader") && (await roleIn(tx, row.workspaceId, userId)) !== "owner")
+    throw new ORPCError("NOT_FOUND", message("tools.notFound"));
   const own = and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, userId));
   await tx
     .insert(toolSignIns)
@@ -988,7 +990,8 @@ async function saveOwnMailbox(tx: Tx, context: Parameters<typeof calledBy>[0] & 
 const connectMailbox = memberProcedure.input(z.object({ id: z.string(), settings: Settings })).handler(async ({ input, context }) => {
   const entry = ownMailboxes(await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db)));
   const { url, headers } = entryTarget(entry, input.settings);
-  const publicOnly = !(await allowed(context, "tools"));
+  // Read now, not as the request was admitted: this connection is the first one made with it.
+  const publicOnly = !(await can(context.db, context.access.workspaceId, context.actorId, "tools"));
   await context.tools.listActions({ url, transport: entry.transport, headers, catalogId: entry.id, ...(publicOnly ? { publicOnly } : {}) }).catch(refused);
   const { row, replaced } = await context.db.transaction(async (tx) => {
     const row = await find(tx, context.access.workspaceId, input.id, true, seen(context, tx));
