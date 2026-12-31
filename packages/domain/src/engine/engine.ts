@@ -3271,12 +3271,7 @@ export class Engine {
         if (!step.start?.interactive && !step.start?.expectedOutputs.length) return null;
         return (await this.complete(tx, step, event.values, out)) ? "advance" : null;
       case "result":
-        // With expected outputs, only `outputs-accepted` completes a step.
-        if (step.start?.expectedOutputs.length) {
-          await this.fail(tx, step, stored("engine.fail.noOutputs"), out);
-          return null;
-        }
-        return (await this.complete(tx, step, { result: event.text }, out)) ? "advance" : null;
+        return this.resulted(tx, step, event.text, out);
       case "error":
         // Its runner stopped this personal worker because its grant ended (`GRANT_ENDED`, whatever kind marks it):
         // its enrollment ended, a check denied it, or its deadline passed while Dispand couldn't renew it. The
@@ -3477,6 +3472,17 @@ export class Engine {
     await this.consults.expire(tx, and(eq(questions.stepRunId, step.id), eq(questions.orphaned, true), ne(questions.kind, "consult"))!, out);
     await this.consults.sendAnswer(tx, runBound(made), out);
     return made;
+  }
+
+  /** A session's result, for `apply`: it completes its step, its last turn ended, so what reached it is read (`unreadContext`). */
+  private async resulted(tx: Tx, step: StepRow, text: string, out: Out[]): Promise<"advance" | null> {
+    // With expected outputs, only `outputs-accepted` completes a step.
+    if (step.start?.expectedOutputs.length) {
+      await this.fail(tx, step, stored("engine.fail.noOutputs"), out);
+      return null;
+    }
+    await turnEndShown(tx, step, out);
+    return (await this.complete(tx, step, { result: text }, out)) ? "advance" : null;
   }
 
   /**

@@ -54,7 +54,7 @@ export type HarnessCommand = z.infer<typeof HarnessCommands>[number];
  * Sent by the runner as the `Dispand-Protocol` header when it connects. Bumped by every change to
  * the messages; the hub turns away runners older than `OLDEST_PROTOCOL_VERSION`.
  */
-export const PROTOCOL_VERSION = 73;
+export const PROTOCOL_VERSION = 74;
 /**
  * The oldest runner the hub still takes: every message the server sends is one it parses and honors,
  * and what it sends lacks only fields the server can do without (48 added a call's `args`, 49 a command's

@@ -163,6 +163,17 @@ test("on a session that doesn't say what a turn answered, what reached it counts
   expect(await refusal(add(long(3)))).toBeNull();
 });
 
+test("on a session that doesn't say what a turn answered, what reached it before its result is read: the Job gives none of it back", async () => {
+  const s = await setup("codex");
+  const { runId, sessionId } = await s.job();
+  await call(router.runs.addContext, { runId, text: "Use the March figures." }, { context: s.as });
+  await s.engine.idle();
+  await s.emit(sessionId, { type: "text", delta: "Used them." });
+  await s.emit(sessionId, { type: "result", text: "Done." });
+  await s.engine.idle();
+  expect(await call(router.runs.access, { runId }, { context: s.as })).toMatchObject({ unreadContext: [] });
+});
+
 test("each unread message counts for 1 KB at least: a flood of tiny ones fills the bound too, never the session's end", async () => {
   const s = await setup();
   const { runId } = await s.job();
