@@ -1,6 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import { retireAccessHeld } from "../spending/items.ts";
-import { and, asc, count, desc, eq, inArray, isNull, min, ne, notInArray, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
 import { refuseChange, refuseNaming, shownConfig, shownDoneWhen, triggerTables } from "../data/managers-only.ts";

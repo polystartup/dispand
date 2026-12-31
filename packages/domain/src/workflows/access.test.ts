@@ -427,15 +427,14 @@ test("a Private workflow's held schedule is in the Audit only for who may open t
   expect(await held(mia)).toBe(1);
 });
 
-test("a Private workflow whose owner left is not due: nothing fires, waits or is told", async () => {
+test("a Private workflow whose owner left waits for nothing and tells nobody: its fire is refused, as its owner left", async () => {
   const { owner, bo, created, scheduler, fires, items } = await missedSchedule();
   await setAccess(bo, "workflow", created.id, "private");
   await owner.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "bo"));
-  const before = (await owner.db.select().from(schedules).where(eq(schedules.workflowId, created.id)))[0];
   await scheduler.tick();
-  expect(await fires()).toEqual([]);
+  expect((await fires()).map((f) => ({ status: f.status, message: f.message }))).toEqual([{ status: "refused", message: stored("workflows.ownerLeft") }]);
   expect(await items()).toEqual([]);
-  expect((await owner.db.select().from(schedules).where(eq(schedules.workflowId, created.id)))[0]).toEqual(before);
+  expect(await owner.db.select({ id: runs.id }).from(runs).where(eq(runs.workflowId, created.id))).toEqual([]);
 });
 
 /** The trigger of `def` as a schedule on `cron`, Paris time. */

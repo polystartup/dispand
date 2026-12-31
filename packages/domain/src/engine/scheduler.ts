@@ -641,7 +641,7 @@ export class Scheduler {
     const due = await tx
       .select()
       .from(schedules)
-      .where(and(dueSchedule(tx, now), scheduleWithin(allowed)))
+      .where(and(dueSchedule(now), scheduleWithin(allowed)))
       .orderBy(asc(schedules.nextFireAt))
       .limit(BATCH)
       .for("update", { skipLocked: true });
@@ -914,7 +914,8 @@ export class Scheduler {
                   : tool && (await pollSignIn(this.db, tool, trigger.id)).key !== c.signIn
                     ? stored("engine.poll.signIn")
                     : // Closed to its owner since the claim (or a private one whose owner left): nothing more is read, its cursor as it is.
-                      (await closedToOwner(this.db, trigger)) || !(await stands(this.db, trigger))
+                      // Read in the workspace, never under SYSTEM, as its account's use below.
+                      (await inScope({ workspaceId: c.workspaceId }, async () => (await closedToOwner(this.db, trigger)) || !(await stands(this.db, trigger))))
                       ? stored("engine.poll.accessLost")
                       : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action, trigger.id)) ??
                         (tool ? await signInProblem(this.db, tool, trigger.id) : null) ??

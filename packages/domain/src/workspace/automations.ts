@@ -132,7 +132,7 @@ async function schedulesMissed(db: Db, workspaceId: string, now: Date, open?: SQ
       })
       .from(schedules)
       .innerJoin(workflows, eq(workflows.id, schedules.workflowId))
-      .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt), dueSchedule(db, now), openFlow))),
+      .where(and(eq(workflows.workspaceId, workspaceId), isNull(workflows.archivedAt), dueSchedule(now), openFlow))),
   ];
   const missed = due.flatMap(({ id, name, config, checked }) => {
     if (!("cron" in config) || !checked) return [];

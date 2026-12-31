@@ -41,14 +41,7 @@ import { accessLost, standing } from "../triggers/access.ts";
 
 export const ACTIVE_RUN: RunStatus[] = ["running", "waiting"];
 
-/** A workflow's schedule whose time came: never a Private workflow's whose owner left: it stays stopped, and nothing of it waits. */
-export const dueSchedule = (db: Db | Tx, now: Date) =>
-  and(
-    eq(schedules.enabled, true),
-    lte(schedules.nextFireAt, now),
-    sql`exists (select 1 from ${workflows} where ${workflows.id} = ${schedules.workflowId}
-      and (${workflows.access} <> 'private' or ${hasRole(db, workflows.ownerId, workflows.workspaceId)}))`,
-  );
+export const dueSchedule = (now: Date) => and(eq(schedules.enabled, true), lte(schedules.nextFireAt, now));
 export const deferredEventFire = eq(eventFires.status, "deferred");
 export const deferredPollItem = eq(pollItems.status, "deferred");
 /** A trigger whose workspace's automations are on hold (`workspace/automations.ts`): each of its triggers is, as if on hold itself. */
@@ -73,6 +66,11 @@ export const dueTrigger = (db: Db | Tx, kind: "schedule" | "poll", now: Date) =>
  */
 export const triggerNotHeld = (db: Db | Tx, live = false) =>
   or(and(not(triggerOnHold), not(live ? accessLost(db) : accessWaiting(db))), eq(triggers.enabled, false))!;
+/**
+ * What a listing under SYSTEM reads of it (`eventScopes`, `pollScopes`, `dueWaits`): its hold alone, never who may open what, which
+ * SYSTEM doesn't read. A workspace whose only work waits for access is listed, and its claim there takes nothing (`triggerNotHeld`).
+ */
+export const notHeldListed = or(not(triggerOnHold), eq(triggers.enabled, false))!;
 /**
  * `live`: what a wait reads (`engine/source-waits.ts`), whose access is checked as it is, item or not, so nothing held is handed on
  * before the first claim tells its owner. A trigger whose work waits for its owner to get access back, told already (`triggers/access-wait.ts`): no claim takes it, so
@@ -326,7 +324,7 @@ export function scheduledScopes(db: Db, now: Date): Promise<Scope[]> {
         .from(schedules)
         .innerJoin(workflows, eq(workflows.id, schedules.workflowId))
         .innerJoin(workspaces, eq(workspaces.id, workflows.workspaceId))
-        .where(dueSchedule(db, now)),
+        .where(dueSchedule(now)),
     () => ofTriggers(db).where(dueTrigger(db, "schedule", now)),
   );
 }
@@ -341,10 +339,7 @@ export function eventScopes(db: Db): Promise<Scope[]> {
         .leftJoin(roots, eq(roots.id, events.rootId))
         .innerJoin(workspaces, eq(workspaces.id, events.workspaceId))
         .where(dueEvent),
-    () =>
-      ofTriggers(db)
-        .innerJoin(eventFires, eq(eventFires.triggerId, triggers.id))
-        .where(and(deferredEventFire, triggerNotHeld(db))),
+    () => ofTriggers(db).innerJoin(eventFires, eq(eventFires.triggerId, triggers.id)).where(and(deferredEventFire, notHeldListed)),
   );
 }
 
@@ -360,10 +355,7 @@ export function takeScopes(db: Db): Promise<Scope[]> {
 export function pollScopes(db: Db, now: Date): Promise<Scope[]> {
   return listed(
     () => ofTriggers(db).where(dueTrigger(db, "poll", now)),
-    () =>
-      ofTriggers(db)
-        .innerJoin(pollItems, eq(pollItems.triggerId, triggers.id))
-        .where(and(deferredPollItem, triggerNotHeld(db))),
+    () => ofTriggers(db).innerJoin(pollItems, eq(pollItems.triggerId, triggers.id)).where(and(deferredPollItem, notHeldListed)),
   );
 }
 

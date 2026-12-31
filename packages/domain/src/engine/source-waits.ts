@@ -12,7 +12,7 @@ import { recordReads, TRIGGERS } from "../workspace/private-reads.ts";
 import { filterFieldsOf, type TriggerConfig, webhookEvents } from "../triggers/model.ts";
 import { pollSignIn } from "./poll-sign-in.ts";
 import { defOf } from "./step-rows.ts";
-import { triggerNotHeld } from "./discovery.ts";
+import { notHeldListed, triggerNotHeld } from "./discovery.ts";
 
 // A Job's wait for an event on a source (a table's changes, a webhook's or a poll's items) or for a row to meet filters:
 // what `verdict` reads for those kinds, and the hooks that make a claim on the source hurry its check. History decides:
@@ -372,8 +372,10 @@ function webhookEventOf(content: string): string | null {
  * An item the scheduler has handed on, or would now: none still deferred while a person holds its trigger, until they release
  * it (`triggerNotHeld`, as the tick reads it).
  */
-const released = (db: Db | Tx): SQL =>
-  sql`(${pollItems.status} <> 'deferred' or exists (select 1 from ${triggers} where ${triggers.id} = ${pollItems.triggerId} and ${triggerNotHeld(db, true)}))`;
+const released = (db: Db | Tx): SQL => releasedAs(triggerNotHeld(db, true));
+/** As `released`, by `notHeld`: under SYSTEM, its hold alone (`notHeldListed`), `itemDue` reading access in the run's workspace. */
+const releasedAs = (notHeld: SQL): SQL =>
+  sql`(${pollItems.status} <> 'deferred' or exists (select 1 from ${triggers} where ${triggers.id} = ${pollItems.triggerId} and ${notHeld}))`;
 
 /**
  * The items of the trigger the scheduler would still hand on, as a condition on `poll_items` (`Scheduler.fireItems`): released
@@ -434,8 +436,8 @@ export async function filtersRelisted(tx: Tx, triggerId: string): Promise<void> 
  * `itemDue` reads each with the scheduler's checks and its filters. No claim
  * follows an item's commit: the tick reads them.
  */
-export const itemWaiting = (db: Db | Tx, systemId: string | null): SQL =>
-  sql`exists (select 1 from ${pollItems} where ${pollItems.triggerId} = ${waits.triggerId} and ${notInArray(pollItems.status, [...NOT_TAKEN])} and ${released(db)} and ${aboveFloor(pollItems.version, pollItems.xid, waits, systemId)} and ${pollItems.id} <> all(coalesce(${waits.delivered}, '{}')))`;
+export const itemWaiting = (systemId: string | null): SQL =>
+  sql`exists (select 1 from ${pollItems} where ${pollItems.triggerId} = ${waits.triggerId} and ${notInArray(pollItems.status, [...NOT_TAKEN])} and ${releasedAs(notHeldListed)} and ${aboveFloor(pollItems.version, pollItems.xid, waits, systemId)} and ${pollItems.id} <> all(coalesce(${waits.delivered}, '{}')))`;
 
 /** A value told to the agent, cut past `MAX_TOLD`. */
 const cut = (text: string) => (text.length > MAX_TOLD ? `${text.slice(0, MAX_TOLD)}\n[cut: ${text.length - MAX_TOLD} more characters]` : text);

@@ -62,8 +62,8 @@ export async function scheduleWaits(tx: Tx, schedule: { workflowId: string; owne
     .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
     .where(and(eq(workflows.id, schedule.workflowId), isNull(workflows.archivedAt)));
   if (!w) return false;
-  // A Private workflow whose owner left meanwhile (due a moment ago, `dueSchedule`): it stays stopped, and nothing waits.
-  if (w.access === "private" && !w.here) return true;
+  // A Private workflow whose owner left: no item, its fire refused at each time (`workflows.ownerLeft`) until they are back.
+  if (w.access === "private" && !w.here) return false;
   const source = { kind: "workflow" as const, workflowId: schedule.workflowId };
   // The workflow itself, else an agent of the version it would run made private by someone else, as that run's check finds it.
   // Its agents held as they are until the fire, which checks them again (`runRefusal`): one made private meanwhile waits for that.

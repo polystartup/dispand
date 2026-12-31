@@ -262,6 +262,10 @@ const LISTED: Record<string, string[]> = {
     "update triggers",
     "update triggers",
     "update triggers",
+    // A trigger whose owner lost access: its next time, on the row its claim holds (`ACCESS_RECHECK_MS`).
+    "update triggers",
+    "update triggers",
+    "update triggers",
   ],
   // A take: the agent shared, then its trigger, as an event's claim takes them, before the Job is made (`takeOn`); a
   // declined chain's decision, its trigger after its roots.
@@ -409,6 +413,8 @@ const LISTED: Record<string, string[]> = {
   "tools/sign-in-for.ts": ["insert toolSignInAgents", "lock agents key share"],
   // Another table: a tool's row, held by its save.
   "tools/store.ts": ["lock ? no key update"],
+  // A workflow schedule's wait for access (`scheduleWaits`): the agents its version runs, shared, under the schedule's claim, as its fire takes them.
+  "triggers/access-wait.ts": ["lock agents share"],
   // A trigger's creation holds the agent it names first, after its plugin. A trigger's edit: its row first, then its waiting items through `lockFires`, then the row's write.
   // A webhook URL's replacement, and its signature check's: its row, then its write. A hold and a release: the same (`holdTrigger`). A drop of what a hold
   // keeps: the trigger's row, then its waiting items or changes through `lockFires`, then their write. A deletion: its row, read for a
