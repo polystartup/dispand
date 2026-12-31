@@ -35,7 +35,7 @@ import { sessionHarness } from "./session-harness.ts";
 import type { Waiting } from "../models/resolve.ts";
 import { next, refusedOf, take, type Refused } from "./slots.ts";
 import { openAgent, runReader } from "../triggers/access.ts";
-import { isSteered, sessionTakesSteering } from "./steering.ts";
+import { sessionTakesSteering, steersSession } from "./steering.ts";
 import { steerByCommunity } from "./tooling.ts";
 import { deliveredTranscript, resumeOwned, undeliveredMessages } from "./step-rows.ts";
 import { NOTES_PROPOSE_NAME } from "./job-def.ts";
@@ -417,12 +417,21 @@ export class SessionStarts {
     // starts, on a cloud harness too. A start sent again as it was numbered reads both anew: one numbered unsteered never
     // carries any.
     if ((await steerByCommunity(this.db, step.runId, step.nodeId)) && again && !start.steered) return await this.host.failNow(step, STEERED_ON_CLI);
-    if (!again && !isCloud(harness) && (await isSteered(this.db, step.runId))) {
+    const steers = !again && !isCloud(harness) && (await steersSession(this.db, step.runId));
+    if (steers) {
       if (!(await sessionTakesSteering(this.db, harness))) return await this.host.failNow(step, STEERED_ON_CLI);
       start = { ...start, steered: true };
       await this.db
         .update(stepRuns)
         .set({ start: sql`${stepRuns.start} || '{"steered":true}'::jsonb` })
+        .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, start.sessionId)));
+    } else if (!again && !isCloud(harness) && start.steered) {
+      // A resume of one steered before its agent kept its own settings again: a fresh start, as that choice says.
+      const { steered: _steered, ...unsteered } = start;
+      start = unsteered;
+      await this.db
+        .update(stepRuns)
+        .set({ start: sql`${stepRuns.start} - 'steered'` })
         .where(and(eq(stepRuns.id, step.id), eq(stepRuns.sessionId, start.sessionId)));
     }
     // `recap` is the stored start's, never the runner's, which refuses what it doesn't know.

@@ -556,7 +556,10 @@
   is seen), which then waits for itself to end, is told to stop, and resumes its conversation in a
   steered start carrying what it was owed (`steerSession`, `resumeHere`); and the Job endpoint
   (`/mcp/job`, `/mcp/job/tools`, `/mcp/job/files`) refuses the Job's token while such a session
-  could still present it (`jobOfToken`). A consult's answer its `ask` call waited for doesn't survive
+  could still present it (`jobOfToken`). One exception, a person's choice for an agent with `configure` ("Keep its own
+  settings", [agents.md](agents.md)): while only consults' answers steered its Job, its sessions start and go on unsteered,
+  in the harness's permission mode (`STEERED_SESSION_OWED`); switched off, or once other outside text reaches the Job, the
+  rule above applies at the next write. A consult's answer its `ask` call waited for doesn't survive
   the switch as a tool result: the old session ends with the call open, and the answer goes in the
   resumed session's prompt as words, as a lost session's answers do. Both CLIs resume their own
   transcript in a new process, so nothing granted to the old session (Claude Code's session rules,

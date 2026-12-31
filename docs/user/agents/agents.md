@@ -100,6 +100,8 @@ Two rights, each with a scope:
 - **Work on data**: its Jobs can read, total, add, change and delete rows, and [search the documents](../data/files.md#agents-search-your-documents) kept in them.
 - **Change tables and fields**: its Jobs can create tables, rename them, and add, change and order fields. Deleting a table or a field, or changing a field's type, goes through a proposal a person approves. An agent with this right is one that "configures" the workspace: it can make proposals, and it is the only kind that gets the `/` command picker in chat.
 
+An agent with **Change tables and fields** also has **After consulting an agent that can't change the workspace**: **Keep asking** (the default) or **Keep its own settings**. See [Tool permissions](../inbox/permissions.md#after-consulting-an-agent-that-cant-change-the-workspace).
+
 Then choose **All tables** or **Only these tables** (up to 100). A table only managers can open is listed to managers only, with a **Managers only** badge, and **All tables** leaves it out: add it by name. See [Tables](../data/tables.md).
 
 ### Spending

@@ -185,7 +185,7 @@ On a self-hosted install it is the variable `DISPAND_SECRET_KEY`. See [Rotate th
 
 **Spending item**: An Inbox item that says a budget or a limit per Job was reached, with choices. See [Budgets and spending](../automate/budgets.md).
 
-**Steered Job**: A Job that got a community skill, results from the skill directory or a marketplace, or an answer from a consulted agent with fewer rights than its own. Its tools ask before every action. See [Tool permissions](../inbox/permissions.md).
+**Steered Job**: A Job that got a community skill, results from the skill directory or a marketplace, or an answer from a consulted agent with fewer rights than its own. Its tools, and its commands on a runner, ask before every action, unless only a consult steered it and its agent keeps its own settings. See [Tool permissions](../inbox/permissions.md).
 
 **Stem**: The built-in agent every workspace has. It explains Dispand and proposes agents, triggers, tables and settings. It can't be renamed or deleted. See [Stem](../agents/stem.md).
 

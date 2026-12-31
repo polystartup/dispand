@@ -1,13 +1,13 @@
 import { STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { questions, runners, runs } from "../db/schema.ts";
+import { agents, questions, runners, runs } from "../db/schema.ts";
 import { jobOfToken, jobTokenOf } from "../platform/token.ts";
 import { checkGrant } from "../runners/grants.ts";
 import { type Numbered, startedJob, waitFor } from "../runners/test-support-runner.ts";
 import { MAY_HAVE_RUN } from "./answers.ts";
 import { STEERED_ON_CLI } from "./errors.ts";
-import { takesSteering } from "./steering.ts";
+import { markSteered, takesSteering } from "./steering.ts";
 
 // Steered Jobs on a runner (SECURITY.md): only a session started steered (protocol 46) receives anything once its Job is
 // steered. A session started before is ended, and the conversation resumes in a steered start that carries what it was
@@ -155,4 +155,57 @@ test("a personal Job steered by a community skill from its first start runs on i
   await waitFor(() => expect(s.machine.seen.filter((m) => m.type === "session.answer")).toHaveLength(1));
   expect(s.machine.took.filter((m) => m.type === "session.start")).toHaveLength(1);
   expect(s.machine.frames).not.toContain("session.stop");
+});
+
+test("an agent that keeps its own settings after a consult: its session started unsteered goes on and gets the answer; other outside text then ends it, and it resumes steered", async () => {
+  const s = await startedJob();
+  await s.context.db
+    .update(agents)
+    .set({ bundles: ["configure"], keepsOwnSettings: true })
+    .where(eq(agents.id, s.agentId));
+  const token = async () => {
+    const [run] = await s.context.db.select({ id: runs.id, tokenSealed: runs.tokenSealed }).from(runs).where(eq(runs.id, s.runId));
+    return jobTokenOf(s.context.secrets, run!)!;
+  };
+  // Steered by a consult's answer alone, as `markSteered` records it.
+  await s.context.db.update(runs).set({ steeredAt: new Date(), steeredByConsult: true }).where(eq(runs.id, s.runId));
+  expect(await jobOfToken(s.context.db, await token())).not.toBeNull();
+  const id = await s.consulted("Plan B.");
+  await waitFor(() => expect(s.machine.took.at(-1)).toMatchObject({ type: "session.answer", sessionId: s.sessionId }));
+  expect(s.machine.frames).not.toContain("session.stop");
+  await waitFor(async () => expect((await s.question(id)).deliveredAt).not.toBeNull());
+  // A marketplace's text ends that: the next write stops the session, which resumes in a steered start.
+  await s.context.db.transaction((tx) => markSteered(tx, s.runId, "plugins-discover"));
+  expect(await jobOfToken(s.context.db, await token())).toBeNull();
+  await s.consulted("Plan C, sentinel-after-outside-text.");
+  await waitFor(() => expect(s.machine.frames).toContain("session.stop"));
+  s.runner().emit(s.sessionId, { type: "error", message: "the session was stopped" });
+  s.runner().emit(s.sessionId, { type: "session-ended" });
+  await waitFor(() => expect(s.machine.took.filter((m) => m.type === "session.start")).toHaveLength(2));
+  const resumed = s.machine.took.filter((m) => m.type === "session.start").at(-1) as Start;
+  expect(resumed.start).toMatchObject({ sessionId: s.sessionId, steered: true });
+  expect(resumed.start.prompt).toContain("sentinel-after-outside-text");
+});
+
+test("an agent that keeps its own settings after a consult resumes its conversation as an ordinary session; switched off, the resume is steered, and on again it is ordinary again", async () => {
+  const s = await startedJob();
+  await s.context.db
+    .update(agents)
+    .set({ bundles: ["configure"], keepsOwnSettings: true })
+    .where(eq(agents.id, s.agentId));
+  await s.context.db.update(runs).set({ steeredAt: new Date(), steeredByConsult: true }).where(eq(runs.id, s.runId));
+  const starts = () => s.machine.took.filter((m): m is Start => m.type === "session.start");
+  /** Its runner reconnects holding no session: the conversation resumes in a new start. */
+  const resume = async (n: number) => {
+    await waitFor(async () => expect((await s.row()).startDeliveredAt).not.toBeNull());
+    await s.reconnect([]);
+    await waitFor(() => expect(starts()).toHaveLength(n + 1));
+    return starts().at(-1)!.start;
+  };
+  expect((await resume(1)).steered).toBeUndefined();
+  await s.context.db.update(agents).set({ keepsOwnSettings: false }).where(eq(agents.id, s.agentId));
+  expect((await resume(2)).steered).toBe(true);
+  // On again, the next fresh start is an ordinary one once more.
+  await s.context.db.update(agents).set({ keepsOwnSettings: true }).where(eq(agents.id, s.agentId));
+  expect((await resume(3)).steered).toBeUndefined();
 });

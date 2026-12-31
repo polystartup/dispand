@@ -42,6 +42,9 @@
     "assistant": {
       "name": "Stem"
     },
+    "consultSteering": {
+      "needsConfigure": "Only an agent that can change tables and fields has this setting."
+    },
     "effortUnavailable": "This harness does not support a reasoning effort setting.",
     "tablesFull": "This agent already works on {{max}} tables, the most it may have: ask the owner to take one away before you create another.",
     "notFound": "This agent doesn't exist.",

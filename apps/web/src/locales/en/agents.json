@@ -1092,5 +1092,18 @@
     "label": "Can push to the default branch",
     "text": "Off: its pushes go to other branches, then a pull request. On: it may also push to a repository's default branch, asking as publish_branch is set to. It never force pushes or deletes the branch, and GitHub's branch rules still apply. If publish_branch is set to run without asking, these pushes land with no card for anyone to see first.",
     "failed": "Couldn’t save this setting."
+  },
+  "consultSteering": {
+    "label": "After consulting an agent that can't change the workspace",
+    "text": "Its answer comes from outside what this agent may change, so by default every tool action asks first from then on. Either way, the changes it then makes to tables, fields, rows, agents and triggers wait for a person's approval. Going back to Keep asking applies to Dispand tools at once and to the CLI's own commands from the next message; to stop a Job now, stop it.",
+    "ask": {
+      "label": "Keep asking",
+      "text": "Each tool action, and on a runner each command, asks before it runs, whatever its permission says."
+    },
+    "own": {
+      "label": "Keep its own settings",
+      "text": "Its tools go on as their permissions say, and on a runner its commands follow its harness's permission mode: what runs without asking still does. Text from a skill directory or a marketplace still makes them ask."
+    },
+    "failed": "Couldn’t save this setting."
   }
 }

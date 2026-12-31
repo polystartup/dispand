@@ -253,7 +253,7 @@ export class Consulting {
     q: QuestionRow,
     answer: Extract<Answer, { kind: "consult" }>,
     out: Out[],
-    { by, outcome }: { by: Pick<RunRow, "id" | "agentId" | "snapshot" | "steeredAt">; outcome: "answered" | "failed" | "stopped" },
+    { by, outcome }: { by: Pick<RunRow, "id" | "agentId" | "snapshot" | "steeredAt" | "steeredByConsult">; outcome: "answered" | "failed" | "stopped" },
   ): Promise<boolean> {
     const across = await steers(tx, q.runId, by);
     // Across the line only an answer carries the consulted Job's words: a failure's reason may be its runner's, so it is told in Dispand's.
@@ -268,7 +268,8 @@ export class Consulting {
     return this.settleConsult(tx, q.id, problem ? failed(problem) : given, out, {
       by: answeredBy,
       outcome: problem && outcome === "answered" ? "failed" : outcome,
-      ...(steering && !problem ? { steered: by.id } : {}),
+      // Only a consulted agent's words, unless the answering Job read other outside text: then it steers as that text did.
+      ...(steering && !problem ? { steered: { jobId: by.id, byConsult: !by.steeredAt || by.steeredByConsult } } : {}),
     });
   }
 
@@ -308,14 +309,19 @@ export class Consulting {
 
   /**
    * Records a consult's answer (once: a row no longer pending is left as it is) and sends it on, like `answer` does in its
-   * transaction. `steered`: the Job whose answer steers the asker, marked so before the answer can reach it.
+   * transaction. `steered`: the Job whose answer steers the asker, marked so before the answer can reach it, and whether only
+   * consults' answers reached that Job (`markSteered`).
    */
   private async settleConsult(
     tx: Tx,
     questionId: string,
     answer: Answer,
     out: Out[],
-    { by, outcome, steered }: { by: AnsweredBy | null; outcome: "answered" | "refused" | "failed" | "stopped"; steered?: string },
+    {
+      by,
+      outcome,
+      steered,
+    }: { by: AnsweredBy | null; outcome: "answered" | "refused" | "failed" | "stopped"; steered?: { jobId: string; byConsult: boolean } },
   ): Promise<boolean> {
     const [settled] = await tx
       .update(questions)
@@ -325,7 +331,7 @@ export class Consulting {
     if (!settled) return false;
     const q = runBound(settled);
     await consultEnded(tx, q, outcome, by);
-    if (steered) await markSteered(tx, q.runId, "consult-answer", { questionId: q.id, consultedJobId: steered });
+    if (steered) await markSteered(tx, q.runId, "consult-answer", { questionId: q.id, consultedJobId: steered.jobId }, steered.byConsult);
     const step = await this.host.toSession(tx, q, out);
     // It holds a slot: its answers go once `tx` commits, as a step handed one does (`handOver`).
     if (step) {

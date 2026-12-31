@@ -304,6 +304,11 @@ test("each of an agent's settings a person can change is a mark at its next Job,
     toolIds: save({ toolIds: [tool.id] }),
     toolPermissions: save({ toolPermissions: [{ toolId: tool.id, unasked: ["echo"] }] }),
     bundles: save({ bundles: [] }),
+    // Only an agent with `configure` has it: given back first.
+    keepsOwnSettings: async () => {
+      await save({ bundles: ["configure"] })();
+      await call(router.agents.setConsultSteering, { agentId: s.clerk.id, keepsOwnSettings: true }, { context });
+    },
     selfLearning: save({ selfLearning: ["agent"] }),
     dataTables: save({ dataTables: [] }),
     allTables: "stored for `dataTables`",

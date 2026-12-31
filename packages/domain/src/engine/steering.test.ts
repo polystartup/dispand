@@ -1,6 +1,6 @@
 import { givePermissions } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
-import { and, eq, isNotNull } from "drizzle-orm";
+import { and, desc, eq, isNotNull } from "drizzle-orm";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { ModelTurn, TurnInput } from "../cloud/model-client.ts";
 import { STEERED_START_PROTOCOL } from "@dispand/runner-protocol";
@@ -13,11 +13,24 @@ import { platformToolCaller } from "../platform/cloud.ts";
 import { STEERED_NEEDS_PROPOSAL, STEERED_REFUSED, steeredAsks } from "../platform/steered.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { router } from "../rpc/router.ts";
-import { approveAs, jobStepOf, ownerContext, personContext, runEnded, runnerWithClis, stopsBeforeEmptied, whenRun, stemOf } from "../runners/test-support.ts";
+import {
+  approveAs,
+  jobIdentity,
+  jobStepOf,
+  ownerContext,
+  personContext,
+  runEnded,
+  runnerWithClis,
+  stopsBeforeEmptied,
+  whenRun,
+  stemOf,
+} from "../runners/test-support.ts";
 import { stopTelemetry } from "../telemetry/index.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { createEngine } from "./cli-harness.ts";
 import { CONSULTED_FAILED, consultProblem, deliveryProblem, NOT_LISTED, STEERED } from "./consults.ts";
+import { markSteered, owesSteeredStart, steersSession, toolsAskAlways } from "./steering.ts";
+import { NOT_TOOLS, PLATFORM_TOOLS } from "../platform/tools.ts";
 
 // Steered Jobs (SECURITY.md): an agent with `configure`, Stem or another, consults agents on both sides of it; an
 // answer from an agent without it steers the conversation, which then asks before every change, consults
@@ -601,4 +614,171 @@ test("consults › from a private chat with any agent that has configure, what i
   // No card came first, and the Audit never holds a question.
   expect(await db.select().from(questions).where(eq(questions.kind, "approval"))).toEqual([]);
   expect(JSON.stringify(await db.select().from(audit))).not.toMatch(/First\?|Second\?|Which client/);
+});
+
+// Keep its own settings (`agents.keepsOwnSettings`): after a consult steers its Job, an agent with `configure` may keep its tools'
+// own settings. Only consults' answers: any other outside text makes them ask again. The rest of steering holds.
+
+/** Gives Stem the Mail tool, whose `read` runs unasked, and has a person set what it does after a consult. */
+async function mailOnStem(s: Setup, keepsOwnSettings: boolean) {
+  await s.context.db.insert(tools).values({
+    id: "tool_mail",
+    ownerId: s.context.ownerId,
+    workspaceId: s.context.workspaceId,
+    name: "Mail",
+    kind: "http",
+    url: "https://mail.example.com/mcp",
+    transport: "streamable-http",
+    actions: [{ name: "read", description: "", inputSchema: {} }],
+  });
+  await givePermissions(s.context.db, s.stem.agentId, "tool_mail", { unasked: ["read"] });
+  await call(router.agents.setConsultSteering, { agentId: s.stem.agentId, keepsOwnSettings }, { context: s.context });
+}
+
+/** What Stem's session may run unasked of Mail now. */
+const mailUnasked = async (s: Setup, runId: string) =>
+  (await sessionTooling(s.context.db, (await sessionStep(s.context.db, runId))!.sessionId!)).httpTools.find((t) => t.id === "tool_mail")!.unasked;
+
+/** Stem's conversation, once the answer of `to` steered it and its turn ended. */
+async function consulted(s: Setup, ask: string) {
+  const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.context });
+  await s.engine.sendChat(runId, ask);
+  return whenRun(s.engine, runId, async () => {
+    const [row] = await s.context.db.select().from(runs).where(eq(runs.id, runId));
+    const step = await sessionStep(s.context.db, runId);
+    return row?.steeredAt && step?.turnStatus === "idle" ? row : undefined;
+  });
+}
+
+test("consult steering › by default a consult across the line makes every tool ask: the agent keeps asking", async () => {
+  const ids = { expert: "" };
+  const s = await setup({ stem: [ask(() => ids.expert), () => ({ text: "Thanks." })], expert: [() => ({ text: "Plan B." })] });
+  ids.expert = s.expert.id;
+  await mailOnStem(s, false);
+  const run = await consulted(s, "Ask Expert which plan.");
+  expect(run.steeredByConsult).toBe(true);
+  expect(await toolsAskAlways(s.context.db, run, s.stem.agentId)).toBe(true);
+  expect(await mailUnasked(s, run.id)).toEqual([]);
+});
+
+test("consult steering › kept, its tools keep their own settings after the consult; changes, consults and remembering stay steered; read at each use", async () => {
+  const ids = { expert: "" };
+  const s = await setup({ stem: [ask(() => ids.expert), () => ({ text: "Thanks." })], expert: [() => ({ text: "Plan B." })] });
+  ids.expert = s.expert.id;
+  await mailOnStem(s, true);
+  const run = await consulted(s, "Ask Expert which plan.");
+  const runId = run.id;
+  expect(run.steeredByConsult).toBe(true);
+  expect(await mailUnasked(s, runId)).toEqual(["read"]);
+  // A change through Dispand still needs a person's approval, it consults nobody, and an approval offers nothing to remember.
+  const job = { runId, ownerId: s.context.ownerId, workspaceId: s.context.workspaceId, agentId: s.stem.agentId };
+  expect(await callPlatformTool(s.context, job, "tables_create", { name: "Matters" })).toEqual({ ok: false, error: STEERED_NEEDS_PROPOSAL });
+  const name = (await call(router.tables.get, { id: s.table.id }, { context: s.context })).fields[0]!;
+  const row = { tableId: s.table.id, values: { [name.id]: "Acme" } };
+  expect(await callPlatformTool(s.context, job, "rows_create", row)).toEqual({ ok: false, error: STEERED_NEEDS_PROPOSAL });
+  expect(await consultProblem(s.context.db, runId, s.expert.id)).toBe(STEERED);
+  const session = (await sessionStep(s.context.db, runId))!.sessionId!;
+  const permission = {
+    kind: "permission" as const,
+    toolName: `mcp__job_tools__${exposedName({ id: "tool_mail", name: "Mail" }, "read")}`,
+    input: {},
+    canAlwaysAllow: false,
+  };
+  expect((await offerForQuestion(s.context.db, { sessionId: session, questionId: "q_offer", payload: permission }))?.remember).toMatchObject({ scopes: [] });
+  // Switched back, the running Job asks at its next call; on again, it doesn't.
+  await call(router.agents.setConsultSteering, { agentId: s.stem.agentId, keepsOwnSettings: false }, { context: s.context });
+  expect(await mailUnasked(s, runId)).toEqual([]);
+  await call(router.agents.setConsultSteering, { agentId: s.stem.agentId, keepsOwnSettings: true }, { context: s.context });
+  expect(await mailUnasked(s, runId)).toEqual(["read"]);
+  // On a runner, its session starts and goes on as an ordinary one, its CLI's own permission mode included: nothing makes it
+  // start steered, and a session started unsteered keeps receiving. Switched off, it owes a steered start at its next write.
+  const step = (await sessionStep(s.context.db, runId))!;
+  const { runnerId } = await runnerWithClis(s.context);
+  const { steered: _steered, ...unsteered } = step.start!;
+  await s.context.db.update(stepRuns).set({ runnerId, start: unsteered }).where(eq(stepRuns.id, step.id));
+  expect(await steersSession(s.context.db, runId)).toBe(false);
+  expect(await owesSteeredStart(s.context.db, step)).toBe(false);
+  await call(router.agents.setConsultSteering, { agentId: s.stem.agentId, keepsOwnSettings: false }, { context: s.context });
+  expect(await steersSession(s.context.db, runId)).toBe(true);
+  expect(await owesSteeredStart(s.context.db, step)).toBe(true);
+  await call(router.agents.setConsultSteering, { agentId: s.stem.agentId, keepsOwnSettings: true }, { context: s.context });
+  expect(await owesSteeredStart(s.context.db, step)).toBe(false);
+  // Text read from a skill directory or a marketplace steers as before: every tool asks again, with a row that says why.
+  await s.context.db.transaction((tx) => markSteered(tx, runId, "plugins-discover"));
+  expect(await steersSession(s.context.db, runId)).toBe(true);
+  expect(await owesSteeredStart(s.context.db, step)).toBe(true);
+  expect(await mailUnasked(s, runId)).toEqual([]);
+  const [after] = await s.context.db.select({ byConsult: runs.steeredByConsult }).from(runs).where(eq(runs.id, runId));
+  expect(after!.byConsult).toBe(false);
+  const reasons = await s.context.db
+    .select({ details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.action, "job.steered"), eq(audit.jobId, runId)));
+  expect(reasons.map((r) => (r.details as { reason: string }).reason)).toEqual(["consult-answer", "plugins-discover"]);
+  // A later consult's answer doesn't take that back.
+  await s.context.db.transaction((tx) => markSteered(tx, runId, "consult-answer", {}, true));
+  expect(await mailUnasked(s, runId)).toEqual([]);
+});
+
+test("consult steering › kept, an answer from a Job that read other outside text steers as that text does: every tool asks", async () => {
+  const ids = { builder: "" };
+  // Builder's prompt isn't Expert's: its turn comes from the same script as Stem's, in call order.
+  const s = await setup({ stem: [ask(() => ids.builder), () => ({ text: "Plan A." }), () => ({ text: "Thanks." })], expert: [] });
+  ids.builder = s.builder.id;
+  // Builder carries a community skill: each of its Jobs is steered from its start.
+  await s.context.db.insert(skillPackages).values({
+    id: "skillpkg_review",
+    ownerId: s.context.ownerId,
+    workspaceId: s.context.workspaceId,
+    name: "review-code",
+    description: "Reviews code.",
+    community: true,
+  });
+  await s.context.db.insert(agentSkills).values({ agentId: s.builder.id, packageId: "skillpkg_review" });
+  await mailOnStem(s, true);
+  const run = await consulted(s, "Ask Builder.");
+  expect(run.steeredByConsult).toBe(false);
+  expect(await mailUnasked(s, run.id)).toEqual([]);
+});
+
+test("consult steering › only a person sets it, on the agent's page, for an agent that changes the workspace; nothing else carries it", async () => {
+  const s = await setup({ stem: [], expert: [] });
+  const set = (agentId: string, keepsOwnSettings: boolean, context: object = s.context) =>
+    call(router.agents.setConsultSteering, { agentId, keepsOwnSettings }, { context: context as typeof s.context });
+  const kept = async (agentId: string) => (await s.context.db.select({ keeps: agents.keepsOwnSettings }).from(agents).where(eq(agents.id, agentId)))[0]!.keeps;
+  // Never a tool, a Job (even one applying an approved proposal) or a page.
+  expect(NOT_TOOLS).toContain("agents.setConsultSteering");
+  expect(PLATFORM_TOOLS.map((t) => t.path)).not.toContain("agents.setConsultSteering");
+  await expect(set(s.builder.id, true, { ...s.context, job: await jobIdentity(s.context, s.builder.id) })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(set(s.builder.id, true, { ...s.context, pageAct: async () => {} })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  // An agent without `configure` has no such setting.
+  await expect(set(s.expert.id, true)).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(await kept(s.expert.id)).toBe(false);
+  // A member of the workspace sets it, recorded as a change of the agent's permissions.
+  const member = await personContext(s.context, "user_mia", "member");
+  await set(s.builder.id, true, member);
+  expect(await kept(s.builder.id)).toBe(true);
+  const [changed] = await s.context.db
+    .select({ details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.action, "agent.updated"), eq(audit.resourceId, s.builder.id)))
+    .orderBy(desc(audit.at))
+    .limit(1);
+  expect(changed!.details).toMatchObject({ permissions: "changed" });
+  // What an agent, a proposal, a page or a plugin's template makes or saves goes through create and update, which leave it as it is.
+  const made = await call(
+    router.agents.create,
+    { name: "Maker", harnessId: s.harness.id, systemPrompt: "", bundles: ["configure"], keepsOwnSettings: true } as never,
+    { context: s.context },
+  );
+  expect(await kept(made.id)).toBe(false);
+  const read = await call(router.agents.get, { id: made.id }, { context: s.context });
+  await call(router.agents.update, { id: made.id, name: "Maker", harnessId: s.harness.id, systemPrompt: "", keepsOwnSettings: true } as never, {
+    context: s.context,
+  });
+  expect(read.keepsOwnSettings).toBe(false);
+  expect(await kept(made.id)).toBe(false);
+  // Losing `configure` starts it again from asking: granting it back doesn't bring it.
+  await call(router.agents.update, { id: s.builder.id, name: "Builder", harnessId: s.harness.id, systemPrompt: "", bundles: ["data"] }, { context: s.context });
+  expect(await kept(s.builder.id)).toBe(false);
 });

@@ -950,6 +950,8 @@ const FATES = {
     ...{ consultMode: "draft", escalateMode: "draft", preferAgents: "draft", consults: "consults", escalations: "escalations" },
     ...{ harnessId: "harnesses", model: "models", effort: "models", modelRule: "models", skills: "skills", tools: "urlTools", canWait: "draft" },
     pushDefaultBranch: PERSON,
+    // A person sets it on the agent's page there: an agent made from a draft keeps asking after a consult steers it.
+    keepsOwnSettings: PERSON,
   } satisfies Record<keyof Of<typeof getAgent>, Fate>,
   permission: { toolId: ID, name: DERIVED, actions: "permissions" } satisfies Record<keyof Of<typeof getPermissions>[number], Fate>,
   trigger: {

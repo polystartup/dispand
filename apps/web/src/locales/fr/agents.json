@@ -1092,5 +1092,18 @@
     "label": "Peut pousser sur la branche par défaut",
     "text": "Désactivé : ses pushs vont sur d’autres branches, puis une pull request. Activé : il peut aussi pousser sur la branche par défaut d’un dépôt, en demandant selon le réglage de publish_branch. Il ne force jamais un push et ne supprime jamais la branche, et les règles de branche de GitHub s’appliquent toujours. Si publish_branch est réglé pour s’exécuter sans demander, ces pushs arrivent sans carte que quiconque voie avant.",
     "failed": "Impossible d’enregistrer ce réglage."
+  },
+  "consultSteering": {
+    "label": "Après avoir consulté un agent qui ne peut pas modifier l’espace de travail",
+    "text": "Sa réponse vient d’en dehors de ce que cet agent peut modifier : par défaut, chaque action d’un outil demande d’abord à partir de là. Dans les deux cas, ses modifications suivantes des tables, champs, lignes, agents et déclencheurs attendent l’approbation d’une personne. Revenir à Continuer à demander s’applique aux outils de Dispand tout de suite, et aux commandes propres du CLI à partir du message suivant ; pour arrêter un Job tout de suite, arrêtez-le.",
+    "ask": {
+      "label": "Continuer à demander",
+      "text": "Chaque action d’un outil, et sur un runner chaque commande, demande avant de s’exécuter, quelle que soit sa permission."
+    },
+    "own": {
+      "label": "Garder ses propres réglages",
+      "text": "Ses outils suivent leurs permissions, et sur un runner ses commandes suivent le mode de permission de son harnais : ce qui s’exécute sans demander le fait toujours. Un texte venu de l’annuaire de compétences ou d’une marketplace les fait encore demander."
+    },
+    "failed": "Impossible d’enregistrer ce réglage."
   }
 }

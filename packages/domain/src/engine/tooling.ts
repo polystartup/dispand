@@ -25,7 +25,7 @@ import {
 } from "../db/schema.ts";
 import { type NoSignIn, type SignIn, signInFor } from "../tools/sign-in-for.ts";
 import { nodesOf, type WorkflowDef } from "../workflows/model.ts";
-import { markSteered, UNSTEERED_SESSION } from "./steering.ts";
+import { markSteered, toolsAskAlways, UNSTEERED_SESSION } from "./steering.ts";
 import { ACTIVE_STEP } from "./step-status.ts";
 
 // What a session's agent gives it: its skill packages and its tools. For a Job, what its
@@ -88,15 +88,26 @@ const SKILL_NAME = /^[a-zA-Z0-9_-]{1,64}$/;
 /**
  * What `agentId` gives a session of `run`. A steered Job's (`steeredAt`) asks before every action of
  * every tool, whatever its saved permission or what the Job remembered, and offers no "always"
- * (`engine/steering.ts`): read at each call, as every tool list is.
+ * (`engine/steering.ts`), unless only consults steered it and its agent keeps its own settings then
+ * (`toolsAskAlways`): read at each call, as every tool list is.
  */
 export async function toolingOf(
   db: Db,
-  run: { id: string; workspaceId: string; snapshot: AgentSnapshot | null; remembered?: RememberedPermissions; steeredAt?: Date | null },
+  run: {
+    id: string;
+    workspaceId: string;
+    snapshot: AgentSnapshot | null;
+    remembered?: RememberedPermissions;
+    steeredAt?: Date | null;
+    steeredByConsult?: boolean;
+  },
   agentId: string,
 ): Promise<Tooling> {
-  const tooling = await permittedTooling(db, run, agentId);
-  if (run.steeredAt) return asksAlways(tooling);
+  if (await toolsAskAlways(db, run, agentId)) return asksAlways(await permittedTooling(db, run, agentId));
+  // Steered by consults alone, its agent keeping its own settings: those saved on the agent, never an Allow the Job remembered
+  // (a Deny it remembered still holds).
+  const kept = run.steeredAt && run.remembered ? { ...run, remembered: { ...run.remembered, allow: [] } } : run;
+  const tooling = await permittedTooling(db, kept, agentId);
   // Community content reaches only a steered Job, whatever way it came to the session: checked here, at each read.
   const community = await communityIn(db, tooling);
   if (!community.size) return tooling;

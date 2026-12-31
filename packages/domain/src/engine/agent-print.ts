@@ -63,6 +63,8 @@ export function printOf(db: Db, agentId: string) {
       agents.canWait,
       // Whether its pushes may land on a default branch: what its Jobs may do with Git.
       agents.pushDefaultBranch,
+      // Whether its tools keep their own settings after a consult steers its Job: what they may do unasked, as their permissions are.
+      agents.keepsOwnSettings,
     ],
     ...[sorted(agents.bundles), sorted(agents.selfLearning), sorted(agents.cliRules)],
     ...[sql`coalesce(${harnesses.systemPrompt}, '')`, harnesses.permissionMode, harnesses.model, harnesses.effort],

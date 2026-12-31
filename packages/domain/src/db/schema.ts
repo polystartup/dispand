@@ -794,6 +794,9 @@ export const agents = pgTable(
     canWait: boolean("can_wait").notNull().default(true),
     // "Can push to the default branch": its pushes may land there, each through publish_branch's permission (`git/push.ts`). A person sets it (`agents.setPushDefaultBranch`).
     pushDefaultBranch: boolean("push_default_branch").notNull().default(false),
+    // After a consult steers its Job (`engine/steering.ts`), its tools keep their own settings instead of asking before every action.
+    // Read only while it has `configure`; only a person sets it on its page (`agents.setConsultSteering`), nothing else carries it.
+    keepsOwnSettings: boolean("keeps_own_settings").notNull().default(false),
     cliRules: jsonb("cli_rules").$type<{ cli: "claude-code" | "codex"; rule: string; decision: "allow" | "deny" }[]>().notNull().default([]),
     // The plugin whose template it follows, and the template's definition name there (`plugins/`): while set, the plugin alone writes
     // its instructions and the skills it brings (`agents.update` refuses them), until `agents.unlink`.
@@ -1325,6 +1328,9 @@ export const runs = pgTable(
     contentRemovedAt: timestamp("content_removed_at", { withTimezone: true }),
     // When the Job first received outside text (`engine/steering.ts`): from then on it asks before every change. Written once.
     steeredAt: timestamp("steered_at", { withTimezone: true }),
+    // Whether only consults' answers steered it (`markSteered`): any other outside text clears it. Its agent's
+    // `keepsOwnSettings` then lets its tools keep their own settings (`toolsAskAlways`).
+    steeredByConsult: boolean("steered_by_consult").notNull().default(false),
     // Whether it used a table only managers open (`engine/managers-mark.ts`): from then on only managers read it. Never cleared.
     managersOnly: boolean("managers_only").notNull().default(false),
     // The conversation the run is in (`workspace/access.ts`), written once at its creation: a chat's own id, its asker's

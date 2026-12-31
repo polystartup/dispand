@@ -26,7 +26,7 @@ Rules:
 - The question can steer the consulted agent, and its answer may quote what it reads in tables the asking agent can't read. Only add agents you trust with that.
 - A [private agent](agents.md#private-agents) is offered only in its owner's own private conversations.
 - After a consult from a private conversation, the consulted agent saves nothing to memory, since that would reveal the question.
-- When an agent that can't change the workspace answers one that can, the asking Job counts as steered: from then on, every change it makes asks a person first.
+- When an agent that can't change the workspace answers one that can, the asking Job counts as steered: from then on, every change it makes asks a person first. Its tools ask before every action too, and on a runner its commands, unless its agent is set to **Keep its own settings** ([Tool permissions](../inbox/permissions.md#after-consulting-an-agent-that-cant-change-the-workspace)).
 
 You see consults in the thread (for example "Consulting Ops…", "Ops is waiting for an answer." and **See what Ops did**), on the Job's page under **Consults** ("Consulted Ops", or "Consulted by" the asking agent), and in an agent's **Jobs** tab ("waiting on Ops").
 

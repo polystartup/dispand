@@ -225,6 +225,7 @@ function toAgent(row: AgentRow) {
     preferAgents,
     canWait,
     pushDefaultBranch,
+    keepsOwnSettings,
     builtIn,
     extraInstructions,
     pluginComponent,
@@ -248,6 +249,7 @@ function toAgent(row: AgentRow) {
     preferAgents,
     canWait,
     pushDefaultBranch,
+    keepsOwnSettings,
     ...(builtIn === null ? {} : { builtIn }),
     extraInstructions,
     // The template it follows, by its definition name, while its plugin is set.
@@ -800,6 +802,8 @@ const update = memberProcedure
           model: fields.model === undefined ? sql`case when ${agentsTable.harnessId} = ${fields.harnessId} then ${agentsTable.model} end` : fields.model,
           effort: fields.effort === undefined ? sql`case when ${agentsTable.harnessId} = ${fields.harnessId} then ${agentsTable.effort} end` : fields.effort,
           ...(bundles ? { bundles } : {}),
+          // Read only with `configure`: one that loses it starts again from asking, so granting it back never brings this.
+          ...(bundles && !bundles.includes("configure") ? { keepsOwnSettings: false } : {}),
           ...(selfLearning ? { selfLearning } : {}),
           ...(dataTables ? { allTables: !Array.isArray(dataTables) } : {}),
           revision: sql`${agentsTable.revision} + 1`,
@@ -1077,6 +1081,41 @@ const setToolLimits = memberProcedure
   });
 
 /**
+ * What an agent that changes the workspace does after a consult steers its Job (`toolsAskAlways`): its tools keep asking
+ * before every action (false, the default), or keep their own settings. A person's act alone on the agent's page, never a
+ * Job's, even through an approved proposal, nor a page's: it lets calls run with nobody asked. Only for an agent with `configure`.
+ */
+const setConsultSteering = memberProcedure
+  .use(notJob)
+  .input(z.object({ agentId: z.string().max(64), keepsOwnSettings: z.boolean() }))
+  .handler(async ({ input, context }) => {
+    const agent = await find(context, input.agentId);
+    if (context.pageAct) throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
+    const changed = await context.db.transaction(async (tx) => {
+      await refuseChange(tx, context, { agentIds: [agent.id] });
+      const [row] = await tx
+        .update(agentsTable)
+        .set({ keepsOwnSettings: input.keepsOwnSettings })
+        .where(
+          and(
+            seen(context, agent.id, tx),
+            sql`${agentsTable.keepsOwnSettings} <> ${input.keepsOwnSettings}`,
+            // Turning it on needs `configure`, read under the update's lock; off is always allowed.
+            ...(input.keepsOwnSettings ? [sql`${agentsTable.bundles} ? 'configure'`] : []),
+          ),
+        )
+        .returning({ id: agentsTable.id });
+      if (row) await recordAgentUpdated(tx, calledBy(context), row.id, { permissions: "changed" });
+      return !!row;
+    });
+    if (!changed && input.keepsOwnSettings && !agent.bundles.includes("configure"))
+      throw new ORPCError("BAD_REQUEST", message("agent.consultSteering.needsConfigure"));
+    // Off again: a runner session started under it narrows to asking at once.
+    if (changed && !input.keepsOwnSettings) await context.engine.narrowSessions(agent.id, context.db);
+    return { ok: true as const };
+  });
+
+/**
  * Replaces the native plugins granted to the agent: in the container runner, its conversations
  * mount each one whole, its hooks and servers running in their worker. A manager's choice, never a
  * Job's, even an approved one's; each plugin must be one of the workspace's, read from a marketplace.
@@ -1301,6 +1340,7 @@ export const agents = {
   previewRule,
   setToolPermission,
   setToolLimits,
+  setConsultSteering,
   setNativePlugins,
   nativePlugins,
   cliRules,
