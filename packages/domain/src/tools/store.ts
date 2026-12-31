@@ -582,7 +582,7 @@ async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>,
 }
 
 /** What a listing asked at `asked` stores. */
-const listedAt = (asked: Date, listed: ToolAction[], catalogId: string | null): Partial<Row> => ({
+export const listedAt = (asked: Date, listed: ToolAction[], catalogId: string | null): Partial<Row> => ({
   // What Dispand serves on it (`git/actions.ts`) stays listed whatever its server lists.
   actions: withServed(
     catalogId,
@@ -742,6 +742,8 @@ export type ToolFields = {
   disabled?: string[];
   /** The actions it starts with (a catalog entry's), until its first listing. */
   actions?: ToolAction[];
+  /** What a listing made before it was added stored (`listedAt`): its actions, what it left out, and when. */
+  listed?: ReturnType<typeof listedAt>;
   /** The URL to call when it holds secrets (named in `secrets`); `url` is then its template, shown in its place. */
   secretUrl?: { url: string; secrets: string[] };
   plugin?: { id: string; component: string };
@@ -804,6 +806,7 @@ export async function insertTool(db: Db | Tx, secrets: SecretBox, ownerId: strin
       pluginId: input.plugin?.id ?? null,
       pluginComponent: input.plugin?.component ?? null,
       upstream: input.plugin ? { name: input.name, url: input.url, transport: input.transport } : null,
+      ...input.listed,
     })
     .returning()
     .catch((e: unknown) => nameTaken(e, input.name));

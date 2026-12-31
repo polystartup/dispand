@@ -18,7 +18,9 @@ import {
   toolSignInAgents,
   toolSignIns,
   triggers,
+  workspaceMembers,
 } from "../db/schema.ts";
+import { roleIn } from "../workspace/authorize.ts";
 import type { AuditDetails } from "../audit/model.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { recordSignedIn } from "../audit/tool-call.ts";
@@ -123,6 +125,7 @@ import {
   retarget,
   splitSecretUrl,
   urlAad,
+  listedAt,
   Reviewed,
   reviewToken,
   unchangedSince,
@@ -289,6 +292,7 @@ const installFromCatalog = permittedTo("tools")
     if (entry.oauth) return { tool: await createTool(context, { ...fromEntry(entry, input.name), oauth: true, signInMode: input.signInMode }) };
     const { url, headers, name } = entryTarget(entry, input.settings);
     // A mailbox signs in before it is added: a refused password or server is said on the form, and nothing is left half made.
+    const asked = new Date();
     const listed =
       entry.id === IMAP_ENTRY ? await context.tools.listActions({ url, transport: entry.transport, headers, catalogId: entry.id }).catch(refused) : [];
     // The workspace's one tool of private mailboxes, holding no mailbox: the installer's own is theirs, as each member's will be.
@@ -296,12 +300,11 @@ const installFromCatalog = permittedTo("tools")
       const row = await context.db.transaction(async (tx) => {
         const taken = await tx.select({ name: toolsTable.name }).from(toolsTable).where(eq(toolsTable.workspaceId, context.access.workspaceId));
         const named = input.name ?? freeName(new Set(taken.map((t) => t.name.toLowerCase())), entry.name, "private");
-        // What the mailbox just listed, as a shared one's first listing stores it: sending off where the install turns it off.
-        const actions = listed.filter((a) => !a.leftOut);
+        // What the mailbox just listed, stored as any listing is (`listedAt`): when, and what the install left out, such as sending.
         const made = await insertTool(tx, context.secrets, context.actorId, context.access.workspaceId, {
           ...fromEntry(entry, named),
-          actions,
           signInMode: "private",
+          listed: listedAt(asked, listed, entry.id),
         });
         await recordToolLife(tx, context, "tool.created", made);
         await saveOwnMailbox(tx, context, made, { url, headers });
@@ -943,6 +946,13 @@ function ownMailboxes(row: Row): HttpEntry {
  */
 async function saveOwnMailbox(tx: Tx, context: Parameters<typeof calledBy>[0] & Pick<InitialContext, "secrets">, row: Row, mailbox: Mailbox) {
   const userId = context.actorId;
+  // Still in the workspace, held until this commits: a removal waits for it, then ends what it saved; one that went first leaves nothing to save.
+  const [member] = await tx
+    .select({ role: workspaceMembers.role })
+    .from(workspaceMembers)
+    .where(and(eq(workspaceMembers.workspaceId, row.workspaceId), eq(workspaceMembers.userId, userId)))
+    .for("share");
+  if (!member && (await roleIn(tx, row.workspaceId, userId)) !== "owner") throw new ORPCError("NOT_FOUND", message("tools.notFound"));
   const own = and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, userId));
   await tx
     .insert(toolSignIns)

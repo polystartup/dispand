@@ -16,16 +16,23 @@ const FASTMAIL = "mail+imap://imap.fastmail.com:993?smtp=smtp.fastmail.com:465";
 /** The owner's workspace, Pat a member, and a mail server that answers any password but "wrong", recording each sign-in. */
 async function setup() {
   const signIns: ToolTarget[] = [];
+  /** Run during a sign-in, before anything is saved. */
+  const during: (() => Promise<unknown>)[] = [];
   const connector = {
     listActions: async (target: ToolTarget) => {
       signIns.push(target);
+      for (const step of during.splice(0)) await step();
       if (target.headers.password === "wrong") throw new ToolError("tools.fail.listFailed");
-      return [{ name: "search_messages", description: "Search messages", inputSchema: { type: "object", properties: { query: { type: "string" } } } }];
+      return [
+        { name: "search_messages", description: "Search messages", inputSchema: { type: "object", properties: { query: { type: "string" } } } },
+        // An install that sends no mail leaves it out.
+        { name: "send_message", description: "Send a message", inputSchema: { type: "object" }, leftOut: true },
+      ];
     },
   } as unknown as ToolConnector;
   const owner = { ...(await ownerContext()), tools: connector };
   const pat = { ...(await personContext(owner, "pat", "member")), tools: connector };
-  return { owner, pat, signIns };
+  return { owner, pat, signIns, during };
 }
 
 /** Adds the workspace's tool of private mailboxes, with the owner's own. */
@@ -66,6 +73,9 @@ test("own mailbox › a manager adds the tool with their own mailbox: the tool h
   // It signed in before anything was saved, and keeps what the mailbox listed.
   expect(s.signIns.map((t) => t.url)).toEqual([FASTMAIL]);
   expect(row!.actions.map((a) => [a.name, a.inputSchema])).toEqual([["search_messages", { type: "object", properties: { query: { type: "string" } } }]]);
+  // Stored as any listing: when, and what it left out, so no answer allows an action it didn't list.
+  expect(row).toMatchObject({ actionsLeftOut: ["send_message"], actionsError: null });
+  expect(row!.refreshedAt).toBeInstanceOf(Date);
   // A manager renames it; its scheme and sign-in stay.
   await call(router.tools.update, { id: tool.id, name: "Our mail", auth: "headers", headers: {} }, { context: s.owner });
   expect((await s.owner.db.select().from(tools).where(eq(tools.id, tool.id)))[0]).toMatchObject({ name: "Our mail", url: MAIL_SCHEME, auth: "none" });
@@ -118,6 +128,12 @@ test("own mailbox › a refused password saves nothing, and a shared mailbox too
   await expect(
     call(router.tools.connectMailbox, { id: shared.tool.id, settings: { address: "pat@gmx.net", password: "p" } }, { context: s.pat }),
   ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  // Removed from the workspace while their server answers: nothing of theirs is saved.
+  s.during.push(() => s.owner.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "pat")));
+  await expect(
+    call(router.tools.connectMailbox, { id: tool.id, settings: { address: "pat@gmx.net", password: "pat-app-password" } }, { context: s.pat }),
+  ).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await own(s, tool.id, "pat")).toBeUndefined();
 });
 
 test("own mailbox › the same address again is the same sign-in, another is another; disconnecting ends it, and it can't be shared", async () => {

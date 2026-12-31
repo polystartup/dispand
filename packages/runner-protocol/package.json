@@ -6,7 +6,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./digest": "./src/digest.ts"
+    "./digest": "./src/digest.ts",
+    "./public-only": "./src/public-only.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
@@ -26,7 +27,8 @@
   "publishConfig": {
     "exports": {
       ".": "./dist/index.js",
-      "./digest": "./dist/digest.js"
+      "./digest": "./dist/digest.js",
+      "./public-only": "./dist/public-only.js"
     }
   },
   "files": [

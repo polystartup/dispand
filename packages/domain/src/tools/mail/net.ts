@@ -1,5 +1,6 @@
 import { lookup as dnsLookup } from "node:dns/promises";
 import { BlockList, isIP, type Socket } from "node:net";
+import { PUBLIC_ONLY, refused } from "@dispand/runner-protocol/public-only";
 import { ToolError } from "../errors.ts";
 
 /** One connection per call, closed after it, within this deadline. */
@@ -24,19 +25,9 @@ export type MailServerOptions = {
   openSmtp?: (to: { host: string; ip: string; port: number }, signal: AbortSignal) => Promise<Socket>;
 };
 
-/** The private networks (RFC 1918, shared CGNAT space, IPv6 unique local, NAT64): reached only by a mailbox someone who may set up tools chose. */
-const PRIVATE_NETWORK = new BlockList();
-for (const [net, prefix] of [
-  ["10.0.0.0", 8],
-  ["172.16.0.0", 12],
-  ["192.168.0.0", 16],
-  ["100.64.0.0", 10],
-] as const)
-  PRIVATE_NETWORK.addSubnet(net, prefix, "ipv4");
-PRIVATE_NETWORK.addSubnet("fc00::", 7, "ipv6");
-// NAT64 prefixes, through which a translator may reach any IPv4 address, private ones included.
-PRIVATE_NETWORK.addSubnet("64:ff9b::", 96, "ipv6");
-PRIVATE_NETWORK.addSubnet("64:ff9b:1::", 48, "ipv6");
+/** Every range but the public internet (`PUBLIC_ONLY`, as a runner's public-only route): reached only by a mailbox someone who may set up tools chose. */
+const NOT_PUBLIC = new BlockList();
+for (const [net, prefix] of PUBLIC_ONLY) NOT_PUBLIC.addSubnet(net, prefix, isIP(net) === 6 ? "ipv6" : "ipv4");
 
 const systemLookup = async (host: string) => (await dnsLookup(host, { all: true })).map((a) => a.address);
 const blockedIp = (blocked: BlockList, ip: string) => blocked.check(ip, isIP(ip) === 6 ? "ipv6" : "ipv4");
@@ -44,8 +35,8 @@ const blockedIp = (blocked: BlockList, ip: string) => blocked.check(ip, isIP(ip)
 /**
  * The host's address to connect to: resolved once, every address it has checked against `blocked`
  * (a name that also resolves to one of Dispand's own addresses is refused whole), and the socket
- * then connects to the checked IP, so a second answer can't send it elsewhere. `publicOnly` (`ToolTarget.publicOnly`) refuses the
- * private networks too.
+ * then connects to the checked IP, so a second answer can't send it elsewhere. `publicOnly` (`ToolTarget.publicOnly`) refuses every
+ * range but the public internet too.
  */
 export async function checkedAddress(host: string, options: Pick<MailServerOptions, "blocked" | "lookup">, publicOnly = false): Promise<string> {
   let addresses: string[];
@@ -56,7 +47,7 @@ export async function checkedAddress(host: string, options: Pick<MailServerOptio
   }
   if (addresses.length === 0) throw new ToolError("tools.fail.unreachable", { host });
   if (addresses.some((ip) => blockedIp(options.blocked, ip))) throw new ToolError("tools.fail.ownAddress", { host });
-  if (publicOnly && addresses.some((ip) => blockedIp(PRIVATE_NETWORK, ip))) throw new ToolError("tools.fail.mailPrivateNetwork");
+  if (publicOnly && addresses.some((ip) => refused(NOT_PUBLIC, ip))) throw new ToolError("tools.fail.mailPrivateNetwork");
   return addresses[0]!;
 }
 
