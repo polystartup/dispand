@@ -382,7 +382,8 @@ const MAX_JSON = 4 * 1024 * 1024;
  * A call the supervisor forwards to a provider with the runner's key (`sandbox/egress.ts`), read as
  * its response streams by, JSON or server-sent events: one report of what it used, by its provider's
  * own counts, once it ends. A call cut before its provider said (or in a shape it doesn't read) is
- * an estimate: the input it saw, else the request's size, and the output from the bytes streamed.
+ * an estimate, under the model its request named: the input it saw, else the request's size, and the output from
+ * the bytes streamed.
  */
 export function forwardedCall(provider: "anthropic" | "openai") {
   let events = false;
@@ -393,6 +394,7 @@ export function forwardedCall(provider: "anthropic" | "openai") {
   let streamed = 0;
   let delta = 0;
   let text = "";
+  const named = (name: string) => (provider === "anthropic" ? keyOf(name) : name.slice(0, MAX_USAGE_MODEL));
   const take = (f: ProviderFrame) => {
     // A stream's generated content: what a cut call's output is sized from, never its framing.
     const d = f.delta;
@@ -401,7 +403,7 @@ export function forwardedCall(provider: "anthropic" | "openai") {
     else if (d && typeof d === "object") content = Object.entries(d).flatMap(([k, v]) => (k !== "type" && typeof v === "string" ? [v] : []));
     for (const piece of content) delta += Buffer.byteLength(piece);
     const inner = f.message ?? f.response ?? f;
-    if (typeof inner.model === "string") model = provider === "anthropic" ? keyOf(inner.model) : inner.model.slice(0, MAX_USAGE_MODEL);
+    if (typeof inner.model === "string") model = named(inner.model);
     const u = inner.usage ?? (f.type === "message_delta" ? f.usage : undefined);
     if (!u) return;
     if (f.type === "message_delta") {
@@ -435,8 +437,15 @@ export function forwardedCall(provider: "anthropic" | "openai") {
     }
   };
   return {
-    sent: (bytes: number) => {
-      sent += bytes;
+    /** Its request: its size, and the model it asked for, which a call cut before its first frame counts under. */
+    sent: (body: Buffer) => {
+      sent += body.length;
+      try {
+        const asked = (JSON.parse(body.toString()) as { model?: unknown }).model;
+        if (typeof asked === "string") model = named(asked);
+      } catch {
+        // Not JSON: the provider's to refuse.
+      }
     },
     /** Its response is a stream of server-sent events, else one JSON body. */
     events: (stream: boolean) => {

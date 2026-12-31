@@ -400,10 +400,18 @@ test("a forwarded call: OpenAI's JSON usage takes its cached input out of the in
   plain.events(true);
   plain.chunk(Buffer.from(`data: ${JSON.stringify({ type: "response.output_text.delta", delta: "abcdefgh" })}\n\n`));
   expect(plain.end()!.models[0]).toMatchObject({ output: 3 });
-  // Cut before a frame: the request's size, under no model.
-  const early = forwardedCall("openai");
-  early.sent(3000);
-  expect(early.end()!.models[0]).toMatchObject({ model: "unknown", input: 1000, output: 0 });
+  // Cut before a frame: the request's size, under the model it asked for.
+  const early = forwardedCall("anthropic");
+  const asked = Buffer.from(JSON.stringify({ model: "claude-haiku-5-5", messages: [{ role: "user", content: "x".repeat(2960) }] }));
+  early.sent(asked);
+  expect(early.end()!.models[0]).toMatchObject({ model: "claude-haiku-5-5", input: Math.ceil(asked.length / 3), output: 0 });
+  const codex = forwardedCall("openai");
+  codex.sent(Buffer.from(JSON.stringify({ model: "gpt-5.2", input: "hi" })));
+  expect(codex.end()!.models[0]).toMatchObject({ model: "gpt-5.2", output: 0 });
+  // A request that names none stays under no model.
+  const unnamed = forwardedCall("openai");
+  unnamed.sent(Buffer.alloc(3000));
+  expect(unnamed.end()!.models[0]).toMatchObject({ model: "unknown", input: 1000, output: 0 });
 });
 
 test("totals that can't be written, as on a full disk, end no session", () => {
