@@ -1,5 +1,6 @@
 import { and, type Column, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, ne, not, or, sql } from "drizzle-orm";
 import { alias, QueryBuilder } from "drizzle-orm/pg-core";
+import { workflowNameFor } from "../workflows/names.ts";
 import { generateRequestDetails, type PushSubscription, type RequestOptions, WebPushError } from "web-push";
 import type { Db } from "../db/client.ts";
 import {
@@ -255,7 +256,7 @@ function waitingItems(db: Db) {
       managersOnly: runs.managersOnly,
       limited: sql<boolean>`${fromLimitedRun}`,
       agentName: jobAgentNameFor({ db, ownerId: pushSubscriptions.ownerId }),
-      workflowName: workflows.name,
+      workflowName: workflowNameFor({ db, ownerId: pushSubscriptions.ownerId }),
       subscriptionId: pushSubscriptions.id,
       ownerId: pushSubscriptions.ownerId,
       endpoint: pushSubscriptions.endpoint,
@@ -287,7 +288,7 @@ function failedItems(db: Db) {
       workspaceId: workspaces.id,
       itemId: runs.id,
       agentName: jobAgentNameFor({ db, ownerId: pushSubscriptions.ownerId }),
-      workflowName: workflows.name,
+      workflowName: workflowNameFor({ db, ownerId: pushSubscriptions.ownerId }),
       subscriptionId: pushSubscriptions.id,
       ownerId: pushSubscriptions.ownerId,
       endpoint: pushSubscriptions.endpoint,

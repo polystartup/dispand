@@ -282,3 +282,17 @@ test("an earlier version goes to whoever reads a run that started on it: one sav
   // No run started on it: it was only ever a step on the way, served to nobody.
   await expect(call(router.workflows.get, { id: created.id, version: version - 1 }, { context: owner })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
+
+test('a member\'s failure of a workflow made Private since says "Private workflow" in their Inbox, never its new name', async () => {
+  const { owner, bo } = await setup();
+  const created = await call(router.workflows.create, { name: "Ship" }, { context: owner });
+  await owner.db.insert(runs).values({
+    ...{ id: "run_bo_failed", workspaceId: owner.workspaceId, ownerId: bo.ownerId, source: "workflow" as const, workflowId: created.id },
+    ...{ version: 1, status: "failed" as const, finishedAt: new Date(), trigger: { own: true, type: "manual" as const } },
+  });
+  expect((await call(router.runs.failures, undefined, { context: bo })).map((f) => f.workflow?.name)).toEqual(["Ship"]);
+
+  await setAccess(owner, "workflow", created.id, "private");
+  await call(router.workflows.update, { id: created.id, name: "Bonuses", def: created.def }, { context: owner });
+  expect((await call(router.runs.failures, undefined, { context: bo })).map((f) => f.workflow?.name)).toEqual(["Private workflow"]);
+});

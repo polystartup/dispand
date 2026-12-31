@@ -1,5 +1,6 @@
 import { accessible } from "../access/check.ts";
 import { everyone } from "../access/kinds.ts";
+import { recordedWorkflowName, workflowNameFor } from "../workflows/names.ts";
 import { openAccount } from "../tools/access.ts";
 import { ORPCError } from "@orpc/server";
 import { JOB_SERVER_NAME, storable } from "@dispand/runner-protocol";
@@ -2341,7 +2342,8 @@ export async function itemsView(
     "workflow",
     (w) =>
       db
-        .select({ id: workflows.id, name: workflows.name })
+        // As its agents: for whoever may open it now, else as everyone is told it.
+        .select({ id: workflows.id, name: triggersOf ? workflowNameFor<string>(triggersOf) : recordedWorkflowName })
         .from(workflows)
         .where(and(inArray(workflows.id, w), eq(workflows.workspaceId, workspaceId))),
     (r) => ({ name: r.name }),

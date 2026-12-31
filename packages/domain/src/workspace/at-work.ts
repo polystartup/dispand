@@ -1,5 +1,6 @@
 import { everyone } from "../access/kinds.ts";
 import { CHECK_REFUSALS } from "@dispand/runner-protocol";
+import { recordedWorkflowName } from "../workflows/names.ts";
 import { ORPCError } from "@orpc/server";
 import { and, eq, exists, gt, inArray, isNotNull, isNull, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
@@ -117,7 +118,7 @@ export const shown = (working: Working[], connected: (runnerId: string) => boole
 export async function liveSessions(db: Db | Tx, workspaceId: string): Promise<Session[]> {
   const active = sql<boolean>`coalesce(${inArray(stepRuns.status, ACTIVE_STEP)}, false)`;
   const of = {
-    ...{ runId: runs.id, conversationId: runs.conversationId, agentName: jobAgentNameSql(), workflowName: workflows.name },
+    ...{ runId: runs.id, conversationId: runs.conversationId, agentName: jobAgentNameSql(), workflowName: recordedWorkflowName },
     ...{ status: stepRuns.status, finishedAt: stepRuns.finishedAt },
     ...{
       active,
@@ -205,7 +206,7 @@ export async function atWork(db: Db | Tx, workspaceId: string, now: Date): Promi
       ),
     );
   const jobs = await db
-    .selectDistinct({ runId: runs.id, conversationId: runs.conversationId, agentName: jobAgentNameSql(), workflowName: workflows.name })
+    .selectDistinct({ runId: runs.id, conversationId: runs.conversationId, agentName: jobAgentNameSql(), workflowName: recordedWorkflowName })
     .from(runs)
     .leftJoin(agents, eq(agents.id, runs.agentId))
     .leftJoin(workflows, eq(workflows.id, runs.workflowId))
