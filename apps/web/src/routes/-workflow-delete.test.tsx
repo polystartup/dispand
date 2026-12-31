@@ -94,6 +94,7 @@ test("a saved edit offers to add the workflow's form to a page, which a schedule
       access: "workspace" as const,
       schedule: null,
       fires: [],
+      edits: true,
     };
     fake.workflows.get.mockResolvedValue(workflow as never);
     fake.workflows.update.mockImplementation(async ({ name }) => ({ ...workflow, name, version: 2 }) as never);
@@ -118,6 +119,7 @@ test("Back after deleting a workflow doesn't reopen it from the cache", async ()
     access: "workspace" as const,
     schedule: null,
     fires: [],
+    edits: true,
   });
   fake.workflows.delete.mockResolvedValue(undefined);
 
@@ -151,6 +153,7 @@ test("a schedule that couldn't be paused says so: it goes on starting runs", asy
     archived: false,
     access: "workspace" as const,
     fires: [],
+    edits: true,
     schedule: { enabled: true, nextFireAt: null, workspaceKey: false, owner: { name: "Ada", you: true } },
   } as never);
   fake.workflows.setScheduleEnabled.mockRejectedValue(new Error("offline"));
@@ -174,6 +177,7 @@ test("taking a workflow's schedule over goes through the autosave queue, and an 
     archived: false,
     access: "workspace" as const,
     fires: [],
+    edits: true,
   };
   const schedule = { enabled: true, nextFireAt: null, workspaceKey: false, owner: { name: "Ada", you: false } };
   fake.workflows.get.mockResolvedValue({ ...workflow, schedule } as never);
@@ -210,6 +214,7 @@ const saved = (id: string, version: number, label: string) => ({
   access: "workspace" as const,
   schedule: null,
   fires: [],
+  edits: true,
 });
 
 test("coming back to a workflow changed meanwhile edits its newest version", async () => {
@@ -392,6 +397,7 @@ test("a later read that fails keeps the editor", async () => {
     access: "workspace" as const,
     schedule: null,
     fires: [],
+    edits: true,
   });
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   show("wf_1", client);
@@ -414,6 +420,7 @@ test("a later read that is refused takes the editor off the page, and it stays o
     access: "workspace" as const,
     schedule: null,
     fires: [],
+    edits: true,
   });
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = show("wf_1", client);
@@ -445,6 +452,7 @@ test("a later read that is refused keeps the editor while it holds an edit that 
     access: "workspace" as const,
     schedule: null,
     fires: [],
+    edits: true,
   });
   fake.workflows.update.mockReset().mockRejectedValue(new ORPCError("NOT_FOUND", { message: "Not found" }));
   const client = createQueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -471,6 +479,7 @@ test("on a phone, opening a step brings its settings into view, the step already
     access: "workspace" as const,
     schedule: null,
     fires: [],
+    edits: true,
   });
   for (const phone of [false, true]) {
     window.matchMedia = ((query: string) => ({ matches: phone && query.includes("767"), addEventListener() {}, removeEventListener() {} })) as never;

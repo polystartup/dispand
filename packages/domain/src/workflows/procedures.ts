@@ -405,8 +405,8 @@ async function save(
     await syncSchedule(tx, context, workflow.id, input.def, { ...ask, now, privateTo: privateTo(current) });
     return row!;
   });
-  // As `get` gives it: the editor keeps the saved workflow as its cached `get`.
-  return withSchedule(asReader(context), toWorkflow(row, input.def));
+  // As `get` gives it: the editor keeps the saved workflow as its cached `get`. Saved, so its caller may change it.
+  return { ...(await withSchedule(asReader(context), toWorkflow(row, input.def))), edits: true };
 }
 
 /** `version`: the one the steps were edited from; the save is refused once a newer one holds other steps. */
@@ -614,7 +614,9 @@ const get = memberProcedure.input(z.object({ id: z.string(), version: z.number()
   if (version !== row.currentVersion && !(await ranOn(context, row.id, version))) throw new ORPCError("NOT_FOUND", message("workflows.versionNotFound"));
   const def = await defOf(context.db, row.id, version);
   const shown = shownDef(def, await hiddenTables(context.db, tableCaller(context), tableIdsOf(def)));
-  return { ...(await withSchedule(asReader(context), toWorkflow(row, shown))), version };
+  // Whether the caller may change it: View opens and runs it, no more.
+  const edits = await hasLevel(triggerReader(context), context.access.workspaceId, { kind: "workflow", id: row.id }, "edit");
+  return { ...(await withSchedule(asReader(context), toWorkflow(row, shown))), version, edits };
 });
 
 export const workflows = { create, update, save: saveProcedure, delete: remove, list, get, closed: closedWorkflows, stopClosed, setScheduleEnabled };

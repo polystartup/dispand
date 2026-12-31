@@ -130,3 +130,15 @@ test("custom workflow › its run keeps its owner's agent only to close the run 
   expect(run!.privateStart).toBe(false);
   expect(await sessionHarness(owner.db, run!, node, step!)).toEqual({ problem: stored("agent.closed") });
 });
+
+test("custom workflow › its page says who may change it: its owner and Can edit, never Can view; on Workspace every member", async () => {
+  const { owner, bo, cleo, listed } = await setup();
+  const created = await call(router.workflows.create, { name: "Ship" }, { context: owner });
+  const edits = async (context: typeof owner) => (await call(router.workflows.get, { id: created.id }, { context })).edits;
+  expect(await edits(bo)).toBe(true);
+  await listed(owner, created.id, [
+    { subject: { userId: "bo" }, level: "view" },
+    { subject: { userId: "cleo" }, level: "edit" },
+  ]);
+  expect([await edits(owner), await edits(bo), await edits(cleo)]).toEqual([true, false, true]);
+});
