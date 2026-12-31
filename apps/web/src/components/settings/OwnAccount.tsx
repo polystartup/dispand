@@ -1,3 +1,4 @@
+import { PRIVATE_BY_DEFAULT } from "@dispand/domain/tools/private-by-default";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertTriangle, Check } from "lucide-react";
 import { type ReactNode, type RefObject, useId, useRef, useState } from "react";
@@ -17,9 +18,6 @@ const errorMessage = (e: unknown, fallback: string) => refusal(e, fallback, ["BA
 
 /** Past this many names, the managers' line shows one row and "Show all". */
 const FEW = 8;
-
-/** The catalog's mail and calendar entries are connected as private accounts unless the person says otherwise. */
-const PRIVATE_BY_DEFAULT = ["gmail", "microsoft-mail", "microsoft-calendar"];
 
 /** Whether two tools call the same server: of one catalog entry, or at one address. */
 export const sameServer = (a: Tool, b: Tool) =>

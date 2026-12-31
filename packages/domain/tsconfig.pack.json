@@ -20,7 +20,8 @@
     "./src/audit/model.ts",
     "./src/messages/*",
     "./src/plugins/check.ts",
-    "./src/plugins/names.ts"
+    "./src/plugins/names.ts",
+    "./src/tools/private-by-default.ts"
   ],
   "exclude": ["src/**/*.test.ts"]
 }

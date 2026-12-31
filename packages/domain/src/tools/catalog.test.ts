@@ -9,6 +9,7 @@ import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
 import { CATALOG, CATALOG_GROUPS, catalogEntry, defaultDisabled, defaultUnasked, OPEN_LISTING, searchCatalog, SIGNED_IN_LISTING } from "./catalog.ts";
 import type { ToolConnector, ToolTarget } from "./mcp.ts";
+import { PRIVATE_BY_DEFAULT, SHARED_BY_DEFAULT } from "./private-by-default.ts";
 import { toolTarget } from "./store.ts";
 
 /** Never the real servers: a connector that records where it was sent and lists one action. */
@@ -269,4 +270,19 @@ test("every entry has a group, and a one-line summary in each of the app's langu
       expect(catalog.summaries[e.id]!.length, `${lang} ${e.id}`).toBeLessThanOrEqual(100);
     }
   }
+});
+
+test("catalog › each mail and file entry starts on Private or is named as starting on Shared, with why, and each one named is in the catalog", () => {
+  const sorted = CATALOG.filter((e) => e.group === "mail" || e.group === "files").map((e) => e.id);
+  const placed = new Set([...PRIVATE_BY_DEFAULT, ...Object.keys(SHARED_BY_DEFAULT)]);
+  expect(sorted.filter((id) => !placed.has(id))).toEqual([]);
+  expect([...placed].filter((id) => !catalogEntry(id))).toEqual([]);
+  expect(PRIVATE_BY_DEFAULT.filter((id) => id in SHARED_BY_DEFAULT)).toEqual([]);
+  // Private takes a sign-in of one's own: OAuth on a server reached over HTTP (`tools.notOauth`).
+  expect(
+    PRIVATE_BY_DEFAULT.filter((id) => {
+      const e = catalogEntry(id)!;
+      return e.kind !== "http" || !e.oauth;
+    }),
+  ).toEqual([]);
 });
