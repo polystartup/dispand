@@ -76,7 +76,7 @@ test("a Tart runner: the VM, the install, the pairing link opened once, and the 
     "tart ip box --wait 180",
     `tart exec -i box sudo bash -c f="$(mktemp)" && cat > "$f" && bash "$f"; s=$?; rm -f "$f"; exit $s`,
     `tart exec box sudo sh -c ${PROBE}`,
-    "tart exec box sudo docker exec dispand-runner dispand-runner pair --server https://dispand.example --root /var/lib/dispand-runner/work",
+    "tart exec -i box sudo docker exec -i -e DISPAND_PAIR_CONFIRM=1 dispand-runner dispand-runner pair --server https://dispand.example --root /var/lib/dispand-runner/work",
     expect.stringMatching(/^tart exec box sudo sh -c docker exec dispand-runner sh -c 'cat /),
     "tart exec -i box sudo docker exec -i dispand-runner dispand-runner model-key anthropic",
     "tart exec box sudo docker restart dispand-runner",
@@ -250,7 +250,7 @@ test("this Linux machine: it says what changes, asks, then installs with sudo, p
     "sudo docker volume inspect dispand-runner",
     `sudo bash -c f="$(mktemp)" && cat > "$f" && bash "$f"; s=$?; rm -f "$f"; exit $s`,
     `sudo sh -c ${PROBE}`,
-    "sudo docker exec dispand-runner dispand-runner pair --server https://dispand.example --root /var/lib/dispand-runner/work",
+    "sudo docker exec -i -e DISPAND_PAIR_CONFIRM=1 dispand-runner dispand-runner pair --server https://dispand.example --root /var/lib/dispand-runner/work",
   ]);
   // The password goes to sudo on the terminal: nothing is ever written to its stdin but the script and the key.
   expect(runs.filter((r) => r.input !== undefined).map((r) => r.input)).toEqual([CLOUD_INIT, "sk-SENTINEL\n"]);

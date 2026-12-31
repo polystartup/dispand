@@ -25,11 +25,14 @@ later, and a manager of the workspace to approve the runner.
    Multipass VM, if your Dispand names another runner image than the one the runner runs,
    the command shows both and asks whether to move the runner there. Type `y` to move it,
    or press Enter to keep it.
-5. Back in the terminal, choose the provider your agents use (`anthropic` or `openai`)
+5. Back in the terminal, the runner shows who approved it and for which workspace, and
+   asks `Save this pairing? [y/N]`. Check them and type `y`: any other answer discards the
+   approval, and the runner isn't added.
+6. Choose the provider your agents use (`anthropic` or `openai`)
    and type its API key. The key stays hidden while you type, and Ctrl-U clears it. It
    goes to the runner, not to Dispand. Type `none` to set it later, or to use your own
    Claude or Codex [subscription](subscriptions.md) instead.
-6. The command waits for the runner's sandbox self-test. When it passes on gVisor, the
+7. The command waits for the runner's sandbox self-test. When it passes on gVisor, the
    runner appears online in Dispand.
 
 ## On this machine
@@ -88,7 +91,7 @@ gVisor's packages don't fit your system, choose a Multipass VM instead.
 
 ## After a stop
 
-If a step after the approval stops, the runner is still paired. The terminal shows the
+If a step after you confirm the pairing stops, the runner is still paired. The terminal shows the
 two commands that set its key, typed hidden, and restart it.
 
 To remove a runner from this machine, run `sudo docker rm -f dispand-runner && sudo docker volume rm dispand-runner`,

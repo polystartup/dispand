@@ -46,7 +46,7 @@ async function open(url: string, workspace: Workspace = workspaceA) {
 test("a manager checks the machine, approves it under the name typed, and is told once it is online", async () => {
   fake.runners.pairing.mockResolvedValue(request);
   fake.runners.approvePairing.mockResolvedValue({ runnerId: "runner_new" });
-  fake.runners.list.mockResolvedValue([]);
+  fake.runners.list.mockResolvedValue([{ ...runnerRow({ id: "runner_new", name: "Studio" }), status: "offline" }]);
   await open("/pair?code=ABCD-EFGH");
   expect(await screen.findByText("studio-mac")).toBeTruthy();
   expect(screen.getByText("ABCD-EFGH")).toBeTruthy();
@@ -55,11 +55,18 @@ test("a manager checks the machine, approves it under the name typed, and is tol
   fireEvent.change(screen.getByLabelText("Runner name"), { target: { value: "Studio" } });
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "Approve" }));
-  expect(await screen.findByText("Approved. The runner is connecting…")).toBeTruthy();
+  expect(await screen.findByText("Approved. Confirm the pairing on the machine: the runner connects once it is saved…")).toBeTruthy();
   expect(fake.runners.approvePairing.mock.calls[0]?.[0]).toEqual({ code: "ABCD-EFGH", name: "Studio", enroll: true });
   fake.runners.list.mockResolvedValue([runnerRow({ id: "runner_new", name: "Studio" })]);
   expect(await screen.findByText("Studio is online.", undefined, { timeout: 5000 })).toBeTruthy();
   expect(screen.getByRole("link", { name: "Open the runner" }).getAttribute("href")).toBe("/settings/harnesses/runners?runner=runner_new");
+});
+
+test("an approval the machine declined says the runner was not added", async () => {
+  fake.runners.pairing.mockResolvedValue({ ...request, runnerId: "runner_gone" });
+  fake.runners.list.mockResolvedValue([runnerRow()]);
+  await open("/pair?code=ABCD-EFGH");
+  expect(await screen.findByText("The machine didn’t save this pairing, so the runner was not added. Run the pair command again to pair it.")).toBeTruthy();
 });
 
 test("a request already approved here shows its runner, not the form", async () => {

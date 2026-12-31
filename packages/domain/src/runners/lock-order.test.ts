@@ -31,8 +31,10 @@ test("collect locks the runner before its pairing request", { tags: ["pglite-onl
   const secret = "s".repeat(43);
   const { code } = await requestPairing(db, secret, { name: "box", os: "linux", arch: "x64", version: "0" }, null);
   await approvePairing(db, "user_1", { code, name: "Workstation", enroll: false }, WS);
+  const shown = await collectPairing(db, secret);
+  if (shown.status !== "approved") throw new Error(shown.status);
   statements.length = 0;
-  await collectPairing(db, secret);
+  await collectPairing(db, secret, { runnerId: shown.runnerId, accept: true });
   expect(lockedTables(statements)[0]).toBe("runners");
   expect(lockedTables(statements)).toContain("runner_pair_requests");
 });

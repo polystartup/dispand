@@ -5,7 +5,7 @@ import { createServer, type IncomingMessage } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { parseRunnerMessage, PROTOCOL_VERSION, type RunnerToServer } from "@dispand/runner-protocol";
+import { PAIR_CONFIRM_PROTOCOL, parseRunnerMessage, PROTOCOL_VERSION, type RunnerToServer } from "@dispand/runner-protocol";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { expect, test, vi } from "vitest";
 import { WebSocketServer } from "ws";
@@ -61,8 +61,12 @@ test.each([
   }
 });
 
-/** A server that pairs as Dispand does: the request answers a code and a link, the collect waits once, then answers `paired` (or the status given). */
-async function pairingServer(paired: { status: number; body?: unknown }) {
+/**
+ * A server that pairs as Dispand does: the request answers a code and a link, the collect waits once, then
+ * shows the approval (`unasked`: one the runner may save with nobody to ask) and answers `paired` to the
+ * runner's answer (or the status given, at once).
+ */
+async function pairingServer(paired: { status: number; body?: unknown }, unasked = true) {
   const bodies: Record<string, unknown[]> = {};
   let collects = 0;
   const server = createServer(async (req, res) => {
@@ -74,16 +78,21 @@ async function pairingServer(paired: { status: number; body?: unknown }) {
         .writeHead(201, { "content-type": "application/json" })
         .end(JSON.stringify({ code: "ABCD-EFGH", url: "https://dispand.test/pair?code=ABCD-EFGH" }));
     if (collects++ === 0) return res.writeHead(202, { "content-type": "application/json" }).end(JSON.stringify({ status: "pending" }));
+    const approver = { name: "Pat", email: "pat@example.com" };
+    if (collects === 2 && paired.status === 200)
+      return res
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ status: "approved", runnerId: "r", approver, workspace: "Main", unasked }));
     res.writeHead(paired.status, { "content-type": "application/json" }).end(JSON.stringify(paired.body ?? {}));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return { server, bodies, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
 }
 
-test("a valid pairing shows the approval link, collects with its own secret, and saves the config and token only once approved", async () => {
+test("a valid pairing shows the approval link, collects with its own secret, and saves the config and token only once approved and confirmed", async () => {
   const base = await realpath(await mkdtemp(join(SCRATCH, "pair-")));
   const image = "ghcr.io/polystartup/dispand-runner:sha-0123456";
-  const { server, bodies, url } = await pairingServer({ status: 200, body: { runnerId: "r", token: "secret", image, enrollmentChallenge: "chal" } });
+  const { server, bodies, url } = await pairingServer({ status: 200, body: { runnerId: "r", token: "secret", image, enrollmentChallenge: "chal" } }, false);
   try {
     // A re-pair keeps what the machine's owner set by hand.
     const mcpServers = { echo: { command: "echo-mcp", args: ["--stdio"] } };
@@ -93,18 +102,32 @@ test("a valid pairing shows the approval link, collects with its own secret, and
       join(base, "config", "config.json"),
       JSON.stringify({ server: url, roots: [join(base, "old")], allowBypass: true, mcpServers, allowedPlugins }),
     );
-    const { stdout } = await promisify(execFile)(
+    // Confirmed on stdin (`DISPAND_PAIR_CONFIRM=1`), as a caller that relays the operator's terminal does.
+    const pairing = promisify(execFile)(
       process.execPath,
       ["src/main.ts", "pair", "--config", join(base, "config"), "--server", url, "--root", join(base, "root")],
-      { env: { ...process.env, HOME: join(base, "home"), CLAUDE_CONFIG_DIR: "", DISPAND_MACHINE_NAME: "build-box" } },
+      {
+        env: {
+          ...process.env,
+          HOME: join(base, "home"),
+          CLAUDE_CONFIG_DIR: "",
+          DISPAND_MACHINE_NAME: "build-box",
+          DISPAND_PAIR_APPROVER: "",
+          DISPAND_PAIR_CONFIRM: "1",
+        },
+      },
     );
+    pairing.child.stdin!.end("y\n");
+    const { stdout } = await pairing;
+    expect(stdout).toContain("Approved by: Pat\nEmail: pat@example.com\nWorkspace: Main\nSave this pairing? [y/N]\n");
     // The link is built from --server, never from the server's `url`.
     expect(stdout).toContain(`open ${url}/pair?code=ABCD-EFGH`);
     const [asked] = bodies["/runner/pair"] as { secret: string; machine: Record<string, string> }[];
     expect(asked!.secret).toMatch(/^[A-Za-z0-9_-]{43}$/);
     expect(asked!.machine).toMatchObject({ name: "build-box", os: expect.any(String), arch: expect.any(String), version: expect.any(String) });
-    // Only the secret, never shown, collects: twice here, the first time still pending.
-    expect(bodies["/runner/pair-collect"]).toEqual([{ secret: asked!.secret }, { secret: asked!.secret }]);
+    // Only the secret, never shown, collects: three times here, the first time still pending, the last with the answer.
+    const collect = { secret: asked!.secret, protocol: PAIR_CONFIRM_PROTOCOL };
+    expect(bodies["/runner/pair-collect"]).toEqual([collect, collect, { ...collect, answer: { runnerId: "r", accept: true } }]);
     expect(stdout).not.toContain(asked!.secret);
     // One file holds both: written at once, mode 0600.
     expect(JSON.parse(await readFile(join(base, "config", "config.json"), "utf8"))).toMatchObject({

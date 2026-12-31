@@ -1,5 +1,6 @@
 import { approvePairing } from "@dispand/domain";
-import { ownerContext } from "@dispand/domain/test-support";
+import { ownerContext, personContext } from "@dispand/domain/test-support";
+import { PAIR_CONFIRM_PROTOCOL } from "@dispand/runner-protocol";
 import { expect, test } from "vitest";
 import { handleCollect, handlePair } from "./pair.ts";
 
@@ -13,7 +14,49 @@ const post = (path: string, body: BodyInit, headers: Record<string, string> = {}
 const json = (path: string, body: unknown, headers: Record<string, string> = {}) =>
   post(path, JSON.stringify(body), { "content-type": "application/json", ...headers });
 
-test("a machine asks, a manager approves, and its secret collects the token and the server's runner image", async () => {
+test("a machine asks, a manager approves, and its secret is shown the approval, then collects the token and the server's runner image", async () => {
+  const { db, ownerId, organizationId, workspaceId } = await ownerContext();
+  const { code } = (await (await handlePair(json("/runner/pair", { secret: SECRET, machine: MACHINE }), db, SERVER)).json()) as { code: string };
+  const collect = { secret: SECRET, protocol: PAIR_CONFIRM_PROTOCOL };
+  expect((await handleCollect(json("/runner/pair-collect", collect), db, COMMIT)).status).toBe(202);
+  const { runnerId } = await approvePairing(db, ownerId, { code, name: "Build box", enroll: false }, { organizationId, workspaceId });
+  const shown = await handleCollect(json("/runner/pair-collect", collect), db, COMMIT);
+  expect(shown.status).toBe(200);
+  expect(shown.headers.get("cache-control")).toBe("no-store");
+  expect(await shown.json()).toEqual({
+    status: "approved",
+    runnerId,
+    approver: { name: "Ada", email: "ada@example.com" },
+    workspace: "Main workspace",
+    unasked: true,
+  });
+  const paired = await handleCollect(json("/runner/pair-collect", { ...collect, answer: { runnerId, accept: true } }), db, COMMIT);
+  expect(await paired.json()).toEqual({ runnerId, token: expect.any(String), image: "ghcr.io/polystartup/dispand-runner:sha-0123456" });
+  expect((await handleCollect(json("/runner/pair-collect", collect), db, COMMIT)).status).toBe(401);
+});
+
+test("declined on the machine: the server says so, and the approval is gone", async () => {
+  const { db, ownerId, organizationId, workspaceId } = await ownerContext();
+  const { code } = (await (await handlePair(json("/runner/pair", { secret: SECRET, machine: MACHINE }), db, SERVER)).json()) as { code: string };
+  const { runnerId } = await approvePairing(db, ownerId, { code, name: "Build box", enroll: false }, { organizationId, workspaceId });
+  const collect = { secret: SECRET, protocol: PAIR_CONFIRM_PROTOCOL };
+  const declined = await handleCollect(json("/runner/pair-collect", { ...collect, answer: { runnerId, accept: false } }), db, COMMIT);
+  expect(await declined.json()).toEqual({ status: "declined" });
+  expect((await handleCollect(json("/runner/pair-collect", collect), db, COMMIT)).status).toBe(403);
+});
+
+test("a runner from before the confirmation is told to update when its approver no longer manages the workspace's runners", async () => {
+  const owner = await ownerContext();
+  await personContext(owner, "pat", "manager");
+  const { code } = (await (await handlePair(json("/runner/pair", { secret: SECRET, machine: MACHINE }), owner.db, SERVER)).json()) as { code: string };
+  await approvePairing(owner.db, "pat", { code, name: "Pat's box", enroll: false }, { organizationId: owner.organizationId, workspaceId: owner.workspaceId });
+  await owner.db.execute(`update workspace_members set role = 'member' where user_id = 'pat'`);
+  const res = await handleCollect(json("/runner/pair-collect", { secret: SECRET }), owner.db, COMMIT);
+  expect(res.status).toBe(426);
+  expect(((await res.json()) as { error: string }).error).toContain("update the runner image");
+});
+
+test("a runner from before the confirmation, approved by a manager, collects the token and the server's runner image at once", async () => {
   const { db, ownerId, organizationId, workspaceId } = await ownerContext();
   const asked = await handlePair(json("/runner/pair", { secret: SECRET, machine: MACHINE }, { "x-real-ip": "192.0.2.7" }), db, SERVER);
   expect(asked.status).toBe(201);

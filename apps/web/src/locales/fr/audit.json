@@ -193,6 +193,7 @@
       "runnerWaitStopped": "Attente d’un runner à l’arrêt interrompue",
       "runnerRevoked": "Runner révoqué",
       "runnerPairingRefused": "Appairage de runner refusé",
+      "runnerPairingDeclined": "Appairage du runner refusé sur la machine",
       "harnessMoved": "Harnais déplacé vers un autre runner",
       "subscriptionEnrolled": "Abonnement personnel inscrit",
       "subscriptionEnded": "Abonnement personnel terminé",
@@ -466,7 +467,6 @@
     "removedUserIds": "Identifiants retirés",
     "permissionsAdded": "Permissions données",
     "permissionsRemoved": "Permissions retirées",
-    "by": "Par",
     "provider": "Fournisseur d’identité",
     "why": "Reprise après",
     "answer": "Réponse",
@@ -474,8 +474,6 @@
     "purpose": "Exporté",
     "people": "Personnes",
     "rows": "Lignes",
-    "files": "Fichiers",
-    "workflows": "Workflows",
     "messages": "Messages"
   },
   "download": {

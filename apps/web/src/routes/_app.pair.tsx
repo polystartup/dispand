@@ -160,11 +160,20 @@ function Request({ code }: Readonly<{ code: string }>) {
   );
 }
 
-/** Waits for the approved runner to come online (polling `runners.list` every 2 s), then links to it. */
+/** Waits for the approved runner to come online (polling `runners.list` every 2 s), then links to it; says so when the machine declined it. */
 function Approved({ runnerId }: Readonly<{ runnerId: string }>) {
   const { t } = useTranslation("harnesses");
-  const { data } = useQuery(orpc.runners.list.queryOptions({ refetchInterval: 2000 }));
+  // A list from before the approval, cached, doesn't hold its runner yet.
+  const [since] = useState(Date.now);
+  const { data, dataUpdatedAt } = useQuery(orpc.runners.list.queryOptions({ refetchInterval: 2000 }));
   const runner = data?.find((r) => r.id === runnerId);
+  // Listed nowhere since the approval: the machine declined it, which revoked the runner.
+  if (data && dataUpdatedAt >= since && !runner)
+    return (
+      <p role="status" className="text-[14px]">
+        {t("pairing.discarded")}
+      </p>
+    );
   if (runner?.status === "online")
     return (
       <div role="status" className="space-y-3">

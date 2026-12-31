@@ -26,7 +26,10 @@ workspace to approve the runner.
 4. Your browser opens the approval page. Check that the code matches the one in the
    terminal and that the machine is yours, then choose **Approve**. If you don't manage
    the workspace, send the link to someone who does.
-5. Back in the terminal, choose the provider your agents use (`anthropic` or `openai`)
+5. Back in the terminal, the runner shows who approved it and for which workspace, and
+   asks `Save this pairing? [y/N]`. Check them and type `y`: any other answer discards the
+   approval, and the runner isn't added.
+6. Choose the provider your agents use (`anthropic` or `openai`)
    and type its API key. The key stays hidden while you type, and Ctrl-U clears it. It
    goes to the runner in the VM, not to Dispand. Type `none` to set it later.
 
@@ -61,7 +64,7 @@ the command stops with `pairing failed: HTTP 429`. Approve or refuse the waiting
 wait 10 minutes for them to expire. Then remove the VM the command made (running it again
 with the same name shows how) and run the command again.
 
-If a step after the approval stops, the runner is still paired. The terminal shows the
+If a step after you confirm the pairing stops, the runner is still paired. The terminal shows the
 two commands that set its key, typed hidden, and restart it.
 
 ## Set or change the model key

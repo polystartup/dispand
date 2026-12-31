@@ -19,7 +19,7 @@ On a Mac, [Add a runner on a Mac](add-a-runner-on-a-mac.md) makes the machine an
 2. Under **1. Set up a machine**, pick where the runner goes. The page shows the exact commands, values and links for that target, with the commit of your Dispand filled in. Copy them from the app: they are pinned to your Dispand's own version.
 3. Set the machine up with that target's steps. The targets are listed below.
 4. Under **2. Pair it**, copy the **Pair command** and run it on the machine. It shows a link and a short code.
-5. Open the link in your browser, signed in to Dispand as a manager of the workspace the runner joins. Check that the page shows the same code and this machine, name the runner (up to 100 characters, for example the machine's host name) and approve it. Nothing is typed on the machine: it waits for your approval. The code expires after 10 minutes. The sheet shows **Waiting for a new runner to come online…**. When the runner connects, the sheet closes. If you started from a harness form, you are back on that form with the new runner selected.
+5. Open the link in your browser, signed in to Dispand as a manager of the workspace the runner joins. Check that the page shows the same code and this machine, name the runner (up to 100 characters, for example the machine's host name) and approve it. The code expires after 10 minutes. The machine then shows who approved it and for which workspace, and asks `Save this pairing? [y/N]`: answer `y` there. The sheet shows **Waiting for a new runner to come online…**. When the runner connects, the sheet closes. If you started from a harness form, you are back on that form with the new runner selected.
 6. Run the **Model key command** on the machine. It asks for the provider key, then restarts the runner:
 
    ```sh
@@ -59,11 +59,17 @@ sudo docker exec -it dispand-runner dispand-runner pair --server https://dispand
 
 - `--server` is your Dispand's address. It must start with `https://`. Plain `http://` is accepted only for `localhost`, `127.0.0.0/8` or `::1`.
 - `--root` is the folder where sessions run. In the container, use the path shown.
-- The command shows a link and a short code, and nothing is typed on the machine. It collects its token with a secret it never shows, once you approve it.
+- The command shows a link and a short code. It collects its token with a secret it never shows, once you approve it.
+- A runner shows who approved it and for which workspace before it saves the pairing. It prints the approver's name and email and the workspace, each on its own labeled line (`Approved by:`, `Email:`, `Workspace:`), and asks `Save this pairing? [y/N]`. Any answer but `y` or `yes` discards the approval: nothing is saved, and the runner doesn't appear in Dispand.
+- Without a terminal to answer on (a script or a service), give the pair command `DISPAND_PAIR_APPROVER`, the email of the person who will approve it. The pairing is then saved only when that person approved it, and nothing is asked. With neither, it is saved only when the approver may manage the workspace's runners. The runner reads it in its container, so pass it to `docker exec`, or add it to the container's environment:
+
+  ```sh
+  sudo docker exec -e DISPAND_PAIR_APPROVER=pat@example.com dispand-runner dispand-runner pair --server https://dispand.example.com --root /var/lib/dispand-runner/work
+  ```
 - Every local check runs before it asks Dispand, so a mistake in the roots or server address does not use up a code.
 - A container runner that is not paired yet waits. It connects as soon as `pair` finishes, with no restart.
 
-When you approve it, the command prints `Paired as runner <id>.` and the path of the runner's configuration file.
+When you approve it and confirm, the command prints `Paired as runner <id>.` and the path of the runner's configuration file.
 
 :::tip
 If a model key was set earlier and you pair the runner again, the key and the other local settings (such as `allowBypass`) are kept.
@@ -74,6 +80,7 @@ If a model key was set earlier and you pair the runner again, the key and the ot
 | You see | What it means | What to do |
 | --- | --- | --- |
 | The code expired, or the page says the request was refused | The code was not approved within 10 minutes, or the approval was refused. | Run the pair command again for a new link and code. |
+| `This pairing is not saved.`, or `the pairing was declined on this machine` | The approval was not confirmed on the machine, came from someone other than `DISPAND_PAIR_APPROVER`, or there was no terminal to confirm on. | Check who approved it, then run the pair command again from a terminal (`docker exec -it`). |
 | `the server must use https (plain http only on localhost, 127.0.0.0/8 or ::1)` | The `--server` address is not HTTPS. | Use the `https://` address of your Dispand. |
 | **Waiting for a new runner to come online…** never ends | The pair command was not run or not approved, its code expired, the address is wrong, or the machine is still pulling the image. | Check the machine: `sudo docker ps`, `sudo docker logs dispand-runner`. See [Troubleshooting runners](troubleshooting.md). |
 

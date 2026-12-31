@@ -46,7 +46,7 @@ Options:
 | `--native-plugins` | Sets `pluginTargets` to `"managed"`. It installs nothing new. See [Native plugins](#native-plugins). |
 | `--update` | Updates an installed runner. See [Update a runner](update.md). |
 
-The installer does everything that can fail on the machine before it asks you to approve it. It then shows a link and a short code: open the link signed in as a manager, check that the page shows the same code and this machine, name the runner and approve it. Nothing is typed on the machine.
+The installer does everything that can fail on the machine before it asks you to approve it. It then shows a link and a short code: open the link signed in as a manager, check that the page shows the same code and this machine, name the runner and approve it. The installer then shows who approved it and for which workspace, and asks `Save this pairing? [y/N]` on your terminal: answer `y`.
 
 The installer:
 

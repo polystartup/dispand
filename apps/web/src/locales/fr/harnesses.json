@@ -430,7 +430,8 @@
     "approveFailed": "Impossible d’approuver le runner. Réessayez.",
     "refuseFailed": "Impossible de refuser la demande. Réessayez.",
     "refused": "Refusé. La machine n’a pas été ajoutée.",
-    "connecting": "Approuvé. Le runner se connecte…",
+    "connecting": "Approuvé. Confirmez l’appairage sur la machine : le runner se connecte une fois qu’il est enregistré…",
+    "discarded": "La machine n’a pas enregistré cet appairage, le runner n’a donc pas été ajouté. Relancez la commande d’appairage pour l’appairer.",
     "online": "{{name}} est en ligne.",
     "open": "Ouvrir le runner"
   }

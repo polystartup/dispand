@@ -86,7 +86,7 @@ test("a runner pairs, a harness goes online and an agent is created", async ({ p
   await expect(approval.getByText("The name and system are what the machine says about itself.")).toBeVisible();
   await approval.getByLabel("Runner name").fill("Workstation");
   await approval.getByRole("button", { name: "Approve" }).click();
-  await expect(approval.getByText("Approved. The runner is connecting…")).toBeVisible();
+  await expect(approval.getByText("Approved. Confirm the pairing on the machine: the runner connects once it is saved…")).toBeVisible();
   runner = await FakeRunner.collect(page, secret);
   await expect(approval.getByText("Workstation is online.")).toBeVisible({ timeout: 15_000 });
   await approval.close();

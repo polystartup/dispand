@@ -6,7 +6,8 @@ import type { Db } from "../db/client.ts";
 import { recordAudit } from "../audit/record.ts";
 import { message } from "../messages/index.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
-import { harnesses, runnerPairRequests, runners, subscriptionChallenges, workspaces } from "../db/schema.ts";
+import { harnesses, runnerPairRequests, runners, subscriptionChallenges, user, workspaces } from "../db/schema.ts";
+import { can } from "../workspace/permissions.ts";
 import { requireManager } from "../workspace/people.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
@@ -196,35 +197,73 @@ export async function refusePairing(db: Db, actorId: string, code: string, scope
   outcome("refused");
 }
 
-export type Collected = { status: "pending" } | { status: "refused" } | { status: "paired"; runnerId: string; token: string; enrollmentChallenge?: string };
+export type Collected =
+  | { status: "pending" }
+  | { status: "refused" }
+  | { status: "approved"; runnerId: string; approver: { name: string; email: string }; workspace: string; unasked: boolean }
+  | { status: "declined" }
+  | { status: "paired"; runnerId: string; token: string; enrollmentChallenge?: string };
 
 /**
- * The machine collects its request with its secret: pending, refused, or paired, once, with the
- * runner's long-lived token (minted now, never stored but as its hash) and, if the approver asked,
- * an enrollment challenge of theirs (valid 10 minutes from now). Throws `PairingRefused` for an
- * unknown, expired or already collected request.
+ * The machine collects its request with its secret: pending, refused, or approved, with who approved it,
+ * in which workspace, and whether its runner may be saved unasked (the approver may manage the
+ * workspace's runners). Its operator answers for that one approval (`answer.runnerId`): accepted, it is
+ * paired, once, with the runner's long-lived token (minted now, never stored but as its hash) and, if the
+ * approver asked, an enrollment challenge of theirs (valid 10 minutes from now); declined, the approval
+ * is undone and its runner removed. Throws `PairingRefused` for an unknown, expired or already
+ * collected request, or an answer for another approval.
  */
-export async function collectPairing(db: Db, secret: string): Promise<Collected> {
+export async function collectPairing(db: Db, secret: string, answer?: { runnerId: string; accept: boolean }): Promise<Collected> {
   const secretHash = sha256(secret);
   const now = new Date();
-  // The secret is all there is: its request, and its workspace once approved, are read under SYSTEM.
+  // The secret is all there is: its request, and its workspace once approved, are read under SYSTEM (ids and times only).
   const [found] = await inScope(SYSTEM, () =>
     db
       .select({
         workspaceId: runnerPairRequests.workspaceId,
         organizationId: workspaces.organizationId,
+        runnerId: runnerPairRequests.runnerId,
+        revokedAt: runners.revokedAt,
         refusedAt: runnerPairRequests.refusedAt,
         collectedAt: runnerPairRequests.collectedAt,
         expiresAt: runnerPairRequests.expiresAt,
       })
       .from(runnerPairRequests)
       .leftJoin(workspaces, eq(workspaces.id, runnerPairRequests.workspaceId))
+      .leftJoin(runners, eq(runners.id, runnerPairRequests.runnerId))
       .where(eq(runnerPairRequests.secretHash, secretHash)),
   );
-  if (!found || found.collectedAt || found.expiresAt <= now) throw new PairingRefused();
+  // A decline still undoes an approval its operator answered too late: else its runner would stay, never collected.
+  if (!found || found.collectedAt || (found.expiresAt <= now && answer?.accept !== false)) throw new PairingRefused();
   if (found.refusedAt) return { status: "refused" };
   if (!found.workspaceId || !found.organizationId) return { status: "pending" };
+  if (!found.runnerId || found.revokedAt) throw new PairingRefused();
   const scope = { organizationId: found.organizationId, workspaceId: found.workspaceId };
+  const { workspaceId } = found;
+  // Who approved it, and the workspace's name: read in that workspace's scope.
+  const [approval] = await inScope(scope, () =>
+    db
+      .select({ approvedBy: runnerPairRequests.approvedBy, name: user.name, email: user.email, workspace: workspaces.name })
+      .from(runnerPairRequests)
+      .innerJoin(workspaces, eq(workspaces.id, runnerPairRequests.workspaceId))
+      .innerJoin(user, eq(user.id, runnerPairRequests.approvedBy))
+      .where(eq(runnerPairRequests.secretHash, secretHash)),
+  );
+  // An approver since removed, who would be shown: the approval can't be confirmed.
+  if (!approval?.approvedBy) throw new PairingRefused();
+  const { approvedBy } = approval;
+  if (!answer) {
+    const unasked = await inScope(scope, () => can(db, workspaceId, approvedBy, "runners"));
+    outcome("shown");
+    return { status: "approved", runnerId: found.runnerId, approver: { name: approval.name, email: approval.email }, workspace: approval.workspace, unasked };
+  }
+  if (answer.runnerId !== found.runnerId) throw new PairingRefused();
+  if (!answer.accept) {
+    const declined = { runnerId: answer.runnerId, workspaceId, approvedBy };
+    await inScope(scope, () => declinePairing(db, secretHash, declined, now));
+    outcome("declined");
+    return { status: "declined" };
+  }
   const token = randomBytes(32).toString("base64url");
   const result = await inScope(scope, () =>
     db.transaction(async (tx) => {
@@ -232,7 +271,7 @@ export async function collectPairing(db: Db, secret: string): Promise<Collected>
         .select({ runnerId: runnerPairRequests.runnerId })
         .from(runnerPairRequests)
         .where(eq(runnerPairRequests.secretHash, secretHash));
-      if (!request?.runnerId) throw new PairingRefused();
+      if (request?.runnerId !== answer.runnerId) throw new PairingRefused();
       // Lock order, shared with `revokeRunner`: the runner row first, then its request. A revoke
       // that ran first leaves no live runner, so its approval can't be collected.
       const [runner] = await tx
@@ -268,6 +307,38 @@ export async function collectPairing(db: Db, secret: string): Promise<Collected>
   );
   outcome("collected");
   return { status: "paired", token, ...result };
+}
+
+/**
+ * The operator declined the approval: its runner, never collected, is revoked (so it is listed nowhere),
+ * and the request refused, so nothing can collect it again. Audited as Dispand's, on the machine's word:
+ * not the approver's doing.
+ */
+async function declinePairing(db: Db, secretHash: string, o: { runnerId: string; workspaceId: string; approvedBy: string }, now: Date) {
+  const { runnerId } = o;
+  await db.transaction(async (tx) => {
+    // Lock order, shared with `revokeRunner`: the runner row first, then its request.
+    const [runner] = await tx
+      .update(runners)
+      .set({ revokedAt: now, tokenHash: null })
+      .where(and(eq(runners.id, runnerId), isNull(runners.revokedAt), isNull(runners.tokenHash)))
+      .returning({ id: runners.id });
+    if (!runner) throw new PairingRefused();
+    const [declined] = await tx
+      .update(runnerPairRequests)
+      .set({ refusedAt: now })
+      .where(and(eq(runnerPairRequests.secretHash, secretHash), eq(runnerPairRequests.runnerId, runnerId), isNull(runnerPairRequests.collectedAt)))
+      .returning({ id: runnerPairRequests.id });
+    if (!declined) throw new PairingRefused();
+    await recordAudit(tx, {
+      workspaceId: o.workspaceId,
+      ownerId: o.approvedBy,
+      actor: { type: "scheduler" },
+      action: "workspace.runnerPairingDeclined",
+      resource: { type: "workspace", id: o.workspaceId },
+      details: { runnerId },
+    });
+  });
 }
 
 /**

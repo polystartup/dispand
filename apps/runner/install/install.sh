@@ -169,7 +169,12 @@ elif [ -n "$update" ]; then
   echo "install.sh: --update keeps this machine's pairing, but it isn't paired with $server" >&2
   exit 2
 else
-  "$node_bin" "$dest/main.mjs" pair --config "$config_dir" --server "$server" --root "$root"
+  # Run from `curl | sh`, stdin is this script: the operator confirms the pairing on their terminal.
+  if (: </dev/tty) 2>/dev/null; then
+    DISPAND_PAIR_CONFIRM=1 "$node_bin" "$dest/main.mjs" pair --config "$config_dir" --server "$server" --root "$root" </dev/tty
+  else
+    "$node_bin" "$dest/main.mjs" pair --config "$config_dir" --server "$server" --root "$root"
+  fi
 fi
 
 # Local authorization only: ordinary web-triggered updates never turn this capability on.

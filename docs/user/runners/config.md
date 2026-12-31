@@ -150,7 +150,7 @@ A bare install has no `dispand-runner` command on the path. By default the servi
 
 | Command | What it does |
 | --- | --- |
-| `pair --server <url> --root <dir>` | Shows a link and a short code, waits while a manager approves the machine in Dispand, then collects its token and writes the configuration. Nothing is typed on the machine. The code expires after 10 minutes. Repeat `--root` for more roots. See [Add a runner](add.md). |
+| `pair --server <url> --root <dir>` | Shows a link and a short code, waits while a manager approves the machine in Dispand, shows who approved it and for which workspace, and once you confirm, collects its token and writes the configuration. `DISPAND_PAIR_CONFIRM=1` reads the answer from stdin when it is not a terminal. The code expires after 10 minutes. Repeat `--root` for more roots. See [Add a runner](add.md). |
 | `run` | The service itself. On SIGTERM or SIGINT it stops its CLIs without reporting errors, saves its backlog and exits within 10 seconds. Dispand resumes the sessions when the runner is back. |
 | `model-key anthropic` or `openai` | Sets, or with an empty key removes, a model key. Reads it from stdin or `DISPAND_MODEL_KEY`. Restart afterwards. See [Model keys and machine logins](credentials.md). |
 | `sign-in codex [-- <flags>]` | Signs the runner's own Codex in to a ChatGPT subscription. Flags after `--` go to the login, such as `--device-auth`. |
@@ -170,6 +170,8 @@ Every command takes `--config <dir>` to name the configuration folder. Secrets a
 | `DISPAND_RUNNER_IMAGE` | Read by `cloud-init.sh` and `compose.yaml` to pin the image (without it they run `latest`). Not read by the runner. |
 | `NPM_CONFIG_REGISTRY` | A mirror of the npm registry, used to install Claude Code. No setup target sets it: add it to the container's environment yourself. |
 | `DISPAND_MACHINE_NAME` | The machine's name that pairing shows on the approval page. Default: the host name, which in Docker Compose is the container's id, so its commands set it in `.env`. |
+| `DISPAND_PAIR_CONFIRM` | `1`: `pair` asks for its confirmation on stdin even when it is not a terminal, for a script that relays your terminal. |
+| `DISPAND_PAIR_APPROVER` | The email of the person expected to approve this machine's pairing. Set, the pairing is saved only when they approved it, and nothing is asked. For a machine paired with no terminal to confirm on. In a container, pass it to the pair command (`docker exec -e DISPAND_PAIR_APPROVER=<email> …`) or add it to the container's environment. |
 | `DOCKER_GID` | In `compose.yaml`, the group ID of `/var/run/docker.sock`. |
 | `DISPAND_RUNNER_DRAIN` | `1`: when the runner is stopped, it first finishes its work: it takes no new session, lets running turns go on for up to 5 minutes, then pauses them at a safe point (no tool call running), and stops at most 2 minutes after that. Sessions continue once it is back. Give the container a stop timeout of at least 8 minutes (`--stop-timeout 480`, `stop_grace_period: 8m`), or it is killed midway. Stopping it a second time stops it at once. Without it, the runner stops within 10 seconds and its running turns are cut. |
 

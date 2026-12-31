@@ -1,6 +1,7 @@
 import {
   type HarnessEvent,
   MIN_CLAUDE,
+  PAIR_CONFIRM_PROTOCOL,
   parseServerMessage,
   PROTOCOL_VERSION,
   ReceivedInputs,
@@ -96,15 +97,22 @@ export class FakeRunner {
     return FakeRunner.collect(api, secret, clis, tools);
   }
 
-  /** Collects an approved request with its secret, connects, sends `hello` and waits until the app lists it online. */
+  /**
+   * Collects an approved request with its secret as `dispand-runner pair` does, confirming the approval it is
+   * shown, then connects, sends `hello` and waits until the app lists it online.
+   */
   static async collect(api: Api, secret: string, clis: Hello["clis"] = { claude: MIN_CLAUDE }, tools: string[] = []): Promise<FakeRunner> {
-    // the app the caller named (a Semgrep SSRF false positive)
-    // nosemgrep
-    const res = await fetch(new URL("/runner/pair-collect", api.origin), {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ secret }),
-    });
+    const collect = (answer?: { runnerId: string; accept: boolean }) =>
+      // the app the caller named (a Semgrep SSRF false positive)
+      // nosemgrep
+      fetch(new URL("/runner/pair-collect", api.origin), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ secret, protocol: PAIR_CONFIRM_PROTOCOL, answer }),
+      });
+    const shown = await collect();
+    if (shown.status !== 200) throw new Error(`pairing failed: HTTP ${shown.status}`);
+    const res = await collect({ runnerId: ((await shown.json()) as { runnerId: string }).runnerId, accept: true });
     if (res.status !== 200) throw new Error(`pairing failed: HTTP ${res.status}`);
     const { runnerId, token } = (await res.json()) as { runnerId: string; token: string };
     const runner = new FakeRunner(runnerId, token, api.origin, { type: "hello", runnerVersion: "0.0.0-test", clis, tools, sessions: [], lastSeq: 0 });
