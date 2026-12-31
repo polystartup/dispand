@@ -550,6 +550,34 @@ test("access › a team a list names isn't deleted: the refusal names what its d
   await expect(remove()).resolves.toEqual({ id: "team_fin" });
 });
 
+test("access › a team's refusal names a trigger only to who opens its agent too: else it says whose it is", async () => {
+  const s = await setup();
+  await settable(s.owner.db);
+  const { db, workspaceId, ownerId } = s.owner;
+  await db.insert(teams).values({ id: "team_fin", workspaceId, name: "Finance" });
+  // Pat's agent, on a list without the deleter; Sam's trigger on it, on a list that names them and the team.
+  const agent = await s.agent("pat", "custom" as never);
+  await db.insert(triggers).values({
+    id: "trg_ledger",
+    ownerId: "sam",
+    agentId: agent,
+    kind: "manual",
+    name: "Ledger close",
+    instructions: "Go.",
+    config: { kind: "manual", placement: "button" },
+    enabled: true,
+    access: "custom",
+  } as never);
+  await db.insert(accessGrants).values([
+    { id: "grant_a", workspaceId, itemType: "agent", itemId: agent, userId: "sam", level: "edit" },
+    { id: "grant_t1", workspaceId, itemType: "trigger", itemId: "trg_ledger", teamId: "team_fin", level: "view" },
+    { id: "grant_t2", workspaceId, itemType: "trigger", itemId: "trg_ledger", userId: ownerId, level: "view" },
+  ]);
+  const err = await call(router.workspace.deleteTeam, { id: "team_fin" }, { context: s.owner }).catch((e: unknown) => e);
+  expect(err).toMatchObject({ code: "CONFLICT" });
+  expect(JSON.stringify(err)).not.toContain("Ledger close");
+});
+
 test("access › someone who leaves the workspace is taken off every list, and a deleted page takes its list with it", async () => {
   const s = await setup();
   await settable(s.owner.db);

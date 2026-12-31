@@ -1043,6 +1043,7 @@
   "cases": {
     "notFound": "Ce cas n’existe pas.",
     "kinds": "Seul un Job lancé par un élément d’une interrogation, une livraison d’un webhook ou un changement de table peut être gardé comme cas.",
+    "restricted": "Ce Job a utilisé quelque chose que tous ceux qui ouvrent son agent ne peuvent pas ouvrir : il ne peut pas être gardé comme cas.",
     "running": "Ce Job est encore en cours : gardez-le une fois terminé.",
     "removed": "L’entrée de ce Job n’est plus conservée.",
     "full": "Un agent garde au plus {{max}} cas : supprimez-en un d’abord.",

@@ -11,3 +11,6 @@ export const ownersAlone = (item: { access: string }): boolean => item.access ==
 export const byList = (item: { access: string }): boolean => item.access === "custom";
 /** Whether a change leaves an item's private period: Private, it becomes another's to open too, Workspace or Custom. */
 export const opensFrom = (from: string, to: string): boolean => ownersAlone({ access: from }) && !ownersAlone({ access: to });
+
+/** The kinds a Read-only person may view, at most: they use no agent, trigger, runner or harness (tables keep their own check). */
+export const READ_ONLY_VIEWS: readonly string[] = ["page"];

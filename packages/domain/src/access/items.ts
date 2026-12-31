@@ -113,9 +113,13 @@ export async function listsNaming(db: Db | Tx, workspaceId: string, teamId: stri
     const item = { kind: kind as CheckedKind, id };
     const row = await itemRow(db, workspaceId, item);
     if (!row) continue;
-    found.push(
-      (await hasLevel(reader, workspaceId, item, "view")) ? { name: row.name } : { owner: (await ownerNow(db, workspaceId, row.ownerId))?.name ?? null },
-    );
+    // Named only to who may open it: a trigger, with its agent (`opens`).
+    const { table } = KINDS[item.kind];
+    const [open] = await db
+      .select({ id: table.id })
+      .from(table)
+      .where(and(eq(table.id, id), opens(item.kind, reader)));
+    found.push(open ? { name: row.name } : { owner: (await ownerNow(db, workspaceId, row.ownerId))?.name ?? null });
   }
   return found;
 }

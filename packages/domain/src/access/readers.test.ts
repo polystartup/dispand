@@ -30,6 +30,7 @@ const EXCUSED: Record<string, string> = {
   "engine/helpers.ts": CARRIED,
   "engine/poll-retry.ts": CARRIED,
   "engine/scheduler.ts": CARRIED,
+  "engine/session-harness.ts": "whether a run's workflow is Private still, the one run whose step runs its person's own private agent",
   "engine/source-waits.ts": CARRIED,
   "engine/step-lifecycle.ts": CARRIED,
   "jobs/procedures.ts": CARRIED,

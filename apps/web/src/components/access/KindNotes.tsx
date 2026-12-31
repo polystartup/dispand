@@ -1,4 +1,4 @@
-import { opensFrom, ownersAlone } from "@dispand/domain/access/settings";
+import { byList, opensFrom, ownersAlone } from "@dispand/domain/access/settings";
 import { Link } from "@tanstack/react-router";
 import { Trans, useTranslation } from "react-i18next";
 import { useFormat } from "../../lib/format.ts";
@@ -66,7 +66,7 @@ function TriggerLines({ notes, access, changes }: { notes: AccessNotes; access: 
     <>
       {accounts && (
         <p>
-          <AccountsLine names={accounts.map((a) => a.name)} access={ownersAlone({ access }) ? "private" : "workspace"} />
+          <AccountsLine names={accounts.map((a) => a.name)} access={ownersAlone({ access }) ? "private" : byList({ access }) ? "custom" : "workspace"} />
         </p>
       )}
       {changes && dropped.length > 0 && <p>{t("own.access.dropsAccount", { tool: format.list(dropped) })}</p>}

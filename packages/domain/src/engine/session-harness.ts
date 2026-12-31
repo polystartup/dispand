@@ -1,8 +1,8 @@
-import { everyone, openToAll } from "../access/kinds.ts";
+import { everyone, openToAll, ownersAloneAt } from "../access/kinds.ts";
 import { and, eq, exists, isNull, or, type Placeholder } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { AgentSnapshot } from "../db/jsonb.ts";
-import { agents, harnesses, runLimits, runners, runs, stepRuns } from "../db/schema.ts";
+import { agents, harnesses, runLimits, runners, runs, stepRuns, workflows } from "../db/schema.ts";
 import type { CloudKind } from "../harnesses/cloud.ts";
 import type { WorkflowNode } from "../workflows/model.ts";
 import { CLOUD_SOURCE, type CliHarness, type Harness } from "./harness.ts";
@@ -194,8 +194,9 @@ const agentThere = async (db: Db | Tx, workspaceId: string, agentId: string) =>
 
 /**
  * Which agent a workflow run's step may run, as a condition on its row: one everyone may open, or the run's person's own that its
- * start kept as a limit, as a Private workflow's run does (`limitWorkflowRun`): who reads the run must open it too. A workflow chat
- * has no workflow.
+ * start kept as a limit, as a Private workflow's run does (`limitWorkflowRun`): who reads the run must open it too. Only a run its workflow
+ * is a limit of, while that workflow is Private still: a Workspace or Custom one keeps an agent only to close the run to readers,
+ * never to run one made private since, nor does one made Private after the start. A workflow chat has no workflow.
  */
 const workflowAgent = (db: Db | Tx, run: Pick<RunRow, "id" | "workflowId" | "ownerId">) =>
   run.workflowId && run.ownerId
@@ -208,6 +209,18 @@ const workflowAgent = (db: Db | Tx, run: Pick<RunRow, "id" | "workflowId" | "own
               .select({ id: runLimits.runId })
               .from(runLimits)
               .where(and(eq(runLimits.runId, run.id), eq(runLimits.itemType, "agent"), eq(runLimits.itemId, agents.id))),
+          ),
+          exists(
+            db
+              .select({ id: runLimits.runId })
+              .from(runLimits)
+              .where(and(eq(runLimits.runId, run.id), eq(runLimits.itemType, "workflow"))),
+          ),
+          exists(
+            db
+              .select({ id: workflows.id })
+              .from(workflows)
+              .where(and(eq(workflows.id, run.workflowId), ownersAloneAt(workflows.access))),
           ),
         ),
       )

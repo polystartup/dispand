@@ -52,7 +52,7 @@ export function DropLines({ drops, opens }: { drops?: Trigger["drops"] | false; 
 }
 
 /** The private accounts a trigger's Jobs use, by their tools' names (none: its person has none connected), and who reads what these bring back: the opening is for these alone. */
-export function AccountsLine({ names, access }: { names: string[]; access: Access }) {
+export function AccountsLine({ names, access }: { names: string[]; access: Access | "custom" }) {
   const { t } = useTranslation("tools");
   const format = useFormat();
   return <>{names.length ? t(`own.access.${access}Text`, { tool: format.list(names) }) : t(`own.access.${access}None`)}</>;

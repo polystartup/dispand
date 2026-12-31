@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, harnesses, organizationMembers, runLimits, runners, runs, user, workspaceMembers, workspaces } from "../db/schema.ts";
+import { agents, harnesses, organizationMembers, runLimits, runners, runs, user, workflows, workspaceMembers, workspaces } from "../db/schema.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { runnerWithClis, jobIdentity, jobStepOf, ownerContext } from "../runners/test-support.ts";
@@ -54,7 +54,13 @@ test("a workflow's agent step runs the agent as it is now, while everyone may op
   await context.db.update(agents).set({ ownerId: context.ownerId }).where(eq(agents.id, node.agentId!));
   const theirRun = { ...workflowRun, workflowId: "wf_theirs", ownerId: context.ownerId };
   expect(await sessionHarness(context.db, theirRun, node, step)).toEqual({ problem: stored("agent.closed") });
+  await context.db
+    .insert(workflows)
+    .values({ id: "wf_theirs", workspaceId: context.workspaceId, ownerId: context.ownerId, name: "Theirs", access: "private", currentVersion: 1 });
   await context.db.insert(runLimits).values({ runId: run.id, itemType: "agent", itemId: node.agentId! });
+  // Private now, but not when it started: no workflow limit, so its step doesn't run the agent.
+  expect(await sessionHarness(context.db, theirRun, node, step)).toEqual({ problem: stored("agent.closed") });
+  await context.db.insert(runLimits).values({ runId: run.id, itemType: "workflow", itemId: "wf_theirs" });
   expect(await sessionHarness(context.db, theirRun, node, step)).toHaveProperty("h");
 });
 

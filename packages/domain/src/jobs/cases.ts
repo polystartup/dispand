@@ -1,10 +1,10 @@
 import { ORPCError } from "@orpc/server";
-import { and, count, desc, eq, inArray, isNotNull, notExists, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, not, notExists, sql } from "drizzle-orm";
 import { z } from "zod";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { rowLabels } from "../data/rows.ts";
 import type { Tx } from "../db/client.ts";
-import { agents, type CaseInput, cases as casesTable, runs, stepRuns, user } from "../db/schema.ts";
+import { agents, type CaseInput, cases as casesTable, runLimits, runs, stepRuns, user } from "../db/schema.ts";
 import { ACTIVE_RUN } from "../engine/discovery.ts";
 import { lockAgents, lockRuns } from "../engine/step-rows.ts";
 import { newId } from "../ids.ts";
@@ -90,6 +90,14 @@ const keep = memberProcedure
       if (!job) throw runNotFound();
       const kept = caseInput(job.run);
       if (!kept) throw new ORPCError("BAD_REQUEST", message("cases.kinds"));
+      // Its cases are read by whoever opens the agent: a Job held to anything else not open to all (`limits.ts`), a Custom trigger's
+      // say, would give them what its trigger's readers alone may see.
+      const [limited] = await tx
+        .select({ itemId: runLimits.itemId })
+        .from(runLimits)
+        .where(and(eq(runLimits.runId, input.runId), not(and(eq(runLimits.itemType, "agent"), eq(runLimits.itemId, agentId))!)))
+        .limit(1);
+      if (limited) throw new ORPCError("BAD_REQUEST", message("cases.restricted"));
       if (job.run.contentRemovedAt || job.due) throw new ORPCError("BAD_REQUEST", message("cases.removed"));
       if (!job.over) throw new ORPCError("BAD_REQUEST", message("cases.running"));
       const [held] = await tx.select({ n: count() }).from(casesTable).where(eq(casesTable.agentId, agentId));

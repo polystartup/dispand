@@ -2,7 +2,7 @@ import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import { hasLevel } from "../access/items.ts";
-import { checked } from "../access/test-support.ts";
+import { checked, previewOf, setAccess } from "../access/test-support.ts";
 import { accessGrants, agents, audit, memories, memoryRevisions, runs, triggers } from "../db/schema.ts";
 import { Engine } from "../engine/engine.ts";
 import { FakeAdapter } from "../engine/test-support.ts";
@@ -104,6 +104,25 @@ test("custom trigger › it starts for its owner and list alone, never from a pa
   await expect(s.engine.startJob(mine.id, "sam", undefined, undefined, undefined, "page_x")).rejects.toMatchObject({ data: { key: "triggers.notFound" } });
   const { triggerId } = await call(router.agents.chat, { agentId: s.desk.id }, { context: s.pat });
   await expect(s.custom("trigger", triggerId, [])).rejects.toMatchObject({ code: "BAD_REQUEST" });
+});
+
+test("custom trigger › on its owner's private agent it takes no list: one would start nothing, so Private is what fits", async () => {
+  const s = await setup();
+  await setAccess(s.pat, "agent", s.desk.id, "private");
+  const mine = await call(
+    router.triggers.create,
+    { agentId: s.desk.id, name: "Mine", instructions: "Go.", config: { kind: "manual", placement: "button" } },
+    { context: s.pat },
+  );
+  // With someone else on it too, who can't open the agent: still Private, never a list that would be refused in turn.
+  for (const grants of [[], [{ subject: { userId: "pat" }, level: "manage" }], [{ subject: { userId: "sam" }, level: "view" }]] as Grant[][])
+    expect(await s.custom("trigger", mine.id, grants)).toMatchObject({
+      refused: { items: [{ kind: "agent", id: s.desk.id }], fit: { access: "private", grants: [] } },
+    });
+  const change = { kind: "trigger" as const, id: mine.id, access: "custom" as const, grants: [] };
+  expect(await previewOf(s.pat, change)).toMatchObject({ refused: { fit: { access: "private", grants: [] } } });
+  const [row] = await s.db.select({ access: triggers.access }).from(triggers).where(eq(triggers.id, mine.id));
+  expect(row!.access).toBe("private");
 });
 
 test("custom agent › letting it push to the default branch takes Edit: View only uses it", async () => {

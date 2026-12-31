@@ -48,12 +48,12 @@ import { teamPeople } from "../workspace/teams.ts";
 import { WIDENING } from "../harnesses/procedures.ts";
 import type { Caller } from "./check.ts";
 import { grantsOf, hasLevel, holders, type Item, itemRow, organizationOwner, ownerNow, type Setting, versionOf, type Grant } from "./items.ts";
-import { type CheckedKind, everyone, KINDS, READ_ONLY_VIEWS, restricted } from "./kinds.ts";
+import { byListAt, type CheckedKind, everyone, KINDS, ownersAloneAt, READ_ONLY_VIEWS, restricted } from "./kinds.ts";
 import { missingAccess, usedBy } from "./missing.ts";
 import { agentIdsOf } from "../workflows/model.ts";
 import { type Notes, notesOf } from "./notes.ts";
 import { fixedAccount } from "../tools/access.ts";
-import { opensFrom } from "./settings.ts";
+import { isRestricted, opensFrom, openToAll } from "./settings.ts";
 
 // "Who has access" on an item: what it is, who may do what with it, what a change would do, and the change itself. A person's
 // own acts: no Job reaches them (`notJob`), and an agent changes access only through a proposal, once a kind takes one.
@@ -144,7 +144,7 @@ async function ownersAlone(db: Db | Tx, item: Item, actorId: string): Promise<bo
   return !!trigger && trigger.ownerId !== actorId && (await usesPrivate(db, trigger.agentId, trigger.config));
 }
 
-/** Whether a trigger is open to the workspace on an agent that isn't. */
+/** Whether a trigger is open to the workspace on an agent that isn't, or on a list on a Private agent, whose Jobs start for nobody. */
 const triggerOnPrivate = async (db: Db | Tx, id: string) =>
   (
     await db
@@ -153,8 +153,10 @@ const triggerOnPrivate = async (db: Db | Tx, id: string) =>
       .where(
         and(
           eq(triggers.id, id),
-          everyone("trigger"),
-          sql`not exists (select 1 from ${agents} where ${agents.id} = ${triggers.agentId} and ${everyone("agent")})`,
+          or(
+            and(everyone("trigger"), sql`not exists (select 1 from ${agents} where ${agents.id} = ${triggers.agentId} and ${everyone("agent")})`),
+            and(byListAt(triggers.access), sql`exists (select 1 from ${agents} where ${agents.id} = ${triggers.agentId} and ${ownersAloneAt(agents.access)})`),
+          ),
         ),
       )
   ).length > 0;
@@ -163,6 +165,9 @@ const triggerOnPrivate = async (db: Db | Tx, id: string) =>
  * The agents a change leaves an item open to everyone on while they aren't: a trigger's own, or its steps' for a workflow.
  * Such an item would start nothing, not even for its owner (`runIssues`).
  */
+/** Whether a save opens an item to anyone new by its setting: to Workspace, or out of Private to a list, which starts nothing on a private agent either. */
+const widensFrom = (from: string, to: string) => (isRestricted({ access: from }) && openToAll({ access: to })) || opensFrom(from, to);
+
 async function closedAgentsOf(db: Db | Tx, item: Item): Promise<string[]> {
   if (item.kind === "trigger") {
     if (!(await triggerOnPrivate(db, item.id))) return [];
@@ -381,7 +386,7 @@ async function listable(context: Context, tx: Tx, item: Item, ids: string[]) {
   const { workspaceId } = context.access;
   const grants = await grantsOf(tx, workspaceId, item);
   const row = await itemRow(tx, workspaceId, item);
-  if (!ids.length || row?.access === "workspace" || grants.some((g) => "everyone" in g.subject)) return { named: ids, counted: [], teams: [] };
+  if (!ids.length || (row && openToAll(row)) || grants.some((g) => "everyone" in g.subject)) return { named: ids, counted: [], teams: [] };
   const teamIds = grants.flatMap((g) => ("teamId" in g.subject ? [g.subject.teamId] : []));
   const rows = !teamIds.length
     ? []
@@ -633,7 +638,7 @@ async function checksOf(context: Context, tx: Tx, changes: ChangeInput[], takenO
       missedBefore,
       item,
       // What a trigger's refusal on a private agent is for: a save that opens it, or takes it over.
-      widens: (row.access !== "workspace" && change.access === "workspace") || taken,
+      widens: widensFrom(row.access, change.access) || taken,
       version: versionFor(item.kind, row, await grantsOf(tx, workspaceId, item)),
       before: await holders(tx, workspaceId, item, "view"),
       // Its list names a built-in team, before or after: who loses access is counted alone.
@@ -718,7 +723,8 @@ async function refusalOf(context: Context, tx: Tx, item: Item, before: string[],
   const added = (await holders(tx, workspaceId, item, "view")).filter((id) => !before.includes(id));
   const missing = added.length ? await missingAccess(tx, workspaceId, item, added) : { people: [], items: [] };
   // A trigger or a workflow on a private agent, as a save opens it or takes it over: one left as it is, or narrowed, is saved.
-  const closed = missing.people.length || !widens ? [] : await closedAgentsOf(tx, item);
+  // Whoever else it would let in: a private agent leaves Private as the one fit.
+  const closed = !widens ? [] : await closedAgentsOf(tx, item);
   if (!missing.people.length && !closed.length) return null;
   const { open, restricted } = await shown(context, tx, closed.length ? closed.map((id) => ({ kind: "agent" as const, id })) : missing.items);
   const after = await holders(tx, workspaceId, item, "view");
@@ -854,7 +860,7 @@ const set = memberProcedure
         // Only what the save adds counts: people it lets in, each checked against what the item uses.
         for (const { item, before, from } of items) {
           const to = saves.find((s) => s.kind === item.kind && s.id === item.id)!.access;
-          const refused = await refusalOf(context, tx, item, before, (from !== "workspace" && to === "workspace") || (input.takeOver && isMain(item)));
+          const refused = await refusalOf(context, tx, item, before, widensFrom(from, to) || (input.takeOver && isMain(item)));
           // Nothing of the save is kept.
           if (refused) throw new Tried<Saved>({ refused });
         }

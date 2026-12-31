@@ -1,4 +1,4 @@
-import { byList, openToAll, ownersAlone } from "@dispand/domain/access/settings";
+import { byList, openToAll, ownersAlone, READ_ONLY_VIEWS } from "@dispand/domain/access/settings";
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { EyeIcon, SearchIcon, TriangleAlertIcon, UsersIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
@@ -631,6 +631,7 @@ function List({ kind, state, draft, directory, live, disabled, onGrants, onTakeO
       )}
       {!disabled && (
         <Add
+          kind={kind}
           state={state}
           directory={directory}
           listed={new Set([...draft.grants.map((g) => keyOf(g.subject)), ...(state.owner ? [`u:${state.owner.userId}`] : [])])}
@@ -664,11 +665,13 @@ type Option = { key: string; subject: Subject; name: string };
 
 /** One field adds a person, a team or everyone: typing filters, the arrows move, Enter adds. */
 function Add({
+  kind,
   state,
   directory,
   listed,
   onAdd,
 }: {
+  kind: AccessKind;
   state: AccessState;
   directory: Directory | undefined;
   listed: ReadonlySet<string>;
@@ -681,7 +684,10 @@ function Add({
   const all: Option[] = [
     { key: "everyone", subject: { everyone: true }, name: t("everyone", { workspace: state.workspace }) },
     ...teamsOf(directory, t).map((team) => ({ key: `t:${team.teamId}`, subject: { teamId: team.teamId }, name: team.name })),
-    ...(directory?.people ?? []).map((p) => ({ key: `u:${p.userId}`, subject: { userId: p.userId }, name: p.name })),
+    // A Read-only person is offered only what they may view: never an agent or a trigger, which they don't use.
+    ...(directory?.people ?? [])
+      .filter((p) => !p.readOnly || READ_ONLY_VIEWS.includes(kind))
+      .map((p) => ({ key: `u:${p.userId}`, subject: { userId: p.userId }, name: p.name })),
   ];
   const typed = query.trim().toLowerCase();
   const options = typed ? all.filter((o) => !listed.has(o.key) && o.name.toLowerCase().includes(typed)) : [];

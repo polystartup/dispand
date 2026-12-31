@@ -39,9 +39,6 @@ export const KINDS = {
   skill: { table: skillPackages, name: skillPackages.name, workspaceId: skillPackages.workspaceId, gives: "edit", named: sql`'skill'` },
 } satisfies Partial<Record<AccessKind, Kind>>;
 
-/** The kinds a Read-only person may view, at most: they use no agent, trigger, runner or harness (tables keep their own check). */
-export const READ_ONLY_VIEWS: readonly CheckedKind[] = ["page"];
-
 /** The kinds this check covers so far: the others still keep their own (`access/readers.test.ts`). */
 export type CheckedKind = keyof typeof KINDS;
 
@@ -64,7 +61,7 @@ export function everyone(kind: CheckedKind): SQL {
 export const restricted = (kind: CheckedKind): SQL => not(everyone(kind));
 
 // The setting alone, with no list read, for rows already in hand (`settings.ts`, which the web app shares) and filters on one column.
-export { byList, isRestricted, openToAll, ownersAlone } from "./settings.ts";
+export { byList, isRestricted, openToAll, ownersAlone, READ_ONLY_VIEWS } from "./settings.ts";
 
 /** The same questions of an `access` column. Literals, as `everyone`: the same text twice in one statement is one expression. */
 export const openToAllAt = (access: Column): SQL => sql`(${access} = 'workspace')`;

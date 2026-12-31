@@ -1043,6 +1043,7 @@
   "cases": {
     "notFound": "This case doesn't exist.",
     "kinds": "Only a Job started by a poll's item, a webhook's delivery or a change of a table can be kept as a case.",
+    "restricted": "This Job used something that not everyone who opens its agent can open, so it can't be kept as a case.",
     "running": "This Job is still going: keep it once it has ended.",
     "removed": "This Job's input is no longer kept.",
     "full": "An agent keeps at most {{max}} cases: delete one first.",
