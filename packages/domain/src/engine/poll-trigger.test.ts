@@ -424,6 +424,12 @@ test("a poll whose owner can't use its tool's account is skipped with why, calls
   // A member's account, restricted to nobody else (Custom isn't open yet: its check lifted, as `access/check.test.ts` does).
   await personContext(s.context, "pat", "member");
   await s.context.db.execute(sql`alter table tools drop constraint if exists tools_access_check`);
+  // Put back as 0385 has it, for the test files after this one on the worker's database (`value-checks.test.ts` reads every check).
+  onTestFinished(async () => {
+    await s.context.db.execute(sql`update tools set access = 'workspace' where access <> 'workspace'`);
+    await s.context.db.execute(sql`alter table tools drop constraint if exists tools_access_check`);
+    await s.context.db.execute(sql`alter table tools add constraint tools_access_check check ("tools"."access" in ('workspace'))`);
+  });
   await s.context.db
     .update(tools)
     .set({ ownerId: "pat", access: "custom" as never })
