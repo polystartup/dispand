@@ -185,7 +185,7 @@ test("opening a private agent to a list says what the list will read, its memory
   const user = edit({ access: "private" });
   const dialog = await change(user);
   await user.click(within(dialog).getByRole("radio", { name: /^Custom/ }));
-  expect(await within(dialog).findByText(/^The people on its list will see its instructions, skills and tools and can use it/)).toBeTruthy();
+  expect(await within(dialog).findByText(/^People you add see this agent's instructions, skills and tools\./)).toBeTruthy();
   expect(await within(dialog).findByText(/The people on its list will also read what it has learned\./)).toBeTruthy();
   expect(within(dialog).getByRole("link", { name: "Look through and clear it first" }).getAttribute("href")).toContain("?tab=memory");
 });

@@ -1050,7 +1050,7 @@
       "text": "Everyone in the workspace will see its instructions, skills and tools, can change them, and can use it. Its triggers and past Jobs stay private, but managers will see in Audit what it did while it was private, and a chat of yours that consulted it shows those consults to whoever you share it with.",
       "triggers": "Colleagues' changes to it will apply to your private triggers too, with your accounts.",
       "memory": "The workspace will also read what it has learned. <look>Look through and clear it first</look>",
-      "textCustom": "The people on its list will see its instructions, skills and tools and can use it, and those who can edit it can change them. Its triggers and past Jobs stay private, but managers will see in Audit what it did while it was private, and a chat of yours that consulted it shows those consults to whoever you share it with.",
+      "textCustom": "People you add see this agent's instructions, skills and tools. Its triggers and past Jobs stay private. In Audit, managers will see what it did while it was private. If you shared a chat that consulted it, its readers will see those consults.",
       "memoryCustom": "The people on its list will also read what it has learned. <look>Look through and clear it first</look>"
     },
     "follows": {

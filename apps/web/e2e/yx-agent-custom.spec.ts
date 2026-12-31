@@ -40,7 +40,7 @@ test("a private agent opened to a list says what the list will read first, then 
     const add = dialog.getByRole("combobox", { name: "Add a person or a team" });
     await add.fill("Members");
     await dialog.getByRole("option", { name: "Members" }).click();
-    await expect(dialog.getByText(/^The people on its list will see its instructions, skills and tools and can use it/)).toBeVisible();
+    await expect(dialog.getByText(/^People you add see this agent's instructions, skills and tools\./)).toBeVisible();
     await shoot(page, "agent-custom-dialog", dialog);
     await dialog.getByRole("button", { name: "Save access" }).click();
     await expect(dialog).toBeHidden();

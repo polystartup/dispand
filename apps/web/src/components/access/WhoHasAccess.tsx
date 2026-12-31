@@ -481,7 +481,7 @@ function Options({ ref, kind, state, value, disabled, onChange }: OptionsProps) 
           : t(kind === "skill" ? "help.privateNoOwnerSkill" : "help.privateNoOwner")
       : openToAll({ access })
         ? t(kind === "page" ? "help.workspace_page" : `help.workspace_${state.gives === "view" ? viewWord(kind) : "edit"}`, { workspace: state.workspace })
-        : t("help.custom");
+        : t(kind === "agent" ? "help.custom_agent" : "help.custom");
   return (
     <fieldset ref={ref} className="space-y-1" disabled={disabled}>
       <legend className="sr-only">{t("label")}</legend>

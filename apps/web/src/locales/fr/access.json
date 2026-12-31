@@ -29,6 +29,7 @@
     "workspace_read": "Tout le monde dans {{workspace}} peut le lire.",
     "workspace_page": "Tout le monde dans {{workspace}} peut la modifier. Les personnes en lecture seule peuvent seulement la voir.",
     "custom": "Vous choisissez qui peut le consulter, le modifier et gérer son accès.",
+    "custom_agent": "Vous choisissez qui peut l’utiliser, le modifier et gérer son accès.",
     "privateNoOwner": "Personne : il n’a pas de propriétaire. Les personnes qui supervisent l’espace voient qu’il existe et son coût, et peuvent le supprimer, mais pas son nom ni son contenu.",
     "privateSkill": "Seulement vous. Les personnes qui supervisent l’espace voient qu’elle existe et à qui elle est, et peuvent la supprimer, mais pas son nom ni son contenu.",
     "privateNoOwnerSkill": "Personne : elle n’a pas de propriétaire. Les personnes qui supervisent l’espace voient qu’elle existe, et peuvent la supprimer, mais pas son nom ni son contenu.",
