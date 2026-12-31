@@ -37,3 +37,6 @@ apps/runner/test/sandbox/browser.test.ts:      "192.168.0.1:443",
 apps/runner/test/sandbox/browser.test.ts:      "[::ffff:10.0.0.1]:443",
 apps/runner/test/sandbox/browser.test.ts:      "https://10.0.0.1/",
 .github/workflows/runner-sandbox.yml:            --add-host private.test:10.0.0.1 \
+packages/runner-protocol/src/public-only.ts:  ["10.0.0.0", 8],
+packages/runner-protocol/src/public-only.ts:  ["172.16.0.0", 12],
+packages/runner-protocol/src/public-only.ts:  ["192.168.0.0", 16],
