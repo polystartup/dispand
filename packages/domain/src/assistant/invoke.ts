@@ -2,7 +2,9 @@ import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { requiredToolIds, skillsAndTools } from "../agents/skills-and-tools.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, harnesses, skillPackages, skills, tools, type AgentSnapshot } from "../db/schema.ts";
+import { agents, harnesses, runs, skillPackages, skills, tools, type AgentSnapshot } from "../db/schema.ts";
+import { accessible } from "../access/check.ts";
+import { limitSkills } from "../access/limit-writes.ts";
 import { message } from "../messages/index.ts";
 
 /** A person's explicit skill choice extends this conversation, never the permanent agent. */
@@ -53,4 +55,20 @@ export async function invokedSnapshot(
     invocation: `${skill.package}:${skill.name}`,
     packageId: skill.packageId,
   };
+}
+
+/**
+ * Whether the conversation of `runId` may use the skill its person invoked, kept then as a limit of the run and of its
+ * conversation (`limitSkills`): a Private skill only by its owner, in their own conversation nobody else reads, so sharing it
+ * later is refused through that limit. Read as that conversation's own Job reads its person's private items (`accessible`).
+ */
+export async function invokedAccess(tx: Tx, runId: string, packageId: string): Promise<void> {
+  const [run] = await tx.select({ ownerId: runs.ownerId, conversationId: runs.conversationId }).from(runs).where(eq(runs.id, runId));
+  const job = { runId: run?.conversationId ?? runId };
+  const [open] = await tx
+    .select({ id: skillPackages.id })
+    .from(skillPackages)
+    .where(and(eq(skillPackages.id, packageId), accessible("skill", { db: tx, ownerId: run?.ownerId ?? "", job }, "view")));
+  if (!open) throw new ORPCError("FORBIDDEN", message("skills.privateHere"));
+  await limitSkills(tx, runId, [{ packageId }]);
 }

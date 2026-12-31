@@ -269,6 +269,13 @@ those under `apps/runner/test/sandbox/` run in the Runner sandbox workflow, on r
   [`access.test.ts`](packages/domain/src/agents/access.test.ts): "agent access › opened, it alone opens: its triggers and past Jobs stay its owner's, its memory stays without what they cleared, and no account is granted";
   [`private-agent.test.ts`](packages/domain/src/spending/private-agent.test.ts): "a private agent's use › a member is told of no private agent: its calls are in “Other”, with no harness; who manages the workspace reads that one made them, on no harness either, its owner of which model";
   [`private-told.test.ts`](packages/domain/src/agents/private-told.test.ts): "private agent told › who prices models reads a private agent's only when it has no list price, its owner always, and nobody else".
+- **A Private skill is its owner's alone.** Nobody else lists, finds, reads, changes, gives it to an agent or invokes it; an agent that carries it shows it to them as a restricted item, and their Jobs of that agent don't start.
+  It goes only on what its owner alone opens, a Job that uses it is limited by it (who may read the Job must be able to open it), and its owner invokes it only in a conversation nobody else reads, which then can't be shared.
+  Who oversees private items knows it exists and whose it is, and may delete it, never reading its name. A skill Stem carries is never Private, and changing it, or Stem's skills, takes Change workspace settings.
+  [`access.test.ts`](packages/domain/src/skills/access.test.ts): "skills access › made Private, a skill leaves everyone else's list, page, search and commands; its owner keeps it",
+  "skills access › a Private skill goes only on what its owner alone opens; a colleague's agent masks it and doesn't start",
+  "skills access › its owner invokes a Private skill only in a conversation only they read, which then can't be shared",
+  "skills access › a skill Stem carries can't be made Private, and its access, like Stem's skills, takes Change workspace settings".
 - **A private copy of an agent gives its maker nothing they couldn't read or do: only who may open the original makes one, decided in the copy's transaction, and Stem has none.**
   Each action asks, runs or is off as on the original. It takes none of the original's memory, no yes to a private account, nobody's subscription, and native plugins only from who may grant them, those the original still has once it is held.
   [`copy.test.ts`](packages/domain/src/agents/copy.test.ts): "private copy › refuses who can't read the original, and Stem, and makes nothing",

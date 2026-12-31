@@ -32,6 +32,17 @@ const started = sql`coalesce(${pageVersions.powers}->'startWorkflows', '[]'::jso
 /** A workflow's current version. */
 const current = and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion));
 
+/** The skills an agent carries, of its own workspace. */
+const skillsOf = async (db: Db | Tx, agentId: string): Promise<Item[]> =>
+  (
+    await db
+      .select({ id: agentSkills.packageId })
+      .from(agentSkills)
+      .innerJoin(agents, eq(agents.id, agentSkills.agentId))
+      .innerJoin(skillPackages, and(eq(skillPackages.id, agentSkills.packageId), eq(skillPackages.workspaceId, agents.workspaceId)))
+      .where(eq(agentSkills.agentId, agentId))
+  ).map((r) => ({ kind: "skill" as const, id: r.id }));
+
 /** The tool accounts an agent uses: its own, and those its skill packages of its workspace require (`agents/skills-and-tools.ts`). */
 async function accountsOf(db: Db | Tx, agentId: string): Promise<Item[]> {
   const own = await db.select({ id: agentTools.toolId }).from(agentTools).where(eq(agentTools.agentId, agentId));
@@ -64,7 +75,7 @@ const polledBy = sql<string | null>`case when ${triggers.kind} = 'poll' then ${t
 
 /**
  * What an item of each kind names: a trigger its agent and the account it polls; an agent its harness, the agents it consults
- * by name and its tool accounts (only those not everyone may use); a page the triggers, agents and workflows its powers and
+ * by name, its tool accounts (only those not everyone may use) and its skills; a page the triggers, agents and workflows its powers and
  * forms start or switch; a CLI harness its runner; a workflow the agents its steps run. Only kinds the check covers.
  */
 const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = {
@@ -78,6 +89,7 @@ const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = 
         .where(and(eq(agentConsults.agentId, id), eq(agents.consultMode, "whitelist")))
     ).map((r) => ({ kind: "agent" as const, id: r.id })),
     ...(await accountsOf(db, id)),
+    ...(await skillsOf(db, id)),
   ],
   trigger: async (db, id) => {
     const [row] = await db.select({ agentId: triggers.agentId, toolId: polledBy }).from(triggers).where(eq(triggers.id, id));
@@ -114,6 +126,8 @@ const USES: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>> = 
     const [version] = await db.select({ def: workflowVersions.def }).from(workflows).innerJoin(workflowVersions, current).where(eq(workflows.id, id));
     return version ? agentIdsOf(version.def).map((agentId) => ({ kind: "agent" as const, id: agentId })) : [];
   },
+  // A skill names no item the check covers.
+  skill: async () => [],
 };
 
 /** The pages whose latest version names it (`condition` on its powers). */
@@ -177,6 +191,9 @@ const USED_BY: Record<CheckedKind, (db: Db | Tx, id: string) => Promise<Item[]>>
     ...(await pagesNaming(db, sql`${started} ? ${id}`)),
     ...(await db.selectDistinct({ id: widgets.pageId }).from(widgets).where(eq(widgets.workflowId, id))).map((r) => ({ kind: "page" as const, id: r.id })),
   ],
+  // The agents that carry it.
+  skill: async (db, id) =>
+    (await db.select({ id: agentSkills.agentId }).from(agentSkills).where(eq(agentSkills.packageId, id))).map((r) => ({ kind: "agent" as const, id: r.id })),
 };
 
 const key = (i: Item) => `${i.kind}:${i.id}`;

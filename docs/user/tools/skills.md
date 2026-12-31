@@ -7,7 +7,7 @@ sidebar:
 
 A skill is instructions, and the files they use, that an agent follows when a task calls for them. Use a skill for know-how you would otherwise repeat in every system prompt: how your team writes a reply, a checklist, a script with its template.
 
-Open the account menu, then **Plugins**, then the **Skills** tab: "Reusable know-how for your agents." Any member of the workspace can create, edit and delete them.
+Open the account menu, then **Plugins**, then the **Skills** tab: "Reusable know-how for your agents." Any member of the workspace can create, edit and delete them, except a skill Stem carries: changing it, or taking it off Stem, takes the permission **Change workspace settings**.
 
 ## Create a skill
 
@@ -25,13 +25,13 @@ To change a skill later, click **Edit** on its row. If Stem or another person ch
 
 ### Limits
 
-| Limit | Value |
-| --- | --- |
-| Files in one skill package | 500 |
-| One file | 2 MiB |
-| All files of a package | 8 MiB |
-| Path | relative, no `..`, no `.claude` or `.mcp.json` segment, at most 255 characters and 10 segments |
-| Frontmatter | 8,192 characters per `SKILL.md`, 131,072 for all of a package's (or a plugin's) together |
+| Limit                      | Value                                                                                          |
+| -------------------------- | ---------------------------------------------------------------------------------------------- |
+| Files in one skill package | 500                                                                                            |
+| One file                   | 2 MiB                                                                                          |
+| All files of a package     | 8 MiB                                                                                          |
+| Path                       | relative, no `..`, no `.claude` or `.mcp.json` segment, at most 255 characters and 10 segments |
+| Frontmatter                | 8,192 characters per `SKILL.md`, 131,072 for all of a package's (or a plugin's) together       |
 
 The editor warns "`<path>` is larger than 2 MB." and "A skill's files are at most 8 MB in all."
 
@@ -82,6 +82,8 @@ Click **Edit** on the skill, then **Delete**. It is refused while an agent uses 
 An agent can propose a new skill, or a change of a skill of the workspace's own, when you correct how it does a kind of work or walk it through a task ("make that a skill"). Nothing is saved until you approve it.
 
 - An agent that can't configure the workspace proposes only a new skill for itself, or a change of a skill it holds. Stem and agents with **Configure** may propose a change of any skill the workspace made, and a new skill for another agent.
+- When the conversation used something not everyone may open, a new skill starts private to its person, and goes only on an agent they alone open; such a conversation changes no skill others read.
+- A change of a skill Stem carries saves only if whoever approves it holds **Change workspace settings**.
 - Built-in, plugin and community skills are never changed this way, nor a skill kept from a plugin you uninstalled: change those in **Skills**.
 - Text files only. A change keeps the skill's name and the tools it requires.
 - A skill is a proposal of its own, so its card opens on it: two skills, or a skill and another change, are proposed one after the other.
@@ -90,7 +92,7 @@ An agent can propose a new skill, or a change of a skill of the workspace's own,
 - If the skill changed after the agent proposed its change, or another agent was given it since, approving saves nothing: the item reads "Refused" and the agent is told to propose again.
 - A new skill for an agent that already holds 50 skills is refused.
 - The whole card fits in 64 KiB, and a change shows the instructions before and after: a skill of about 20,000 characters or more can only be changed by a person, with **Edit**.
-- Once approved, the skill is the workspace's own: it is on the **Skills** tab and you edit or delete it like one you wrote. The Audit records who approved it, the skill's name and its number of files.
+- Once approved, the skill is the workspace's own (or its person's alone, as above): it is on the **Skills** tab and you edit or delete it like one you wrote. The Audit records who approved it, the skill's name and its number of files.
 
 ## Built-in and plugin skills
 

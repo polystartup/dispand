@@ -15,6 +15,7 @@ import {
   type AccessLevel,
   agents,
   schedules,
+  skillPackages,
   teams as teamsTable,
   triggers,
   user,
@@ -27,7 +28,8 @@ import { lockConsults } from "../engine/consults.ts";
 import type { Out } from "../engine/views.ts";
 import { newId } from "../ids.ts";
 import { message } from "../messages/index.ts";
-import { type Admitted, type InitialContext, memberProcedure, notJob } from "../rpc/context.ts";
+import { type Admitted, holds, type InitialContext, memberProcedure, notJob } from "../rpc/context.ts";
+import { onStem } from "../skills/stem.ts";
 import { canonicalJson, takesItems } from "../triggers/model.ts";
 import { isChat, usesPrivate } from "../triggers/private-use.ts";
 import { updateIn } from "../triggers/procedures.ts";
@@ -78,11 +80,12 @@ export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = {
   // A tool's shared account: Workspace, and Custom once it opens, never Private.
   account: ["workspace"],
   workflow: ["private", "workspace"],
+  skill: ["private", "workspace"],
 };
 
 /**
  * The settings an item may take: its kind's, but never Private for Stem or a plugin's agent (`mayBePrivate`), nor for a trigger
- * with no person to be private to; none for a conversation's trigger, where whoever writes uses their own access.
+ * with no person to be private to, nor for a plugin's skill, the built-in one or one Stem carries; none for a conversation's trigger, where whoever writes uses their own access.
  */
 async function settingsOf(db: Db | Tx, workspaceId: string, item: Item): Promise<readonly Setting[]> {
   const all = SETTINGS_OF[item.kind];
@@ -92,6 +95,14 @@ async function settingsOf(db: Db | Tx, workspaceId: string, item: Item): Promise
   if (item.kind === "agent") {
     const [agent] = await db.select({ builtIn: agents.builtIn, pluginId: agents.pluginId }).from(agents).where(eq(agents.id, item.id));
     return agent && !mayBePrivate(agent) ? open : all;
+  }
+  if (item.kind === "skill") {
+    // A plugin's skill and the built-in one are the workspace's, and so is one Stem carries, which is managed as Stem.
+    const [pkg] = await db
+      .select({ builtIn: skillPackages.builtIn, pluginId: skillPackages.pluginId })
+      .from(skillPackages)
+      .where(eq(skillPackages.id, item.id));
+    return pkg && (pkg.builtIn || pkg.pluginId !== null || (await onStem(db, item.id))) ? open : all;
   }
   if (item.kind !== "trigger") return all;
   const [trigger] = await db.select({ ownerId: triggers.ownerId, config: triggers.config }).from(triggers).where(eq(triggers.id, item.id));
@@ -158,6 +169,7 @@ async function refuseSetting(db: Db | Tx, workspaceId: string, item: Item, acces
     const [agent] = await db.select({ pluginId: agents.pluginId }).from(agents).where(eq(agents.id, item.id));
     if (agent?.pluginId) throw new ORPCError("BAD_REQUEST", message("access.pluginAgent"));
   }
+  if (item.kind === "skill" && access === "private" && (await onStem(db, item.id))) throw new ORPCError("BAD_REQUEST", message("access.onStem"));
   throw new ORPCError("BAD_REQUEST", message("access.fixed"));
 }
 
@@ -170,6 +182,7 @@ const AUDITED: Record<CheckedKind, AuditAction | null> = {
   harness: null,
   account: "tool.accessChanged",
   workflow: "workflow.accessChanged",
+  skill: "skill.accessChanged",
 };
 
 /** A Private workflow's schedule, given to the workflow's owner when it is someone else's, recorded as a save of its schedule records it. */
@@ -184,6 +197,13 @@ async function scheduleToOwner(tx: Tx, context: Context, workflowId: string): Pr
   await tx.update(schedules).set(own).where(eq(schedules.workflowId, workflowId));
   const details = ownershipChanges(before, own);
   await recordAudit(tx, { ...calledBy(context), action: "trigger.workflowSchedule", resource: { type: "workflow", id: workflowId }, details });
+}
+
+/** Whether the caller manages the item's access. */
+async function manages(context: Context, db: Db | Tx, item: Item): Promise<boolean> {
+  // A skill Stem carries is managed as Stem: by whoever may change the workspace's settings.
+  if (item.kind === "skill" && (await onStem(db, item.id))) return holds({ ...context, db }, "settings");
+  return hasLevel(callerOf(context, db), context.access.workspaceId, item, "manage");
 }
 
 type Context = InitialContext & Admitted;
@@ -236,7 +256,7 @@ const get = memberProcedure
       gives: KINDS[item.kind].gives,
       settings: (await ownersAlone(db, item, context.actorId)) ? [] : [...(await settingsOf(db, workspaceId, item))],
       grants,
-      manage: await hasLevel(callerOf(context), workspaceId, item, "manage"),
+      manage: await manages(context, db, item),
       you: context.actorId,
       workspace: workspace?.name ?? "",
     };
@@ -374,7 +394,7 @@ async function checksOf(context: Context, tx: Tx, changes: ChangeInput[], takenO
     const { item, row } = await opened(context, tx, change);
     // Refused as `set` refuses it, before anything is written: only its manager tries a change, and only one `set` would take.
     await refuseSetting(tx, workspaceId, item, change.access);
-    if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
+    if (!(await manages(context, tx, item))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
     const taken = takenOver?.kind === change.kind && takenOver.id === change.id;
     // What uses it, with who each already misses: the change stops it only for people it newly misses.
     const missedBefore = new Map<Item, Set<string>>();
@@ -503,7 +523,7 @@ const set = memberProcedure
         for (const save of saves) {
           const { item } = await opened(context, tx, save);
           await refuseSetting(tx, workspaceId, item, save.access);
-          if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
+          if (!(await manages(context, tx, item))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
         }
         // Before any row lock, as every change of what an agent may consult takes it (`lockConsults`).
         if (saves.some((save) => save.kind === "agent")) await lockConsults(tx, workspaceId);
@@ -515,7 +535,7 @@ const set = memberProcedure
           const { item, row } = await opened(context, tx, save);
           // Locked, as it is now: a trigger made a conversation's meanwhile takes none.
           await refuseSetting(tx, workspaceId, item, save.access);
-          if (!(await hasLevel(callerOf(context, tx), workspaceId, item, "manage"))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
+          if (!(await manages(context, tx, item))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
           items.push({ item, before: await holders(tx, workspaceId, item, "view"), from: row.access, ownerId: row.ownerId });
         }
         // Checked again, locked, as the dialog checked it: anything it said that is otherwise now, and the save is `changed`.
@@ -593,6 +613,8 @@ const set = memberProcedure
       context.engine.settled(out);
       for (const to of agentsTo) countAgentAccess(to);
       if (moved || agentsTo.length) context.engine.questionChanged(workspaceId);
+      // A skill narrowed leaves the live sessions of whoever can no longer open it (`engine/tooling.ts`).
+      if (saves.some((save) => save.kind === "skill")) await context.engine.narrowWorkspaceSessions(workspaceId, context.db);
       return saved;
     } catch (error) {
       if (error instanceof Tried) return error.found as Saved;

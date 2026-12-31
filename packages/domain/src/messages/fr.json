@@ -78,7 +78,8 @@
       "delete": "Stem ne peut pas être supprimé.",
       "managersOnlyTable": "Stem ne peut pas travailler sur une table que seuls les gestionnaires peuvent ouvrir : donnez-la à un autre agent.",
       "rename": "Stem ne peut pas être renommé.",
-      "copy": "Stem ne peut pas être copié."
+      "copy": "Stem ne peut pas être copié.",
+      "stemSkills": "Donner une compétence à Stem ou lui en retirer une demande la permission Modifier les réglages de l’espace."
     },
     "itemCutShort": "Cet élément a pris trop de temps et a été clos comme interrompu : cet appel n’a rien créé. Appelez proposal_apply pour voir où en est la proposition.",
     "limitedChat": "Cette conversation a utilisé {{name}}, que tout l’espace de travail ne peut pas ouvrir : elle ne peut pas être partagée.",
@@ -160,8 +161,10 @@
         "privateWorkflows_other": "{{count}} workflows privés que vous ne pouvez pas ouvrir utilisent cet outil : il reste sur son runner.",
         "run": "Une exécution du workflow « {{name}} » utilise encore cet outil : il reste sur son runner.",
         "privateRuns_one": "{{count}} exécution d’un workflow privé que vous ne pouvez pas ouvrir utilise encore cet outil : il reste sur son runner.",
-        "privateRuns_other": "{{count}} exécutions de workflows privés que vous ne pouvez pas ouvrir utilisent encore cet outil : il reste sur son runner."
-      }
+        "privateRuns_other": "{{count}} exécutions de workflows privés que vous ne pouvez pas ouvrir utilisent encore cet outil : il reste sur son runner.",
+        "restricted": "Un élément à accès restreint a besoin de cet outil : il reste sur son runner."
+      },
+      "restricted": "Un élément à accès restreint a besoin de cet outil."
     },
     "onRunner": "sur un runner",
     "poll": {
@@ -1070,7 +1073,11 @@
       "nameMismatch": "Le nom du frontmatter de « {{path}} » doit être « {{folder}} », son dossier.",
       "noDescription": "Le frontmatter de « {{path}} » a besoin d’une description.",
       "descriptionLong": "La description de « {{path}} » doit faire au plus {{max}} caractères de texte."
-    }
+    },
+    "closed": "Cet agent utilise une compétence désormais privée : il ne fonctionne que pour la personne à qui elle appartient.",
+    "privateHere": "Cette compétence est privée : seule la personne à qui elle appartient l’utilise, dans une conversation qu’elle seule peut lire.",
+    "notForAll": "Certaines personnes qui peuvent utiliser cet agent ne peuvent pas ouvrir l’une de ces compétences : rendez l’agent privé, ou ouvrez la compétence à l’espace de travail.",
+    "onStem": "Stem porte cette compétence : la modifier ou la retirer demande la permission Modifier les réglages de l’espace."
   },
   "runners": {
     "pairingNotFound": "Ce code est inconnu ou a expiré. Relancez la commande pair sur la machine pour en obtenir un nouveau.",
@@ -1484,6 +1491,7 @@
     "notManager": "Seule une personne qui gère l'accès à cet élément peut le changer.",
     "namedTwice": "Une liste nomme chaque personne ou équipe une seule fois.",
     "notOfWorkspace": "Une liste ne nomme que des personnes et des équipes de l’espace de travail.",
-    "readOnlyViews": "Une personne en lecture seule peut seulement consulter."
+    "readOnlyViews": "Une personne en lecture seule peut seulement consulter.",
+    "onStem": "Retirez-la d’abord de Stem : une compétence que Stem porte reste celle de l’espace de travail."
   }
 }

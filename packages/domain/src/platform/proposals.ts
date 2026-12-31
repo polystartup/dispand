@@ -2257,13 +2257,15 @@ export async function itemsView(
         .where(and(inArray(plugins.id, w), eq(plugins.workspaceId, workspaceId))),
     (r) => ({ name: r.name }),
   );
+  // One they may not open goes unnamed, as a page.
+  const openSkill = triggersOf ? accessible("skill", triggersOf, "view") : everyone("skill");
   await found(
     "skill",
     (w) =>
       db
         .select({ id: skillPackages.id, name: skillPackages.name })
         .from(skillPackages)
-        .where(and(inArray(skillPackages.id, w), eq(skillPackages.workspaceId, workspaceId))),
+        .where(and(inArray(skillPackages.id, w), eq(skillPackages.workspaceId, workspaceId), openSkill)),
     (r) => ({ name: r.name }),
   );
   await found(

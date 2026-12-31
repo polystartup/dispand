@@ -3516,6 +3516,9 @@ export const directorySkills = pgTable(
 // or detaches it as the owner's own when an agent uses it), like the built-in one (`built_in`, one per owner:
 // the platform skill, written from the build's files by `syncPlatformSkill`). Every file path
 // passes `isSafeRelativePath`.
+/** Who a skill package is open to (`accessible`): its owner alone, or everyone who may open its workspace. A plugin's and the built-in one are always the workspace's. */
+export const SKILL_ACCESS = ["private", "workspace"] as const;
+
 export const skillPackages = pgTable(
   "skill_packages",
   {
@@ -3533,6 +3536,8 @@ export const skillPackages = pgTable(
      * carrying it is steered from its start (`engine/steering.ts`). Set at install, kept through updates and uninstall.
      */
     community: boolean("community").notNull().default(false),
+    // Purged, its owner takes their Private skills with them (`dispand_person_deleted()`); a Workspace one stays, with no owner.
+    access: text("access", { enum: SKILL_ACCESS }).notNull().default("workspace"),
     // A hash of its files, set with them (`store`); null until they are next written.
     fingerprint: text("fingerprint"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -3543,6 +3548,7 @@ export const skillPackages = pgTable(
     uniqueIndex("skill_packages_one_built_in_idx")
       .on(t.workspaceId)
       .where(sql`${t.builtIn}`),
+    oneOf(t.access, SKILL_ACCESS),
   ],
 );
 

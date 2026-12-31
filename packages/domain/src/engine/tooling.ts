@@ -8,6 +8,7 @@ import type { RememberedPermissions } from "../agents/remember.ts";
 import { judge, type LimitsNow } from "../agents/limits.ts";
 import { savedPermissions, toolPermissionTarget } from "../agents/tool-ask.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
+import { closedSkills } from "../skills/access.ts";
 import type { Db, Tx } from "../db/client.ts";
 import {
   agentNativePlugins,
@@ -144,7 +145,7 @@ async function communityIn(db: Db | Tx, tooling: Pick<Tooling, "skills" | "nativ
  * and the agent still has, plus what its person invoked there; the native plugins it is granted, with a kept revision,
  * none in a restricted Job. None for an agent outside the run's workspace. `now`: the agent's skills and tools.
  */
-async function holdings(db: Db, run: { workspaceId: string; snapshot: AgentSnapshot | null }, agentId: string) {
+async function holdings(db: Db, run: { id: string; workspaceId: string; snapshot: AgentSnapshot | null }, agentId: string) {
   const [agent] = await db
     .select({ id: agents.id })
     .from(agents)
@@ -152,7 +153,17 @@ async function holdings(db: Db, run: { workspaceId: string; snapshot: AgentSnaps
   if (!agent) return undefined;
   const now = await skillsAndTools(db, agentId, run.snapshot?.invokedSkills);
   const snapshot = run.snapshot;
-  const skills = now.skills.filter((s) => SKILL_NAME.test(s.name) && (!snapshot || snapshot.skills.some((k) => k.packageId === s.packageId)));
+  const listed = now.skills.filter((s) => SKILL_NAME.test(s.name) && (!snapshot || snapshot.skills.some((k) => k.packageId === s.packageId)));
+  // A skill made private since is its owner's alone: it leaves the session of anyone else at its next read.
+  const [person] = await db.select({ ownerId: runs.ownerId }).from(runs).where(eq(runs.id, run.id));
+  const closed = new Set(
+    await closedSkills(
+      db,
+      person?.ownerId ?? null,
+      listed.map((s) => s.packageId),
+    ),
+  );
+  const skills = listed.filter((s) => !closed.has(s.packageId));
   // A restricted Job (`only`) keeps nothing but its own server: no plugin runs in it.
   const nativePlugins = snapshot?.only
     ? []

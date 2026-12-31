@@ -368,6 +368,7 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
     {
       id: "sk1",
       ownerId: "p1",
+      access: "workspace",
       name: "greet",
       description: "Greets",
       pluginId: "pl2",
@@ -383,6 +384,7 @@ const SETUP: Omit<SetupModel, "items" | "changes" | "takes"> & {
     {
       id: "sk2",
       ownerId: null,
+      access: "workspace",
       name: "dispand-platform",
       description: "Platform",
       pluginId: null,

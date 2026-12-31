@@ -14,7 +14,16 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-const pkg = { packageId: "pkg_1", name: "writing", description: "House style.", builtIn: false, plugin: null, skills: [], requiredTools: [] };
+const pkg = {
+  packageId: "pkg_1",
+  name: "writing",
+  description: "House style.",
+  builtIn: false,
+  access: "workspace" as const,
+  plugin: null,
+  skills: [],
+  requiredTools: [],
+};
 const saved = (instructions: string, revision: string) => ({ ...pkg, files: [], removed: [], skillMd: null, instructions, revision });
 const instructions = () => screen.findByLabelText<HTMLTextAreaElement>("Instructions");
 

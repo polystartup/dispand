@@ -31,6 +31,7 @@ import {
   organizationMembers,
   PAGE_ACCESS,
   WORKFLOW_ACCESS,
+  SKILL_ACCESS,
   PERMISSIONS,
   POLL_ITEM_STATUSES,
   TAKE_STATES,
@@ -471,6 +472,8 @@ const filesAsMade = (skill: { builtIn: boolean; files: unknown[] }) => skill.bui
 const SkillRecord = only({
   id: Id("skills"),
   ownerId: Person,
+  /** `private`: its owner's alone; a plugin's or the built-in one is the workspace's. */
+  access: z.enum(SKILL_ACCESS),
   name: z.string().regex(SKILL_NAME),
   description: StorableText(MAX_DESCRIPTION),
   pluginId: Id("plugins").nullable(),
@@ -479,7 +482,12 @@ const SkillRecord = only({
   requiredToolIds: z.array(Id("tools")).max(MAX_REQUIRED_TOOLS),
   files: z.array(PackageFile).max(MAX_FILES),
   upstream: z.array(PackageFile).max(MAX_FILES),
-}).refine(filesAsMade, { path: ["files"] });
+})
+  .refine(filesAsMade, { path: ["files"] })
+  .refine((s) => s.access !== "private" || (s.pluginId === null && !s.builtIn), {
+    error: "a plugin's or the built-in skill is the workspace's",
+    path: ["access"],
+  });
 
 const configured = {
   name: Stored,

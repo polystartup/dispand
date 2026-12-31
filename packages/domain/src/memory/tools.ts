@@ -2,7 +2,7 @@ import { ID as MAX_ID } from "@dispand/runner-protocol";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { everyone, restricted } from "../access/kinds.ts";
-import { agents, pages, runLimits, runs, tools, triggers } from "../db/schema.ts";
+import { agents, pages, runLimits, runs, skillPackages, tools, triggers } from "../db/schema.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { privacyOf, readableIds, writePrivacyOf } from "../workspace/access.ts";
 import { AGENTS, MEMORY, recordingReads } from "../workspace/private-reads.ts";
@@ -189,6 +189,7 @@ async function heldLimits(db: Db, runId: string): Promise<{ itemType: string; it
     .leftJoin(agents, eq(agents.id, agentOf))
     .leftJoin(pages, and(eq(runLimits.itemType, "page"), eq(pages.id, runLimits.itemId)))
     .leftJoin(tools, and(eq(runLimits.itemType, "account"), eq(tools.id, runLimits.itemId)))
+    .leftJoin(skillPackages, and(eq(runLimits.itemType, "skill"), eq(skillPackages.id, runLimits.itemId)))
     .where(
       and(
         or(eq(runLimits.runId, runId), sql`${runLimits.runId} = (select ${runs.conversationId} from ${runs} where ${runs.id} = ${runId})`),
@@ -197,6 +198,7 @@ async function heldLimits(db: Db, runId: string): Promise<{ itemType: string; it
           and(eq(runLimits.itemType, "trigger"), or(isNull(triggers.id), restricted("trigger"), isNull(agents.id), restricted("agent"))),
           and(eq(runLimits.itemType, "page"), or(isNull(pages.id), restricted("page"))),
           and(eq(runLimits.itemType, "account"), or(isNull(tools.id), restricted("account"))),
+          and(eq(runLimits.itemType, "skill"), or(isNull(skillPackages.id), restricted("skill"))),
         ),
       ),
     );
@@ -207,6 +209,17 @@ async function heldLimits(db: Db, runId: string): Promise<{ itemType: string; it
 
 const MANAGERS =
   "This Job used a table only managers can open, so it writes to no memory others read: only to that table's, or in a private conversation to the person scope.";
+
+/**
+ * Whether the run keeps what it learned from where others read it, as a memory write asks (`writable`): a managers' record
+ * (`runs.managers_only`), or a run that used a restricted item other than `own` (`heldLimits`). What other writes others read
+ * go by (`skills/proposed.ts`): "managers" or "limited", or null when nothing holds it.
+ */
+export async function sharedWriteHeld(db: Db, runId: string, own?: { itemType: string; itemId: string }): Promise<"managers" | "limited" | null> {
+  if (await isManagersOnly(db, runId)) return "managers";
+  const held = await heldLimits(db, runId);
+  return held.length > 0 && !(own && held.every((l) => l.itemType === own.itemType && l.itemId === own.itemId)) ? "limited" : null;
+}
 
 /**
  * Where a write lands, or why the Job may not write there: the scope's target, and `data` for a table. A private

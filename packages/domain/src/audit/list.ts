@@ -5,7 +5,7 @@ import { accessible } from "../access/check.ts";
 import { limitAccount } from "../access/limit-writes.ts";
 import { limitsOpen } from "../access/limits.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, audit, pages, runs, tools, triggers, user, workflows } from "../db/schema.ts";
+import { agents, audit, pages, runs, skillPackages, tools, triggers, user, workflows } from "../db/schema.ts";
 import { opensWorkflow } from "../workflows/names.ts";
 import { openAccount } from "../tools/access.ts";
 import { orKept } from "../jobs/agent-name.ts";
@@ -229,6 +229,23 @@ export function closedAccount(reader: Reader, workspaceId: string): SQL<boolean>
     or coalesce(${audit.details}->>'toolId' in ${closedIds}, false))`;
 }
 
+/**
+ * Whether a skill's row names a skill the reader may not open: one still there that they can't, or one deleted while private,
+ * unless the row is their own. They still see the row, with its name as `RESTRICTED_ITEM`.
+ */
+function closedSkill(reader: Reader, workspaceId: string): SQL<boolean> {
+  const its = alias(audit, "skill_deletion");
+  const theirs = reader.job
+    ? sql`false`
+    : sql`(${audit.ownerId} is not distinct from ${reader.ownerId} or ${audit.actor}->>'userId' is not distinct from ${reader.ownerId})`;
+  const open = accessible("skill", { db: reader.db, ownerId: reader.ownerId, job: reader.job }, "view");
+  // Each list read once for the page, not for each row.
+  const closed = sql`(select ${skillPackages.id} from ${skillPackages} where ${skillPackages.workspaceId} = ${workspaceId} and ${open} is not true)`;
+  const deletedPrivate = sql`(select ${its.resourceId} from ${audit} ${its} where ${its.workspaceId} = ${workspaceId} and ${its.action} = 'skill.deleted'
+    and ${its.details}->>'access' = 'private')`;
+  return sql<boolean>`(${audit.resourceType} = 'skill' and (${audit.resourceId} in ${closed} or ${audit.resourceId} in ${deletedPrivate} and not ${theirs}))`;
+}
+
 /** A cursor that isn't one of ours. */
 export class AuditCursorError extends Error {}
 
@@ -291,6 +308,7 @@ const newest = (reader: Reader, db: Db | Tx, workspaceId: string, where: (SQL | 
       ),
       actorName: user.name,
       held: sql<boolean>`(${holds(reader, workspaceId)} or ${closedAccount(reader, workspaceId)})`,
+      closedSkill: closedSkill(reader, workspaceId),
     })
     .from(audit)
     .leftJoin(agents, and(eq(agents.id, audit.actorAgentId), eq(agents.workspaceId, workspaceId)))
@@ -383,7 +401,7 @@ export async function listAudit(
   return {
     rows: page.map((r) => ({
       ...r.row,
-      details: r.held ? heldBack(r.row.details) : r.row.details,
+      details: r.held || r.closedSkill ? heldBack(r.row.details) : r.row.details,
       at: r.at,
       agentName: r.agentName,
       actorName: r.actorName,

@@ -143,6 +143,7 @@
     "skill": {
       "created": "Skill created",
       "updated": "Skill changed",
+      "accessChanged": "Who opens a skill changed",
       "deleted": "Skill deleted"
     },
     "trigger": {

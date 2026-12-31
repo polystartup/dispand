@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 
-// Who may open an agent or a trigger is `accessible`'s to say (`check.ts`), and `openAgent` and `openTrigger` ask it;
+// Who may open an agent, a trigger or a skill is `accessible`'s to say (`check.ts`), and `openAgent` and `openTrigger` ask it;
 // whether everyone may see one is `everyone`'s, or `restricted`'s. Every other file that reads their `access` column is
 // listed here with what it asks, until each asks the check instead: a new one is a choice to make here, not a copy of
 // what its neighbour does.
@@ -14,7 +14,7 @@ const sources = readdirSync(src, { recursive: true, encoding: "utf8" })
 
 /** The files that name the column, as the schema's tables are imported everywhere (under their own names). */
 const readers = () =>
-  sources.filter((file) => file !== "db/schema.ts" && /\b(agents|triggers|workflows)\.access\b/.test(readFileSync(join(src, file), "utf8")));
+  sources.filter((file) => file !== "db/schema.ts" && /\b(agents|triggers|workflows|skillPackages)\.access\b/.test(readFileSync(join(src, file), "utf8")));
 
 const OWN = "a person's own private one, as its owner reads or makes it";
 const CARRIED = "carries the column to what decides, in the code that reads it";
@@ -37,6 +37,7 @@ const EXCUSED: Record<string, string> = {
   "platform/tools.ts": CARRIED,
   "runners/grants.ts": CARRIED,
   "runners/serves.ts": "whose own work a Job not made yet will be, as `ownWork` reads a private trigger's",
+  "skills/proposed.ts": OWN,
   "spending/kept.ts": CARRIED,
   "spending/rows.ts": OWN,
   "triggers/access-wait.ts":
@@ -44,7 +45,7 @@ const EXCUSED: Record<string, string> = {
   "workspace/hand-over.ts": "a removed person's own private ones, which their removal deletes when it is chosen",
 };
 
-test("access readers › every file that reads an agent's or a trigger's access is listed with what it asks", () => {
+test("access readers › every file that reads an agent's, a trigger's or a skill's access is listed with what it asks", () => {
   expect(readers()).toEqual(Object.keys(EXCUSED).sort());
 });
 

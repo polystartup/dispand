@@ -3,6 +3,7 @@ import { opensWorkflow } from "../workflows/names.ts";
 import { agents, agentSkills, agentTools, runs, skillPackages, workflows, workflowVersions } from "../db/schema.ts";
 import { requiresTool } from "./skills-and-tools.ts";
 import { openAgent, type TriggerReader } from "../triggers/access.ts";
+import { accessible } from "../access/check.ts";
 import type { Message } from "../messages/index.ts";
 
 /** Whether `reader` may open an agent, to look for those first; and its name, for them alone. */
@@ -28,6 +29,7 @@ export type Holder = Message & {
     | "tools.holder.agent"
     | "tools.holder.anAgent"
     | "tools.holder.skill"
+    | "tools.holder.restricted"
     | "tools.holder.workflow"
     | "tools.holder.privateWorkflows"
     | "tools.holder.run"
@@ -53,11 +55,15 @@ export async function toolHolder(reader: TriggerReader, workspaceId: string, too
     .limit(1);
   if (agent?.name === null) return { key: "tools.holder.anAgent" };
   if (agent) return { key: "tools.holder.agent", values: { name: agent.name } };
+  // A skill the reader can't open is named to them only as a restricted item.
+  const skillOpens = sql<boolean>`coalesce(${accessible("skill", reader, "view")}, false)`;
   const [pkg] = await db
-    .select({ name: skillPackages.name })
+    .select({ name: skillPackages.name, open: skillOpens })
     .from(skillPackages)
-    .where(and(eq(skillPackages.workspaceId, workspaceId), requiresTool(toolId)))
+    .where(and(eq(skillPackages.workspaceId, workspaceId), requiresTool(toolId), openOnly ? skillOpens : undefined))
+    .orderBy(desc(skillOpens))
     .limit(1);
+  if (pkg && !pkg.open) return { key: "tools.holder.restricted" };
   if (pkg) return { key: "tools.holder.skill", values: { name: pkg.name } };
   const usesTool = sql`${workflowVersions.def} -> 'steps' @> ${JSON.stringify([{ type: "tool", toolId }])}::jsonb`;
   const opens = sql`(${opensWorkflow(reader)}) is true`;

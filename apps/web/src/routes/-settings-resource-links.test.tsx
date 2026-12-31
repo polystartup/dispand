@@ -67,6 +67,7 @@ test("a skill package link expands its disclosure, which can still be collapsed"
       name: "Editing",
       description: "",
       builtIn: true,
+      access: "workspace",
       plugin: null,
       skills: [{ name: "Proofread", description: "Proofreads a document." }],
       requiredTools: [],

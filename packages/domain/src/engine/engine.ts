@@ -1,7 +1,7 @@
 import { CLOUD_KINDS, type ChatSelection } from "../harnesses/model.ts";
 import { checkResult } from "./done-when.ts";
 import { checkChatSelection } from "./chat-selection.ts";
-import { invokedSnapshot } from "../assistant/invoke.ts";
+import { invokedAccess, invokedSnapshot } from "../assistant/invoke.ts";
 import type { CloudEvent, SetupEvent } from "../messages/record-result.ts";
 import { offerForQuestion } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
@@ -104,6 +104,7 @@ import { caseOf, currentCaseRun, type KeptInput, startOf } from "./kept-input.ts
 import { inheritFromRow, inheritMark, markManagersOnly } from "./managers-mark.ts";
 import { inheritLimits, limitJobsOf, limitStart, limitWorkflowRun } from "../access/limit-writes.ts";
 import { hasLevel } from "../access/items.ts";
+import { closedSkills } from "../skills/access.ts";
 import { inScope as tableInScope, markOf, mayOpenTable, tableMark } from "../data/table-access.ts";
 import { markSteered } from "./steering.ts";
 import { closeStemJob } from "../plugins/resolve.ts";
@@ -357,6 +358,14 @@ function withoutTo(payload: QuestionPayload): QuestionPayload {
 
 /** The key of `Engine.questionChanges` that hears every workspace's changes: no workspace id can equal it. */
 export const ANY_WORKSPACE: unique symbol = Symbol("any workspace");
+
+/** A skill made private since is its owner's alone: an agent that carries it starts no Job for anyone else, saying why and nothing of it. */
+async function openSkillsAndTools(tx: Tx, agentId: string, ownerId: string | null) {
+  const held = await skillsAndTools(tx, agentId);
+  const ids = held.skills.map((s) => s.packageId);
+  if ((await closedSkills(tx, ownerId, ids)).length) throw new EngineError("NOT_FOUND", message("skills.closed"));
+  return held;
+}
 
 /** What a Job is made from (`Engine.createJob`); `ownerId`: the person it is started for, null when its trigger's creator was deleted. */
 export type JobInput = {
@@ -768,6 +777,7 @@ export class Engine {
         const [run] = await tx.select().from(runs).where(eq(runs.id, id));
         if (!run?.snapshot || run.def?.trigger.field.type !== "chat") throw new EngineError("INVALID", message("engine.skillChatOnly"));
         const selected = await invokedSnapshot(tx, run.workspaceId, run.snapshot, skillId);
+        await invokedAccess(tx, id, selected.packageId);
         await tx.update(runs).set({ snapshot: selected.snapshot }).where(eq(runs.id, id));
       }
       await auditCall?.(tx, id);
@@ -993,7 +1003,7 @@ export class Engine {
     const rootId = root.id;
     // A Stem Job decides the fields handed to it, or drafts fixes from release notes, and nothing else: no skill, tool,
     // bundle, memory or consult, and one tool of Dispand's.
-    const { skills, tools } = stem ? { skills: [], tools: [] } : await skillsAndTools(tx, agentId);
+    const { skills, tools } = stem ? { skills: [], tools: [] } : await openSkillsAndTools(tx, agentId, ownerId);
     const model = chatSelection ? chatSelection.model : agent.model;
     const effort = chatSelection ? chatSelection.effort : agent.effort;
     const snapshot: AgentSnapshot = {
@@ -1090,7 +1100,7 @@ export class Engine {
         },
       }),
     );
-    await limitStart(tx, runId, agentId, trigger ? trigger.id : null, firing.type === "poll" ? firing.toolId : null);
+    await limitStart(tx, runId, agentId, trigger ? trigger.id : null, { toolId: firing.type === "poll" ? firing.toolId : null, skills });
     await inheritAtStart(tx, runId, input);
     await input.carry?.(tx, runId);
     // A connector conversation has no step: no session ever starts for it.

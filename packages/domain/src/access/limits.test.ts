@@ -10,7 +10,6 @@ const NOT_LIMITED: Partial<Record<AccessKind, string>> = {
   runner: "carries no content: a Job runs on it, and its answer holds nothing of it",
   harness: "carries no content: the program a Job runs in",
   table: "not covered by the shared check yet (`KINDS`): a managers-only table's read marks the run (`runs.managers_only`)",
-  skill: "not covered by the shared check yet (`KINDS`): kept once it is",
   conversation: "not covered by the shared check yet (`KINDS`): a read of another conversation is marked on the run (`conversation_reads`)",
 };
 

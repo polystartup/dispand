@@ -1,6 +1,6 @@
 import { and, type Column, eq, inArray, isNull, notExists, or, type SQL, sql, type SQLWrapper } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, pages, runLimits, runs, tools, triggers, workflows } from "../db/schema.ts";
+import { agents, pages, runLimits, runs, skillPackages, tools, triggers, workflows } from "../db/schema.ts";
 import { openAgent } from "../triggers/access.ts";
 import { privatePerson } from "../workspace/private-person.ts";
 import { accessible, type Caller } from "./check.ts";
@@ -14,7 +14,7 @@ const CHECKED = LIMITED;
  * Whether `caller` may open every restricted item the run `run` used, as a condition on its row, as every procedure
  * checks it: a trigger, its agent too. One `not exists` over the limits of the run and of its conversation (whose every
  * Job carries what an earlier one read), by their key; who may open an item is
- * decided once per statement, over the restricted agents, triggers, pages, accounts and workflows of `workspaces` (those the run may be in), never
+ * decided once per statement, over the restricted agents, triggers, pages, accounts, workflows and skills of `workspaces` (those the run may be in), never
  * once per run. An item since deleted leaves the run to its own person (`run.ownerId`). A kind the shared check doesn't
  * cover yet is never restricted, so a limit on one (from an archive) stops nobody.
  */
@@ -56,17 +56,19 @@ function heldBy(db: Db | Tx, run: { id: Column; conversationId: Column }, worksp
       .leftJoin(pages, and(eq(runLimits.itemType, "page"), eq(pages.id, runLimits.itemId)))
       .leftJoin(tools, and(eq(runLimits.itemType, "account"), eq(tools.id, runLimits.itemId)))
       .leftJoin(workflows, and(eq(runLimits.itemType, "workflow"), eq(workflows.id, runLimits.itemId)))
+      .leftJoin(skillPackages, and(eq(runLimits.itemType, "skill"), eq(skillPackages.id, runLimits.itemId)))
       .where(
         and(
           sql`${runLimits.runId} in (${run.id}, ${run.conversationId})`,
           inArray(runLimits.itemType, CHECKED),
           or(
-            and(isNull(agents.id), isNull(triggers.id), isNull(pages.id), isNull(tools.id), isNull(workflows.id), gone),
+            and(isNull(agents.id), isNull(triggers.id), isNull(pages.id), isNull(tools.id), isNull(workflows.id), isNull(skillPackages.id), gone),
             inArray(agents.id, closed("agent")),
             inArray(triggers.id, closed("trigger")),
             inArray(pages.id, closed("page")),
             inArray(tools.id, closed("account")),
             inArray(workflows.id, closed("workflow")),
+            inArray(skillPackages.id, closed("skill")),
           ),
         ),
       ),

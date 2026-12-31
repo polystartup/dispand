@@ -49,7 +49,7 @@ test("deleting a plugin cascades to none of the owner's data", async () => {
   await assertNoCascadeToOwnerData(db);
 });
 
-/** What deleting a person still deletes: their own identity, memberships and devices. Their Private pages go too, by `dispand_person_deleted()`. */
+/** What deleting a person still deletes: their own identity, memberships and devices. Their Private pages and skills go too, by `dispand_person_deleted()`. */
 const PERSONAL = [
   "account",
   "session",

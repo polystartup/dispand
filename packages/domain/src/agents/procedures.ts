@@ -36,6 +36,7 @@ import { EFFORTS, type Effort } from "../harnesses/model.ts";
 import { ModelName } from "../harnesses/procedures.ts";
 import { newId } from "../ids.ts";
 import { type Admitted, holds, type InitialContext, memberProcedure, notJob, permittedTo } from "../rpc/context.ts";
+import { closedSkills, savedSkills } from "../skills/access.ts";
 import { DailyRange, unknownZone } from "../audit/daily.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { readableRun } from "../workspace/access.ts";
@@ -511,7 +512,7 @@ async function attach(
  * What a CLI session of the agent will leave out, past the limits of `tooling.ts`, for the page to
  * warn about; nothing for a cloud harness, or when everything fits.
  */
-async function sessionLeftOut(db: Db | Tx, agentId: string, harnessRunnerId: string | null) {
+async function sessionLeftOut(db: Db | Tx, agentId: string, harnessRunnerId: string | null, viewerId?: string) {
   if (harnessRunnerId === null) return {};
   const { skills, tools } = await skillsAndTools(db, agentId);
   // Only the harness's runner's tools reach its sessions (`runnerServers`): one retargeted since doesn't count.
@@ -530,6 +531,17 @@ async function sessionLeftOut(db: Db | Tx, agentId: string, harnessRunnerId: str
     skills,
     tools.filter((t) => here.has(t.toolId)),
   );
+  // A skill the viewer can't open is named to them only as a restricted item.
+  const closed =
+    viewerId === undefined
+      ? []
+      : await closedSkills(
+          db,
+          viewerId,
+          skills.map((s) => s.packageId),
+        );
+  const closedNames = new Set(skills.filter((s) => closed.includes(s.packageId)).map((s) => s.name));
+  out.skills.names = out.skills.names.map((name) => (closedNames.has(name) ? RESTRICTED_ITEM : name));
   return out.skills.names.length || out.runnerTools.names.length ? { leftOut: out } : {};
 }
 
@@ -574,14 +586,27 @@ async function namedFor(db: Db, agentId: string, reader: Reader) {
   return { ...held, tools: held.tools.map((t) => (open.has(t.toolId) ? t : { ...t, name: RESTRICTED_ITEM })) };
 }
 
-async function withSkillsAndTools(db: Db, row: AgentRow, reader: Reader) {
+async function withSkillsAndTools(db: Db, row: AgentRow, reader: Reader, viewerId: string) {
   const [agent] = await withPlugins(db, [row]);
   const entries = await consultsOf(db, row.id);
   const [harness] = await db.select({ runnerId: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, row.harnessId));
+  const { skills, tools } = await namedFor(db, row.id, reader);
+  // A skill the reader can't open is named to them only as a restricted item, which they may take off.
+  const closed = new Set(
+    await closedSkills(
+      db,
+      viewerId,
+      skills.map((s) => s.packageId),
+    ),
+  );
+  const closedNames = new Set(skills.filter((s) => closed.has(s.packageId)).map((s) => s.name));
+  const masked = (name: string) => (closedNames.has(name) ? RESTRICTED_ITEM : name);
   return {
     ...agent!,
-    ...(await namedFor(db, row.id, reader)),
-    ...(await sessionLeftOut(db, row.id, harness?.runnerId ?? null)),
+    skills: skills.map((s) => (closed.has(s.packageId) ? { ...s, name: RESTRICTED_ITEM, restricted: true as const } : s)),
+    // Nor as what requires a tool.
+    tools: tools.map((t) => ({ ...t, lockedBy: t.lockedBy.map(masked) })),
+    ...(await sessionLeftOut(db, row.id, harness?.runnerId ?? null, viewerId)),
     consults: await Promise.all(entries.map(async (e) => ({ ...e, inactive: await pairProblem(db, row.workspaceId, row.id, e.agentId) }))),
     escalations: await escalationsOf(db, row.id),
   };
@@ -647,7 +672,7 @@ const create = memberProcedure.input(NewAgent).handler(async ({ input, context }
     await attach(tx, {
       workspaceId: row!.workspaceId,
       agentId: row!.id,
-      packageIds: skillPackageIds,
+      packageIds: await savedSkills(tx, { workspaceId: row!.workspaceId, actorId: context.actorId, agentId: row!.id }, [], skillPackageIds),
       toolIds,
       harnessRunnerId: row!.modelRule ? undefined : harness.runnerId,
       permissions: toolPermissions,
@@ -667,7 +692,7 @@ const create = memberProcedure.input(NewAgent).handler(async ({ input, context }
     const [saved] = await agentsWithTables(tx).where(eq(agentsTable.id, row!.id));
     return saved!;
   });
-  return { ...(await withPlugins(context.db, [row]))[0]!, ...(await sessionLeftOut(context.db, row.id, harness.runnerId)) };
+  return { ...(await withPlugins(context.db, [row]))[0]!, ...(await sessionLeftOut(context.db, row.id, harness.runnerId, context.actorId)) };
 });
 
 /**
@@ -812,10 +837,20 @@ const update = memberProcedure
         .returning();
       if (!row) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       if (dataTables) await setTables(tx, id, dataTables, context.pluginUpstream?.templateTables);
+      const packageIds = await savedSkills(
+        tx,
+        { workspaceId: row.workspaceId, actorId: context.actorId, agentId: id },
+        before.skillPackageIds,
+        skillPackageIds,
+      );
+      // Stem's skills are Stem's: giving it one or taking one off takes Change workspace settings.
+      const sameSkills = packageIds.length === before.skillPackageIds.length && packageIds.every((p) => before.skillPackageIds.includes(p));
+      if (held!.builtIn === "assistant" && !sameSkills && !(await holds({ ...context, db: tx }, "settings")))
+        throw new ORPCError("FORBIDDEN", message("agent.guard.stemSkills"));
       await attach(tx, {
         workspaceId: row.workspaceId,
         agentId: id,
-        packageIds: skillPackageIds,
+        packageIds,
         toolIds,
         harnessRunnerId: row.modelRule ? undefined : harness.runnerId,
         permissions: toolPermissions,
@@ -848,7 +883,7 @@ const update = memberProcedure
     context.engine.settled(ended);
     if (closed.length) context.engine.questionChanged(context.access.workspaceId);
     await context.engine.narrowSessions(id, context.db);
-    return { ...(await withPlugins(context.db, [row]))[0]!, ...(await sessionLeftOut(context.db, id, harness.runnerId)) };
+    return { ...(await withPlugins(context.db, [row]))[0]!, ...(await sessionLeftOut(context.db, id, harness.runnerId, context.actorId)) };
   });
 
 const remove = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
@@ -943,7 +978,7 @@ const opening = memberProcedure
 
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await find(context, input.id);
-  return told(context, [row], await withSkillsAndTools(context.db, row, triggerReader(context)));
+  return told(context, [row], await withSkillsAndTools(context.db, row, triggerReader(context), context.actorId));
 });
 
 /**

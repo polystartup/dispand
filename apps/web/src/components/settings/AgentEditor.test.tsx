@@ -43,11 +43,21 @@ const platform = {
   name: "dispand-platform",
   description: "How Dispand works.",
   builtIn: true,
+  access: "workspace" as const,
   plugin: null,
   skills: [],
   requiredTools: [],
 };
-const writing = { packageId: "pkg_writing", name: "writing", description: "House style.", builtIn: false, plugin: null, skills: [], requiredTools: [] };
+const writing = {
+  packageId: "pkg_writing",
+  name: "writing",
+  description: "House style.",
+  builtIn: false,
+  access: "workspace" as const,
+  plugin: null,
+  skills: [],
+  requiredTools: [],
+};
 const agent = {
   id: "agent_1",
   name: "Stem",
