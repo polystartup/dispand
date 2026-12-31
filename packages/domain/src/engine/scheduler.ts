@@ -49,7 +49,7 @@ import { signInOf } from "../tools/catalog.ts";
 import { signInFor } from "../tools/sign-in-for.ts";
 import { beforeSignIn, pollSignIn } from "./poll-sign-in.ts";
 import { accessHeld, closedToOwner, recordedAgentNameSql, recordedName, recordedPrivate, standing, stands } from "../triggers/access.ts";
-import { accessBack, scheduleWaits, waitForAccess } from "../triggers/access-wait.ts";
+import { accessBack, scheduleWaits, settleAccessItems, waitForAccess } from "../triggers/access-wait.ts";
 import { canonicalJson, JOB, leavesOut, takesItems, type TriggerConfig } from "../triggers/model.ts";
 import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
@@ -62,6 +62,7 @@ import {
   dueEvent,
   dueSchedule,
   dueTrigger,
+  accessItemScopes,
   escalationScopes,
   eventFireWithin,
   eventWithin,
@@ -494,6 +495,11 @@ export class Scheduler {
     await eachScope(this.db, heldScopes, async () => {
       for (const workspaceId of await reconcileHeldJobLimits(this.db, now)) this.engine.questionChanged(workspaceId);
     }).catch((err: unknown) => logError("spending.reconcileJobLimits failed", err));
+    // Access items whose reason went while no claim visits their source (`settleAccessItems`), as often as the limits' sweep.
+    if (limits)
+      await eachScope(this.db, accessItemScopes, async () => {
+        for (const workspaceId of await settleAccessItems(this.db, now, claimAgentOf)) this.engine.questionChanged(workspaceId);
+      }).catch((err: unknown) => logError("triggers.settleAccessItems failed", err));
     // Per workspace with due work (`eachScope`): the claims in turn, then each one's poll claim,
     // whose walks run at once, after all of them. One pass, as is, on a single-tenant database.
     const started: string[] = [];

@@ -39,7 +39,8 @@ const EXCUSED: Record<string, string> = {
   "runners/serves.ts": "whose own work a Job not made yet will be, as `ownWork` reads a private trigger's",
   "spending/kept.ts": CARRIED,
   "spending/rows.ts": OWN,
-  "triggers/access-wait.ts": "the trigger an access item is about, named only as `recordedName` reads its access",
+  "triggers/access-wait.ts":
+    "the trigger an access item is about, named only as `recordedName` reads its access; a Private workflow whose owner left, whose schedule waits for nobody",
   "workspace/hand-over.ts": "a removed person's own private ones, which their removal deletes when it is chosen",
 };
 

@@ -16,6 +16,7 @@ import {
   runners,
   runs,
   schedules,
+  spending,
   stepRuns,
   takeRows,
   toolEffects,
@@ -345,6 +346,18 @@ export function eventScopes(db: Db): Promise<Scope[]> {
 
 /** A Take next list a pick reads: one on, or one turned off while a Job it took is open, whose entry its pick closes (`closeEnded`). */
 export const picked = or(eq(triggers.enabled, true), sql`exists (select 1 from ${takeRows} k where k.trigger_id = ${triggers.id} and k.state = 'taken')`)!;
+
+/** Workspaces with a notice still open, an access item among them (`settleAccessItems`): from its kind and status alone. */
+export function accessItemScopes(db: Db): Promise<Scope[]> {
+  return listed(() =>
+    db
+      .selectDistinct(scope)
+      .from(questions)
+      .innerJoin(spending, eq(spending.id, questions.spendingId))
+      .innerJoin(workspaces, eq(workspaces.id, spending.workspaceId))
+      .where(and(eq(questions.kind, "notice"), eq(questions.status, "pending"))),
+  );
+}
 
 /** Workspaces with a Take next list a pick reads (`Scheduler.claimTakes`, `picked`): what waits on it is read from its rows at its pick. */
 export function takeScopes(db: Db): Promise<Scope[]> {

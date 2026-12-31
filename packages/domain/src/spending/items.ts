@@ -22,6 +22,7 @@ import {
   user,
   workspaces,
 } from "../db/schema.ts";
+import { notHeld } from "../workspace/gate.ts";
 import { recordedAgentNameSql } from "../triggers/access.ts";
 import { eachScope, inScope, SYSTEM } from "../db/scope.ts";
 import { activeRun } from "../engine/discovery.ts";
@@ -675,6 +676,16 @@ export async function retireAccessHeld(tx: Tx, kind: "trigger" | "workflow", ids
   }
   return gone.length;
 }
+
+/** The access items still open of workspaces not held, read in the caller's scope, with their workspace (`settleAccessItems`). */
+export const openAccessItems = (db: Db) =>
+  db
+    .select({ workspaceId: spending.workspaceId, addresseeId: questions.addresseeId, payload: questions.payload })
+    .from(questions)
+    .innerJoin(spending, eq(spending.id, questions.spendingId))
+    .where(
+      and(eq(questions.kind, "notice"), eq(questions.status, "pending"), sql`${questions.payload}->>'notice' = 'accessHeld'`, notHeld(spending.workspaceId)),
+    );
 
 /** Closes that item, as a tick finds access back or the source gone: false when none was open. */
 export async function closeAccessHeld(tx: Tx, workspaceId: string, source: AccessHeldPayload["source"], now: Date): Promise<boolean> {

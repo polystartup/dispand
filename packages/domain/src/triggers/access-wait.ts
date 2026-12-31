@@ -4,10 +4,10 @@ import { accessible } from "../access/check.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { closedAgents, privateTo } from "../engine/problems.ts";
-import { agents, triggers, user, workflowVersions, workflows } from "../db/schema.ts";
-import { type AccessHeldPayload, closeAccessHeld, openAccessHeld } from "../spending/items.ts";
+import { agents, schedules, triggers, user, workflowVersions, workflows } from "../db/schema.ts";
+import { type AccessHeldPayload, closeAccessHeld, openAccessHeld, openAccessItems, retireAccessHeld } from "../spending/items.ts";
 import { hasRole } from "../workspace/authorize.ts";
-import { type AccessHeld, openAgent, openTrigger, recordedName } from "./access.ts";
+import { type AccessHeld, accessHeld, openAgent, openTrigger, recordedName } from "./access.ts";
 
 // A trigger whose owner, still in the workspace, may no longer open it or its agent: its work waits (`Scheduler.room`, a schedule's
 // claim), as a budget's hold keeps it, with the same caps; its owner is told once, and the item closes as a tick finds access back.
@@ -37,11 +37,52 @@ export async function waitForAccess(tx: Tx, trigger: Held, held: AccessHeld, now
   if (await openAccessHeld(tx, agent.workspaceId, trigger.ownerId, payload, now)) await recordAudit(tx, audited(agent.workspaceId, trigger, "trigger.held"));
 }
 
-/** Access is back, or the trigger stands no longer: its item closes, and `trigger.released`, if it was held. */
-export async function accessBack(tx: Tx, trigger: Held, now: Date): Promise<void> {
+/** Access is back, or the trigger stands no longer: its item closes, and `trigger.released`, if it was held. Whether one closed. */
+export async function accessBack(tx: Tx, trigger: Held, now: Date): Promise<boolean> {
   const agent = await agentOf(tx, trigger.agentId);
-  if (agent && (await closeAccessHeld(tx, agent.workspaceId, { kind: "trigger", triggerId: trigger.id }, now)))
-    await recordAudit(tx, audited(agent.workspaceId, trigger, "trigger.released"));
+  if (!agent || !(await closeAccessHeld(tx, agent.workspaceId, { kind: "trigger", triggerId: trigger.id }, now))) return false;
+  await recordAudit(tx, audited(agent.workspaceId, trigger, "trigger.released"));
+  return true;
+}
+
+/**
+ * Ends the access items whose reason went while no claim visits their source: one deleted, turned off or handed to someone else, or
+ * a trigger whose owner may open it and its agent again while nothing makes a claim take it (a hold set by hand, a schedule's next
+ * time far off, a Take next list with nothing to pick). Each in its own transaction, its trigger locked as a claim locks it (`lock`),
+ * skipped while another holds it. The workspaces whose Inbox changed.
+ */
+export async function settleAccessItems(db: Db, now: Date, lock: (tx: Tx, triggerId: string) => Promise<boolean>): Promise<string[]> {
+  const open = await openAccessItems(db);
+  const changed = new Set<string>();
+  for (const q of open) {
+    const { source } = q.payload as AccessHeldPayload;
+    const ended = await db.transaction((tx) =>
+      source.kind === "trigger" ? settleTrigger(tx, source.triggerId, q.addresseeId, now, lock) : settleSchedule(tx, source.workflowId),
+    );
+    if (ended) changed.add(q.workspaceId);
+  }
+  return [...changed];
+}
+
+async function settleTrigger(tx: Tx, triggerId: string, addressee: string | null, now: Date, lock: (tx: Tx, triggerId: string) => Promise<boolean>) {
+  const [there] = await tx.select({ id: triggers.id }).from(triggers).where(eq(triggers.id, triggerId));
+  // Deleted, which `trigger.deleted` records.
+  if (!there) return (await retireAccessHeld(tx, "trigger", [triggerId])) > 0;
+  if (!(await lock(tx, triggerId))) return false;
+  const [t] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
+  if (!t) return false;
+  if (t.enabled && t.ownerId === addressee) return !(await accessHeld(tx, t)) && accessBack(tx, t, now);
+  // Off, which refused what waited, or someone else's now: told again, to them, if their claim finds it held.
+  if (!(await retireAccessHeld(tx, "trigger", [t.id]))) return false;
+  const agent = await agentOf(tx, t.agentId);
+  if (agent) await recordAudit(tx, audited(agent.workspaceId, t, "trigger.released"));
+  return true;
+}
+
+/** A workflow's schedule removed or turned off; one on is visited again while it waits (`ACCESS_RECHECK_MS`), which closes its item. */
+async function settleSchedule(tx: Tx, workflowId: string) {
+  const [s] = await tx.select({ enabled: schedules.enabled }).from(schedules).where(eq(schedules.workflowId, workflowId));
+  return !s?.enabled && (await retireAccessHeld(tx, "workflow", [workflowId])) > 0;
 }
 
 /**

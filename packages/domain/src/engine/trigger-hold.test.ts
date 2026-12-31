@@ -29,7 +29,7 @@ import type { PollCaller } from "../tools/poll.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import { MAX_HELD_POLL_ITEMS, MAX_WAITING_DELIVERIES, receiveDelivery } from "../triggers/webhooks.ts";
 import { Engine } from "./engine.ts";
-import { Scheduler } from "./scheduler.ts";
+import { LIMITS_SWEEP_MS, Scheduler } from "./scheduler.ts";
 import { FakeAdapter } from "./test-support.ts";
 
 const MINUTE = 60_000;
@@ -908,6 +908,41 @@ test("access wait › whose the closed agent is goes to who holds Oversee now, a
     .where(and(eq(teams.workspaceId, s.context.workspaceId), eq(teams.builtin, "members")));
   await s.db.insert(teamPermissions).values({ teamId: members!.id, permission: "oversee" });
   expect(await ask()).not.toBeNull();
+});
+
+test("access wait › access back while no claim visits the trigger, held by hand: its item closes at the next sweep, and the hold stays", async () => {
+  const { s, trigger, send, close, open, items, audited } = await lostAgent("webhook");
+  await close();
+  expect(await send!("a")).toBe("stored");
+  await s.scheduler.tick();
+  await s.hold(trigger.id);
+  await open();
+  s.time.add(LIMITS_SWEEP_MS);
+  await s.scheduler.tick();
+  expect(await items()).toMatchObject([{ status: "answered" }]);
+  expect(await s.get(trigger.id)).toMatchObject({ heldAt: expect.any(Date) });
+  expect((await audited()).at(-1)).toEqual(["trigger.released", "accessLost"]);
+});
+
+test("access wait › a trigger deleted, or turned off, behind the claims' back: the sweep takes its item away", async () => {
+  const { s, trigger, send, close, items, audited } = await lostAgent("webhook");
+  await close();
+  expect(await send!("a")).toBe("stored");
+  await s.scheduler.tick();
+  await s.db.update(triggers).set({ enabled: false }).where(eq(triggers.id, trigger.id));
+  s.time.add(LIMITS_SWEEP_MS);
+  await s.scheduler.tick();
+  expect(await items()).toEqual([]);
+  expect((await audited()).at(-1)).toEqual(["trigger.released", "accessLost"]);
+  // Deleted: what told of it goes, its row with it.
+  const other = await lostAgent("webhook");
+  await other.close();
+  await other.send!("a");
+  await other.s.scheduler.tick();
+  await other.s.db.delete(triggers).where(eq(triggers.id, other.trigger.id));
+  other.s.time.add(LIMITS_SWEEP_MS);
+  await other.s.scheduler.tick();
+  expect(await other.items()).toEqual([]);
 });
 
 test("access wait › a schedule whose owner lost its agent fires nothing meanwhile, then once for its latest missed time", async () => {
