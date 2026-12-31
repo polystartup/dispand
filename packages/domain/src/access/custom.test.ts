@@ -159,15 +159,17 @@ async function fixture() {
 
   const people = [owner.ownerId, ...Object.keys(ROLES)];
   // No kind may be Custom yet (its column's check): lifted, to try the list.
-  for (const { table } of Object.values(KINDS)) {
-    const name = getTableName(table);
-    await db.execute(sql.raw(`alter table ${name} drop constraint if exists ${name}_access_check`));
-  }
-  // Put back as 0385 has it, for the tests after this one: its rows Workspace first, since every check must hold for every row.
+  const names = Object.values(KINDS).map(({ table }) => `${getTableName(table)}_access_check`);
+  const { rows: lifted } = (await db.execute(
+    sql`select conrelid::regclass::text as tbl, conname, pg_get_constraintdef(oid) as def from pg_constraint where conname in ${names}`,
+  )) as unknown as { rows: { tbl: string; conname: string; def: string }[] };
+  for (const c of lifted) await db.execute(sql.raw(`alter table ${c.tbl} drop constraint ${c.conname}`));
+  // Each put back as it was, for the tests after this one: its rows Workspace first where they break it, since a check must hold for every row.
   onTestFinished(async () => {
-    await db.execute(sql`update tools set access = 'workspace' where access <> 'workspace'`);
-    await db.execute(sql`alter table tools drop constraint if exists tools_access_check`);
-    await db.execute(sql`alter table tools add constraint tools_access_check check ("tools"."access" in ('workspace'))`);
+    for (const c of lifted) {
+      await db.execute(sql.raw(`update ${c.tbl} set access = 'workspace' where not ${c.def.replace(/^CHECK /, "")}`));
+      await db.execute(sql.raw(`alter table ${c.tbl} add constraint ${c.conname} ${c.def}`));
+    }
   });
   const base = await harnessIn(db, workspaceId, owner.ownerId);
   await db.insert(agents).values({ id: "agent_base", workspaceId, ownerId: owner.ownerId, name: "base", harnessId: base.harnessId, systemPrompt: "" });

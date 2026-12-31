@@ -34,8 +34,12 @@ async function settable(db: Awaited<ReturnType<typeof ownerContext>>["db"]) {
   await db.execute(sql`alter table agents drop constraint if exists agents_access_check`);
   const before = SETTINGS_OF.agent;
   SETTINGS_OF.agent = ["private", "workspace", "custom"];
-  onTestFinished(() => {
+  onTestFinished(async () => {
     SETTINGS_OF.agent = before;
+    // Put back as the migrations have it, for the tests after this one: its rows first, since the check must hold for every row.
+    await db.execute(sql`update agents set access = 'workspace' where access not in ('private', 'workspace')`);
+    await db.execute(sql`alter table agents drop constraint if exists agents_access_check`);
+    await db.execute(sql`alter table agents add constraint agents_access_check check ("agents"."access" in ('private', 'workspace'))`);
   });
 }
 
