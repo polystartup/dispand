@@ -59,8 +59,23 @@ test.each([{}, { bypass: true }, { steered: true }])("a session (%o) leaves Code
   expect(codexConfig({ denied: [], bypass: false, ...o })).not.toHaveProperty("agents");
 });
 
-test("a restricted session has no helpers at all", () => {
-  expect(codexConfig({ denied: [], bypass: false, restricted: true }).agents).toEqual({ enabled: false });
+test("a restricted session has no helpers at all, whatever its tools", () => {
+  const config = codexConfig({ denied: [], bypass: false, restricted: true, helperTools: true });
+  expect(config.agents).toEqual({ enabled: false });
+  expect(config.features).toMatchObject({ multi_agent: false, multi_agent_v2: false });
+});
+
+test.each([{}, { bypass: true }, { steered: true }])("a session (%o) whose Job tools are its own gives them to its helpers", (o) => {
+  expect(codexConfig({ denied: [], bypass: false, helperTools: true, ...o }).features).toMatchObject({
+    ...OUTSIDE,
+    multi_agent: false,
+    multi_agent_v2: true,
+    multi_agent_v2_dynamic_tools: true,
+  });
+});
+
+test.each([{}, { bypass: true }, { steered: true }])("a session (%o) whose Job tools are MCP servers keeps Codex's first helpers", (o) => {
+  expect(codexConfig({ denied: [], bypass: false, ...o }).features).not.toHaveProperty("multi_agent_v2");
 });
 
 test("the image's Codex is the one the offered tools were checked on: after an update, run restricted-tools.test.ts on it, then move RESTRICTED_CODEX", () => {

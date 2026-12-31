@@ -60,9 +60,13 @@ const OUTSIDE = { apps: false, browser_use: false, browser_use_external: false, 
  * What a steered session (`asRun`) turns off beyond its profile and `OUTSIDE`: the user's hooks, Codex's plugins (their hooks
  * and servers), and MCP servers a skill would install. Its MCP comes only from the servers the runner attaches.
  */
-const STEERED: Record<string, JsonValue> = {
-  features: { ...OUTSIDE, hooks: false, plugins: false, skill_mcp_dependency_install: false, tool_suggest: false },
-};
+const STEERED_FEATURES = { ...OUTSIDE, hooks: false, plugins: false, skill_mcp_dependency_install: false, tool_suggest: false };
+
+/**
+ * Codex's second helpers, the ones that get the session's own tools (`dynamicTools`): where the runner serves the Job's tools
+ * that way (a worker's `SessionTools`), a helper calls them as the session does, asked about the same way.
+ */
+const HELPER_TOOLS = { multi_agent: false, multi_agent_v2: true, multi_agent_v2_dynamic_tools: true };
 
 /** Why a steered session doesn't start on a Codex whose own command rules would let commands run unasked (`codexRules`). */
 export const STEERED_RULES_REFUSED =
@@ -108,6 +112,8 @@ export function codexConfig(o: {
   bypass: boolean;
   restricted?: boolean;
   steered?: boolean;
+  /** The Job's tools come as the session's own tools (`SessionTools`): its helpers get them too (`HELPER_TOOLS`). */
+  helperTools?: boolean;
   mcpServers?: Record<string, JsonValue>;
   modelBaseUrl?: string;
   subscriptionRelay?: { url: string; grant: string };
@@ -133,7 +139,7 @@ export function codexConfig(o: {
       : {};
   const shell = {
     ...provider,
-    features: OUTSIDE,
+    features: o.helperTools ? { ...OUTSIDE, ...HELPER_TOOLS } : OUTSIDE,
     shell_environment_policy: { exclude: ["DISPAND_*"] },
     ...(o.mcpServers && Object.keys(o.mcpServers).length > 0 ? { mcp_servers: o.mcpServers } : {}),
   };
@@ -166,6 +172,6 @@ export function codexConfig(o: {
     default_permissions: PROFILE,
     permissions: { [PROFILE]: { extends: ":workspace", filesystem, network: { enabled: true } } },
     ...shell,
-    ...(o.steered ? STEERED : {}),
+    ...(o.steered ? { features: { ...shell.features, ...STEERED_FEATURES } } : {}),
   };
 }

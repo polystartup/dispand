@@ -2197,6 +2197,42 @@ describe("Dispand's connector stays out of unsteered sessions", () => {
   });
 });
 
+test("a helper's call to a runner tool is asked about and served as the session's own, and its helpers get the tools", async () => {
+  const sessionTools = await connectTools(
+    { echo: { type: "stdio", command: process.execPath, args: [resolve("src/fixtures/echo-mcp.ts")] } },
+    async () => fetch,
+  );
+  onTestFinished(() => sessionTools.close());
+  const s = await run({
+    deps: { sessionTools },
+    turns: [[request("item/tool/call", { threadId: "thr_sub", callId: "c1", namespace: "echo", tool: "echo", arguments: { text: "hi" } }), message("Done")]],
+    answer: () => ({ kind: "permission", decision: "allow" }),
+  });
+  await s.ended();
+  expect(questions(s.events).map((q) => q.payload)).toMatchObject([{ kind: "permission", toolName: "mcp__echo__echo", input: { text: "hi" } }]);
+  expect(await s.replyTo("r0")).toMatchObject({ success: true });
+  const [start] = await s.sent("thread/start");
+  expect((start!.params as { config: { features: Record<string, unknown> } }).config.features).toMatchObject({
+    multi_agent_v2: true,
+    multi_agent_v2_dynamic_tools: true,
+  });
+});
+
+test("a helper's call still waiting for the person when the helper's turn ends is withdrawn", async () => {
+  const sessionTools = await connectTools(
+    { echo: { type: "stdio", command: process.execPath, args: [resolve("src/fixtures/echo-mcp.ts")] } },
+    async () => fetch,
+  );
+  onTestFinished(() => sessionTools.close());
+  const pending = request("item/tool/call", { threadId: "thr_sub", callId: "c1", namespace: "echo", tool: "echo", arguments: { text: "hi" } });
+  const subEnded: Step = { notify: "turn/completed", params: { threadId: "thr_sub", turn: { id: "turn_sub", items: [], status: "interrupted", error: null } } };
+  const s = await run({ start: { interactive: true }, deps: { sessionTools }, turns: [[{ ...pending, detached: true }, subEnded, { waitInterrupt: true }]] });
+  await waitFor(async () => expect(await s.replyTo("r0")).toMatchObject({ success: false }));
+  expect((await s.sent("thread/increment_elicitation")).map((m) => m.params)).toEqual([{ threadId: "thr_sub" }]);
+  s.session.stop("test finished");
+  await s.session.done;
+});
+
 test("a runner tool's embedded resource reaches Codex with its text, a link or a file with its URI", async () => {
   const sessionTools = await connectTools(
     { echo: { type: "stdio", command: process.execPath, args: [resolve("src/fixtures/echo-mcp.ts")], env: { ECHO_RESOURCES: "1" } } },

@@ -488,7 +488,10 @@
   **Codex** takes no such list: `OUTSIDE` in `apps/runner/src/codex/config.ts` turns off its apps (the account's
   connectors, cloud automations and shared pages), the user's browser and desktop, and memories of other sessions. Its
   subagent tools see only the session's own thread tree, under Codex's own limits on how many work at once and how
-  deep; a restricted session has no subagents.
+  deep; a restricted session has no subagents. In a worker, where the Job's tools are the
+  session's dynamic tools, its subagents get them too (`HELPER_TOOLS`): each call goes through the same decision as the
+  session's own, a call still waiting for the person is withdrawn when its subagent's turn ends, and `submit_outputs`,
+  `ask` and `request_approval` stay the session's own (a subagent asking is told to ask its parent).
   On both CLIs, each call of a tool the session keeps is a step in its chat with the tool's name and what it was given
   (protocol 48): the command, the path, the query, a subagent's task, an MCP action's arguments, never what came back (an
   approval shows what it asks about). They are the conversation's content: whoever reads it reads them, and they never go
@@ -509,7 +512,9 @@
   session…", "SendMessage and Workflow are off where the session has no workflows…", "in a container worker, a message
   to a helper goes as any call…", and the refused tools in every mode),
   `codex/config.test.ts` ("no session (%o) reaches the machine user's
-  account, browser, desktop or other sessions", "a session (%o) leaves Codex's helpers to Codex's own limits"), and `codex/restricted-tools.test.ts`, which fails on a tool Codex offers
+  account, browser, desktop or other sessions", "a session (%o) leaves Codex's helpers to Codex's own limits", "a session (%o) whose Job tools are its own gives
+  them to its helpers"), `codex/session.test.ts` ("a helper's call to a runner tool is asked about and served…", "a helper's call
+  still waiting for the person…"), and `codex/restricted-tools.test.ts`, which fails on a tool Codex offers
   that nobody has classified, and on a type of item or a subagent call missing from those two lists: in CI it runs on the
   Codex the runner's images install, signed out and signed in to a stand-in ChatGPT account. The account adds image
   generation: we decided an ordinary session keeps it, as one of Codex's own abilities on the account that already pays
