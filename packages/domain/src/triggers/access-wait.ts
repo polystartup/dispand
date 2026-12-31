@@ -6,7 +6,7 @@ import type { Db, Tx } from "../db/client.ts";
 import { closedAgents, privateTo } from "../engine/problems.ts";
 import { agents, triggers, user, workflowVersions, workflows } from "../db/schema.ts";
 import { type AccessHeldPayload, closeAccessHeld, openAccessHeld } from "../spending/items.ts";
-import { hasRole, isManager } from "../workspace/authorize.ts";
+import { hasRole } from "../workspace/authorize.ts";
 import { type AccessHeld, openAgent, openTrigger, recordedName } from "./access.ts";
 
 // A trigger whose owner, still in the workspace, may no longer open it or its agent: its work waits (`Scheduler.room`, a schedule's
@@ -106,7 +106,7 @@ export async function scheduleWaits(tx: Tx, schedule: { workflowId: string; owne
  * What an access item tells `readerId`, read now: its trigger's or workflow's name, the agent's only while they may open it, and
  * whom to ask while that person may still open the workspace and the reader may know whose it is. Null for a name they may not read.
  */
-export async function accessWords(db: Db | Tx, workspaceId: string, p: AccessHeldPayload, readerId: string) {
+export async function accessWords(db: Db | Tx, workspaceId: string, p: AccessHeldPayload, readerId: string, oversees: boolean) {
   const reader = { db, ownerId: readerId };
   const one = async (q: Promise<{ name: string }[]>) => (await q)[0]?.name ?? null;
   const name =
@@ -132,16 +132,10 @@ export async function accessWords(db: Db | Tx, workspaceId: string, p: AccessHel
             .where(and(eq(agents.id, p.closed.id), openAgent(reader))),
         )
       : null;
-  // Whose a private agent or workflow is, only to who may open it or oversees the workspace: anyone else is told to ask a manager.
+  // Whose a private agent or workflow is, only to who may open it or holds Oversee now (`oversees`): anyone else is told to ask a manager.
   const opens = p.closed.kind === "agent" ? agent !== null : p.closed.kind === "workflow" ? name !== null : true;
-  const [manages] = opens
-    ? []
-    : await db
-        .select({ yes: sql<boolean>`${isManager(db, readerId, workspaceId)}` })
-        .from(user)
-        .where(eq(user.id, readerId));
   const ask =
-    p.ask && (opens || manages?.yes)
+    p.ask && (opens || oversees)
       ? await one(
           db
             .select({ name: user.name })

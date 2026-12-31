@@ -1035,9 +1035,9 @@ export async function updateIn(
         },
       });
   }
-  if (previous.heldAt && gone) {
-    await recordDropped(tx, context, previous, gone);
-  }
+  // Refused by the new event list: on hold, recorded as dropped; either way, its access item goes once nothing waits.
+  if (gone && previous.heldAt) await recordDropped(tx, context, previous, gone);
+  else if (gone) await accessEndsIfEmpty(tx, context, previous);
   const upstream = context.pluginUpstream ?? previous.upstream;
   const [updated] = await tx
     .update(triggersTable)
@@ -1150,6 +1150,11 @@ async function countWaiting(db: Db | Tx, row: Pick<Row, "id" | "kind" | "config"
  */
 async function recordDropped(tx: Tx, context: Parameters<typeof calledBy>[0], row: Row, items: number) {
   await recordTrigger(tx, context, "trigger.dropped", row, { items });
+  await accessEndsIfEmpty(tx, context, row);
+}
+
+/** With nothing left waiting on it, what told its owner it waited for access goes (`recordDropped`), held or not. */
+async function accessEndsIfEmpty(tx: Tx, context: Parameters<typeof calledBy>[0], row: Row) {
   if (row.kind === "schedule" || row.kind === "poll" || (await countWaiting(tx, row)) > 0) return;
   if (await retireAccessHeld(tx, "trigger", [row.id])) await recordTrigger(tx, context, "trigger.released", row, { reason: "accessLost" });
 }

@@ -53,7 +53,7 @@ import { waitingCounts } from "../spending/waits.ts";
 import { PLUGIN_UPDATE } from "../plugins/conflicts.ts";
 import { approvalView } from "../plugins/resolve.ts";
 import { message } from "../messages/index.ts";
-import { inStreamScope, memberProcedure, notJob, permittedTo, untilRefused } from "../rpc/context.ts";
+import { allowed, inStreamScope, memberProcedure, notJob, permittedTo, untilRefused } from "../rpc/context.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
 import { type Access, authorize } from "../workspace/authorize.ts";
 import { unlessHeld } from "../workspace/gate.ts";
@@ -480,7 +480,9 @@ const notices = memberProcedure.input(z.object({ status: z.enum(["pending", "all
       // Told to a private agent's owner, whose limits only who manages the workspace changes.
       ...(manages ? {} : { managersChange: true as const }),
       ...(p.notice === "automationsHeld" ? { heldBy: await holderOf(context.db, context.access.workspaceId, p.by) } : {}),
-      ...(p.notice === "accessHeld" ? { access: await accessWords(context.db, context.access.workspaceId, p, context.actorId) } : {}),
+      ...(p.notice === "accessHeld"
+        ? { access: await accessWords(context.db, context.access.workspaceId, p, context.actorId, await allowed(context, "oversee")) }
+        : {}),
     });
   }
   return out;

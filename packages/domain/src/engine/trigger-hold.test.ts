@@ -1,8 +1,24 @@
 import { givePermissions } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, audit, eventFires, pollItems, polls, questions, runs, spending, spendingLimits, tools, triggers, workspaceMembers } from "../db/schema.ts";
+import {
+  agents,
+  audit,
+  eventFires,
+  pollItems,
+  polls,
+  questions,
+  runs,
+  spending,
+  spendingLimits,
+  teamPermissions,
+  teams,
+  tools,
+  triggers,
+  workspaceMembers,
+} from "../db/schema.ts";
+import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
@@ -860,6 +876,38 @@ test("access wait › once everything that waited for access is dropped, its own
     ["trigger.held", undefined],
     ["trigger.released", "accessLost"],
   ]);
+});
+
+test("access wait › a new event list that leaves out every delivery waiting for access takes its owner's item with them", async () => {
+  const { s, trigger, send, close, items, audited } = await lostAgent("webhook");
+  await close();
+  expect(await send!("a")).toBe("stored");
+  await s.scheduler.tick();
+  expect(await items()).toHaveLength(1);
+  // An event list its unnamed delivery isn't on: refused, and nothing is left for a tick to visit.
+  await call(router.triggers.update, { id: trigger.id, config: { ...trigger.config, events: ["push"] } as never, expected: 1 }, { context: s.context });
+  expect(await items()).toEqual([]);
+  expect(await audited()).toEqual([
+    ["trigger.held", "accessLost"],
+    ["trigger.released", "accessLost"],
+  ]);
+});
+
+test("access wait › whose the closed agent is goes to who holds Oversee now, a member included, never by role alone", async () => {
+  const { s, pat, send, close } = await lostAgent("webhook");
+  await close();
+  expect(await send!("a")).toBe("stored");
+  await s.scheduler.tick();
+  const ask = async () => (await call(router.questions.notices, { status: "all" }, { context: pat }))[0]!.access?.ask;
+  expect(await ask()).toBeNull();
+  // Oversee given to the Members team: Pat, a member, is told whom to ask.
+  await ensureBuiltinTeams(s.db, s.context.workspaceId);
+  const [members] = await s.db
+    .select({ id: teams.id })
+    .from(teams)
+    .where(and(eq(teams.workspaceId, s.context.workspaceId), eq(teams.builtin, "members")));
+  await s.db.insert(teamPermissions).values({ teamId: members!.id, permission: "oversee" });
+  expect(await ask()).not.toBeNull();
 });
 
 test("access wait › a schedule whose owner lost its agent fires nothing meanwhile, then once for its latest missed time", async () => {
