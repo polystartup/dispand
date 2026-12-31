@@ -279,7 +279,7 @@ export class InstalledTools {
         if (chosen.later && "runId" in work && (await askLater(this.db, chosen, { runId: work.runId, action }))) this.asked(tool.workspaceId);
         return { ok: false, error: stored(chosen.later ? "tools.fail.ownAskedLater" : "tools.fail.ownAsks", { name: tool.name }), signIn };
       }
-      const target = connectionTarget(this.db, this.secrets, chosen);
+      const target = await connectionTarget(this.db, this.secrets, chosen);
       // Dispand's own on this tool (`git/actions.ts`): checked as any of its actions above, with a credential that opens, and never sent.
       // Opening a repository changes nothing on the host; publishing does, so it is recorded below as any such call is.
       const served = isServed(current.catalogId, action);

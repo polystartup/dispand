@@ -76,7 +76,7 @@ export async function credentialOf(
     return { refused: "The tool's address or account changed since this Job opened the repository: call checkout_repository again." };
   let token: string | undefined;
   try {
-    token = /^Bearer (\S+)$/.exec(connectionTarget(app.db, app.secrets, chosen).headers.authorization ?? "")?.[1];
+    token = /^Bearer (\S+)$/.exec((await connectionTarget(app.db, app.secrets, chosen)).headers.authorization ?? "")?.[1];
   } catch {
     token = undefined;
   }

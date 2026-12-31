@@ -170,7 +170,7 @@ export async function mergeCard(
   if (chosen.mine) return { ...asked, unread: "private" };
   let token: string | undefined;
   try {
-    token = /^Bearer (\S+)$/.exec(connectionTarget(db, secrets, chosen).headers.authorization ?? "")?.[1];
+    token = /^Bearer (\S+)$/.exec((await connectionTarget(db, secrets, chosen)).headers.authorization ?? "")?.[1];
   } catch {
     token = undefined;
   }

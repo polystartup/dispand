@@ -976,7 +976,8 @@ async function saveOwnMailbox(tx: Tx, context: Parameters<typeof calledBy>[0] & 
 const connectMailbox = memberProcedure.input(z.object({ id: z.string(), settings: Settings })).handler(async ({ input, context }) => {
   const entry = ownMailboxes(await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db)));
   const { url, headers } = entryTarget(entry, input.settings);
-  await context.tools.listActions({ url, transport: entry.transport, headers, catalogId: entry.id }).catch(refused);
+  const publicOnly = !(await allowed(context, "tools"));
+  await context.tools.listActions({ url, transport: entry.transport, headers, catalogId: entry.id, ...(publicOnly ? { publicOnly } : {}) }).catch(refused);
   const { row, replaced } = await context.db.transaction(async (tx) => {
     const row = await find(tx, context.access.workspaceId, input.id, true, seen(context, tx));
     ownMailboxes(row);

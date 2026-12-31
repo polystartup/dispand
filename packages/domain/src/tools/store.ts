@@ -454,11 +454,19 @@ export function toolTarget(row: Row, secrets: SecretBox): ToolTarget {
  * or a person's own, which the connector's provider reads and refreshes. A tool not connected fails here, before any request,
  * so a sign-in that stopped working is never tried again until its owner re-authorizes it.
  */
-export function connectionTarget(db: Db, secrets: SecretBox, { tool: row, mine }: Pick<SignIn, "tool" | "mine">): ToolTarget {
-  // A person's own mailbox: its address and sign-in are theirs, the tool holds neither.
+export async function connectionTarget(db: Db, secrets: SecretBox, { tool: row, mine }: Pick<SignIn, "tool" | "mine">): Promise<ToolTarget> {
+  // A person's own mailbox: its address and sign-in are theirs, the tool holds neither. It reaches the private network only
+  // while they may set up tools, read at each connection: connecting a mailbox never chooses more than adding a tool does.
   if (mine?.settingsSealed) {
     const own = openMailbox(secrets, row.id, mine.userId, mine.settingsSealed);
-    return { url: own.url, transport: row.transport!, headers: own.headers, ...(row.catalogId ? { catalogId: row.catalogId } : {}) };
+    const publicOnly = !(await can(db, row.workspaceId, mine.userId, "tools"));
+    return {
+      url: own.url,
+      transport: row.transport!,
+      headers: own.headers,
+      ...(row.catalogId ? { catalogId: row.catalogId } : {}),
+      ...(publicOnly ? { publicOnly } : {}),
+    };
   }
   const target = toolTarget(row, secrets);
   if (mine) return { ...target, oauth: personStore(db, secrets, row, mine) };
@@ -587,7 +595,7 @@ export async function refreshActions(db: Db, secrets: SecretBox, connector: Tool
   const asked = new Date();
   let values: Partial<Row>;
   try {
-    values = listedAt(asked, await connector.listActions(connectionTarget(db, secrets, { tool: row, mine: null })), row.catalogId);
+    values = listedAt(asked, await connector.listActions(await connectionTarget(db, secrets, { tool: row, mine: null })), row.catalogId);
   } catch (error) {
     if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
     values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };
@@ -613,7 +621,7 @@ export async function refreshOwn(
   let values: Partial<Row>;
   try {
     mine = await connectedBy(db, row, userId);
-    const target = connectionTarget(db, secrets, { tool: row, mine });
+    const target = await connectionTarget(db, secrets, { tool: row, mine });
     own = target.oauth;
     values = listedAt(asked, await tools.listActions(target), row.catalogId);
   } catch (error) {

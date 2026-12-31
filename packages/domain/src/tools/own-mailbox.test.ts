@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { tools, toolSignInAgents, toolSignIns } from "../db/schema.ts";
+import { tools, toolSignInAgents, toolSignIns, workspaceMembers } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { MAIL_SCHEME } from "./mail/address.ts";
@@ -50,8 +50,8 @@ const own = (s: Awaited<ReturnType<typeof setup>>, toolId: string, userId: strin
 async function reached(s: Awaited<ReturnType<typeof setup>>, toolId: string, userId: string) {
   const tool = await find(s.owner.db, s.owner.workspaceId, toolId);
   const mine = await own(s, toolId, userId);
-  const { url, headers } = connectionTarget(s.owner.db, s.owner.secrets, { tool, mine: mine! });
-  return { url, user: headers.user, password: headers.password };
+  const { url, headers, publicOnly } = await connectionTarget(s.owner.db, s.owner.secrets, { tool, mine: mine! });
+  return { url, user: headers.user, password: headers.password, ...(publicOnly ? { publicOnly } : {}) };
 }
 
 test("own mailbox › a manager adds the tool with their own mailbox: the tool holds none, theirs is sealed on their sign-in", async () => {
@@ -85,12 +85,18 @@ test("own mailbox › a member adds no tool, and connects their own mailbox to t
   ).rejects.toMatchObject({ code: "FORBIDDEN" });
   const tool = await install(s.owner);
   await call(router.tools.connectMailbox, { id: tool.id, settings: { address: "pat@gmx.net", password: "pat-app-password" } }, { context: s.pat });
+  // Pat may not set up tools: their mailbox reaches only public addresses, when saved and at each call; the owner's anywhere.
+  expect(s.signIns.at(-1)).toMatchObject({ publicOnly: true });
   expect(await reached(s, tool.id, "pat")).toEqual({
     url: "mail+imap://imap.gmx.net:993?smtp=mail.gmx.net:465",
     user: "pat@gmx.net",
     password: "pat-app-password",
+    publicOnly: true,
   });
-  expect(await reached(s, tool.id, s.owner.ownerId)).toMatchObject({ user: "ada@fastmail.com" });
+  expect(await reached(s, tool.id, s.owner.ownerId)).toEqual({ url: FASTMAIL, user: "ada@fastmail.com", password: "owner-app-password" });
+  // Read at each connection: as a manager, Pat's mailbox reaches the private network too.
+  await s.owner.db.update(workspaceMembers).set({ role: "manager" }).where(eq(workspaceMembers.userId, "pat"));
+  expect(await reached(s, tool.id, "pat")).not.toHaveProperty("publicOnly");
 });
 
 test("own mailbox › a refused password saves nothing, and a shared mailbox tool takes no one's own", async () => {
