@@ -10,8 +10,8 @@ import type { Widget } from "../widgets/WorkflowFormWidget.tsx";
 import { AddWidgetSheet } from "./AddWidgetSheet.tsx";
 import { Dashboard } from "./Dashboard.tsx";
 
-/** A page: its header (its title and who has access, then Add widget and Edit), and its widgets, or what to do when it has none. */
-export function PageView({ page, heading }: { page: { id: string; widgets: Widget[] }; heading: ReactNode }) {
+/** A page: its header (its title and who has access, then Add widget and Edit for whoever may change it), and its widgets, or what to do when it has none. */
+export function PageView({ page, heading }: { page: { id: string; edits: boolean; widgets: Widget[] }; heading: ReactNode }) {
   const { t } = useTranslation("dashboard");
   const [editing, setEditing] = useState(false);
   const [adding, setAdding] = useState(false);
@@ -33,26 +33,28 @@ export function PageView({ page, heading }: { page: { id: string; widgets: Widge
           {heading}
           <ItemAccess item={{ kind: "page", id: page.id }} extraOf={extraOf} />
         </div>
-        <div className="flex gap-2">
-          <Button ref={addButton} variant="outline" onClick={() => setAdding(true)}>
-            <Plus aria-hidden />
-            {t("page.addWidget")}
-          </Button>
-          {widgets.length > 0 && (
-            <Button variant={editing ? "default" : "outline"} onClick={() => setEditing((e) => !e)}>
-              {editing ? t("page.done") : t("page.edit")}
+        {page.edits && (
+          <div className="flex gap-2">
+            <Button ref={addButton} variant="outline" onClick={() => setAdding(true)}>
+              <Plus aria-hidden />
+              {t("page.addWidget")}
             </Button>
-          )}
-        </div>
+            {widgets.length > 0 && (
+              <Button variant={editing ? "default" : "outline"} onClick={() => setEditing((e) => !e)}>
+                {editing ? t("page.done") : t("page.edit")}
+              </Button>
+            )}
+          </div>
+        )}
       </header>
       {widgets.length === 0 ? (
         <div className="grid place-items-center rounded-2xl bg-surface px-6 py-16 text-center shadow-card">
           <p className="text-[17px] font-medium">{t("page.emptyTitle")}</p>
-          <p className="mt-1 max-w-sm text-[14px] text-muted">{t("page.emptyText")}</p>
+          {page.edits && <p className="mt-1 max-w-sm text-[14px] text-muted">{t("page.emptyText")}</p>}
         </div>
       ) : (
         <WidgetDeleted value={onDeleted}>
-          <Dashboard pageId={page.id} widgets={widgets} editing={editing} />
+          <Dashboard pageId={page.id} widgets={widgets} editing={page.edits && editing} />
         </WidgetDeleted>
       )}
       <p role="status" className="sr-only">

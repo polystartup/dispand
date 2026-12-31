@@ -40,6 +40,7 @@ test("levels › a page an agent built is the workspace's: every member opens, r
     built: true,
     builtBy: "Builder",
     builtById: agent.id,
+    edits: true,
     pinnedAt: expect.any(Date),
   });
   expect(await listed(pat)).toMatchObject({ pinnedAt: null });
@@ -53,6 +54,7 @@ test("levels › a page an agent built is the workspace's: every member opens, r
     id,
     ownerId: null,
     title: "Refund desk",
+    edits: true,
     built: { version: 1, code: "<p>Refunds</p>", tableGone: false },
     widgets: [],
   });

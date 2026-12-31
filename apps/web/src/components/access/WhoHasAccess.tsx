@@ -1,6 +1,7 @@
 import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
 import { EyeIcon, SearchIcon, TriangleAlertIcon, UsersIcon, XIcon } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { type TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -522,22 +523,29 @@ type ListProps = {
 };
 
 /** A Custom list: the owner first, with no level, then each line with its level and Remove, and the field that adds one. */
+/** The teams a list may name: the built-in ones first, by their names on People and with no people told (`people` undefined), then the workspace's own. */
+function teamsOf(directory: Directory | undefined, t: TFunction<"access">): { teamId: string; name: string; people?: string[] }[] {
+  return [...(directory?.builtins ?? []).map(({ teamId, builtin }) => ({ teamId, name: t(`builtin.${builtin}`) })), ...(directory?.teams ?? [])];
+}
+
 function List({ kind, state, draft, directory, live, disabled, onGrants, onTakeOver }: ListProps) {
   const { t } = useTranslation("access");
   const names = new Map((directory?.people ?? []).map((p) => [`u:${p.userId}`, p.name]));
   const readOnly = new Set((directory?.people ?? []).filter((p) => p.readOnly).map((p) => `u:${p.userId}`));
-  const teams = new Map((directory?.teams ?? []).map((team) => [`t:${team.teamId}`, team]));
+  const teams = new Map(teamsOf(directory, t).map((team) => [`t:${team.teamId}`, team]));
   const label = (s: Subject) =>
     "everyone" in s
       ? t("everyone", { workspace: state.workspace })
       : "teamId" in s
-        ? t("team", { name: teams.get(keyOf(s))?.name ?? "", count: teams.get(keyOf(s))?.people.length ?? 0 })
+        ? teams.get(keyOf(s))?.people
+          ? t("team", { name: teams.get(keyOf(s))!.name, count: teams.get(keyOf(s))!.people!.length })
+          : (teams.get(keyOf(s))?.name ?? "")
         : (names.get(keyOf(s)) ?? "");
   // A person also let in, higher, through a team on the list.
   const through = (s: Subject, level: Level) => {
     if (!("userId" in s)) return null;
     const by = draft.grants
-      .filter((g) => "teamId" in g.subject && RANK[g.level] > RANK[level] && teams.get(keyOf(g.subject))?.people.includes(s.userId))
+      .filter((g) => "teamId" in g.subject && RANK[g.level] > RANK[level] && teams.get(keyOf(g.subject))?.people?.includes(s.userId))
       .reduce<Grant | undefined>((top, g) => (top && RANK[top.level] >= RANK[g.level] ? top : g), undefined);
     return by ? t("through", { level: t(`level.${levelWord(kind, by.level)}`), team: teams.get(keyOf(by.subject))!.name }) : null;
   };
@@ -673,7 +681,7 @@ function Add({
   const listId = useId();
   const all: Option[] = [
     { key: "everyone", subject: { everyone: true }, name: t("everyone", { workspace: state.workspace }) },
-    ...(directory?.teams ?? []).map((team) => ({ key: `t:${team.teamId}`, subject: { teamId: team.teamId }, name: team.name })),
+    ...teamsOf(directory, t).map((team) => ({ key: `t:${team.teamId}`, subject: { teamId: team.teamId }, name: team.name })),
     ...(directory?.people ?? []).map((p) => ({ key: `u:${p.userId}`, subject: { userId: p.userId }, name: p.name })),
   ];
   const typed = query.trim().toLowerCase();

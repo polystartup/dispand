@@ -9,6 +9,11 @@
     "customOnly": "Who has access: Custom (only you)",
     "customOwner": "Who has access: Custom (only {{name}})"
   },
+  "builtin": {
+    "admins": "Admins",
+    "managers": "Managers",
+    "members": "Members"
+  },
   "change": "Change",
   "options": {
     "private": "Private",

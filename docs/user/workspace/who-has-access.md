@@ -11,14 +11,14 @@ Each page says who has access to it. This page explains the settings, who can ch
 - **Workspace**: everyone in the workspace can open and edit it. Read-only people can open it, and never change it.
 - **Custom**: only the people and teams on its list open it, each as the list says: **Can view**, **Can edit** or **Can manage access**. Its owner is always on it. Read-only people can view at most ("Read-only: can view at most").
 
-A page's header says which one it has, and its owner: "Who has access: Workspace" and "Owner: Ada". The list of pages shows it after each name too ("Widgets · Private").
+A page's header says which one it has, and its owner: "Who has access: Workspace" and "Owner: Ada", on a built page as on a widget page (on a phone, a built page leaves it to the list of pages, below). Read-only people don't see that line. The list of pages shows it after each name too ("Widgets · Private").
 
 ## Pages
 
 - A page an agent built starts as **Workspace**. Its owner is the person whose Job built it.
 - A widget page you make starts as **Private**, and you are its owner.
 
-On **Workspace**, everyone in the workspace can open and edit the page: rename it, add or remove widgets, restore a version, delete it.
+On **Workspace**, everyone in the workspace can open and edit the page: rename it, add or remove widgets, restore a version, delete it. Someone who can only view a page sees none of that: no **Add widget** or **Edit**, and the page menu holds only **Pin to sidebar** (or **Unpin**).
 
 ## Who can change it
 
@@ -30,7 +30,7 @@ When a Workspace page's owner can no longer open the workspace, the organization
 
 1. Open the page and select **Change** in its header.
 2. Choose **Private**, **Workspace** or **Custom**.
-3. On **Custom**, select **Add a person or a team**, pick them, then choose what each can do. **Everyone in** the workspace is one of the choices, and a team covers whoever is in it when the page is opened.
+3. On **Custom**, select **Add a person or a team**, pick them, then choose what each can do. **Everyone in** the workspace is one of the choices, and so are the built-in teams: **Managers** and **Members** cover whoever has that role when the page is opened, **Admins** whoever is in it. Any other team covers whoever is in it then.
 4. Select **Save access**.
 
 Before you save, the dialog says what the change does:

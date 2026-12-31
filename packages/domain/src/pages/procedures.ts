@@ -18,7 +18,7 @@ import {
   workflowVersions,
 } from "../db/schema.ts";
 import { accessible } from "../access/check.ts";
-import { holders } from "../access/items.ts";
+import { hasLevel, holders } from "../access/items.ts";
 import { missingAccess } from "../access/missing.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { HIDDEN_TABLE } from "../data/fields.ts";
@@ -144,7 +144,7 @@ const builder = (column: typeof agents.name | typeof agents.id, reader: TriggerR
 >`(select ${column} from ${pageVersions} left join ${agents} on ${agents.id} = ${pageVersions.agentId} and ${openAgent(reader)}
   where ${pageVersions.pageId} = ${pagesTable.id} order by ${pageVersions.version} desc limit 1)`;
 
-/** The pages a person sees, in the order they were made, each with who has access to it (`access`), whether an agent built it (which one, not told to a reader) and when they pinned it to their sidebar (null: not pinned). */
+/** The pages a person sees, in the order they were made, each with who has access to it (`access`), whether they may change it (`edits`), whether an agent built it (which one, not told to a reader) and when they pinned it to their sidebar (null: not pinned). */
 const list = readerProcedure.handler(({ context }) =>
   context.db
     .select({
@@ -154,6 +154,7 @@ const list = readerProcedure.handler(({ context }) =>
       built: isBuilt,
       builtBy: context.access.role === "reader" ? sql<null>`null` : builder(agents.name, triggerReader(context)),
       builtById: context.access.role === "reader" ? sql<null>`null` : builder(agents.id, triggerReader(context)),
+      edits: context.access.role === "reader" ? sql<boolean>`false` : sql<boolean>`${accessible("page", triggerReader(context), "edit")}`,
       pinnedAt: pagePins.createdAt,
     })
     .from(pagesTable)
@@ -163,11 +164,13 @@ const list = readerProcedure.handler(({ context }) =>
 );
 
 /**
- * A page: its widgets, or the version of it that runs (`built`), with whether a table it names is gone (`tableGone`), and
+ * A page: whether the caller may change it (`edits`), its widgets, or the version of it that runs (`built`), with whether a table it names is gone (`tableGone`), and
  * without its code when it names one the caller may not open (`managersOnly`).
  */
 const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const { id, ownerId, title, built: isBuiltPage } = await requirePage(context, input.id, "view");
+  // Whether the caller may change it (Edit): what the page offers them, a View alone showing it only.
+  const edits = context.access.role !== "reader" && (await hasLevel(triggerReader(context), context.access.workspaceId, { kind: "page", id }, "edit"));
   if (isBuiltPage) {
     const [built] = await context.db
       .select({ version: pageVersions.version, code: pageVersions.code, powers: pageVersions.powers })
@@ -178,11 +181,12 @@ const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({
     const { powers, ...version } = built!;
     const tableGone = (await missingTable(context.db, context.access.workspaceId, powers)) !== undefined;
     if ((await hiddenTables(context.db, tableCaller(context), tableIdsOf(powers))).size > 0)
-      return { id, ownerId, title, built: { version: version.version, code: "", tableGone, managersOnly: true as const }, widgets: [] };
+      return { id, ownerId, title, edits, built: { version: version.version, code: "", tableGone, managersOnly: true as const }, widgets: [] };
     return {
       id,
       ownerId,
       title,
+      edits,
       built: {
         ...version,
         tableGone,
@@ -198,7 +202,7 @@ const get = readerProcedure.input(z.object({ id: z.string() })).handler(async ({
     tableCaller(context),
     rows.flatMap((w) => w.tableId ?? []),
   );
-  return { id, ownerId, title, built: null, widgets: rows.map((w) => toWidget(w, hidden)) };
+  return { id, ownerId, title, edits, built: null, widgets: rows.map((w) => toWidget(w, hidden)) };
 });
 
 /** A new page is pinned: it is made to be used. */

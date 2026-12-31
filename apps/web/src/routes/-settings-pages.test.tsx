@@ -41,8 +41,8 @@ let pages: Page[];
 const newAssistantConversation = vi.fn<ChatSessions["newAssistantConversation"]>();
 beforeEach(() => {
   pages = [
-    { id: "page_1", title: "Support", access: "private", built: false, builtBy: null, builtById: null, pinnedAt: new Date() },
-    { id: "page_2", title: "Orders", access: "private", built: false, builtBy: null, builtById: null, pinnedAt: null },
+    { id: "page_1", title: "Support", access: "private", built: false, builtBy: null, builtById: null, edits: true, pinnedAt: new Date() },
+    { id: "page_2", title: "Orders", access: "private", built: false, builtBy: null, builtById: null, edits: true, pinnedAt: null },
   ];
   fake.pages.list.mockImplementation(async () => pages);
   fake.pages.closed.mockResolvedValue([]);
@@ -178,8 +178,20 @@ test("deleting asks first, in French too", async () => {
   expect(fake.pages.delete.mock.calls[0]![0]).toEqual({ id: "page_1" });
 });
 
+test("someone who may only view a page gets no Add widget, Edit, Rename or Delete; its pin stays theirs", async () => {
+  fake.pages.get.mockResolvedValue({ id: "page_1", ownerId: "user_2", title: "Support", edits: false, built: null, widgets: [] });
+  const user = show("en", OnePage);
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Support");
+  expect(screen.getByText("Nothing here yet")).toBeTruthy();
+  expect(screen.queryByText("Add a widget to start a workflow from this page.")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Add widget" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Options for Support" }));
+  expect((await screen.findAllByRole("menuitem")).map((m) => m.textContent?.trim())).toEqual([expect.stringMatching(/^(Pin to sidebar|Unpin)$/)]);
+});
+
 test("a page shows its title, renamed in place from its menu; one that is gone says so", async () => {
-  fake.pages.get.mockResolvedValue({ id: "page_1", ownerId: "user_1", title: "Support", built: null, widgets: [] });
+  fake.pages.get.mockResolvedValue({ id: "page_1", ownerId: "user_1", title: "Support", edits: true, built: null, widgets: [] });
   const user = show("en", OnePage);
   expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Support");
   expect(screen.getByText("Nothing here yet")).toBeTruthy();
@@ -202,9 +214,9 @@ test("a page shows its title, renamed in place from its menu; one that is gone s
 
 test("each page says who has access to it, and who built it; one is deleted for everyone", async () => {
   pages = [
-    { id: "page_1", title: "Refunds", access: "workspace", built: true, builtBy: "Support agent", builtById: "agent_1", pinnedAt: null },
-    { id: "page_2", title: "Stock", access: "workspace", built: true, builtBy: null, builtById: null, pinnedAt: null },
-    { id: "page_3", title: "Desk", access: "private", built: false, builtBy: null, builtById: null, pinnedAt: null },
+    { id: "page_1", title: "Refunds", access: "workspace", built: true, builtBy: "Support agent", builtById: "agent_1", edits: true, pinnedAt: null },
+    { id: "page_2", title: "Stock", access: "workspace", built: true, builtBy: null, builtById: null, edits: true, pinnedAt: null },
+    { id: "page_3", title: "Desk", access: "private", built: false, builtBy: null, builtById: null, edits: true, pinnedAt: null },
   ];
   const user = show();
   expect(await screen.findByText("Built by Support agent · Workspace")).toBeTruthy();
@@ -216,7 +228,7 @@ test("each page says who has access to it, and who built it; one is deleted for 
 });
 
 test("a page is asked of Stem, and a change of one, of the agent that built it while it can make pages", async () => {
-  pages = [{ id: "page_1", title: "Refunds", access: "workspace", built: true, builtBy: "Builder", builtById: "agent_1", pinnedAt: null }];
+  pages = [{ id: "page_1", title: "Refunds", access: "workspace", built: true, builtBy: "Builder", builtById: "agent_1", edits: true, pinnedAt: null }];
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_stem", bundles: ["configure"] }), agentRow({ id: "agent_1", bundles: ["configure"] })]);
   const list = await fake.agents.list();
   let read!: (agents: typeof list) => void;
@@ -250,6 +262,7 @@ test("an open page keeps its version until its reader takes the new one", async 
     id: "page_1",
     ownerId: null,
     title: "Refunds",
+    edits: true,
     built: { version, code: `<p>Version ${version}</p>`, tableGone: false },
     widgets: [],
   });
@@ -291,7 +304,7 @@ const twoVersions = () => {
 };
 
 test("going back to a version says who approved it and what it may do, from the list of pages", async () => {
-  pages = [{ id: "page_1", title: "Refunds", access: "workspace", built: true, builtBy: "Builder", builtById: "agent_1", pinnedAt: null }];
+  pages = [{ id: "page_1", title: "Refunds", access: "workspace", built: true, builtBy: "Builder", builtById: "agent_1", edits: true, pinnedAt: null }];
   fake.pages.versions.mockResolvedValue(twoVersions());
   const user = show();
   await user.click(await screen.findByRole("button", { name: "Options for Refunds" }));
@@ -330,15 +343,32 @@ test("going back to a version says who approved it and what it may do, from the 
   await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Options for Refunds" })));
 });
 
+test("someone who may only view a built page whose table was deleted is told so, with no way to fix it offered", async () => {
+  pages = [{ id: "page_1", title: "Refunds", access: "custom", built: true, builtBy: "Builder", builtById: "agent_1", edits: false, pinnedAt: null }];
+  fake.pages.get.mockResolvedValue({
+    id: "page_1",
+    ownerId: "user_2",
+    title: "Refunds",
+    edits: false,
+    built: { version: 2, code: "<p>Version 2</p>", tableGone: true },
+    widgets: [],
+  });
+  show("en", OnePage);
+  expect(await screen.findByText("This page uses a table that was deleted.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Ask for a fix" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Use the previous version" })).toBeNull();
+});
+
 test("a page whose table was deleted says so, and goes back to the version before, which runs at once", async () => {
   const at = (version: number, tableGone: boolean) => ({
     id: "page_1",
     ownerId: null,
     title: "Refunds",
+    edits: true,
     built: { version, code: `<p>Version ${version}</p>`, tableGone },
     widgets: [],
   });
-  pages = [{ id: "page_1", title: "Refunds", access: "workspace", built: true, builtBy: "Builder", builtById: "agent_1", pinnedAt: null }];
+  pages = [{ id: "page_1", title: "Refunds", access: "workspace", built: true, builtBy: "Builder", builtById: "agent_1", edits: true, pinnedAt: null }];
   fake.agents.list.mockResolvedValue([agentRow({ id: "agent_1", bundles: ["configure"] })]);
   fake.pages.get.mockResolvedValue(at(2, true));
   fake.pages.versions.mockResolvedValue(twoVersions());
@@ -384,6 +414,7 @@ test("a built page runs as soon as it is opened, alone in its frame, with the ap
     id: "page_1",
     ownerId: null,
     title: "Refunds",
+    edits: true,
     built: { version: 1, code: "<p>Refunds</p><script>go()</script>", tableGone: false },
     widgets: [],
   });
