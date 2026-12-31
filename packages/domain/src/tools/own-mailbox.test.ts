@@ -1,9 +1,9 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { tools, toolSignIns } from "../db/schema.ts";
+import { tools, toolSignInAgents, toolSignIns } from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
-import { ownerContext, personContext } from "../runners/test-support.ts";
+import { asCli, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { MAIL_SCHEME } from "./mail/address.ts";
 import { ToolError, type ToolConnector, type ToolTarget } from "./mcp.ts";
 import { connectionTarget, find } from "./store.ts";
@@ -116,10 +116,23 @@ test("own mailbox › the same address again is the same sign-in, another is ano
   const tool = await install(s.owner);
   const connect = (address: string, password: string) =>
     call(router.tools.connectMailbox, { id: tool.id, settings: { address, password } }, { context: s.pat });
+  // An agent Pat allowed on their mailbox.
+  const { runnerId } = await runnerWithClis(s.owner);
+  const harness = asCli(
+    await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context: s.owner }),
+  );
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", toolIds: [] }, { context: s.owner });
+  const allowed = async () =>
+    (await s.owner.db.select({ signInId: toolSignInAgents.signInId }).from(toolSignInAgents).where(eq(toolSignInAgents.agentId, agent.id))).map(
+      (r) => r.signInId,
+    );
   await connect("pat@gmx.net", "first");
   const first = (await own(s, tool.id, "pat"))!.id;
+  await s.owner.db.insert(toolSignInAgents).values({ signInId: first, agentId: agent.id });
   await connect("pat@gmx.net", "second");
   expect((await own(s, tool.id, "pat"))!.id).toBe(first);
+  // The same mailbox keeps what Pat allowed on it.
+  expect(await allowed()).toEqual([first]);
   expect(await reached(s, tool.id, "pat")).toMatchObject({ password: "second" });
   // The same address with another user name is another account.
   await call(
@@ -140,6 +153,8 @@ test("own mailbox › the same address again is the same sign-in, another is ano
   );
   const alias = (await own(s, tool.id, "pat"))!.id;
   expect(alias).not.toBe(first);
+  // Another account: nothing Pat allowed on the one before carries over, nor anything a poll was opened for (it names the old id).
+  expect(await allowed()).toEqual([]);
   await connect("pat@fastmail.com", "third");
   expect((await own(s, tool.id, "pat"))!.id).not.toBe(alias);
   await expect(call(router.tools.shareMine, { id: tool.id, name: "Pat's mail" }, { context: s.pat })).rejects.toMatchObject({ code: "BAD_REQUEST" });
