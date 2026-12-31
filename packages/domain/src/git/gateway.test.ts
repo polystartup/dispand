@@ -1186,6 +1186,66 @@ test("a branch Dispand published for this agent may be replaced by a rebased pus
   expect((await gitAsync(dir, "-c", auth, "push", "--force", "origin", "HEAD:refs/heads/theirs")).out).toContain("isn't a fast-forward of the branch");
 });
 
+test("the default branch takes an agent's pushes only once a person lets it: alone, as a fast-forward, while still allowed", async () => {
+  const s = await setup();
+  expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });
+  const dir = join(s.work, "main");
+  const auth = `http.extraHeader=Authorization: Bearer ${s.token}`;
+  expect((await gitAsync(s.work, "-c", auth, "clone", "-q", `${s.url}/git/job/github.com/acme/api.git`, dir)).ok).toBe(true);
+  const ident = ["-c", "user.name=Agent", "-c", "user.email=agent@example.com"];
+  const onHost = (ref: string) =>
+    spawnSync("git", ["--git-dir", join(s.upstream.root, "acme", "api.git"), "rev-parse", ref])
+      .stdout.toString()
+      .trim();
+  const push = (force = false) => gitAsync(dir, "-c", auth, "push", ...(force ? ["--force"] : []), "origin", "HEAD:refs/heads/main");
+  const allow = (on: boolean) => call(router.agents.setPushDefaultBranch, { agentId: s.agentId, on }, { context: s.context });
+  const staged = async () => (await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId)))[0]!;
+  writeFileSync(join(dir, "README.md"), "straight to main\n");
+  git(dir, ...ident, "commit", "-qam", "Straight to main");
+  // Off by default: refused, nothing staged.
+  expect((await push()).out).toContain("that's the repository's default branch");
+  expect(await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId))).toEqual([]);
+  await allow(true);
+  expect((await push()).out).toContain("Dispand staged 1 commit (1 file changed) for main");
+  const row = await staged();
+  expect(row.summary.defaultBranch).toBe(true);
+  const [audited] = await s.context.db
+    .select({ details: audit.details })
+    .from(audit)
+    .where(and(eq(audit.jobId, s.runId), eq(audit.action, "tool.pushStaged")));
+  expect(audited!.details).toMatchObject({ stagedPushId: row.id, defaultBranch: true });
+  // Alone: no pull request from it, no stack on it.
+  expect(await s.publish({ repository: "acme/api", branch: "main", staged: row.id, pull_request: { base: "release", title: "No" } })).toMatchObject({
+    result: { isError: true, text: expect.stringContaining("without `pull_request`") },
+  });
+  expect(
+    await s.publish({
+      repository: "acme/api",
+      stack: [
+        { branch: "main", staged: row.id },
+        { branch: "dispand/x", staged: "push_01JZ0000000000000000000000" },
+      ],
+    }),
+  ).toMatchObject({ result: { isError: true } });
+  // Turned off since it was staged: it doesn't land.
+  const before = onHost("refs/heads/main");
+  await allow(false);
+  expect(await s.publish({ repository: "acme/api", branch: "main", staged: row.id })).toMatchObject({
+    result: { isError: true, text: expect.stringContaining("a person turned that off") },
+  });
+  expect(onHost("refs/heads/main")).toBe(before);
+  await allow(true);
+  expect(await s.publish({ repository: "acme/api", branch: "main", staged: row.id })).toMatchObject({ result: { isError: false } });
+  expect(onHost("refs/heads/main")).toBe(row.newSha);
+  // Published by this agent, it is still never replaced: a rewritten history is refused, and nothing is staged.
+  // Main's old tip stays on the host as another branch, so the rewrite's objects are all there and only its history counts.
+  spawnSync("git", ["--git-dir", join(s.upstream.root, "acme", "api.git"), "update-ref", "refs/heads/old", before]);
+  git(dir, ...ident, "commit", "-q", "--amend", "-m", "Rewritten");
+  expect((await push(true)).out).toContain("isn't a fast-forward of the branch");
+  expect(await s.context.db.select().from(stagedPushes).where(eq(stagedPushes.runId, s.runId))).toEqual([]);
+  expect(onHost("refs/heads/main")).toBe(row.newSha);
+});
+
 test("a stack is published as one: every branch lands or none does, then its pull requests open bottom first, each against the branch below", async () => {
   const s = await setup();
   expect(await s.checkout({ repository: "acme/api" })).toMatchObject({ result: { isError: false } });

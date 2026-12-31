@@ -398,6 +398,20 @@ test("a publish_branch Approval shows the staged commits, files and flags it lan
   expect(screen.getByText(/^The Job's check passed on this commit \(checked by Dispand, /)).toBeTruthy();
   expect(screen.getByText("This commit changes the tests or the check itself: read those files before you approve.")).toBeTruthy();
   expect(screen.getAllByRole("note")[1]!.textContent).toContain("Test, or what runs the check: src/a.test.ts");
+  // Staged for the default branch: the card names it and says the commits land there with no pull request.
+  expect(screen.queryByText(/default branch: these commits land there/)).toBeNull();
+  const onMain = {
+    ...publish,
+    branch: "main",
+    oldSha: "c".repeat(40),
+    pullRequest: null,
+    summary: { ...publish.summary, from: undefined, defaultBranch: true as const },
+  };
+  rerender(<QuestionForm question={{ payload, about, publish: onMain, remember }} onAnswer={onAnswer} />);
+  expect(screen.getByText("Adds 3 commits to main of acme/api, after ccccccc.")).toBeTruthy();
+  expect(
+    screen.getByText("main is the repository's default branch: these commits land there directly, with no pull request to review them first."),
+  ).toBeTruthy();
   rerender(<QuestionForm question={{ payload, about, publish: { gone: true } }} onAnswer={onAnswer} />);
   expect(screen.getByRole("alert").textContent).toContain("This push isn't staged any more");
   expect(screen.queryByRole("button", { name: "Allow" })).toBeNull();

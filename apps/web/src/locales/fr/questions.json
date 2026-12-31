@@ -1530,6 +1530,7 @@
     "new_other": "Crée la branche {{branch}} sur {{repository}} avec {{count}} nouveaux commits.",
     "onto_one": "Ajoute {{count}} commit à {{branch}} de {{repository}}, après {{from}}.",
     "onto_other": "Ajoute {{count}} commits à {{branch}} de {{repository}}, après {{from}}.",
+    "defaultBranch": "{{branch}} est la branche par défaut du dépôt : ces commits y arrivent directement, sans pull request pour les relire avant.",
     "replaces_one": "Remplace {{branch}} de {{repository}} ({{old}}, {{count}} commit après {{onto}}). Les commits remplacés ne seront plus sur aucune branche.",
     "replaces_other": "Remplace {{branch}} de {{repository}} ({{old}}, {{count}} commits après {{onto}}). Les commits remplacés ne seront plus sur aucune branche.",
     "replacesSame": "Même résultat que {{old}}, sur une version plus récente de {{onto}} : les commits et fichiers ci-dessous comptent à partir de {{onto}}, et ce qui est à regarder deux fois lit chaque nouveau commit.",

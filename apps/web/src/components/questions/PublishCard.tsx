@@ -16,6 +16,8 @@ type LayerView = {
     flags: { flag: "ci-config" | "submodule" | "large-file" | "symlink" | "lfs-pointer" | "in-history" | "check"; path: string }[];
     from?: string;
     replaces?: { sha: string; commits: number; onto: string; differs: string[] };
+    /** Staged for the repository's default branch. */
+    defaultBranch?: true;
   };
   pullRequest: { base: string; title: string; body: string; draft: boolean } | null;
   /** When a runner's check of the Job last passed on exactly this commit; null: not checked for it. */
@@ -87,6 +89,8 @@ function Layer({ card, label, below = false }: { card: LayerView; label: string;
             ? t("publish.onto", { count: summary.commitCount, branch: card.branch, repository: card.repository, from: short(card.oldSha) })
             : t("publish.new", { count: summary.commitCount, branch: card.branch, repository: card.repository })}
       </p>
+      {/* Straight onto the default branch, with no pull request to review it first. */}
+      {summary.defaultBranch && <p className="font-medium text-danger">{t("publish.defaultBranch", { branch: card.branch })}</p>}
       <p className={card.checkedAt ? "text-success" : "text-muted"}>
         {card.checkedAt ? t("publish.checked", { when: format.dateTimeSeconds(card.checkedAt) }) : t("publish.notChecked")}
       </p>

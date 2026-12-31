@@ -11,7 +11,7 @@ import { commandPaths } from "./check-files.ts";
 import { grantOf, refuse, type Result } from "./gateway.ts";
 import { hostTips, readAtMost, replacedRange } from "./host.ts";
 import { GITHUB } from "./publish.ts";
-import { mayReplace } from "./published.ts";
+import { mayReplace, pushesToDefault } from "./published.ts";
 import { type Advertised, pushReport, readPush, receiveAdvertisement } from "./receive.ts";
 import { inBodyRoom, inGitSlot, PUSH_LIMITS, stagePush, stagingStep } from "./stage.ts";
 
@@ -22,6 +22,9 @@ import { inBodyRoom, inGitSlot, PUSH_LIMITS, stagePush, stagingStep } from "./st
 
 /** A branch name git takes, with no option, `..`, `@{`, or a part starting with `.`; the default branch and others are the host's. */
 const BRANCH = /^(?!-)(?!.*\.\.)(?!.*@\{)(?!.*\/\.)(?!\.)(?!.*\/\/)(?!.*\/$)(?!.*\.lock$)[A-Za-z0-9._/-]{1,200}$/;
+
+/** The default branch takes pushes only from an agent a person let push there (`agents.setPushDefaultBranch`); its card says so. */
+const ON_DEFAULT = "that's the repository's default branch: push to a new branch, then open a pull request with publish_branch";
 
 const TOO_LARGE = "The push is larger than 100 MiB: split the work into smaller pushes, and keep large files out of the branch.";
 
@@ -101,8 +104,7 @@ async function stage(
   if (!command.newSha) return answer(command.ref, "Dispand doesn't delete branches");
   // No default branch told (an empty repository): the first branch pushed would become it, so none is staged.
   if (!tips.head) return answer(command.ref, "the repository has no default branch yet: Dispand pushes only beside one, so add a first commit on GitHub first");
-  if (command.ref === tips.head)
-    return answer(command.ref, "that's the repository's default branch: push to a new branch, then open a pull request with publish_branch");
+  if (command.ref === tips.head && !(await pushesToDefault(app.db, job.agentId))) return answer(command.ref, ON_DEFAULT);
   // The host's real tip, never the one the push claims: what is approved lands only on it.
   const tip = tips.refs.get(command.ref) ?? null;
   if (command.oldSha !== tip)
@@ -113,8 +115,8 @@ async function stage(
         : `the branch isn't on ${host} any more: push it as a new branch`,
     );
   let step = "staging";
-  // A branch Dispand published for this agent may be replaced by a rebased push, while it is still at what Dispand pushed.
-  const may = tip ? await mayReplace(app.db, { toolId: grant.toolId, repository: repo.key, branch }, job.agentId, tip) : null;
+  // A branch Dispand published for this agent may be replaced by a rebased push, while it is still at what Dispand pushed; never the default one.
+  const may = tip && command.ref !== tips.head ? await mayReplace(app.db, { toolId: grant.toolId, repository: repo.key, branch }, job.agentId, tip) : null;
   const range =
     may && "pullRequest" in may
       ? await replacedRange(
@@ -182,7 +184,7 @@ async function stage(
           oldSha: tip,
           newSha: command.newSha!,
           base: staged.base,
-          summary: staged.summary,
+          summary: command.ref === tips.head ? { ...staged.summary, defaultBranch: true } : staged.summary,
           bytes: staged.pack.length,
         });
         // In the Audit with the change: ids and counts, never the repository, the branch or what the commits hold.
@@ -200,6 +202,7 @@ async function stage(
             commits: staged.summary.commitCount,
             files: staged.summary.fileCount,
             ...(staged.summary.replaces ? { replacesCommits: staged.summary.replaces.commits } : {}),
+            ...(command.ref === tips.head ? { defaultBranch: true } : {}),
           },
         });
         return had?.id ?? null;

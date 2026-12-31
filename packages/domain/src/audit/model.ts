@@ -472,6 +472,8 @@ export const AuditDetails = z
     commits: n,
     /** The commits a staged push replaces, when it rewrites a branch Dispand published (`tool.pushStaged`). */
     replacesCommits: n,
+    /** A staged push for the repository's default branch, by an agent a person let push there (`tool.pushStaged`). */
+    defaultBranch: z.boolean(),
     messages: n,
     privateMemories: n,
     /** How many searches a skill directory search sent (`skills_search`): never their words. */

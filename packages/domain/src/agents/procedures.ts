@@ -224,6 +224,7 @@ function toAgent(row: AgentRow) {
     escalateMode,
     preferAgents,
     canWait,
+    pushDefaultBranch,
     builtIn,
     extraInstructions,
     pluginComponent,
@@ -246,6 +247,7 @@ function toAgent(row: AgentRow) {
     escalateMode,
     preferAgents,
     canWait,
+    pushDefaultBranch,
     ...(builtIn === null ? {} : { builtIn }),
     extraInstructions,
     // The template it follows, by its definition name, while its plugin is set.
@@ -1152,6 +1154,28 @@ const setCanWait = permittedTo("settings")
     return { ok: true as const };
   });
 
+/**
+ * "Can push to the default branch": whether the agent's pushes may land on a repository's default branch, each still through
+ * publish_branch's permission and card (`git/push.ts`, `git/publish.ts`), read at each push and again as its publication starts. A person's
+ * choice, by whoever may change the agent, never a Job's nor a proposal's.
+ */
+const setPushDefaultBranch = memberProcedure
+  .use(notJob)
+  .input(z.object({ agentId: z.string().max(64), on: z.boolean() }))
+  .handler(async ({ input, context }) => {
+    const agent = await find(context, input.agentId);
+    await context.db.transaction(async (tx) => {
+      await refuseChange(tx, context, { agentIds: [agent.id] });
+      const [changed] = await tx
+        .update(agentsTable)
+        .set({ pushDefaultBranch: input.on })
+        .where(and(eq(agentsTable.id, agent.id), sql`${agentsTable.pushDefaultBranch} <> ${input.on}`))
+        .returning({ id: agentsTable.id });
+      if (changed) await recordAgentUpdated(tx, calledBy(context), agent.id, { permissions: "changed" });
+    });
+    return { ok: true as const };
+  });
+
 /** The native plugins granted to the agent, by id. */
 const nativePlugins = memberProcedure.input(z.object({ agentId: z.string().max(64) })).handler(async ({ input, context }) => {
   const agent = await find(context, input.agentId);
@@ -1260,6 +1284,7 @@ const previewRule = memberProcedure
 
 export const agents = {
   setCanWait,
+  setPushDefaultBranch,
   create,
   update,
   delete: remove,

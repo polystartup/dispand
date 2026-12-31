@@ -1530,6 +1530,7 @@
     "new_other": "Creates the branch {{branch}} on {{repository}} with {{count}} new commits.",
     "onto_one": "Adds {{count}} commit to {{branch}} of {{repository}}, after {{from}}.",
     "onto_other": "Adds {{count}} commits to {{branch}} of {{repository}}, after {{from}}.",
+    "defaultBranch": "{{branch}} is the repository's default branch: these commits land there directly, with no pull request to review them first.",
     "replaces_one": "Replaces {{branch}} of {{repository}} ({{old}}, {{count}} commit past {{onto}}). The replaced commits won't be on any branch any more.",
     "replaces_other": "Replaces {{branch}} of {{repository}} ({{old}}, {{count}} commits past {{onto}}). The replaced commits won't be on any branch any more.",
     "replacesSame": "Same result as {{old}}, on a newer {{onto}}: the commits and files below count from {{onto}}, and what to look at twice reads every new commit.",

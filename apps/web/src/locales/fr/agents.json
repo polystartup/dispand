@@ -1087,5 +1087,10 @@
     "text": "Le désactiver ne met pas fin aux attentes déjà ouvertes.",
     "managers": "Seul un gestionnaire peut le changer. Le désactiver ne met pas fin aux attentes déjà ouvertes.",
     "failed": "Impossible d’enregistrer ce réglage."
+  },
+  "pushDefault": {
+    "label": "Peut pousser sur la branche par défaut",
+    "text": "Désactivé : ses pushs vont sur d’autres branches, puis une pull request. Activé : il peut aussi pousser sur la branche par défaut d’un dépôt, en demandant selon le réglage de publish_branch. Il ne force jamais un push et ne supprime jamais la branche, et les règles de branche de GitHub s’appliquent toujours. Si publish_branch est réglé pour s’exécuter sans demander, ces pushs arrivent sans carte que quiconque voie avant.",
+    "failed": "Impossible d’enregistrer ce réglage."
   }
 }

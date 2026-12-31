@@ -51,7 +51,7 @@
   pending, its Job narrowed, and nothing is served until it is opened again. The Job's page says it is narrowed only
   once a runner confirmed it (`job_narrowings.confirmed`). The hosts are a fixed list the server sends, not a setting.
   A `git push` to it is **staged, never sent on** (`git/push.ts`): its discovery lists the host's branches as the
-  tool's credential reads them; the push must name one branch (`refs/heads/*`, not the default one, no delete), from
+  tool's credential reads them; the push must name one branch (`refs/heads/*`, no delete; the default one only for an agent a person let push there, `agents.push_default_branch`, read at the push and again as its publication starts, never replaced, so a fast-forward only, and never with a pull request or in a stack, its card saying it is the default one), from
   the branch's real tip on the host, never a tip the push claims. Its body arrives whole, within 5 minutes, before the push
   takes one of the install's two slots for git (stagings and publications at once), so a slow upload holds none; bodies
   held at once are bounded by the lengths they announce, two of the largest for the install and one for a workspace. The server's own git (`git/stage.ts`, run as

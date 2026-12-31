@@ -94,6 +94,8 @@ export type PushSummary = {
    * changes differ from the replaced commit's; none when it is the same changes on a newer base.
    */
   replaces?: { sha: string; commits: number; onto: string; differs: string[] };
+  /** Staged for the repository's default branch, by an agent a person let push there (`git/push.ts`). */
+  defaultBranch?: true;
 };
 
 export type StageInput = {

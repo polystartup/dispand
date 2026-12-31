@@ -334,7 +334,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "git/push.ts",
     "stage",
-    'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "job", runId: job.runId }, agentId: run.agentId, jobId: job.runId, action: "tool.pushStaged", resource: { type: "tool", id: grant.toolId }, details: { stagedPushId: id, ...(had ? { replacedPushId: had.id } : {}), commits: staged.summary.commitCount, files: staged.summary.fileCount, ...(staged.summary.replaces ? { replacesCommits: staged.summary.replaces.commits } : {}), }, });',
+    'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "job", runId: job.runId }, agentId: run.agentId, jobId: job.runId, action: "tool.pushStaged", resource: { type: "tool", id: grant.toolId }, details: { stagedPushId: id, ...(had ? { replacedPushId: had.id } : {}), commits: staged.summary.commitCount, files: staged.summary.fileCount, ...(staged.summary.replaces ? { replacesCommits: staged.summary.replaces.commits } : {}), ...(command.ref === tips.head ? { defaultBranch: true } : {}), }, });',
     1,
     "identity",
   ],

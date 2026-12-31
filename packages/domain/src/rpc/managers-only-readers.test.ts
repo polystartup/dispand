@@ -145,6 +145,7 @@ const HELD_REFUSED: Record<string, (s: Setup) => unknown[]> = {
   "plugins.setAutoUpdate": (s) => [{ id: s.pluginId, on: true }],
   "agents.setNativePlugins": (s) => [{ agentId: s.agent, pluginIds: [] }],
   "agents.setCanWait": (s) => [{ agentId: s.agent, on: true }],
+  "agents.setPushDefaultBranch": (s) => [{ agentId: s.agent, on: true }],
 };
 const NO_TOKEN = "0".repeat(64);
 

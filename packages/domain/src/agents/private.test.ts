@@ -211,6 +211,7 @@ const ACTS: Record<string, (s: Setup) => object[] | Promise<object[]>> = {
   "agents.setToolLimits": (s) => [{ agentId: s.id, toolId: s.toolIds.shared, action: "list", schema: "{}", runWhen: [], neverWhen: [] }],
   "agents.setNativePlugins": (s) => [{ agentId: s.id, pluginIds: [] }],
   "agents.setCanWait": (s) => [{ agentId: s.id, on: false }],
+  "agents.setPushDefaultBranch": (s) => [{ agentId: s.id, on: true }],
   "agents.nativePlugins": (s) => [{ agentId: s.id }],
   "agents.removeCliRule": (s) => [{ id: s.id, cli: "codex", rule: "ls" }],
   "triggers.create": (s) => [{ agentId: s.id, name: "Mine", instructions: "Go.", config: s.CONFIGS.button }],

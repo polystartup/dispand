@@ -935,9 +935,12 @@ test("what the draft's reader would refuse with no way out stays behind by name:
 });
 
 type Kind = SetupExport["leftBehind"][number]["kind"];
-/** Where each field a reader returns goes: into the draft, or a kind of `leftBehind`; or why it is no setting. */
-type Fate = "draft" | Kind | { not: "id" | "derived" | "history" };
-const [ID, DERIVED, HISTORY] = [{ not: "id" }, { not: "derived" }, { not: "history" }] as const;
+/**
+ * Where each field a reader returns goes: into the draft, or a kind of `leftBehind`; or why it is no setting, or a grant only a
+ * person gives on the agent's page (`person`), which a setup never carries: there it starts off.
+ */
+type Fate = "draft" | Kind | { not: "id" | "derived" | "history" | "person" };
+const [ID, DERIVED, HISTORY, PERSON] = [{ not: "id" }, { not: "derived" }, { not: "history" }, { not: "person" }] as const;
 type Of<P extends (...args: never[]) => unknown> = Awaited<ReturnType<P>>;
 
 const FATES = {
@@ -946,6 +949,7 @@ const FATES = {
     ...{ name: "draft", description: "draft", systemPrompt: "draft", extraInstructions: "draft", bundles: "draft", selfLearning: "draft", dataTables: "draft" },
     ...{ consultMode: "draft", escalateMode: "draft", preferAgents: "draft", consults: "consults", escalations: "escalations" },
     ...{ harnessId: "harnesses", model: "models", effort: "models", modelRule: "models", skills: "skills", tools: "urlTools", canWait: "draft" },
+    pushDefaultBranch: PERSON,
   } satisfies Record<keyof Of<typeof getAgent>, Fate>,
   permission: { toolId: ID, name: DERIVED, actions: "permissions" } satisfies Record<keyof Of<typeof getPermissions>[number], Fate>,
   trigger: {

@@ -151,6 +151,7 @@ const LISTED: Record<string, string[]> = {
     "update agents",
     "update agents",
     "update agents",
+    "update agents",
   ],
   // A question and its one run (`write`), after `QuestionFlow.answer`'s `lockAsker`, which took the agent of a
   // CLI rule first; a checkpoint's question, which it then refuses, first. Then that agent's and that run's rows.

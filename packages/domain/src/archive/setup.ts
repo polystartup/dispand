@@ -505,6 +505,8 @@ const AgentRecord = only({
   ...configured,
   /** Whether its Jobs may wait (`jobs_wait`): its setup, though a wait itself stays (`tables.ts`). */
   canWait: z.boolean(),
+  /** Whether a person let it push to a repository's default branch (`agents.setPushDefaultBranch`); absent from older files: off. */
+  pushDefaultBranch: z.boolean().optional(),
   harnessId: Id("harnesses"),
   model: ModelName.nullable(),
   effort: z.enum(EFFORTS).nullable(),

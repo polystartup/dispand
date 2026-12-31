@@ -480,7 +480,7 @@ export class Writer {
       } = a;
       await this.#add(schema.agents, {
         ...{ id, workspaceId, ownerId: await this.#privateOwner("agents", a), access: a.access, name, harnessId, systemPrompt, description, model, effort },
-        ...{ bundles, selfLearning, canWait: a.canWait },
+        ...{ bundles, selfLearning, canWait: a.canWait, pushDefaultBranch: a.pushDefaultBranch ?? false },
         ...{ consultMode, escalateMode, preferAgents, cliRules, builtIn, allTables: a.dataTables === "all", modelRule: values.ruleOf(a.modelRule) as never },
         ...{ pluginId: a.plugin?.pluginId ?? null, pluginComponent: a.plugin?.component ?? null, extraInstructions: a.extraInstructions },
       });
