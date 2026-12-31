@@ -1790,6 +1790,8 @@ test("codex › updates become per-thread deltas of total, a subagent thread's u
 const roundTrip = request("mcpServer/elicitation/request", { mode: "url" });
 /** A subagent's turn starts: Codex doesn't say on which model. */
 const subTurn: Step = { notify: "turn/started", params: { threadId: "thr_sub", turn: { id: "$TURN" } } };
+/** Its turn ends: an unattended session waits for that. */
+const subTurnEnded: Step = { notify: "turn/completed", params: { threadId: "thr_sub", turn: { id: "$TURN", items: [], status: "completed", error: null } } };
 const modelsOf = (events: HarnessEvent[]) => usageOf(events).flatMap((e) => e.models.map((m) => [m.model, m.input, m.output]));
 
 test("codex › a subagent counts under the model Codex gives for its thread as each of its turns starts, what it used before the answer included", async () => {
@@ -1805,6 +1807,7 @@ test("codex › a subagent counts under the model Codex gives for its thread as 
         // Its questions reach Codex, which sends their answers in one write with all that follows.
         roundTrip,
         updated("$THREAD", tokens(3000, 0, 30), tokens(2000, 0, 20)),
+        subTurnEnded,
         message("Done"),
       ],
     ],
@@ -1822,7 +1825,7 @@ test("codex › a subagent counts under the model Codex gives for its thread as 
 
 test("codex › a subagent whose model Codex doesn't give counts under the session's, before the session's result", async () => {
   const s = await run({
-    turns: [[subTurn, updated("thr_sub", tokens(7000, 0, 70), tokens(7000, 0, 70)), message("Done")]],
+    turns: [[subTurn, updated("thr_sub", tokens(7000, 0, 70), tokens(7000, 0, 70)), subTurnEnded, message("Done")]],
     env: { FAKE_CODEX_HANG_ON: "thread/read" },
   });
   await s.ended();
@@ -2253,4 +2256,76 @@ test("a runner tool's embedded resource reaches Codex with its text, a link or a
       text,
     })),
   );
+});
+
+describe("codex › an unattended session whose turn ends while a subagent's turn runs", () => {
+  const subStarted: Step = { notify: "turn/started", params: { threadId: "thr_sub", turn: { id: "turn_sub" } } };
+  const subEnded = (status: string) => ({
+    method: "turn/completed",
+    params: { threadId: "thr_sub", turn: { id: "turn_sub", items: [], status, error: null } },
+  });
+
+  test("waits for it, working meanwhile", async () => {
+    const s = await run({ turns: [[subStarted, message("Started a helper")]] });
+    await waitFor(async () => expect(await s.sent("thread/read")).not.toEqual([]));
+    await new Promise((r) => setTimeout(r, 300));
+    expect(s.events.filter((e) => e.type === "result" || e.type === "error")).toEqual([]);
+    expect(s.session.working?.()).toBe(true);
+    s.session.stop("test finished");
+    await s.session.done;
+  });
+
+  test("ends as its turn did once the subagent's turn has ended", async () => {
+    const s = await run({ turns: [[subStarted, message("Started a helper")]], env: { FAKE_CODEX_AFTER_TURN: JSON.stringify([subEnded("completed")]) } });
+    await s.ended();
+    expect(s.events.filter((e) => e.type === "result")).toEqual([{ type: "result", text: "Started a helper" }]);
+  });
+
+  test("hands back outputs accepted meanwhile only once the subagent's turn has ended", async () => {
+    const submit = request("item/tool/call", { callId: "c1", namespace: null, tool: "submit_outputs", arguments: { summary: "Short" } });
+    const s = await run({
+      start: { expectedOutputs: [{ name: "summary", description: "One line", type: "string" }] },
+      turns: [[subStarted, submit, message("Started a helper")]],
+      env: { FAKE_CODEX_AFTER_TURN: JSON.stringify([subEnded("completed")]) },
+    });
+    await waitFor(async () => expect(await s.replyTo("r0")).toMatchObject({ success: true }));
+    expect(s.events.filter((e) => e.type === "outputs-accepted")).toEqual([]);
+    await s.ended();
+    expect(s.events.filter((e) => e.type === "outputs-accepted" || e.type === "result")).toEqual([
+      { type: "outputs-accepted", values: { summary: "Short" } },
+      { type: "result", text: "Started a helper" },
+    ]);
+  });
+
+  test("held meanwhile with its outputs accepted, hands them back once the subagent's cut turn has ended", async () => {
+    const submit = request("item/tool/call", { callId: "c1", namespace: null, tool: "submit_outputs", arguments: { summary: "Short" } });
+    const s = await run({
+      start: { expectedOutputs: [{ name: "summary", description: "One line", type: "string" }] },
+      turns: [[subStarted, submit, message("Started a helper")]],
+      env: { FAKE_CODEX_INTERRUPT_NOTIFY: JSON.stringify([subEnded("interrupted")]) },
+    });
+    await waitFor(async () => expect(await s.replyTo("r0")).toMatchObject({ success: true }));
+    await new Promise((r) => setTimeout(r, 100));
+    await s.session.hold();
+    await s.ended();
+    expect(s.events.filter((e) => e.type === "outputs-accepted" || e.type === "result")).toEqual([
+      { type: "outputs-accepted", values: { summary: "Short" } },
+      { type: "result", text: "Started a helper" },
+    ]);
+  });
+
+  test("held meanwhile, is held once the subagent's cut turn has ended, never ended", async () => {
+    const s = await run({
+      turns: [[subStarted, message("Started a helper")]],
+      env: { FAKE_CODEX_INTERRUPT_NOTIFY: JSON.stringify([subEnded("interrupted")]) },
+    });
+    await waitFor(async () => expect(await s.sent("thread/read")).not.toEqual([]));
+    await new Promise((r) => setTimeout(r, 100));
+    await s.session.hold();
+    await waitFor(() => expect(s.events.at(-1)).toEqual({ type: "turn-end", held: true }));
+    expect(await s.sent("turn/interrupt")).toMatchObject([{ params: { threadId: "thr_sub", turnId: "turn_sub" } }]);
+    expect(s.events.filter((e) => e.type === "result" || e.type === "error")).toEqual([]);
+    s.session.endHeld();
+    await s.session.done;
+  });
 });

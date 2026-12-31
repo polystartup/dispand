@@ -70,7 +70,7 @@ On Claude Code and Codex, the agent can start helpers: subagents that work on pa
 
 Dispand sets no number limit on helpers: a Job's spending limit, time limit and the limits of its runner's container bound them, along with whatever the CLI itself limits. On a container runner, a Claude Code agent can also send a message to one of its helpers.
 
-On Claude Code, a helper can also work in the background while the agent goes on. A Job that runs without a conversation waits for its background helpers before it ends, and the agent reads what they found. The Job's limits apply while it waits: its time limit, spending limit and budget can pause or end it, and **Stop** ends it with its helpers.
+A helper can also work in the background while the agent goes on. A Job that runs without a conversation waits for its helpers still working before it ends; on Claude Code, the agent then reads what they found. The Job's limits apply while it waits: its time limit, spending limit and budget can pause or end it, and **Stop** ends it with its helpers.
 
 On Claude Code, the Job page lists them under **Helpers**, each with its state (**Running**, **Succeeded**, **Failed** or **Stopped**), what it was started for, how long it took, its model, how many tool calls it made and what it cost. A helper that another helper started is listed under it. Open a helper to read what it was asked (its first 8,000 characters) and the end of what it wrote (its last 20,000). Everyone who can read the Job can read its helpers. Audit has a row when each helper starts and ends, never what it was asked or wrote. A helper still running when its session or its Job ends shows as **Stopped**. A Job keeps its first 100 helpers; later ones aren't listed.
 

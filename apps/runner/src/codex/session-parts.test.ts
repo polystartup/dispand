@@ -219,6 +219,7 @@ function ending(over: { state?: Partial<CodexState>; waiting?: number } = {}) {
     heldTurn: undefined,
     lastText: "done",
     toolCalls: new Map(),
+    deferredEnd: undefined,
     ...over.state,
   };
   const input = { steersQueued: vi.fn(), waiting: () => over.waiting ?? 0, nextTurn: vi.fn(async () => {}) };

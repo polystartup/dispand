@@ -37,6 +37,7 @@ import {
   ownerQuestions,
   requestApproval,
   sessionOutcome,
+  type TurnEnd,
 } from "../outcome.ts";
 import { CONNECTOR_PLUGIN, CONNECTOR_SERVER, connectorLoadedError, isConnectorUrl, RESERVED_SERVERS } from "../mcp.ts";
 import { toolPolicy } from "../tool-policy.ts";
@@ -228,6 +229,8 @@ export type CodexState = {
   lastText: string;
   /** Tool calls still waiting for their answer, by thread (the session's or a subagent's): its turn's end drops them. */
   toolCalls: Map<RequestId, string>;
+  /** Unattended: the session's turn end while its subagents' turns ran, which stands once they have all ended (`settleDeferred`). */
+  deferredEnd: TurnEnd | undefined;
 };
 
 /** A session's state before Codex starts. */
@@ -246,6 +249,7 @@ function initialState(): CodexState {
     heldTurn: undefined,
     lastText: "",
     toolCalls: new Map(),
+    deferredEnd: undefined,
   };
 }
 
@@ -675,11 +679,13 @@ function codexNotifications(ctx: {
   finish: (event: HarnessEvent) => void;
   learnTurn: (id: string) => void;
   turnCompleted: (turn: Turn) => void;
+  /** A subagent's turn ended, unheld. */
+  subagentDone: () => void;
   fileChanges: Map<string, FileUpdateChange[]>;
   requestAborts: Map<RequestId, AbortController>;
   usage: ReturnType<typeof codexUsage>;
 }) {
-  const { start, state, input, emit, finish, learnTurn, turnCompleted, fileChanges, requestAborts, usage } = ctx;
+  const { start, state, input, emit, finish, learnTurn, turnCompleted, subagentDone, fileChanges, requestAborts, usage } = ctx;
   /** The agent message item whose text went out last. */
   let textItem: string | undefined;
   const inFlight = new Map<string, string>();
@@ -746,7 +752,11 @@ function codexNotifications(ctx: {
       // Before the turn's end: a cut response is reported with the turn.
       usage.ended(n.params.threadId, n.params.turn.status);
       if (n.params.threadId === state.threadId) turnCompleted(n.params.turn);
-      else if (state.others.delete(n.params.threadId) && state.held) heldOnceIdle(state, emit);
+      else if (state.others.delete(n.params.threadId)) {
+        // Held while it waited for them: its deferred end, now held, goes through the outcome (its outputs kept).
+        if (state.held && !state.deferredEnd) heldOnceIdle(state, emit);
+        else subagentDone();
+      }
     } else if (n.method === "serverRequest/resolved") {
       requestAborts.get(n.params.requestId)?.abort();
     }
@@ -1044,15 +1054,18 @@ export function turnCompleted(
     state: CodexState;
     input: Pick<ReturnType<typeof codexInput>, "steersQueued" | "waiting" | "nextTurn">;
     outcome: Pick<ReturnType<typeof sessionOutcome>, "turnEnded">;
+    /** Unattended: a turn that ends while subagents' turns run decides once they have ended. */
+    waitsForOthers?: boolean;
   },
 ) {
   const { state, input, outcome } = ctx;
   if (!state.running || (state.turnId !== undefined && turn.id !== state.turnId)) return;
   state.running = false;
+  state.deferredEnd = undefined;
   const wasInterrupted = state.interrupted;
   state.interrupted = false;
   input.steersQueued();
-  outcome.turnEnded({
+  const end: TurnEnd = {
     interrupted: wasInterrupted || turn.status === "interrupted",
     ...(turn.status === "failed" ? { error: turn.error?.message || "the turn failed" } : {}),
     text: state.lastText,
@@ -1060,10 +1073,21 @@ export function turnCompleted(
     // Held: its end waits for its subagents' turns; else the messages waiting run next.
     queued: state.held ? state.others.size > 0 : input.waiting() > 0,
     ...(state.held ? { held: true } : {}),
-  });
+  };
+  // Its subagents still work: Codex starts no turn with their results, so the session waits for them, then ends as this turn did.
+  if (ctx.waitsForOthers && state.others.size > 0 && !end.held && !end.interrupted && end.error === undefined && !end.queued) state.deferredEnd = end;
+  else outcome.turnEnded(end);
   if (state.held) state.heldTurn = turn.id;
   state.turnId = undefined;
   void input.nextTurn();
+}
+
+/** The deferred turn end, once no turn runs, the session's nor a subagent's. */
+function settleDeferred(state: CodexState, outcome: Pick<ReturnType<typeof sessionOutcome>, "turnEnded">) {
+  const end = state.deferredEnd;
+  if (!end || state.running || state.others.size > 0) return;
+  state.deferredEnd = undefined;
+  outcome.turnEnded(end);
 }
 
 /** Held, once no turn runs, the session's nor a subagent's: its held end, naming the session's cut turn if it ended first. */
@@ -1086,9 +1110,11 @@ async function chatGptLogin(codex: CodexRpc): Promise<boolean> {
 /** A hold: every running turn is cut, the session's and its subagents'; held at once when none runs. */
 async function holdSession(state: CodexState, emit: (e: HarnessEvent) => void) {
   state.held = true;
+  // Waiting for its subagents: that end, held, once their cut turns have ended.
+  if (state.deferredEnd) state.deferredEnd = { ...state.deferredEnd, held: true, queued: false };
   for (const [threadId, turnId] of state.others) void state.rpc?.request("turn/interrupt", { threadId, turnId }).catch(() => undefined);
   if (state.running) await cutTurn(state);
-  else heldOnceIdle(state, emit);
+  else if (!state.deferredEnd) heldOnceIdle(state, emit);
 }
 
 /** Cuts the running turn (an interrupt asked before its id is known goes once it is, `learnTurn`). */
@@ -1186,7 +1212,7 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
     }
   }
 
-  const outcome = sessionOutcome(start, { emit, ask, finish, say: input.say });
+  const outcome = sessionOutcome(start, { emit, ask, finish, say: input.say, working: () => state.others.size > 0 });
   const requests = codexRequests({
     start,
     cwd,
@@ -1212,7 +1238,8 @@ export function startCodexSession(start: CodexSessionStart, cwd: string, session
     emit,
     finish,
     learnTurn,
-    turnCompleted: (turn) => turnCompleted(turn, { state, input, outcome }),
+    turnCompleted: (turn) => turnCompleted(turn, { state, input, outcome, waitsForOthers: !start.interactive }),
+    subagentDone: () => settleDeferred(state, outcome),
     fileChanges,
     requestAborts,
     usage,
