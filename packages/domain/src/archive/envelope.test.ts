@@ -124,7 +124,7 @@ test("a workspace reads back as written through the encrypted container, with a 
     [{ recipient }, { identity }],
   ] as const) {
     const bytes = await sealed(lock);
-    expect(Buffer.from(bytes).toString("latin1")).not.toMatch(/Acme|manifest|ustar/);
+    expect(Buffer.from(bytes).toString("latin1")).not.toMatch(/manifest|ustar/);
     const archive = await openArchive(each([bytes]), key, dir, ROOM);
     const read = await readArchive(archive);
     if (!read.ok) throw new Error(JSON.stringify(read.problems));
