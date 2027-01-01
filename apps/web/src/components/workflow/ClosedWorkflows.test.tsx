@@ -58,10 +58,12 @@ test("whoever oversees private items reads that another person's private workflo
   const dialog = await screen.findByRole("dialog", { name: "Delete Ann's private workflow?" });
   expect(within(dialog).getByText(/^It is deleted with its schedule and its buttons on pages, for Ann too\./)).toBeTruthy();
   expect(fake.workflows.delete).not.toHaveBeenCalled();
-  fake.workflows.closed.mockResolvedValue([]);
+  fake.workflows.closed.mockResolvedValue([{ id: "wf_8", owner: null, running: false }]);
   await user.click(within(dialog).getByRole("button", { name: "Delete" }));
   await waitFor(() => expect(fake.workflows.delete.mock.calls[0]?.[0]).toEqual({ id: "wf_9" }));
   await waitFor(() => expect(screen.queryByText("Private workflow, Ann's")).toBeNull());
+  // The focus stays in the list, not on the deleted row's Delete, gone with it.
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByText("Private workflow, someone's").closest("[tabindex='-1']")));
 });
 
 test("refusals are said as the server says them: a stop, and a delete while a run is going, which keeps the workflow", async () => {
@@ -80,6 +82,7 @@ test("refusals are said as the server says them: a stop, and a delete while a ru
   // Cancel, then Escape, close it without deleting; opened again, it forgets the refusal.
   await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(screen.queryByRole("dialog")).toBeNull();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Delete Ann's private workflow" })));
   await user.click(screen.getByRole("button", { name: "Delete Ann's private workflow" }));
   dialog = await screen.findByRole("dialog", { name: "Delete Ann's private workflow?" });
   expect(within(dialog).queryByRole("alert")).toBeNull();

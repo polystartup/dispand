@@ -98,7 +98,11 @@ test("its owner opens a Private workflow to the workspace: it says who will run 
   const user = show(calls);
   expect(await screen.findByText("Who has access: Private")).toBeTruthy();
   const dialog = await choose(user, /^Workspace/);
-  expect(await within(dialog).findByText("Everyone in the workspace will list, run and change it, and read the runs it starts.")).toBeTruthy();
+  expect(
+    await within(dialog).findByText(
+      "Everyone in the workspace will list, run and change it, and read the runs it starts, but not a conversation someone starts from it.",
+    ),
+  ).toBeTruthy();
 });
 
 test("a Workspace workflow using its owner's private agent is refused as it is chosen, with its two ways out", async () => {

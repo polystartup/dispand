@@ -266,7 +266,7 @@
     "thenTime": "“Then” path: at that time, or when someone chooses Go on now."
   },
   "access": {
-    "open": "Everyone in the workspace will list, run and change it, and read the runs it starts.",
+    "open": "Everyone in the workspace will list, run and change it, and read the runs it starts, but not a conversation someone starts from it.",
     "narrow": "Only its owner will list, open, run and change it, and read the runs it starts from then on. Runs it already started stay readable by everyone who could read them, without its name for those who can’t open it."
   },
   "closed": {

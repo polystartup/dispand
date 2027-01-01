@@ -3,10 +3,10 @@ import { FileText } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { orpc } from "../../lib/api.ts";
 import { useCan } from "../../lib/can.ts";
 import { useFormat } from "../../lib/format.ts";
+import { DeleteClosed } from "../settings/DeleteClosed.tsx";
 import { List } from "../settings/parts.tsx";
 
 /** To whoever oversees private items, other people's Private pages: that each is there, its kind, whose, when it was made, and its deletion. Never its title or what is in it. */
@@ -17,7 +17,7 @@ export function ClosedPages() {
   const rows = closed.data ?? [];
   const below = useRef<HTMLDivElement>(null);
   const [deleting, setDeleting] = useState<(typeof rows)[number] | null>(null);
-  const remove = useMutation(orpc.pages.delete.mutationOptions());
+  const remove = useMutation(orpc.pages.delete.mutationOptions({ onSuccess: () => closed.refetch() }));
   const personOf = (r: (typeof rows)[number]) => r.owner?.name ?? t("closed.someone");
   // Closed, the confirmation forgets a failed delete: the next one starts clean.
   const close = () => {
@@ -50,45 +50,16 @@ export function ClosedPages() {
         </List>
       )}
       {deleting && (
-        <Dialog
-          open
-          onOpenChange={(next) => {
-            if (!next && !remove.isPending) close();
-          }}
-        >
-          <DialogContent>
-            <DialogTitle>{t(deleting.access === "custom" ? "closed.deleteTitleRestricted" : "closed.deleteTitle", { person: personOf(deleting) })}</DialogTitle>
-            <DialogDescription>{t("closed.deleteText", { person: personOf(deleting) })}</DialogDescription>
-            {remove.error && (
-              <p role="alert" className="text-[13px] text-danger">
-                {remove.error.message}
-              </p>
-            )}
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="ghost" disabled={remove.isPending} onClick={close}>
-                {t("closed.cancel")}
-              </Button>
-              <Button
-                variant="destructive"
-                disabled={remove.isPending}
-                onClick={() =>
-                  remove.mutate(
-                    { id: deleting.id },
-                    {
-                      onSuccess: () => {
-                        setDeleting(null);
-                        void closed.refetch();
-                        below.current?.focus();
-                      },
-                    },
-                  )
-                }
-              >
-                {t("closed.delete")}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+        <DeleteClosed
+          title={t(deleting.access === "custom" ? "closed.deleteTitleRestricted" : "closed.deleteTitle", { person: personOf(deleting) })}
+          text={t("closed.deleteText", { person: personOf(deleting) })}
+          cancel={t("closed.cancel")}
+          confirm={t("closed.delete")}
+          remove={remove}
+          onDelete={() => remove.mutateAsync({ id: deleting.id })}
+          onClose={close}
+          list={below}
+        />
       )}
     </div>
   );
