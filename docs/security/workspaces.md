@@ -330,6 +330,9 @@
   instructions only while its agent exists, so a workflow run that used a Stem that went tells nobody its
   person's (`workflows/procedures.test.ts`).
   (`db/one-stem-migration.test.ts` compares what each person reads before and after.)
+  Its scheduled review, a consult of it and a workflow step that runs it work in everyone's workspace, with nobody chatting with
+  it, so they open only what everyone may, never a Private or Custom item; in a person's own chat it opens what that person may
+  (`access/check.test.ts`, `agents/built-in-reads.test.ts`).
   Stem consults and is consulted as any agent with `configure`: the check runs when a consult opens and again when its answer
   is delivered. Only its starting mode differs, every agent (we decided Stem answers for the whole workspace). Its question becomes the input of the consulted agent's Job. Asked in a conversation, that Job belongs to it and only its
   person reads it; asked by a scheduled review, it is in none and the workspace's members read it.

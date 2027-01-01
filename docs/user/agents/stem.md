@@ -85,6 +85,8 @@ To turn it on, open the account menu, then **Agents**, then Stem, then the **Tri
 
 The review looks for signals, such as an agent with no trigger, a table no agent works on, a tool that needs a sign-in, a Question or Approval open for more than three days, or a button pressed at the same hour often. It makes one proposal for each signal it can answer with a change. A tool that needs a sign-in or an open Question gets no proposal: Stem tells you about it instead. Once you decline a suggestion, the review leaves that signal out for 30 days.
 
+When nobody is chatting with Stem, as in this review or any of its triggers but a chat, when another agent consults it, or in a workflow step that runs it, it works only with what everyone in the workspace may open: not with Private items, nor with Custom ones, even those its trigger's owner or the person whose work asked it is on the list of. In your own chat with Stem, it works with what you may open.
+
 ## Stem's budget
 
 Stem is made with a budget of $5 a day. From then on it is an agent budget like any other: a manager changes it in the **Spending** section of Stem's **Settings** tab. **Edit in Spending**, below that section, opens the **Spending** page. See [Budgets and spending](../automate/budgets.md).
