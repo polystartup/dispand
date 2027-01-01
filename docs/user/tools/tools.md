@@ -115,7 +115,7 @@ The server sends you back to `https://app.dispand.com/oauth/callback`. Register 
 
 ## Private and shared accounts
 
-A tool that signs in with OAuth can hold two kinds of account. So can mail connected by IMAP: see [Mail by IMAP](imap.md#private-or-shared). [Connect an account](#connect-an-account) and [Share this account](#share-this-account) below are for OAuth tools only: a private mailbox is connected as that page says, and can't be shared.
+A tool that signs in with OAuth can hold two kinds of account. So can mail connected by IMAP: see [Mail by IMAP](imap.md#private-or-shared). The rest of this section is about OAuth tools only: a member opens the **Mail (IMAP)** tool itself, connects and disconnects their mailbox as that page says, and a private mailbox can't be shared.
 
 - **Shared** accounts, each with a name such as "support@". Everyone in the workspace sees them, and an agent may be given one.
 - **Private** accounts: each person's own sign-in on the tool. Nobody else sees what an agent brings back from it.
