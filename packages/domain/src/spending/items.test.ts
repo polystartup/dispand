@@ -291,8 +291,8 @@ test("a notice of any kind, closed or open, is read by whoever manages the works
     amounts: { limitCents: 900, reserveMicros: null, ...spent },
   } as const;
   const jobLimit = { kind: "notice", notice: "jobLimit", agentName: "Mail triage", openedAt: period.start } as const;
-  // Every kind a notice has: a new one fails to compile until it is here. An export's and an import's are each member's own (`exports/export.test.ts`, `imports/run.test.ts`).
-  const every: { [K in Exclude<NoticePayload["notice"], "exported" | "imported">]: Extract<NoticePayload, { notice: K }>[] } = {
+  // Every kind a notice has: a new one fails to compile until it is here. An export's and an import's are each member's own (`exports/export.test.ts`, `imports/run.test.ts`), and an access item its person's (`engine/trigger-hold.test.ts`).
+  const every: { [K in Exclude<NoticePayload["notice"], "exported" | "imported" | "accessHeld">]: Extract<NoticePayload, { notice: K }>[] } = {
     upgrade: [{ kind: "notice", notice: "upgrade", budgetCents: 5000, jobLimitCents: 500 }],
     warned: [{ kind: "notice", notice: "warned", ...period, limitCents: 1000, ...spent }],
     reached: [

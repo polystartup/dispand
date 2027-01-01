@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { retireAccessHeld } from "../spending/items.ts";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Db, Tx } from "../db/client.ts";
@@ -650,6 +651,7 @@ export async function recordTrigger(
     owned = {},
     access,
     filterFields,
+    reason,
   }: {
     instructions?: boolean;
     fields?: number;
@@ -657,6 +659,7 @@ export async function recordTrigger(
     owned?: ReturnType<typeof ownershipChanges>;
     access?: Row["access"];
     filterFields?: number;
+    reason?: "accessLost";
   } = {},
 ) {
   await recordAudit(tx, {
@@ -672,6 +675,7 @@ export async function recordTrigger(
       ...(items === undefined ? {} : { items }),
       ...(access ? { status: access } : {}),
       ...(filterFields === undefined ? {} : { filterFields }),
+      ...(reason ? { reason } : {}),
       ...owned,
     },
   });
@@ -860,7 +864,7 @@ export async function handTrigger(tx: Tx, context: Parameters<typeof calledBy>[0
   const pollTaken = (await privatePolled(tx, previous.config)) !== null;
   const leaves = previous.access === "private";
   const gone = leaves ? await leavePrivate(tx, previous, now) : pollTaken ? await refuseWaiting(tx, previous.id) : 0;
-  if (previous.heldAt && gone) await recordTrigger(tx, context, "trigger.dropped", previous, { items: gone });
+  if (previous.heldAt && gone) await recordDropped(tx, context, previous, gone);
   await tx
     .update(triggersTable)
     .set({
@@ -1031,9 +1035,9 @@ export async function updateIn(
         },
       });
   }
-  if (previous.heldAt && gone) {
-    await recordTrigger(tx, context, "trigger.dropped", previous, { items: gone });
-  }
+  // Refused by the new event list: on hold, recorded as dropped; either way, its access item goes once nothing waits.
+  if (gone && previous.heldAt) await recordDropped(tx, context, previous, gone);
+  else if (gone) await accessEndsIfEmpty(tx, context, previous);
   const upstream = context.pluginUpstream ?? previous.upstream;
   const [updated] = await tx
     .update(triggersTable)
@@ -1110,7 +1114,7 @@ const allowAccount = memberProcedure
       const polled = await privatePolled(tx, previous.config);
       const polls = polled !== null && (await openedTo(tx, previous, polled)) !== (await openedTo(tx, { ownerId: previous.ownerId, ...use }, polled));
       const gone = polls ? await refuseWaiting(tx, previous.id) : 0;
-      if (previous.heldAt && gone) await recordTrigger(tx, context, "trigger.dropped", previous, { items: gone });
+      if (previous.heldAt && gone) await recordDropped(tx, context, previous, gone);
       const [updated] = await tx
         .update(triggersTable)
         .set({
@@ -1138,6 +1142,21 @@ async function countWaiting(db: Db | Tx, row: Pick<Row, "id" | "kind" | "config"
   const { table, where } = waitingOn(row);
   const [waiting] = await db.select({ n: count() }).from(table).where(where);
   return waiting!.n;
+}
+
+/**
+ * What waited on a trigger, dropped: recorded as `trigger.dropped`. With nothing left waiting, a tick visits it no more, so what
+ * told its owner it waited for access goes too (`retireAccessHeld`), as when it is turned off; a schedule or a poll's time visits it anyway.
+ */
+async function recordDropped(tx: Tx, context: Parameters<typeof calledBy>[0], row: Row, items: number) {
+  await recordTrigger(tx, context, "trigger.dropped", row, { items });
+  await accessEndsIfEmpty(tx, context, row);
+}
+
+/** With nothing left waiting on it, what told its owner it waited for access goes (`recordDropped`), held or not. */
+async function accessEndsIfEmpty(tx: Tx, context: Parameters<typeof calledBy>[0], row: Row) {
+  if (row.kind === "schedule" || row.kind === "poll" || (await countWaiting(tx, row)) > 0) return;
+  if (await retireAccessHeld(tx, "trigger", [row.id])) await recordTrigger(tx, context, "trigger.released", row, { reason: "accessLost" });
 }
 
 /** Refuses an answer about fewer than wait now, the trigger locked. */
@@ -1190,10 +1209,12 @@ export async function wouldDrop(
  */
 async function dropLost(tx: Tx, context: InitialContext & Admitted, previous: Row, config: TriggerConfig, enabled: boolean) {
   const off = previous.enabled && !enabled;
+  // Off, it waits for nothing: so is what told its owner it waited for access.
+  if (off && (await retireAccessHeld(tx, "trigger", [previous.id]))) await recordTrigger(tx, context, "trigger.released", previous, { reason: "accessLost" });
   if (takes(previous)) {
     // As `wouldDrop` counts: leaving Take next or its table, its waiting rows go (`clearList` forgets them as it leaves).
     const dropped = !takes({ config }) || tableOf(config) !== tableOf(previous.config) ? await dropTakeWaiting(tx, previous, context.access.workspaceId) : 0;
-    if (dropped) await recordTrigger(tx, context, "trigger.dropped", previous, { items: dropped });
+    if (dropped) await recordDropped(tx, context, previous, dropped);
     return;
   }
   if (!off && !(previous.heldAt && config.kind === "primitive")) return;
@@ -1217,7 +1238,7 @@ async function dropLost(tx: Tx, context: InitialContext & Admitted, previous: Ro
         .where(inArray(eventFires.id, gone));
     dropped = gone.length;
   }
-  if (dropped) await recordTrigger(tx, context, "trigger.dropped", previous, { items: dropped });
+  if (dropped) await recordDropped(tx, context, previous, dropped);
 }
 
 /** What waited on a trigger on hold says once a person dropped it: it starts no Job. */
@@ -1275,7 +1296,7 @@ const dropWaiting = memberProcedure
       if (takes(row)) {
         const dropped = await dropTakeWaiting(tx, row, context.access.workspaceId);
         if (dropped > input.expected) throw new ORPCError("CONFLICT", message("triggers.moreWaiting"));
-        if (dropped) await recordTrigger(tx, context, "trigger.dropped", row, { items: dropped });
+        if (dropped) await recordDropped(tx, context, row, dropped);
         return dropped;
       }
       const { table, where } = waitingOn(row);
@@ -1283,7 +1304,7 @@ const dropWaiting = memberProcedure
       const dropped = await tx.update(table).set({ status: "stopped", message: DROPPED_ON_HOLD }).where(where).returning({ id: table.id });
       // Counted as dropped, as a delivery is stored without waiting for the trigger's lock: thrown, none is.
       if (dropped.length > input.expected) throw new ORPCError("CONFLICT", message("triggers.moreWaiting"));
-      if (dropped.length) await recordTrigger(tx, context, "trigger.dropped", row, { items: dropped.length });
+      if (dropped.length) await recordDropped(tx, context, row, dropped.length);
       return dropped.length;
     });
     return { items };

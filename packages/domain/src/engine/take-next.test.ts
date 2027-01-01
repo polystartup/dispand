@@ -147,6 +147,23 @@ test("a held workspace's list takes nothing and decides nothing until it is rele
   expect(await s.namesOf(await s.scheduler.tick())).toEqual(["Lead"]);
 });
 
+test("a list whose owner lost its agent takes nothing: its rows wait, they are told whom to ask, and it takes again once access is back", async () => {
+  const s = await setup(1);
+  const { id } = await s.list();
+  await personContext(s.context, "pat", "member");
+  await s.context.db.update(triggers).set({ ownerId: "pat" }).where(eq(triggers.id, id));
+  await s.context.db.update(agents).set({ access: "private" }).where(eq(agents.id, s.agent.id));
+  await s.create("Lead", 1);
+  expect(await s.scheduler.tick()).toEqual([]);
+  const items = () => s.context.db.select().from(questions).where(eq(questions.addresseeId, "pat"));
+  expect(await items()).toEqual([
+    expect.objectContaining({ status: "pending", payload: expect.objectContaining({ closed: { kind: "agent", id: s.agent.id } }) }),
+  ]);
+  await s.context.db.update(agents).set({ access: "workspace" }).where(eq(agents.id, s.agent.id));
+  expect(await s.namesOf(await s.scheduler.tick())).toEqual(["Lead"]);
+  expect((await items())[0]).toMatchObject({ status: "answered" });
+});
+
 test("a list whose harness's runner is offline takes nothing, and says it is refused, until the runner is back", async () => {
   const s = await setup(1);
   const { id } = await s.list();

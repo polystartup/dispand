@@ -33,7 +33,8 @@ import { placementFor, type RunFacts } from "../runners/grants.ts";
 import { spentBudgets, triggerHold } from "../spending/trigger-hold.ts";
 import { meter, spanEvent } from "../telemetry/index.ts";
 import { recordAudit } from "../audit/record.ts";
-import { recordedName, standing, stands } from "../triggers/access.ts";
+import { accessHeld, recordedName, standing, stands } from "../triggers/access.ts";
+import { accessBack, waitForAccess } from "../triggers/access-wait.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import { EngineError, STOPPED } from "./errors.ts";
 import { eventOutputs } from "./job-def.ts";
@@ -630,6 +631,14 @@ export async function takeOn(
       decided.set(trigger.id, { outcome: "held" });
       continue;
     }
+    // Its owner, still here, may no longer open it or its agent: its rows wait for access back, and they are told (`triggers/access-wait.ts`).
+    const lost = await accessHeld(tx, trigger);
+    if (lost) {
+      await waitForAccess(tx, trigger, lost, now);
+      decided.set(trigger.id, { outcome: "held" });
+      continue;
+    }
+    await accessBack(tx, trigger, now);
     if ((await hourRoom(tx, trigger, now)) <= 0) {
       decided.set(trigger.id, { outcome: "cap" });
       continue;
@@ -729,6 +738,17 @@ type Claim = {
   madeThisTick: string[];
 };
 
+/** Whether a locked list makes nothing now: on hold, its owner waiting for access back, capped or held by a budget. */
+async function heldNow(tx: Tx, current: typeof triggers.$inferSelect, now: Date): Promise<boolean> {
+  return (
+    !!current.heldAt ||
+    (await automationsHeldOf(tx, current.id)) ||
+    !!(await accessHeld(tx, current)) ||
+    (await hourRoom(tx, current, now)) <= 0 ||
+    !!(await triggerHold(tx, current, now))
+  );
+}
+
 /**
  * Takes one task, in the order a change's fire takes its locks: the root of the row's latest change (its writer's chain:
  * a declined chain makes nothing, a paused one waits), the agent shared, the trigger, then the row read with its version,
@@ -815,8 +835,7 @@ async function takeOne(
   if (!current) return (await tx.select({ id: triggers.id }).from(triggers).where(eq(triggers.id, trigger.id))).length ? "locked" : "trigger";
   if (!current.enabled || !takes(current) || !(await stands(tx, current))) return "trigger";
   // Its room as it is now that it is locked: put on hold, capped or held by a budget since the pick read it, it makes nothing.
-  if (current.heldAt || (await automationsHeldOf(tx, current.id)) || (await hourRoom(tx, current, now)) <= 0 || (await triggerHold(tx, current, now)))
-    return "trigger";
+  if (await heldNow(tx, current, now)) return "trigger";
   const of = await waitingWhere(tx, current);
   if (!of || of.tableId !== task.tableId) return "trigger";
   // The list's best row as it is now that it is locked: a priority changed, or a row taken by another pick, since it was read.

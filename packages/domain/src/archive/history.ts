@@ -684,6 +684,18 @@ const Payload = oneOf("kind", [
     z.strictObject({ kind: z.literal("notice"), notice: z.literal("imported"), personId: Named("people"), at: Time }),
     /** A manager put the workspace's automations on hold, told to the other managers. */
     z.strictObject({ kind: z.literal("notice"), notice: z.literal("automationsHeld"), personId: Named("people") }),
+    /** A trigger's or a scheduled workflow's work waiting for its person to get access back: what they may no longer open, and whom to ask. */
+    z.strictObject({
+      kind: z.literal("notice"),
+      notice: z.literal("accessHeld"),
+      source: oneOf("kind", [
+        z.strictObject({ kind: z.literal("trigger"), triggerId: Named("triggers") }),
+        z.strictObject({ kind: z.literal("workflow"), workflowId: Named("workflows", "deletedWorkflows") }),
+      ]),
+      closed: z.strictObject({ kind: z.enum(["trigger", "agent", "workflow"]), id: Named("triggers", "agents", "workflows", "deletedWorkflows") }),
+      askId: Named("people").nullable(),
+      openedAt: Time,
+    }),
     z.strictObject({ kind: z.literal("notice"), notice: z.literal("warned"), ...period, limitCents: Count, ...spend }),
     z.strictObject({
       kind: z.literal("notice"),

@@ -139,6 +139,63 @@ function useAutomationsHeldWords() {
   };
 }
 
+/** What an export's or an import's notice says: who made it, of which workspace, when, and why an export was made. */
+function useCopyWords() {
+  const { t } = useTranslation("questions");
+  const format = useFormat();
+  return (notice: Extract<NoticeEntry["notice"], { notice: "exported" | "imported" }>) => ({
+    title: t(`notice.${notice.notice}.title`, {
+      ...{ owner: notice.by ?? t("notice.exported.someone"), workspace: notice.workspace, date: format.date(notice.at) },
+    }),
+    text: notice.notice === "exported" ? [t(`notice.exported.${notice.purpose}`, { workspace: notice.workspace })] : [],
+    lines: [],
+    link: null,
+    act: t("notice.acknowledge"),
+    acted: t("notice.acknowledged"),
+    mute: null,
+    others: [] as string[],
+    still: null,
+    failed: t("notice.acknowledgeFailed"),
+    done: t("notice.acknowledged"),
+  });
+}
+
+/**
+ * What an access item says: the trigger or scheduled workflow that waits for its person to get access back, what they may no longer
+ * open (the agent by name only while they may open it), and whom to ask. Never acknowledged: it closes as a tick finds access back.
+ */
+function useAccessHeldWords() {
+  const { t } = useTranslation("questions");
+  return (entry: NoticeEntry, notice: Extract<NoticeEntry["notice"], { notice: "accessHeld" }>, open: boolean) => {
+    const { name = null, agent = null, ask = null } = entry.access ?? {};
+    const title =
+      notice.closed !== "agent"
+        ? t(`notice.accessHeld.${notice.source.kind === "workflow" ? "workflow" : "trigger"}`)
+        : notice.source.kind === "workflow"
+          ? name
+            ? t("notice.accessHeld.workflowAgent", { name })
+            : t("notice.accessHeld.workflow")
+          : !name
+            ? t("notice.accessHeld.agentNobody")
+            : agent
+              ? t("notice.accessHeld.agentNamed", { name, agent })
+              : t("notice.accessHeld.agent", { name });
+    return {
+      title,
+      text: open ? [t("notice.accessHeld.text"), ask ? t("notice.accessHeld.ask", { name: ask }) : t("notice.accessHeld.askManager")] : [],
+      lines: [],
+      link: null,
+      act: null,
+      acted: "",
+      mute: null,
+      others: [] as string[],
+      still: null,
+      failed: t("notice.acknowledgeFailed"),
+      done: t("notice.accessHeld.released"),
+    };
+  };
+}
+
 /** What a plugin scan's notice says: fixed words, its plugin and who installed it read now, a link to the plugin, acknowledged. */
 function usePluginScanWords() {
   const { t } = useTranslation("questions");
@@ -213,6 +270,8 @@ function useNoticeWords() {
   const jobLimitOf = useJobLimitWords();
   const pluginScanOf = usePluginScanWords();
   const automationsHeldOf = useAutomationsHeldWords();
+  const accessHeldOf = useAccessHeldWords();
+  const copyOf = useCopyWords();
   return (entry: NoticeEntry) => {
     const notice = entry.notice;
     // Once closed, it says what happened, and nothing of what waits now.
@@ -325,23 +384,11 @@ function useNoticeWords() {
         return pluginScanOf(entry, notice);
       case "exported":
       case "imported":
-        return {
-          title: t(`notice.${notice.notice}.title`, {
-            ...{ owner: notice.by ?? t("notice.exported.someone"), workspace: notice.workspace, date: format.date(notice.at) },
-          }),
-          text: notice.notice === "exported" ? [t(`notice.exported.${notice.purpose}`, { workspace: notice.workspace })] : [],
-          lines: [],
-          link: null,
-          act: t("notice.acknowledge"),
-          acted: t("notice.acknowledged"),
-          mute: null,
-          others: [] as string[],
-          still: null,
-          failed: t("notice.acknowledgeFailed"),
-          done: t("notice.acknowledged"),
-        };
+        return copyOf(notice);
       case "automationsHeld":
         return automationsHeldOf(entry, open);
+      case "accessHeld":
+        return accessHeldOf(entry, notice, open);
       // The upgrade notice (unnamed here: a web file naming that word is taken for a WebSocket upgrade, `server/upgrade-entries.test.ts`).
       default: {
         const values = { budget: format.money.limit(notice.budgetCents), jobLimit: format.money.limit(notice.jobLimitCents) };

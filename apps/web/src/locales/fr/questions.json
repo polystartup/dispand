@@ -1274,6 +1274,18 @@
       "title": "Cet espace de travail a désormais un budget mensuel de {{budget}}",
       "text": "Ses agents peuvent désormais dépenser jusqu’à {{budget}} par mois, et {{jobLimit}} par Job. Quand une limite est atteinte, le travail se met en pause ; rien n’est perdu."
     },
+    "accessHeld": {
+      "trigger": "Un de vos déclencheurs attend : vous ne pouvez plus l’ouvrir.",
+      "agent": "« {{name}} » attend : vous ne pouvez plus ouvrir son agent.",
+      "agentNamed": "« {{name}} » attend : vous ne pouvez plus ouvrir son agent, {{agent}}.",
+      "agentNobody": "Un de vos déclencheurs attend : vous ne pouvez plus ouvrir son agent.",
+      "workflow": "Un de vos workflows planifiés attend : vous ne pouvez plus l’ouvrir.",
+      "workflowAgent": "« {{name}} » attend : vous ne pouvez plus ouvrir un agent qu’il utilise.",
+      "text": "Son travail attend et démarre dès que vous avez de nouveau accès.",
+      "ask": "Demandez l’accès à {{name}}.",
+      "askManager": "Demandez l’accès à qui gère cet espace de travail.",
+      "released": "Accès retrouvé : le travail reprend."
+    },
     "automationsHeld": {
       "title": "{{name}} a suspendu toutes les automatisations de {{workspace}}.",
       "titleNobody": "Toutes les automatisations de {{workspace}} ont été suspendues.",

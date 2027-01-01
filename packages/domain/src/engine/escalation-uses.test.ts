@@ -50,6 +50,10 @@ const NOT_USES: Record<string, string> = {
   "questions/receive.ts": "the check on whoever a person's move gives an item to (`mayReceive`), and which items may move (`staysPut`): moves nothing itself",
   "questions/move.ts":
     "passing an item, taking one over and whom it may go to: `QuestionFlow.reassign` checks the item at use in the transaction that moves it, before anything else",
+  "engine/scheduler.ts":
+    "tells an access item's addressee that their Inbox changed as the sweep ends it (`settleAccessItems`): an access item is no escalation, it has no route",
+  "triggers/access-wait.ts":
+    "ends access items and names whom each was for, to tell them (`settleAccessItems`): an access item is no escalation, it has no route and never moves",
   "engine/discovery.ts": "finds the workspaces with a question to move on (a lapsed hop, or an addressee deleted): moves nothing itself",
   "engine/interactions.ts": "the Audit row of a question as it is recorded",
   "engine/check-tries.ts":

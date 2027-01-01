@@ -73,6 +73,53 @@ test("the notice of an automations hold says who held them and in which workspac
   expect(screen.queryByRole("button")).toBeNull();
 });
 
+test("an access item names the trigger and whom to ask, never an agent its reader may not open, offers no button, and says once access is back", () => {
+  const source = { kind: "trigger", triggerId: "trg_1" } as const;
+  const held = {
+    ...notice({ kind: "notice", notice: "accessHeld", source, closed: "agent", openedAt: "2026-11-20T09:00:00.000Z" }),
+    access: { name: "Morning mail", agent: null, ask: "Léa" },
+  };
+  show(held);
+  expect(screen.getByRole("heading", { name: "“Morning mail” is waiting: you can no longer open its agent." })).toBeTruthy();
+  expect(screen.getByText("Ask Léa for access.")).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+  cleanup();
+  const workflow = {
+    kind: "notice",
+    notice: "accessHeld",
+    source: { kind: "workflow", workflowId: "wf_1" },
+    closed: "workflow",
+    openedAt: "2026-11-20T09:00:00.000Z",
+  } as const;
+  show({ ...notice(workflow), access: { name: null, agent: null, ask: null } }, undefined, "fr");
+  expect(screen.getByRole("heading", { name: "Un de vos workflows planifiés attend : vous ne pouvez plus l’ouvrir." })).toBeTruthy();
+  expect(screen.getByText("Demandez l’accès à qui gère cet espace de travail.")).toBeTruthy();
+  cleanup();
+  show({ ...held, status: "answered", answer: { kind: "notice", action: "released" }, answeredAt: new Date() });
+  expect(screen.getByText(/^Access is back: its work goes on\./)).toBeTruthy();
+});
+
+test("an access item's title says what its reader may no longer open, naming only what they may", () => {
+  const trigger = { kind: "trigger", triggerId: "trg_1" } as const;
+  const workflow = { kind: "workflow", workflowId: "wf_1" } as const;
+  const cases = [
+    [trigger, "trigger", {}, "One of your triggers is waiting: you can no longer open it."],
+    [workflow, "agent", { name: "Weekly" }, "“Weekly” is waiting: you can no longer open an agent it uses."],
+    [workflow, "agent", {}, "One of your scheduled workflows is waiting: you can no longer open it."],
+    [trigger, "agent", {}, "One of your triggers is waiting: you can no longer open its agent."],
+    [trigger, "agent", { name: "Morning mail", agent: "Clerk" }, "“Morning mail” is waiting: you can no longer open its agent, Clerk."],
+  ] as const;
+  for (const [source, closed, access, title] of cases) {
+    show({
+      ...notice({ kind: "notice", notice: "accessHeld", source, closed, openedAt: "2026-11-20T09:00:00.000Z" }),
+      access: { name: null, agent: null, ask: null, ...access },
+    });
+    expect(screen.getByRole("heading", { name: title })).toBeTruthy();
+    expect(screen.getByText("Ask a manager of this workspace for access.")).toBeTruthy();
+    cleanup();
+  }
+});
+
 test("the upgrade notice names the budget and the limit per Job, links to them and is acknowledged", async () => {
   fake.questions.acknowledge.mockResolvedValue(undefined);
   show(notice({ kind: "notice", notice: "upgrade", budgetCents: 5000, jobLimitCents: 500 }));

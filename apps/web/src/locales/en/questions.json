@@ -1274,6 +1274,18 @@
       "title": "This workspace now has a monthly budget of {{budget}}",
       "text": "Its agents may now spend up to {{budget}} a month, and {{jobLimit}} for each Job. When a limit is reached, the work pauses; none is lost."
     },
+    "accessHeld": {
+      "trigger": "One of your triggers is waiting: you can no longer open it.",
+      "agent": "“{{name}}” is waiting: you can no longer open its agent.",
+      "agentNamed": "“{{name}}” is waiting: you can no longer open its agent, {{agent}}.",
+      "agentNobody": "One of your triggers is waiting: you can no longer open its agent.",
+      "workflow": "One of your scheduled workflows is waiting: you can no longer open it.",
+      "workflowAgent": "“{{name}}” is waiting: you can no longer open an agent it uses.",
+      "text": "Its work waits and starts once you have access again.",
+      "ask": "Ask {{name}} for access.",
+      "askManager": "Ask a manager of this workspace for access.",
+      "released": "Access is back: its work goes on."
+    },
     "automationsHeld": {
       "title": "{{name}} put every automation of {{workspace}} on hold.",
       "titleNobody": "Every automation of {{workspace}} was put on hold.",

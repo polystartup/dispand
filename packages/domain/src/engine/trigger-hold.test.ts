@@ -1,8 +1,24 @@
 import { givePermissions } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { audit, eventFires, pollItems, polls, runs, spending, spendingLimits, tools, triggers } from "../db/schema.ts";
+import {
+  agents,
+  audit,
+  eventFires,
+  pollItems,
+  polls,
+  questions,
+  runs,
+  spending,
+  spendingLimits,
+  teamPermissions,
+  teams,
+  tools,
+  triggers,
+  workspaceMembers,
+} from "../db/schema.ts";
+import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 import { stored } from "../messages/index.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
@@ -13,7 +29,7 @@ import type { PollCaller } from "../tools/poll.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
 import { MAX_HELD_POLL_ITEMS, MAX_WAITING_DELIVERIES, receiveDelivery } from "../triggers/webhooks.ts";
 import { Engine } from "./engine.ts";
-import { Scheduler } from "./scheduler.ts";
+import { LIMITS_SWEEP_MS, Scheduler } from "./scheduler.ts";
 import { FakeAdapter } from "./test-support.ts";
 
 const MINUTE = 60_000;
@@ -66,9 +82,12 @@ async function setup() {
   const calls: { top?: number; from?: string }[] = [];
   /** What the service's page tokens begin with: changed, it refuses those it gave before. */
   const tokens = { prefix: "" };
+  /** What runs after each call is recorded, before it answers. */
+  const onCall: { run?: () => Promise<unknown> } = {};
   const caller: PollCaller = {
-    call: (_tool: unknown, _work: unknown, _action: string, args: { top?: number; from?: string }) => {
+    call: async (_tool: unknown, _work: unknown, _action: string, args: { top?: number; from?: string }) => {
       calls.push(args);
+      await onCall.run?.();
       if (!args.top) return Promise.resolve({ ok: true, data: [...mailbox] });
       if (args.from && !args.from.startsWith(tokens.prefix)) return Promise.resolve({ ok: false, error: "The page token expired." });
       const from = Number(args.from?.slice(tokens.prefix.length) ?? 0);
@@ -96,10 +115,14 @@ async function setup() {
     webhook: { kind: "webhook" },
     schedule: { kind: "schedule", cron: "0 * * * *", timezone: "UTC" },
   } satisfies Record<string, TriggerConfig>;
-  const watch = (kind: keyof typeof CONFIGS, rateCap = 60) =>
-    call(router.triggers.create, { agentId: agent.id, name: "Watch", instructions: "Work.", rateCap, config: CONFIGS[kind] }, { context });
-  const sender = async (id: string) => {
-    const { path } = await call(router.triggers.replaceUrl, { id }, { context });
+  const watch = (kind: keyof typeof CONFIGS, rateCap = 60, as: { db: typeof db } = context) =>
+    call(
+      router.triggers.create,
+      { agentId: agent.id, name: "Watch", instructions: "Work.", rateCap, config: CONFIGS[kind] },
+      { context: as as typeof context },
+    );
+  const sender = async (id: string, as: { db: typeof db } = context) => {
+    const { path } = await call(router.triggers.replaceUrl, { id }, { context: as as typeof context });
     return (body: string) =>
       receiveDelivery(
         db,
@@ -133,11 +156,13 @@ async function setup() {
   return {
     context,
     db,
+    agent,
     job,
     time,
     scheduler,
     mailbox,
     calls,
+    onCall,
     tokens,
     watch,
     sender,
@@ -769,4 +794,252 @@ test("trigger hold › a held poll stops at exactly as many as it keeps, and rea
   expect(await s.drop(poll.id, MAX_HELD_POLL_ITEMS)).toEqual({ items: MAX_HELD_POLL_ITEMS });
   expect(await pass()).toBe(4);
   expect(await s.get(poll.id)).toMatchObject({ heldAt: expect.any(Date), waiting: 1 });
+});
+
+/** A trigger of Pat's, a member, on the owner's agent, and the agent made private by its owner: Pat may no longer open it. */
+async function lostAgent(kind: "webhook" | "schedule") {
+  const s = await setup();
+  const pat = await personContext(s.context, "pat", "member");
+  const trigger = await s.watch(kind, 60, pat);
+  const send = kind === "webhook" ? await s.sender(trigger.id, pat) : null;
+  const close = () => s.db.update(agents).set({ access: "private" }).where(eq(agents.id, s.agent.id));
+  const open = () => s.db.update(agents).set({ access: "workspace" }).where(eq(agents.id, s.agent.id));
+  const items = () => s.db.select().from(questions).where(eq(questions.addresseeId, "pat"));
+  const audited = async () =>
+    (await s.db.select().from(audit).where(eq(audit.resourceId, trigger.id)).orderBy(asc(audit.at)))
+      .filter((a) => a.action === "trigger.held" || a.action === "trigger.released")
+      .map((a) => [a.action, (a.details as { reason?: string }).reason]);
+  return { s, pat, trigger, send, close, open, items, audited };
+}
+
+test("access wait › a delivery to a trigger whose owner lost its agent waits, they are told once whom to ask, and it starts once access is back", async () => {
+  const { s, pat, trigger, send, close, open, items, audited } = await lostAgent("webhook");
+  await close();
+  expect(await send!("a")).toBe("stored");
+  for (let i = 0; i < 2; i++) {
+    expect(await s.scheduler.tick()).toEqual([]);
+    s.time.add(2 * MINUTE);
+  }
+  expect(await s.jobsOf(trigger.id)).toEqual([]);
+  const [item] = await items();
+  expect(item).toMatchObject({
+    status: "pending",
+    payload: { notice: "accessHeld", source: { kind: "trigger", triggerId: trigger.id }, closed: { kind: "agent", id: s.agent.id }, ask: s.context.ownerId },
+  });
+  expect(await audited()).toEqual([["trigger.held", "accessLost"]]);
+  // Pat reads neither the agent's name nor the trigger's while its agent is closed to them, nor whose the agent is: a manager
+  // is whom they ask. And they can't close it.
+  const [told] = await call(router.questions.notices, { status: "all" }, { context: pat });
+  expect(told).toMatchObject({ notice: { notice: "accessHeld", closed: "agent" }, access: { name: null, agent: null, ask: null } });
+  expect(JSON.stringify(told!.notice)).not.toContain(s.agent.id);
+  // Pat's alone: no manager is told.
+  expect((await call(router.questions.notices, { status: "all" }, { context: s.context })).filter((n) => n.notice.notice === "accessHeld")).toEqual([]);
+  await expect(call(router.questions.acknowledge, { questionId: item!.id }, { context: pat })).rejects.toThrow();
+  await open();
+  expect(await s.scheduler.tick()).toHaveLength(1);
+  expect((await items())[0]).toMatchObject({ status: "answered", answer: { kind: "notice", action: "released" }, answeredBy: { type: "nobody" } });
+  expect(await audited()).toEqual([
+    ["trigger.held", "accessLost"],
+    ["trigger.released", "accessLost"],
+  ]);
+});
+
+test("access wait › a trigger turned off while it waits for access ends its hold in Audit as a trigger's own row, by whoever turned it off", async () => {
+  const { s, trigger, send, close, items } = await lostAgent("webhook");
+  await close();
+  expect(await send!("a")).toBe("stored");
+  await s.scheduler.tick();
+  expect(await items()).toHaveLength(1);
+  expect(await call(router.triggers.update, { id: trigger.id, enabled: false, expected: 1 }, { context: s.context })).toMatchObject({ enabled: false });
+  expect(await items()).toEqual([]);
+  const [released] = (await s.db.select().from(audit).where(eq(audit.resourceId, trigger.id))).filter((a) => a.action === "trigger.released");
+  // The same details as the hold's row, which keep a private trigger's rows its readers' once it is gone.
+  expect(released).toMatchObject({
+    actor: { type: "user", userId: s.context.ownerId },
+    details: { agentId: s.agent.id, triggerName: trigger.name, triggerKind: "webhook", reason: "accessLost" },
+  });
+});
+
+test("access wait › once everything that waited for access is dropped, its owner's item goes, and its hold ends in Audit", async () => {
+  const { s, trigger, send, close, items, audited } = await lostAgent("webhook");
+  await close();
+  expect(await send!("a")).toBe("stored");
+  await s.scheduler.tick();
+  expect(await items()).toHaveLength(1);
+  await s.hold(trigger.id);
+  await s.drop(trigger.id, 1);
+  // No tick visits a trigger with nothing waiting: the item goes with the last of it.
+  expect(await items()).toEqual([]);
+  // The hold for access, a person's own hold, then the end of the first.
+  expect(await audited()).toEqual([
+    ["trigger.held", "accessLost"],
+    ["trigger.held", undefined],
+    ["trigger.released", "accessLost"],
+  ]);
+});
+
+test("access wait › a new event list that leaves out every delivery waiting for access takes its owner's item with them", async () => {
+  const { s, trigger, send, close, items, audited } = await lostAgent("webhook");
+  await close();
+  expect(await send!("a")).toBe("stored");
+  await s.scheduler.tick();
+  expect(await items()).toHaveLength(1);
+  // An event list its unnamed delivery isn't on: refused, and nothing is left for a tick to visit.
+  await call(router.triggers.update, { id: trigger.id, config: { ...trigger.config, events: ["push"] } as never, expected: 1 }, { context: s.context });
+  expect(await items()).toEqual([]);
+  expect(await audited()).toEqual([
+    ["trigger.held", "accessLost"],
+    ["trigger.released", "accessLost"],
+  ]);
+});
+
+test("access wait › whose the closed agent is goes to who holds Oversee now, a member included, never by role alone", async () => {
+  const { s, pat, send, close } = await lostAgent("webhook");
+  await close();
+  expect(await send!("a")).toBe("stored");
+  await s.scheduler.tick();
+  const ask = async () => (await call(router.questions.notices, { status: "all" }, { context: pat }))[0]!.access?.ask;
+  expect(await ask()).toBeNull();
+  // Oversee given to the Members team: Pat, a member, is told whom to ask.
+  await ensureBuiltinTeams(s.db, s.context.workspaceId);
+  const [members] = await s.db
+    .select({ id: teams.id })
+    .from(teams)
+    .where(and(eq(teams.workspaceId, s.context.workspaceId), eq(teams.builtin, "members")));
+  await s.db.insert(teamPermissions).values({ teamId: members!.id, permission: "oversee" });
+  expect(await ask()).not.toBeNull();
+});
+
+test("access wait › access back while no claim visits the trigger, held by hand: its item closes at the next sweep, and the hold stays", async () => {
+  const { s, trigger, send, close, open, items, audited } = await lostAgent("webhook");
+  await close();
+  expect(await send!("a")).toBe("stored");
+  await s.scheduler.tick();
+  await s.hold(trigger.id);
+  await open();
+  s.time.add(LIMITS_SWEEP_MS);
+  await s.scheduler.tick();
+  expect(await items()).toMatchObject([{ status: "answered" }]);
+  expect(await s.get(trigger.id)).toMatchObject({ heldAt: expect.any(Date) });
+  expect((await audited()).at(-1)).toEqual(["trigger.released", "accessLost"]);
+});
+
+test("access wait › a trigger deleted, or turned off, behind the claims' back: the sweep takes its item away", async () => {
+  const { s, trigger, send, close, items, audited } = await lostAgent("webhook");
+  await close();
+  expect(await send!("a")).toBe("stored");
+  await s.scheduler.tick();
+  await s.db.update(triggers).set({ enabled: false }).where(eq(triggers.id, trigger.id));
+  s.time.add(LIMITS_SWEEP_MS);
+  await s.scheduler.tick();
+  expect(await items()).toEqual([]);
+  expect((await audited()).at(-1)).toEqual(["trigger.released", "accessLost"]);
+  // Deleted: what told of it goes, its row with it.
+  const other = await lostAgent("webhook");
+  await other.close();
+  await other.send!("a");
+  await other.s.scheduler.tick();
+  await other.s.db.delete(triggers).where(eq(triggers.id, other.trigger.id));
+  other.s.time.add(LIMITS_SWEEP_MS);
+  await other.s.scheduler.tick();
+  expect(await other.items()).toEqual([]);
+  // Its deletion records its end: no row of the sweep's, which would show what a private one's hides.
+  expect((await other.audited()).at(-1)).toEqual(["trigger.held", "accessLost"]);
+});
+
+test("access wait › a held trigger handed to someone who may open it: the sweep takes its old owner's item away, their hold ended", async () => {
+  const { s, trigger, send, close, items, audited } = await lostAgent("webhook");
+  await close();
+  expect(await send!("a")).toBe("stored");
+  await s.scheduler.tick();
+  await s.hold(trigger.id);
+  await s.db.update(triggers).set({ ownerId: s.agent.ownerId }).where(eq(triggers.id, trigger.id));
+  s.time.add(LIMITS_SWEEP_MS);
+  await s.scheduler.tick();
+  expect(await items()).toEqual([]);
+  expect((await audited()).at(-1)).toEqual(["trigger.released", "accessLost"]);
+});
+
+test("access wait › a schedule whose owner lost its agent fires nothing meanwhile, then once for its latest missed time", async () => {
+  const { s, trigger, close, open, items } = await lostAgent("schedule");
+  await close();
+  s.time.add(61 * MINUTE);
+  expect(await s.scheduler.tick()).toEqual([]);
+  s.time.add(2 * 60 * MINUTE);
+  expect(await s.scheduler.tick()).toEqual([]);
+  expect(await items()).toHaveLength(1);
+  await open();
+  s.time.add(6 * MINUTE);
+  expect(await s.scheduler.tick()).toHaveLength(1);
+  expect(await s.jobsOf(trigger.id)).toHaveLength(1);
+  expect((await items())[0]).toMatchObject({ status: "answered" });
+});
+
+test("access wait › a private trigger's owner who left: a delivery is not found, and nothing waits or is told", async () => {
+  const { s, trigger, send, items } = await lostAgent("webhook");
+  await s.db.update(triggers).set({ access: "private" }).where(eq(triggers.id, trigger.id));
+  await s.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "pat"));
+  expect(await send!("a")).toBe("not-found");
+  await s.scheduler.tick();
+  expect(await items()).toEqual([]);
+  expect(await s.db.select().from(pollItems).where(eq(pollItems.triggerId, trigger.id))).toEqual([]);
+});
+
+test("access wait › a poll whose owner lost its agent calls nothing, and its item is no one's while the trigger is off or once it is deleted", async () => {
+  const s = await setup();
+  const pat = await personContext(s.context, "pat", "member");
+  const poll = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Mail", instructions: "Work.", rateCap: 60, config: { kind: "webhook" } },
+    { context: pat },
+  );
+  await s.db
+    .update(triggers)
+    .set({
+      kind: "poll",
+      config: { kind: "poll", toolId: "tool_mail", action: "list", arguments: {}, itemsPath: "", idPath: "id", interval: 60 },
+      nextFireAt: s.time.now(),
+    })
+    .where(eq(triggers.id, poll.id));
+  await s.db.update(agents).set({ access: "private" }).where(eq(agents.id, s.agent.id));
+  s.mailbox.push({ id: "m1" });
+  await s.scheduler.tick();
+  s.time.add(61 * MINUTE);
+  await s.scheduler.tick();
+  expect(s.calls).toEqual([]);
+  expect(await call(router.questions.notices, { status: "pending" }, { context: pat })).toHaveLength(1);
+  // Off, it waits for nothing: its item is no one's.
+  await s.db.update(triggers).set({ enabled: false }).where(eq(triggers.id, poll.id));
+  expect(await call(router.questions.notices, { status: "pending" }, { context: pat })).toEqual([]);
+  await s.db.update(triggers).set({ enabled: true }).where(eq(triggers.id, poll.id));
+  expect(await call(router.questions.notices, { status: "pending" }, { context: pat })).toHaveLength(1);
+  await s.db.delete(triggers).where(eq(triggers.id, poll.id));
+  expect(await call(router.questions.notices, { status: "pending" }, { context: pat })).toEqual([]);
+});
+
+test("access wait › a poll whose owner loses its agent between two pages reads no further, its cursor where that page left it", async () => {
+  const s = await setup();
+  const pat = await personContext(s.context, "pat", "member");
+  const walk = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Mail", instructions: "Work.", rateCap: 60, config: { kind: "webhook" } },
+    { context: pat },
+  );
+  const config = {
+    kind: "poll",
+    toolId: "tool_mail",
+    action: "list",
+    arguments: { top: 400 },
+    itemsPath: "items",
+    idPath: "id",
+    interval: 60,
+    continuation: { path: "next", argument: "from" },
+  } as const;
+  await s.db.update(triggers).set({ kind: "poll", config, nextFireAt: s.time.now() }).where(eq(triggers.id, walk.id));
+  for (let i = 0; i < 900; i++) s.mailbox.push({ id: `m${i}` });
+  s.onCall.run = () => s.db.update(agents).set({ access: "private" }).where(eq(agents.id, s.agent.id));
+  await s.scheduler.tick();
+  // The page read before stays read: the walk goes on from there once access is back, never further meanwhile.
+  expect(s.calls).toHaveLength(1);
+  expect((await s.rowOf(walk.id)).pollCursor).toMatchObject({ token: "400" });
 });

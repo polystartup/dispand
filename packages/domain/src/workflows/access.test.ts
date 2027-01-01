@@ -1,7 +1,20 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, audit, runLimits, runners, runs, scheduleFires, schedules, tools, workflowVersions, workflows as workflowsTable } from "../db/schema.ts";
+import {
+  agents,
+  audit,
+  questions,
+  runLimits,
+  runners,
+  runs,
+  scheduleFires,
+  schedules,
+  tools,
+  workflowVersions,
+  workflows as workflowsTable,
+  workspaceMembers,
+} from "../db/schema.ts";
 import { toolHolder } from "../agents/usage.ts";
 import { triggerReader } from "../triggers/access.ts";
 import { setAccess } from "../access/test-support.ts";
@@ -320,6 +333,110 @@ test("a page's workflow form is refused when someone who opens the page can't op
   await expect(call(router.widgets.create, { pageId: shared.id, type: "workflow-form", workflowId: created.id }, { context: bo })).rejects.toMatchObject({
     data: { key: "workflows.notFound" },
   });
+});
+
+/** Bo's hourly workflow, its last time missed, and a scheduler on a clock the test moves. */
+async function missedSchedule(step = false) {
+  const s = await setup();
+  const created = await call(router.workflows.create, { name: "Hourly" }, { context: s.bo });
+  const def = onSchedule(step ? withStep(created.def, s.agent.id) : created.def, "0 * * * *");
+  await call(router.workflows.update, { id: created.id, name: "Hourly", def }, { context: s.bo });
+  let now = new Date("2026-11-12T09:30:00Z");
+  const hour = 60 * 60_000;
+  const due = { nextFireAt: new Date(now.getTime() - hour / 2), lastCheckedAt: new Date(now.getTime() - 2 * hour) };
+  await s.owner.db.update(schedules).set(due).where(eq(schedules.workflowId, created.id));
+  const scheduler = new Scheduler(s.owner.db, s.owner.engine, { now: () => now });
+  const later = (ms: number) => (now = new Date(now.getTime() + ms));
+  const fires = () => s.owner.db.select().from(scheduleFires).where(eq(scheduleFires.workflowId, created.id));
+  const items = () => s.owner.db.select().from(questions).where(eq(questions.addresseeId, "bo"));
+  return { ...s, created, scheduler, later, fires, items };
+}
+
+test("a schedule whose person, still a member, may no longer open its workflow fires nothing; they are told whom to ask, and it fires once access is back", async () => {
+  const { owner, created, scheduler, later, fires, items } = await missedSchedule();
+  // Closed to Bo, whose schedule it still is: the owner's Private workflow.
+  await owner.db.update(workflowsTable).set({ access: "private", ownerId: owner.ownerId }).where(eq(workflowsTable.id, created.id));
+  await scheduler.tick();
+  later(6 * 60_000);
+  await scheduler.tick();
+  expect(await fires()).toEqual([]);
+  expect(await items()).toEqual([
+    expect.objectContaining({
+      status: "pending",
+      payload: expect.objectContaining({
+        source: { kind: "workflow", workflowId: created.id },
+        closed: { kind: "workflow", id: created.id },
+        ask: owner.ownerId,
+      }),
+    }),
+  ]);
+  await owner.db.update(workflowsTable).set({ access: "workspace" }).where(eq(workflowsTable.id, created.id));
+  later(6 * 60_000);
+  await scheduler.tick();
+  expect(await fires()).toHaveLength(1);
+  expect((await items())[0]).toMatchObject({ status: "answered", answer: { kind: "notice", action: "released" } });
+});
+
+test("a Workspace workflow's schedule whose step's agent someone else made private waits: its person is told to ask the agent's owner, and it fires once when the agent is open again", async () => {
+  const { owner, agent, created, scheduler, later, fires, items } = await missedSchedule(true);
+  await owner.db.update(agents).set({ access: "private", ownerId: owner.ownerId }).where(eq(agents.id, agent.id));
+  await scheduler.tick();
+  later(6 * 60_000);
+  await scheduler.tick();
+  expect(await fires()).toEqual([]);
+  expect(await items()).toEqual([
+    expect.objectContaining({ status: "pending", payload: expect.objectContaining({ closed: { kind: "agent", id: agent.id }, ask: owner.ownerId }) }),
+  ]);
+  const audited = async () =>
+    (await owner.db.select().from(audit).where(eq(audit.resourceId, created.id)))
+      .filter((a) => a.action === "trigger.held" || a.action === "trigger.released")
+      .map((a) => a.action);
+  expect(await audited()).toEqual(["trigger.held"]);
+  await owner.db.update(agents).set({ access: "workspace" }).where(eq(agents.id, agent.id));
+  later(6 * 60_000);
+  await scheduler.tick();
+  expect(await fires()).toHaveLength(1);
+  expect((await items())[0]).toMatchObject({ status: "answered" });
+  expect(await audited()).toEqual(["trigger.held", "trigger.released"]);
+});
+
+test("a waiting schedule's item goes with the schedule: made a button, the workflow tells no one again, even once scheduled anew", async () => {
+  const { owner, bo, agent, created, scheduler, later, items } = await missedSchedule(true);
+  await owner.db.update(agents).set({ access: "private", ownerId: owner.ownerId }).where(eq(agents.id, agent.id));
+  await scheduler.tick();
+  expect(await items()).toHaveLength(1);
+  // Saved without that step (a Workspace workflow can't name a private agent): a button, then a schedule again.
+  await call(router.workflows.update, { id: created.id, name: "Hourly", def: created.def }, { context: bo });
+  expect(await items()).toEqual([]);
+  await call(router.workflows.update, { id: created.id, name: "Hourly", def: onSchedule(created.def, "0 * * * *") }, { context: bo });
+  later(6 * 60_000);
+  expect(await items()).toEqual([]);
+});
+
+test("a Private workflow's held schedule is in the Audit only for who may open the workflow", async () => {
+  const { owner, bo, agent, created, scheduler, items } = await missedSchedule(true);
+  const mia = await personContext(owner, "mia", "manager");
+  await setAccess(bo, "workflow", created.id, "private");
+  // Bo's own agent stays theirs to run: the closed one is the owner's, made private after.
+  await owner.db.update(agents).set({ access: "private", ownerId: owner.ownerId }).where(eq(agents.id, agent.id));
+  await scheduler.tick();
+  expect(await items()).toHaveLength(1);
+  const held = async (context: typeof mia) =>
+    (await call(router.audit.list, { action: "trigger.held" }, { context })).rows.filter((r) => r.resourceId === created.id).length;
+  expect(await held(mia)).toBe(0);
+  // Opened to the workspace, its row is every manager's to read.
+  await owner.db.update(workflowsTable).set({ access: "workspace" }).where(eq(workflowsTable.id, created.id));
+  expect(await held(mia)).toBe(1);
+});
+
+test("a Private workflow whose owner left waits for nothing and tells nobody: its fire is refused, as its owner left", async () => {
+  const { owner, bo, created, scheduler, fires, items } = await missedSchedule();
+  await setAccess(bo, "workflow", created.id, "private");
+  await owner.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "bo"));
+  await scheduler.tick();
+  expect((await fires()).map((f) => ({ status: f.status, message: f.message }))).toEqual([{ status: "refused", message: stored("workflows.ownerLeft") }]);
+  expect(await items()).toEqual([]);
+  expect(await owner.db.select({ id: runs.id }).from(runs).where(eq(runs.workflowId, created.id))).toEqual([]);
 });
 
 /** The trigger of `def` as a schedule on `cron`, Paris time. */

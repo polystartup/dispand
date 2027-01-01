@@ -4,7 +4,7 @@ import { and, asc, type Column, count, desc, eq, inArray, isNull, max, ne, notIn
 import type { Db, Tx } from "../db/client.ts";
 import { lists, meetsConditions, watches } from "./watch.ts";
 import { harnessesWithLists, takeOn } from "./take-next.ts";
-import { againUnlessHeld, detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
+import { againUnlessHeld, currentScope, detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
 import {
   agents,
   eventFires,
@@ -48,7 +48,8 @@ import { pollProblemText } from "../tools/pollable.ts";
 import { signInOf } from "../tools/catalog.ts";
 import { signInFor } from "../tools/sign-in-for.ts";
 import { beforeSignIn, pollSignIn } from "./poll-sign-in.ts";
-import { recordedAgentNameSql, recordedName, recordedPrivate, standing, stands } from "../triggers/access.ts";
+import { accessHeld, closedToOwner, recordedAgentNameSql, recordedName, recordedPrivate, standing, stands } from "../triggers/access.ts";
+import { accessBack, scheduleWaits, settleAccessItems, waitForAccess } from "../triggers/access-wait.ts";
 import { canonicalJson, JOB, leavesOut, takesItems, type TriggerConfig } from "../triggers/model.ts";
 import { MAX_HELD_POLL_ITEMS } from "../triggers/webhooks.ts";
 import { latestFireBetween, nextFireAfter } from "../workflows/schedule.ts";
@@ -61,6 +62,7 @@ import {
   dueEvent,
   dueSchedule,
   dueTrigger,
+  accessItemScopes,
   escalationScopes,
   eventFireWithin,
   eventWithin,
@@ -238,6 +240,8 @@ function fired(kind: "workflow" | "trigger" | "event" | "job" | "poll" | "webhoo
 const BATCH = 20;
 /** When a schedule whose times can't be read now (`dueTimes`) is tried again: not each tick, nor holding a claim slot. */
 const UNREADABLE_RETRY_MS = 5 * 60_000;
+/** How soon a schedule whose owner may no longer open it or its agent is checked again: its time comes once access is back. */
+const ACCESS_RECHECK_MS = 5 * 60_000;
 /**
  * How often the sweep looks again at what a run that used restricted items asks, for an addressee who may no longer open them
  * (`escalationScopes`): such a question waiting as it should names its workspace this often, never every tick.
@@ -355,6 +359,8 @@ export class Scheduler {
   /** Runs created whose `continueRun` failed: retried every tick (a restart's `recover()` covers the rest). */
   private readonly stalled = new Set<string>();
   private readonly polls: PollCaller;
+  /** Where each scope's sweep of access items goes on from (`settleAccessItems`). */
+  private readonly accessSettled = new Map<string, string>();
   /** When the sweep last looked at the questions of runs that used restricted items (`LIMITS_SWEEP_MS`). */
   private limitsSwept = -Infinity;
 
@@ -491,6 +497,18 @@ export class Scheduler {
     await eachScope(this.db, heldScopes, async () => {
       for (const workspaceId of await reconcileHeldJobLimits(this.db, now)) this.engine.questionChanged(workspaceId);
     }).catch((err: unknown) => logError("spending.reconcileJobLimits failed", err));
+    // Access items whose reason went while no claim visits their source (`settleAccessItems`): a pass as often as the limits' sweep,
+    // its batches on each tick until it is through, each told to its addressee alone.
+    if (limits || [...this.accessSettled.values()].some(Boolean))
+      await eachScope(this.db, accessItemScopes, async () => {
+        const scope = currentScope();
+        const key = scope && scope !== SYSTEM ? (scope.workspaceId ?? "") : "";
+        const next = await settleAccessItems(this.db, now, claimAgentOf, {
+          after: this.accessSettled.get(key),
+          ended: (workspaceId, addresseeId) => this.engine.attentionChanged(workspaceId, addresseeId),
+        });
+        this.accessSettled.set(key, next);
+      }).catch((err: unknown) => logError("triggers.settleAccessItems failed", err));
     // Per workspace with due work (`eachScope`): the claims in turn, then each one's poll claim,
     // whose walks run at once, after all of them. One pass, as is, on a single-tenant database.
     const started: string[] = [];
@@ -654,6 +672,16 @@ export class Scheduler {
         continue;
       }
       const { at, next } = times;
+      // Its person, still here, may no longer open the workflow: its time waits, as a schedule trigger's does, and fires once.
+      if (at && (await scheduleWaits(tx, s, now))) {
+        const soon = new Date(now.getTime() + ACCESS_RECHECK_MS);
+        await tx
+          .update(schedules)
+          .set({ nextFireAt: soon < next ? soon : next })
+          .where(eq(schedules.workflowId, s.workflowId));
+        spanEvent("scheduler.accessHeld", { "dispand.workflow.id": s.workflowId });
+        continue;
+      }
       if (at) {
         // Its own savepoint: one workflow that can't fire doesn't hold back the others. A fire
         // that failed (rolled back, nothing recorded) leaves its schedule due: the next tick
@@ -689,6 +717,19 @@ export class Scheduler {
       return [];
     }
     const { at, next } = times;
+    // Its owner, still here, may no longer open it or its agent: checked again soon, it then fires once, for its latest time.
+    const lost = await accessHeld(tx, t);
+    if (lost) {
+      const soon = new Date(now.getTime() + ACCESS_RECHECK_MS);
+      await tx
+        .update(triggers)
+        .set({ nextFireAt: soon < next ? soon : next })
+        .where(eq(triggers.id, t.id));
+      await waitForAccess(tx, t, lost, now);
+      spanEvent("scheduler.accessHeld", { "dispand.trigger.id": t.id });
+      return [];
+    }
+    await accessBack(tx, t, now);
     // Held at a budget: checked again at its next time, as its work may cost nothing by then, or at the hold's end if
     // sooner. It then fires once, for its latest time since `lastCheckedAt`, which stays.
     const held = await triggerHold(tx, t, now);
@@ -759,6 +800,26 @@ export class Scheduler {
     for (const t of due) {
       if (t.config.kind !== "poll") continue;
       const config = t.config;
+      // Its owner, still here, may no longer open it or its agent: it calls nothing until access is back, and they are told.
+      const lost = await accessHeld(tx, t);
+      if (lost) {
+        await tx
+          .update(triggers)
+          .set({ nextFireAt: new Date(now.getTime() + ACCESS_RECHECK_MS) })
+          .where(eq(triggers.id, t.id));
+        await waitForAccess(tx, t, lost, now);
+        spanEvent("scheduler.accessHeld", { "dispand.trigger.id": t.id });
+        continue;
+      }
+      await accessBack(tx, t, now);
+      // Closed to an owner who left: it reads nothing either, and nobody is told (a private one isn't due at all, `standing`).
+      if (await closedToOwner(tx, t)) {
+        await tx
+          .update(triggers)
+          .set({ nextFireAt: new Date(now.getTime() + ACCESS_RECHECK_MS) })
+          .where(eq(triggers.id, t.id));
+        continue;
+      }
       await tx
         .update(triggers)
         .set({ nextFireAt: new Date(now.getTime() + config.interval * 1000) })
@@ -867,12 +928,16 @@ export class Scheduler {
                   ? stored("engine.poll.changed")
                   : tool && (await pollSignIn(this.db, tool, trigger.id)).key !== c.signIn
                     ? stored("engine.poll.signIn")
-                    : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action, trigger.id)) ??
-                      (tool ? await signInProblem(this.db, tool, trigger.id) : null) ??
-                      // Its owner's use of the account, read in the workspace (never under SYSTEM): refused, the trigger waits for it.
-                      ((await inScope({ workspaceId: c.workspaceId }, () => usableFor(this.db, toolId, { triggerId: trigger.id })))
-                        ? null
-                        : stored("tools.call.closedAccount")));
+                    : // Closed to its owner since the claim (or a private one whose owner left): nothing more is read, its cursor as it is.
+                      // Read in the workspace, never under SYSTEM, as its account's use below.
+                      (await inScope({ workspaceId: c.workspaceId }, async () => (await closedToOwner(this.db, trigger)) || !(await stands(this.db, trigger))))
+                      ? stored("engine.poll.accessLost")
+                      : ((await pollProblemText(this.db, c.trigger.agentId, toolId, action, trigger.id)) ??
+                        (tool ? await signInProblem(this.db, tool, trigger.id) : null) ??
+                        // Its owner's use of the account, read in the workspace (never under SYSTEM): refused, the trigger waits for it.
+                        ((await inScope({ workspaceId: c.workspaceId }, () => usableFor(this.db, toolId, { triggerId: trigger.id })))
+                          ? null
+                          : stored("tools.call.closedAccount")));
             if (problem || !tool) {
               result = "skipped";
               await this.endPoll(c, { status: "skipped", message: problem ?? stored("tools.poll.gone") });
@@ -1116,7 +1181,7 @@ export class Scheduler {
       .selectDistinct({ triggerId: pollItems.triggerId })
       .from(pollItems)
       .innerJoin(triggers, eq(triggers.id, pollItems.triggerId))
-      .where(and(deferredPollItem, triggerNotHeld, pollItemWithin(allowed)))
+      .where(and(deferredPollItem, triggerNotHeld(this.db), pollItemWithin(allowed)))
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
       await this.unit(claims, async (tx) => {
@@ -1276,7 +1341,7 @@ export class Scheduler {
       .selectDistinct({ triggerId: eventFires.triggerId })
       .from(eventFires)
       .innerJoin(triggers, eq(triggers.id, eventFires.triggerId))
-      .where(and(deferredEventFire, triggerNotHeld, eventFireWithin(allowed)))
+      .where(and(deferredEventFire, triggerNotHeld(this.db), eventFireWithin(allowed)))
       .limit(EVENT_BATCH);
     for (const { triggerId } of waiting)
       await this.unit(claims, async (tx) => {
@@ -1555,6 +1620,15 @@ export class Scheduler {
   private async room(tx: Tx, trigger: TriggerRow, now: Date): Promise<number> {
     // On hold: what arrives waits for its release, whatever the budgets, and names none (cleared as it was held). Off, it is refused as any off trigger's.
     if (trigger.heldAt && trigger.enabled) return 0;
+    // Its owner, still here, may no longer open it or its agent: what arrives waits for access back, and they are told.
+    const lost = trigger.enabled ? await accessHeld(tx, trigger) : null;
+    if (lost) {
+      await markWaiting(tx, trigger, undefined);
+      await waitForAccess(tx, trigger, lost, now);
+      spanEvent("scheduler.accessHeld", { "dispand.trigger.id": trigger.id });
+      return 0;
+    }
+    await accessBack(tx, trigger, now);
     // So with every automation of its workspace, which may be held after a budget named it: no longer.
     if (trigger.enabled && (await this.automationsHeldOf(tx, trigger.id))) {
       await markWaiting(tx, trigger, undefined);

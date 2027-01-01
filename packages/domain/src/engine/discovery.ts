@@ -16,6 +16,7 @@ import {
   runners,
   runs,
   schedules,
+  spending,
   stepRuns,
   takeRows,
   toolEffects,
@@ -31,7 +32,7 @@ import { hasRole, isManager } from "../workspace/authorize.ts";
 import { readying, readyingLapsed } from "../workspace/readying.ts";
 import { notHeld } from "../workspace/gate.ts";
 import { ACTIVE_STEP, OPEN_STEP } from "./step-status.ts";
-import { standing } from "../triggers/access.ts";
+import { accessLost, standing } from "../triggers/access.ts";
 
 // Background work that spans workspaces runs per workspace through `eachScope`: these listings say
 // which workspaces have work due, read under SYSTEM (ids, workspace ids, status and scheduling
@@ -64,7 +65,25 @@ export const dueTrigger = (db: Db | Tx, kind: "schedule" | "poll", now: Date) =>
  * A trigger the tick visits for what waits on it: one on hold isn't, so however many are held, none takes the place of one that
  * can start. Off, it is visited all the same, held or not: what waits on it is refused.
  */
-export const triggerNotHeld = or(not(triggerOnHold), eq(triggers.enabled, false));
+export const triggerNotHeld = (db: Db | Tx, live = false) =>
+  or(and(not(triggerOnHold), not(live ? accessLost(db) : accessWaiting(db))), eq(triggers.enabled, false))!;
+/**
+ * What a listing under SYSTEM reads of it (`eventScopes`, `pollScopes`, `dueWaits`): its hold alone, never who may open what, which
+ * SYSTEM doesn't read. A workspace whose only work waits for access is listed, and its claim there takes nothing (`triggerNotHeld`).
+ */
+export const notHeldListed = or(not(triggerOnHold), eq(triggers.enabled, false))!;
+/**
+ * `live`: what a wait reads (`engine/source-waits.ts`), whose access is checked as it is, item or not, so nothing held is handed on
+ * before the first claim tells its owner. A trigger whose work waits for its owner to get access back, told already (`triggers/access-wait.ts`): no claim takes it, so
+ * however many wait, none takes the place of one that can start. Once access is back, the next claim takes it and closes the item.
+ */
+const accessWaiting = (db: Db | Tx) =>
+  and(
+    sql`exists (select 1 from ${questions} where ${questions.kind} = 'notice' and ${questions.status} = 'pending'
+      and ${questions.payload}->>'notice' = 'accessHeld' and ${questions.payload}->'source'->>'triggerId' = ${triggers.id}
+      and ${questions.addresseeId} = ${triggers.ownerId})`,
+    accessLost(db),
+  )!;
 /** An event's root is paused (or absent: a person's write before its first Job). */
 export const notPaused = or(isNull(roots.state), ne(roots.state, "paused"));
 export const dueEvent = and(isNull(events.processedAt), notPaused);
@@ -321,12 +340,24 @@ export function eventScopes(db: Db): Promise<Scope[]> {
         .leftJoin(roots, eq(roots.id, events.rootId))
         .innerJoin(workspaces, eq(workspaces.id, events.workspaceId))
         .where(dueEvent),
-    () => ofTriggers(db).innerJoin(eventFires, eq(eventFires.triggerId, triggers.id)).where(and(deferredEventFire, triggerNotHeld)),
+    () => ofTriggers(db).innerJoin(eventFires, eq(eventFires.triggerId, triggers.id)).where(and(deferredEventFire, notHeldListed)),
   );
 }
 
 /** A Take next list a pick reads: one on, or one turned off while a Job it took is open, whose entry its pick closes (`closeEnded`). */
 export const picked = or(eq(triggers.enabled, true), sql`exists (select 1 from ${takeRows} k where k.trigger_id = ${triggers.id} and k.state = 'taken')`)!;
+
+/** Workspaces with a notice still open, an access item among them (`settleAccessItems`): from its kind and status alone. */
+export function accessItemScopes(db: Db): Promise<Scope[]> {
+  return listed(() =>
+    db
+      .selectDistinct(scope)
+      .from(questions)
+      .innerJoin(spending, eq(spending.id, questions.spendingId))
+      .innerJoin(workspaces, eq(workspaces.id, spending.workspaceId))
+      .where(and(eq(questions.kind, "notice"), eq(questions.status, "pending"))),
+  );
+}
 
 /** Workspaces with a Take next list a pick reads (`Scheduler.claimTakes`, `picked`): what waits on it is read from its rows at its pick. */
 export function takeScopes(db: Db): Promise<Scope[]> {
@@ -337,7 +368,7 @@ export function takeScopes(db: Db): Promise<Scope[]> {
 export function pollScopes(db: Db, now: Date): Promise<Scope[]> {
   return listed(
     () => ofTriggers(db).where(dueTrigger(db, "poll", now)),
-    () => ofTriggers(db).innerJoin(pollItems, eq(pollItems.triggerId, triggers.id)).where(and(deferredPollItem, triggerNotHeld)),
+    () => ofTriggers(db).innerJoin(pollItems, eq(pollItems.triggerId, triggers.id)).where(and(deferredPollItem, notHeldListed)),
   );
 }
 
