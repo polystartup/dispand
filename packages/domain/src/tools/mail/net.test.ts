@@ -21,11 +21,12 @@ test("a mailbox that must be public: a name with any address outside the public 
 });
 
 test("the IMAP connector applies the rule the target carries, before any connection", async () => {
+  const APP_CODE = "p"; // invented
   const tools = createMcpConnector({ inProcess: [imapServer(answers(NOT_PUBLIC[0]!))] });
   const target = {
     url: "mail+imap://mail.example:993?smtp=mail.example:465",
     transport: "streamable-http" as const,
-    headers: { user: "u", password: "p" },
+    headers: { user: "u", password: APP_CODE },
     catalogId: "imap",
   };
   await expect(tools.listActions({ ...target, publicOnly: true })).rejects.toMatchObject({

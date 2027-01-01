@@ -89,6 +89,8 @@ test("the chooser offers Google and another provider, and Microsoft only once it
 });
 
 test("another provider: known servers, an Outlook address, a domain change that forgets what was entered, then a refused and a working connect", async () => {
+  // Invented app passwords.
+  const [FIRST_CODE, APP_CODE] = ["abcd-efgh", "secret-1"];
   const { user, onInstalled } = mount();
   await user.click(await screen.findByRole("button", { name: /^Mail\s*Gmail/ }));
   await user.click(screen.getByRole("button", { name: /^Other provider/ }));
@@ -100,7 +102,7 @@ test("another provider: known servers, an Outlook address, a domain change that 
 
   await user.clear(address);
   await user.type(address, "sam@icloud.com");
-  await user.type(screen.getByLabelText("App password"), "abcd-efgh");
+  await user.type(screen.getByLabelText("App password"), FIRST_CODE);
   expect(screen.getByText("Servers for icloud.com: imap.mail.me.com and smtp.mail.me.com.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Change" }));
   expect(screen.getByLabelText<HTMLInputElement>("Incoming mail (IMAP) server").value).toBe("imap.mail.me.com");
@@ -110,7 +112,7 @@ test("another provider: known servers, an Outlook address, a domain change that 
   expect(screen.getByLabelText<HTMLInputElement>("App password").value).toBe("");
   expect(screen.getByLabelText<HTMLInputElement>("Incoming mail (IMAP) server").value).toBe("");
   expect(screen.getByText(/We couldn't find the settings for example-firm.invalid/)).toBeTruthy();
-  await user.type(screen.getByLabelText("App password"), "secret-1");
+  await user.type(screen.getByLabelText("App password"), APP_CODE);
   await user.type(screen.getByLabelText("Incoming mail (IMAP) server"), "mail.example-firm.invalid");
   await user.type(screen.getByLabelText("Outgoing mail (SMTP) server"), "smtp.example-firm.invalid");
 
@@ -122,7 +124,7 @@ test("another provider: known servers, an Outlook address, a domain change that 
       catalogId: "imap",
       settings: {
         address: "sam@example-firm.invalid",
-        password: "secret-1",
+        password: APP_CODE,
         imapHost: "mail.example-firm.invalid",
         imapPort: "993",
         smtpHost: "smtp.example-firm.invalid",

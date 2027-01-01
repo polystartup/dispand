@@ -743,6 +743,7 @@ test("SetupPart › a keyless catalog tool that refused its listing says why and
 });
 
 test("SetupPart › a tool of private mailboxes: any member connects their own on the card, never asked for a manager", async () => {
+  const APP_CODE = "pat-app-pass"; // invented
   const mailbox = toolRow({
     id: "tool_mail",
     name: "Mail (IMAP)",
@@ -767,8 +768,8 @@ test("SetupPart › a tool of private mailboxes: any member connects their own o
   fake.tools.catalog.mockResolvedValue([{ id: "imap", name: "Mail (IMAP)", kind: "http", settings: [] }] as never);
   fake.tools.connectMailbox.mockResolvedValue(mailbox);
   await user.type(await within(card()).findByLabelText("Email address"), "pat@gmx.net");
-  await user.type(within(card()).getByLabelText("App password"), "pat-app-password");
+  await user.type(within(card()).getByLabelText("App password"), APP_CODE);
   expect(within(card()).queryByText(/A workspace manager finishes this/)).toBeNull();
   await user.click(within(card()).getByRole("button", { name: "Connect" }));
-  expect(fake.tools.connectMailbox.mock.calls[0]![0]).toEqual({ id: "tool_mail", settings: { address: "pat@gmx.net", password: "pat-app-password" } });
+  expect(fake.tools.connectMailbox.mock.calls[0]![0]).toEqual({ id: "tool_mail", settings: { address: "pat@gmx.net", password: APP_CODE } });
 });

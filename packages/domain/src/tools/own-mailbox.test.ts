@@ -12,8 +12,17 @@ import { connectionTarget, find } from "./store.ts";
 // sign-in, sealed for them, used for their own work alone.
 
 const FASTMAIL = "mail+imap://imap.fastmail.com:993?smtp=smtp.fastmail.com:465";
+// Invented app passwords, each person's own.
+const OWNER_CODE = "owner-app-pass";
+const PAT_CODE = "pat-app-pass";
+const TEAM_CODE = "team-app-pass";
+const AGAIN_CODE = "again";
+const SECOND_CODE = "second";
+const ANY_CODE = "p";
+/** The one the fake server refuses. */
+const REFUSED_CODE = "wrong";
 
-/** The owner's workspace, Pat a member, and a mail server that answers any password but "wrong", recording each sign-in. */
+/** The owner's workspace, Pat a member, and a mail server that answers any app password but `REFUSED_CODE`, recording each sign-in. */
 async function setup() {
   const signIns: ToolTarget[] = [];
   /** Run during a sign-in, before anything is saved. */
@@ -22,7 +31,7 @@ async function setup() {
     listActions: async (target: ToolTarget) => {
       signIns.push(target);
       for (const step of during.splice(0)) await step();
-      if (target.headers.password === "wrong") throw new ToolError("tools.fail.listFailed");
+      if (target.headers.password === REFUSED_CODE) throw new ToolError("tools.fail.listFailed");
       return [
         { name: "search_messages", description: "Search messages", inputSchema: { type: "object", properties: { query: { type: "string" } } } },
         // An install that sends no mail leaves it out.
@@ -36,7 +45,7 @@ async function setup() {
 }
 
 /** Adds the workspace's tool of private mailboxes, with the owner's own. */
-async function install(owner: Awaited<ReturnType<typeof setup>>["owner"], password = "owner-app-password") {
+async function install(owner: Awaited<ReturnType<typeof setup>>["owner"], password = OWNER_CODE) {
   const made = await call(
     router.tools.installFromCatalog,
     { catalogId: "imap", settings: { address: "ada@fastmail.com", password }, signInMode: "private" },
@@ -68,8 +77,8 @@ test("own mailbox › a manager adds the tool with their own mailbox: the tool h
   expect(row).toMatchObject({ name: "Mail (IMAP)", signInMode: "private", url: MAIL_SCHEME, headersSealed: {}, auth: "none" });
   const mine = await own(s, tool.id, s.owner.ownerId);
   expect(mine).toMatchObject({ oauthStatus: "connected", oauthSealed: null });
-  expect(mine!.settingsSealed).not.toContain("owner-app-password");
-  expect(await reached(s, tool.id, s.owner.ownerId)).toEqual({ url: FASTMAIL, user: "ada@fastmail.com", password: "owner-app-password" });
+  expect(mine!.settingsSealed).not.toContain(OWNER_CODE);
+  expect(await reached(s, tool.id, s.owner.ownerId)).toEqual({ url: FASTMAIL, user: "ada@fastmail.com", password: OWNER_CODE });
   // It signed in before anything was saved, and keeps what the mailbox listed.
   expect(s.signIns.map((t) => t.url)).toEqual([FASTMAIL]);
   expect(row!.actions.map((a) => [a.name, a.inputSchema])).toEqual([["search_messages", { type: "object", properties: { query: { type: "string" } } }]]);
@@ -100,21 +109,21 @@ test("own mailbox › a member adds no tool, and connects their own mailbox to t
   await expect(
     call(
       router.tools.installFromCatalog,
-      { catalogId: "imap", settings: { address: "pat@gmx.net", password: "p" }, signInMode: "private" },
+      { catalogId: "imap", settings: { address: "pat@gmx.net", password: ANY_CODE }, signInMode: "private" },
       { context: s.pat },
     ),
   ).rejects.toMatchObject({ code: "FORBIDDEN" });
   const tool = await install(s.owner);
-  await call(router.tools.connectMailbox, { id: tool.id, settings: { address: "pat@gmx.net", password: "pat-app-password" } }, { context: s.pat });
+  await call(router.tools.connectMailbox, { id: tool.id, settings: { address: "pat@gmx.net", password: PAT_CODE } }, { context: s.pat });
   // Pat may not set up tools: their mailbox reaches only public addresses, when saved and at each call; the owner's anywhere.
   expect(s.signIns.at(-1)).toMatchObject({ publicOnly: true });
   expect(await reached(s, tool.id, "pat")).toEqual({
     url: "mail+imap://imap.gmx.net:993?smtp=mail.gmx.net:465",
     user: "pat@gmx.net",
-    password: "pat-app-password",
+    password: PAT_CODE,
     publicOnly: true,
   });
-  expect(await reached(s, tool.id, s.owner.ownerId)).toEqual({ url: FASTMAIL, user: "ada@fastmail.com", password: "owner-app-password" });
+  expect(await reached(s, tool.id, s.owner.ownerId)).toEqual({ url: FASTMAIL, user: "ada@fastmail.com", password: OWNER_CODE });
   // Read at each connection: as a manager, Pat's mailbox reaches the private network too.
   await s.owner.db.update(workspaceMembers).set({ role: "manager" }).where(eq(workspaceMembers.userId, "pat"));
   expect(await reached(s, tool.id, "pat")).not.toHaveProperty("publicOnly");
@@ -124,20 +133,19 @@ test("own mailbox › a refused password saves nothing, and a shared mailbox too
   const s = await setup();
   const tool = await install(s.owner);
   await expect(
-    call(router.tools.connectMailbox, { id: tool.id, settings: { address: "pat@gmx.net", password: "wrong" } }, { context: s.pat }),
+    call(router.tools.connectMailbox, { id: tool.id, settings: { address: "pat@gmx.net", password: REFUSED_CODE } }, { context: s.pat }),
   ).rejects.toMatchObject({ code: "BAD_REQUEST" });
   expect(await own(s, tool.id, "pat")).toBeUndefined();
   const shared = await call(
     router.tools.installFromCatalog,
-    { catalogId: "imap", name: "Team inbox", settings: { address: "team@fastmail.com", password: "team-app-password" } },
+    { catalogId: "imap", name: "Team inbox", settings: { address: "team@fastmail.com", password: TEAM_CODE } },
     { context: s.owner },
   );
   if (!("tool" in shared)) throw new Error("no tool");
   await expect(
-    call(router.tools.connectMailbox, { id: shared.tool.id, settings: { address: "pat@gmx.net", password: "p" } }, { context: s.pat }),
+    call(router.tools.connectMailbox, { id: shared.tool.id, settings: { address: "pat@gmx.net", password: ANY_CODE } }, { context: s.pat }),
   ).rejects.toMatchObject({ code: "BAD_REQUEST" });
-  const connect = () =>
-    call(router.tools.connectMailbox, { id: tool.id, settings: { address: "pat@gmx.net", password: "pat-app-password" } }, { context: s.pat });
+  const connect = () => call(router.tools.connectMailbox, { id: tool.id, settings: { address: "pat@gmx.net", password: PAT_CODE } }, { context: s.pat });
   // Made Read-only while their server answers: nothing of theirs is saved.
   s.during.push(() => s.owner.db.update(workspaceMembers).set({ role: "reader" }).where(eq(workspaceMembers.userId, "pat")));
   await expect(connect()).rejects.toMatchObject({ code: "NOT_FOUND" });
@@ -145,12 +153,12 @@ test("own mailbox › a refused password saves nothing, and a shared mailbox too
   await s.owner.db.update(workspaceMembers).set({ role: "member" }).where(eq(workspaceMembers.userId, "pat"));
   // The organization's owner, though their workspace row says Read-only, still connects theirs.
   await s.owner.db.update(workspaceMembers).set({ role: "reader" }).where(eq(workspaceMembers.userId, s.owner.ownerId));
-  await call(router.tools.connectMailbox, { id: tool.id, settings: { address: "ada@gmx.net", password: "again" } }, { context: s.owner });
+  await call(router.tools.connectMailbox, { id: tool.id, settings: { address: "ada@gmx.net", password: AGAIN_CODE } }, { context: s.owner });
   expect(await own(s, tool.id, s.owner.ownerId)).toMatchObject({ oauthStatus: "connected" });
   // Removed from the workspace while their server answers: nothing of theirs is saved.
   s.during.push(() => s.owner.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, "pat")));
   await expect(
-    call(router.tools.connectMailbox, { id: tool.id, settings: { address: "pat@gmx.net", password: "pat-app-password" } }, { context: s.pat }),
+    call(router.tools.connectMailbox, { id: tool.id, settings: { address: "pat@gmx.net", password: PAT_CODE } }, { context: s.pat }),
   ).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await own(s, tool.id, "pat")).toBeUndefined();
 });
@@ -173,11 +181,11 @@ test("own mailbox › the same address again is the same sign-in, another is ano
   await connect("pat@gmx.net", "first");
   const first = (await own(s, tool.id, "pat"))!.id;
   await s.owner.db.insert(toolSignInAgents).values({ signInId: first, agentId: agent.id });
-  await connect("pat@gmx.net", "second");
+  await connect("pat@gmx.net", SECOND_CODE);
   expect((await own(s, tool.id, "pat"))!.id).toBe(first);
   // The same mailbox keeps what Pat allowed on it.
   expect(await allowed()).toEqual([first]);
-  expect(await reached(s, tool.id, "pat")).toMatchObject({ password: "second" });
+  expect(await reached(s, tool.id, "pat")).toMatchObject({ password: SECOND_CODE });
   // The same address with another user name is another account.
   await call(
     router.tools.connectMailbox,
@@ -185,7 +193,7 @@ test("own mailbox › the same address again is the same sign-in, another is ano
       id: tool.id,
       settings: {
         address: "pat@gmx.net",
-        password: "x",
+        password: ANY_CODE,
         imapHost: "imap.gmx.net",
         imapPort: "993",
         smtpHost: "mail.gmx.net",

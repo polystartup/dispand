@@ -167,6 +167,7 @@ test("a catalog tool added without its key asks for its entry's settings, and sa
 });
 
 test("a tool of private mailboxes: a member connects their own, signed in by its server first, then may disconnect it", async () => {
+  const APP_CODE = "pat-app-pass"; // invented
   workspace.role = "member";
   const mailbox = { ...tool, name: "Mail (IMAP)", url: "mail+imap:", auth: "none", oauthStatus: null, signInMode: "private", catalogId: "imap", mine: null };
   const connected = { ...mailbox, mine: { id: "signin_1", status: "connected", error: null } } as unknown as NonNullable<Tool>;
@@ -179,9 +180,9 @@ test("a tool of private mailboxes: a member connects their own, signed in by its
   expect(screen.queryByRole("radio", { name: /Shared with the workspace/ })).toBeNull();
   const user = userEvent.setup();
   await user.type(screen.getByLabelText("Email address"), "pat@gmx.net");
-  await user.type(screen.getByLabelText("App password"), "pat-app-password");
+  await user.type(screen.getByLabelText("App password"), APP_CODE);
   await user.click(screen.getByRole("button", { name: "Connect" }));
-  expect(fake.tools.connectMailbox.mock.calls[0]![0]).toEqual({ id: "tool_mail", settings: { address: "pat@gmx.net", password: "pat-app-password" } });
+  expect(fake.tools.connectMailbox.mock.calls[0]![0]).toEqual({ id: "tool_mail", settings: { address: "pat@gmx.net", password: APP_CODE } });
   expect(saved).toHaveBeenCalledWith(connected);
   expect(await screen.findByText("Connected")).toBeTruthy();
   expect(screen.queryByLabelText("App password")).toBeNull();
