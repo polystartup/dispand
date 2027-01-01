@@ -18,8 +18,10 @@
       "unsaved": "Modifié",
       "saving": "Enregistrement…",
       "error": "Échec de l’enregistrement",
-      "conflict": "Non enregistré : ce workflow a changé ailleurs. Rechargez la page pour modifier sa dernière version."
+      "conflict": "Non enregistré : ce workflow a changé ailleurs. Rechargez la page pour modifier sa dernière version.",
+      "viewOnly": "Lecture seule"
     },
+    "viewOnly": "Vous pouvez lancer ce workflow et lire ses étapes. Pour les changer, demandez Peut modifier à son propriétaire.",
     "back": "Workflows",
     "saved": "Workflow enregistré.",
     "name": "Nom du workflow",

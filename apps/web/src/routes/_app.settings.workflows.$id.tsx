@@ -16,6 +16,7 @@ import { accessApi, ItemAccess } from "../components/access/ItemAccess.tsx";
 import { extraOf } from "../components/access/KindNotes.tsx";
 import { AddToPage } from "../components/dashboard/AddToPage.tsx";
 import { BannerSlot, focusOnMount } from "../components/settings/parts.tsx";
+import { ReadOnlyCanvas } from "../components/workflow/AddStepMenu.tsx";
 import { Canvas } from "../components/workflow/Canvas.tsx";
 import { WorkflowTabs } from "../components/workflow/Runs.tsx";
 import { StepPanel } from "../components/workflow/StepPanel.tsx";
@@ -149,6 +150,58 @@ function WorkflowAccess({ id }: { id: string }) {
   );
 }
 
+/** The name, the save state and the menu; one who can only view it reads the name, sees why, and has no menu. */
+function Header({
+  name,
+  onName,
+  locked,
+  failed,
+  status,
+  onDelete,
+}: {
+  name: string;
+  onName: (name: string) => void;
+  locked: boolean;
+  failed: boolean;
+  status: string;
+  onDelete: () => void;
+}) {
+  const { t } = useTranslation("workflows");
+  return (
+    <>
+      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <input
+          aria-label={t("editor.name")}
+          value={name}
+          readOnly={locked}
+          maxLength={100}
+          onChange={(e) => onName(e.target.value)}
+          className="min-h-11 min-w-0 flex-1 rounded-lg bg-transparent text-[28px] font-semibold leading-tight tracking-tight placeholder:text-faint"
+          placeholder={t("editor.namePlaceholder")}
+        />
+        <span role="status" className={failed && !locked ? "text-[13px] text-danger" : "text-[13px] text-muted"}>
+          {locked ? t("editor.status.viewOnly") : status}
+        </span>
+        {!locked && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="ghost" size="icon" aria-label={t("editor.menu")}>
+                <Ellipsis />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem variant="destructive" onSelect={onDelete}>
+                <Trash2 /> {t("editor.delete")}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </header>
+      {locked && <p className="mb-4 text-[13px] text-muted">{t("editor.viewOnly")}</p>}
+    </>
+  );
+}
+
 /** `gone`: the last read was refused, so the editor leaves the page, unless it holds edits that aren't saved: they would be lost with it. */
 function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
   const { t } = useTranslation("workflows");
@@ -156,6 +209,8 @@ function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
   const [def, setDef] = useState<WorkflowDef>(workflow.def);
   const [selected, setSelected] = useState<string | null>(workflow.def.trigger.field.id);
   const [saving, setSaving] = useState<SaveState>("saved");
+  // Can view alone: read and run, never changed, so nothing is saved.
+  const locked = workflow.edits === false;
   // The steps are saved under the last name while there is none, but the empty name isn't.
   const state = saving === "saved" && !name.trim() ? "unsaved" : saving;
   usePageTitle(gone && state === "saved" ? undefined : name);
@@ -199,13 +254,13 @@ function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
   });
   const first = useRef(true);
   useEffect(() => {
-    if (first.current) {
+    if (first.current || locked) {
       first.current = false;
       return;
     }
     setEdited(true);
     saver.change({ ...askOf(saver.latest), id: workflow.id, ...current.current });
-  }, [name, def, workflow.id, saver]);
+  }, [name, def, workflow.id, saver, locked]);
   useEffect(
     () => () => {
       // Coming back before the saves land must show these edits, not the cached older version.
@@ -275,31 +330,14 @@ function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
           </div>
         )}
       </BannerSlot>
-      <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
-        <input
-          aria-label={t("editor.name")}
-          value={name}
-          maxLength={100}
-          onChange={(e) => setName(e.target.value)}
-          className="min-h-11 min-w-0 flex-1 rounded-lg bg-transparent text-[28px] font-semibold leading-tight tracking-tight placeholder:text-faint"
-          placeholder={t("editor.namePlaceholder")}
-        />
-        <span role="status" className={failed ? "text-[13px] text-danger" : "text-[13px] text-muted"}>
-          {issues.length > 0 && !failed ? t("editor.issues", { status, count: issues.length }) : status}
-        </span>
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" aria-label={t("editor.menu")}>
-              <Ellipsis />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDelete(true)}>
-              <Trash2 /> {t("editor.delete")}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      </header>
+      <Header
+        name={name}
+        onName={setName}
+        locked={locked}
+        failed={failed}
+        status={issues.length > 0 && !failed ? t("editor.issues", { status, count: issues.length }) : status}
+        onDelete={() => setConfirmDelete(true)}
+      />
       <WorkflowAccess id={workflow.id} />
       {forbidden && (
         <p ref={focusOnMount} tabIndex={-1} role="alert" className="mb-4 text-[14px] text-danger">
@@ -317,44 +355,46 @@ function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
           {refusal(pause.error, t("editor.pauseFailed"))}
         </p>
       )}
-      <div className="overflow-hidden rounded-2xl bg-surface/60 shadow-card md:flex md:h-[640px]">
-        <div className="h-[420px] md:h-full md:min-w-0 md:flex-1">
-          <Canvas
-            def={def}
-            agentNames={agentNames}
-            tableNames={tableNames}
-            selectedId={selected}
-            issueCounts={issueCounts}
-            onSelect={select}
-            onAdd={onAdd}
-            onChange={setDef}
-          />
-        </div>
-        {selected && (
-          <aside
-            ref={panel}
-            aria-label={t("editor.stepSettings")}
-            className="bg-surface p-5 max-md:scroll-mt-[calc(3rem+var(--top-gap))] md:w-[340px] md:shrink-0 md:overflow-y-auto"
-          >
-            <StepPanel
-              key={selected}
+      <ReadOnlyCanvas.Provider value={locked}>
+        <div className="overflow-hidden rounded-2xl bg-surface/60 shadow-card md:flex md:h-[640px]">
+          <div className="h-[420px] md:h-full md:min-w-0 md:flex-1">
+            <Canvas
               def={def}
-              nodeId={selected}
-              agents={agents.data ?? []}
-              expected={expected}
-              issues={issues}
-              schedule={workflow.schedule}
-              fires={workflow.fires}
-              onPause={(enabled) => pause.mutate({ id: workflow.id, enabled })}
-              ownership={{ apply: (ask) => own.mutate(ask), busy: own.isPending, failed: own.isError }}
-              tables={tables}
-              tableList={tableList.data ?? []}
+              agentNames={agentNames}
+              tableNames={tableNames}
+              selectedId={selected}
+              issueCounts={issueCounts}
+              onSelect={select}
+              onAdd={onAdd}
               onChange={setDef}
-              onClose={() => setSelected(null)}
             />
-          </aside>
-        )}
-      </div>
+          </div>
+          {selected && (
+            <aside
+              ref={panel}
+              aria-label={t("editor.stepSettings")}
+              className="bg-surface p-5 max-md:scroll-mt-[calc(3rem+var(--top-gap))] md:w-[340px] md:shrink-0 md:overflow-y-auto"
+            >
+              <StepPanel
+                key={selected}
+                def={def}
+                nodeId={selected}
+                agents={agents.data ?? []}
+                expected={expected}
+                issues={issues}
+                schedule={workflow.schedule}
+                fires={workflow.fires}
+                onPause={(enabled) => pause.mutate({ id: workflow.id, enabled })}
+                ownership={{ apply: (ask) => own.mutate(ask), busy: own.isPending, failed: own.isError }}
+                tables={tables}
+                tableList={tableList.data ?? []}
+                onChange={setDef}
+                onClose={() => setSelected(null)}
+              />
+            </aside>
+          )}
+        </div>
+      </ReadOnlyCanvas.Provider>
 
       <Dialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <DialogContent>

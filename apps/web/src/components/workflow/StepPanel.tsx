@@ -4,7 +4,7 @@ import { nodesOf, removeStep, renameNode, type WorkflowDef } from "@dispand/doma
 import { Link } from "@tanstack/react-router";
 import { CircleAlert, Trash2, X } from "lucide-react";
 import { ToggleGroup } from "radix-ui";
-import { useState } from "react";
+import { useContext, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,6 +18,7 @@ import { ScheduleTriggerPanel, type ScheduleFire } from "./panels/ScheduleTrigge
 import { DataPanel } from "./panels/DataPanel.tsx";
 import { LoopPanel } from "./panels/LoopPanel.tsx";
 import { WaitPanel } from "./panels/WaitPanel.tsx";
+import { ReadOnlyCanvas } from "./AddStepMenu.tsx";
 import { type Ownership, ScheduleOwnership } from "../agents/RunsOn.tsx";
 
 type Agent = { id: string; name: string; plugin?: { name: string } | null };
@@ -58,6 +59,7 @@ export function StepPanel({
   const { t } = useTranslation("workflows");
   const text = useText();
   const timezone = useScheduleTimezone();
+  const locked = useContext(ReadOnlyCanvas);
   // Each type's settings as last left, given back when it is picked again.
   const [left, setLeft] = useState<Partial<Record<(typeof TRIGGER_KINDS)[number], WorkflowDef["trigger"]>>>({});
   const node = nodesOf(def).find((n) => n.id === nodeId);
@@ -98,88 +100,96 @@ export function StepPanel({
           <X />
         </Button>
       </div>
-
-      {mine.length > 0 && (
-        <ul className="space-y-1.5 rounded-xl bg-danger/8 px-3 py-2.5" aria-label={t("step.issues")}>
-          {mine.map((i) => (
-            <li key={text(i.message)} className="flex gap-2 text-[13px] text-danger">
-              <CircleAlert size={15} className="mt-0.5 shrink-0" aria-hidden />
-              {text(i.message)}
-            </li>
-          ))}
-        </ul>
-      )}
-
-      {isTrigger && (
-        <div>
-          <p className="mb-1.5 text-[13px] font-medium text-muted">{t("step.type")}</p>
-          {/* Radios the arrow keys only move through: leaving Schedule deletes the saved schedule, its pause and its owner. */}
-          <ToggleGroup.Root
-            type="single"
-            value={trigger.type}
-            // Empty when the picked type is pressed again: it stays picked.
-            onValueChange={(kind) => kind && setTriggerType(kind as (typeof TRIGGER_KINDS)[number])}
-            aria-label={t("step.triggerType")}
-            className="grid grid-cols-3 gap-1 rounded-xl bg-active p-1"
-          >
-            {TRIGGER_KINDS.map((kind) => (
-              <ToggleGroup.Item
-                key={kind}
-                value={kind}
-                disabled={kind === "schedule" && !timezone}
-                className="min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition text-muted hover:text-fg data-[state=on]:bg-surface data-[state=on]:text-fg data-[state=on]:shadow-card"
-              >
-                {t(`step.triggerKind.${kind}`)}
-              </ToggleGroup.Item>
+      {/* Only to read: every setting disabled; Close still closes it. */}
+      <fieldset disabled={locked} className="min-w-0 space-y-5">
+        {mine.length > 0 && (
+          <ul className="space-y-1.5 rounded-xl bg-danger/8 px-3 py-2.5" aria-label={t("step.issues")}>
+            {mine.map((i) => (
+              <li key={text(i.message)} className="flex gap-2 text-[13px] text-danger">
+                <CircleAlert size={15} className="mt-0.5 shrink-0" aria-hidden />
+                {text(i.message)}
+              </li>
             ))}
-          </ToggleGroup.Root>
-        </div>
-      )}
+          </ul>
+        )}
 
-      <FormField label={t("step.name")} htmlFor="node-name" hint={t("step.nameHint", { ref: `{{${node.key}.…}}` })}>
-        <Input id="node-name" value={node.name} maxLength={100} onChange={(e) => onChange(renameNode(def, nodeId, e.target.value))} />
-      </FormField>
+        {isTrigger && <TriggerKinds value={trigger.type} timezone={!!timezone} onPick={setTriggerType} />}
 
-      {isTrigger && trigger.type === "schedule" ? (
-        <>
-          <ScheduleTriggerPanel
-            field={trigger}
-            schedule={schedule}
-            fires={fires}
-            onChange={(field) => onChange({ ...def, trigger: { type: "schedule", field } })}
-            onPause={onPause}
-            runLink={(runId, children) => (
-              <Link to="/settings/workflows/runs/$runId" params={{ runId }} className="text-accent hover:underline">
-                {children}
-              </Link>
-            )}
-          />
-          {schedule && ownership && <ScheduleOwnership current={schedule} onApply={ownership.apply} busy={ownership.busy} failed={ownership.failed} />}
-        </>
-      ) : step?.type === "condition" ? (
-        <ConditionPanel def={def} step={step} expected={expected} onChange={onChange} />
-      ) : step?.type === "loop" ? (
-        <LoopPanel def={def} step={step} expected={expected} onChange={onChange} />
-      ) : step?.type === "data" ? (
-        <DataPanel def={def} step={step} tables={tables} tableList={tableList} expected={expected} onChange={onChange} />
-      ) : step?.type === "wait" ? (
-        <WaitPanel def={def} step={step} tables={tables} tableList={tableList} expected={expected} onChange={onChange} />
-      ) : (
-        hasAgent && <AgentPanel def={def} node={node} agents={agents} expected={expected} onChange={onChange} />
-      )}
+        <FormField label={t("step.name")} htmlFor="node-name" hint={t("step.nameHint", { ref: `{{${node.key}.…}}` })}>
+          <Input id="node-name" value={node.name} maxLength={100} onChange={(e) => onChange(renameNode(def, nodeId, e.target.value))} />
+        </FormField>
 
-      {!isTrigger && (
-        <Button
-          variant="ghost"
-          className="text-danger hover:text-danger"
-          onClick={() => {
-            onChange(removeStep(def, nodeId));
-            onClose();
-          }}
-        >
-          <Trash2 /> {t("step.delete")}
-        </Button>
-      )}
+        {isTrigger && trigger.type === "schedule" ? (
+          <>
+            <ScheduleTriggerPanel
+              field={trigger}
+              schedule={schedule}
+              fires={fires}
+              onChange={(field) => onChange({ ...def, trigger: { type: "schedule", field } })}
+              onPause={onPause}
+              runLink={(runId, children) => (
+                <Link to="/settings/workflows/runs/$runId" params={{ runId }} className="text-accent hover:underline">
+                  {children}
+                </Link>
+              )}
+            />
+            {schedule && ownership && <ScheduleOwnership current={schedule} onApply={ownership.apply} busy={ownership.busy} failed={ownership.failed} />}
+          </>
+        ) : step?.type === "condition" ? (
+          <ConditionPanel def={def} step={step} expected={expected} onChange={onChange} />
+        ) : step?.type === "loop" ? (
+          <LoopPanel def={def} step={step} expected={expected} onChange={onChange} />
+        ) : step?.type === "data" ? (
+          <DataPanel def={def} step={step} tables={tables} tableList={tableList} expected={expected} onChange={onChange} />
+        ) : step?.type === "wait" ? (
+          <WaitPanel def={def} step={step} tables={tables} tableList={tableList} expected={expected} onChange={onChange} />
+        ) : (
+          hasAgent && <AgentPanel def={def} node={node} agents={agents} expected={expected} onChange={onChange} />
+        )}
+
+        {!isTrigger && (
+          <Button
+            variant="ghost"
+            className="text-danger hover:text-danger"
+            onClick={() => {
+              onChange(removeStep(def, nodeId));
+              onClose();
+            }}
+          >
+            <Trash2 /> {t("step.delete")}
+          </Button>
+        )}
+      </fieldset>
     </section>
+  );
+}
+
+/** The trigger's type, as radios: Schedule only once the timezone is known. */
+function TriggerKinds({ value, timezone, onPick }: { value: string; timezone: boolean; onPick: (kind: (typeof TRIGGER_KINDS)[number]) => void }) {
+  const { t } = useTranslation("workflows");
+  return (
+    <div>
+      <p className="mb-1.5 text-[13px] font-medium text-muted">{t("step.type")}</p>
+      {/* Radios the arrow keys only move through: leaving Schedule deletes the saved schedule, its pause and its owner. */}
+      <ToggleGroup.Root
+        type="single"
+        value={value}
+        // Empty when the picked type is pressed again: it stays picked.
+        onValueChange={(kind) => kind && onPick(kind as (typeof TRIGGER_KINDS)[number])}
+        aria-label={t("step.triggerType")}
+        className="grid grid-cols-3 gap-1 rounded-xl bg-active p-1"
+      >
+        {TRIGGER_KINDS.map((kind) => (
+          <ToggleGroup.Item
+            key={kind}
+            value={kind}
+            disabled={kind === "schedule" && !timezone}
+            className="min-h-11 rounded-lg py-1.5 text-[13px] font-medium transition text-muted hover:text-fg data-[state=on]:bg-surface data-[state=on]:text-fg data-[state=on]:shadow-card"
+          >
+            {t(`step.triggerKind.${kind}`)}
+          </ToggleGroup.Item>
+        ))}
+      </ToggleGroup.Root>
+    </div>
   );
 }

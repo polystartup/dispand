@@ -1,5 +1,5 @@
 import type { StepType } from "@dispand/domain/workflows/model";
-import { useRef } from "react";
+import { createContext, useContext, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Bot, Database, GitBranch, Hourglass, Plus, Repeat, type LucideIcon } from "lucide-react";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -13,6 +13,9 @@ const choices: { type: StepType; label: "agent" | "data" | "condition" | "loop" 
   { type: "loop", label: "loop", icon: Repeat },
   { type: "wait", label: "wait", icon: Hourglass },
 ];
+
+/** A workflow only to read (its reader can't change it): no "+" on its canvas, no link made or removed, its step settings disabled. */
+export const ReadOnlyCanvas = createContext(false);
 
 /** A "+" that opens the list of step types (not "For each" inside a loop); picking one calls `onPick`. */
 export function AddStepMenu({
@@ -30,6 +33,7 @@ export function AddStepMenu({
   const { t } = useTranslation("workflows");
   const trigger = useRef<HTMLButtonElement>(null);
   const picked = useRef(false);
+  if (useContext(ReadOnlyCanvas)) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>

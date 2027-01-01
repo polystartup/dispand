@@ -18,8 +18,10 @@
       "unsaved": "Edited",
       "saving": "Saving…",
       "error": "Couldn't save",
-      "conflict": "Not saved: this workflow changed elsewhere. Reload the page to edit its newest version."
+      "conflict": "Not saved: this workflow changed elsewhere. Reload the page to edit its newest version.",
+      "viewOnly": "View only"
     },
+    "viewOnly": "You can run this workflow and read its steps. To change them, ask its owner for Can edit.",
     "back": "Workflows",
     "saved": "Workflow saved.",
     "name": "Workflow name",
