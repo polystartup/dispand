@@ -943,7 +943,21 @@ test("access wait › a trigger deleted, or turned off, behind the claims' back:
   other.s.time.add(LIMITS_SWEEP_MS);
   await other.s.scheduler.tick();
   expect(await other.items()).toEqual([]);
-  expect((await other.audited()).at(-1)).toEqual(["trigger.released", "accessLost"]);
+  // Its deletion records its end: no row of the sweep's, which would show what a private one's hides.
+  expect((await other.audited()).at(-1)).toEqual(["trigger.held", "accessLost"]);
+});
+
+test("access wait › a held trigger handed to someone who may open it: the sweep takes its old owner's item away, their hold ended", async () => {
+  const { s, trigger, send, close, items, audited } = await lostAgent("webhook");
+  await close();
+  expect(await send!("a")).toBe("stored");
+  await s.scheduler.tick();
+  await s.hold(trigger.id);
+  await s.db.update(triggers).set({ ownerId: s.agent.ownerId }).where(eq(triggers.id, trigger.id));
+  s.time.add(LIMITS_SWEEP_MS);
+  await s.scheduler.tick();
+  expect(await items()).toEqual([]);
+  expect((await audited()).at(-1)).toEqual(["trigger.released", "accessLost"]);
 });
 
 test("access wait › a schedule whose owner lost its agent fires nothing meanwhile, then once for its latest missed time", async () => {

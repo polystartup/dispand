@@ -5,7 +5,7 @@ import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { closedAgents, privateTo } from "../engine/problems.ts";
 import { agents, schedules, triggers, user, workflowVersions, workflows } from "../db/schema.ts";
-import { type AccessHeldPayload, closeAccessHeld, openAccessHeld, openAccessItems, retireAccessHeld } from "../spending/items.ts";
+import { type AccessHeldPayload, closeAccessHeld, accessAddressee, openAccessHeld, openAccessItems, retireAccessHeld } from "../spending/items.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { type AccessHeld, accessHeld, openAgent, openTrigger, recordedName } from "./access.ts";
 
@@ -51,51 +51,44 @@ const SETTLE_BATCH = 20;
 /**
  * Ends the access items whose reason went while no claim visits their source: one deleted, turned off or handed to someone else, or
  * a trigger whose owner may open it and its agent again while nothing makes a claim take it (a hold set by hand, a schedule's next
- * time far off, a Take next list with nothing to pick). Each in its own transaction, its trigger locked as a claim locks it (`lock`),
- * skipped while another holds it. The workspaces whose Inbox changed.
+ * time far off, a Take next list with nothing to pick). A batch at a time from after id `after`, each in its own transaction, its
+ * trigger locked as a claim locks it (`lock`), skipped while another holds it. The workspaces whose Inbox changed, and where the next
+ * batch starts: from the first again once all were visited.
  */
-export async function settleAccessItems(db: Db, now: Date, lock: (tx: Tx, triggerId: string) => Promise<boolean>): Promise<string[]> {
+export async function settleAccessItems(
+  db: Db,
+  now: Date,
+  lock: (tx: Tx, triggerId: string) => Promise<boolean>,
+  after = "",
+): Promise<{ changed: string[]; next: string }> {
+  const batch = await openAccessItems(db, after, SETTLE_BATCH);
   const changed = new Set<string>();
-  for (const q of await openAccessItems(db, SETTLE_BATCH)) {
+  for (const q of batch) {
     const { source } = q.payload as AccessHeldPayload;
     const ended = await db.transaction((tx) =>
-      source.kind === "trigger" ? settleTrigger(tx, q, source.triggerId, now, lock) : settleSchedule(tx, source.workflowId),
+      source.kind === "trigger" ? settleTrigger(tx, source.triggerId, now, lock) : settleSchedule(tx, source.workflowId),
     );
     if (ended) changed.add(q.workspaceId);
   }
-  return [...changed];
+  return { changed: [...changed], next: batch.length < SETTLE_BATCH ? "" : batch.at(-1)!.id };
 }
 
-async function settleTrigger(
-  tx: Tx,
-  q: { workspaceId: string; addresseeId: string | null },
-  triggerId: string,
-  now: Date,
-  lock: (tx: Tx, triggerId: string) => Promise<boolean>,
-) {
+async function settleTrigger(tx: Tx, triggerId: string, now: Date, lock: (tx: Tx, triggerId: string) => Promise<boolean>) {
   const [there] = await tx.select({ id: triggers.id }).from(triggers).where(eq(triggers.id, triggerId));
-  if (!there) {
-    // Deleted, its agent's deletion included: the hold ends by the trigger's id alone, as nothing else of it is left.
-    if (!(await retireAccessHeld(tx, "trigger", [triggerId]))) return false;
-    await recordAudit(tx, {
-      workspaceId: q.workspaceId,
-      ownerId: q.addresseeId,
-      actor: { type: "scheduler" },
-      action: "trigger.released",
-      resource: { type: "trigger", id: triggerId },
-      details: { reason: "accessLost" },
-    });
-    return true;
-  }
+  // Deleted, its agent's deletion included, which records its end: its Audit row would show what a private one's hides.
+  if (!there) return (await retireAccessHeld(tx, "trigger", [triggerId])) > 0;
   if (!(await lock(tx, triggerId))) return false;
   const [t] = await tx.select().from(triggers).where(eq(triggers.id, triggerId)).for("no key update", { skipLocked: true });
   if (!t) return false;
-  // On: closed once its owner may open it again. Someone else's now, its item is readdressed or closed by their claim (`openAccessHeld`).
-  if (t.enabled) return t.ownerId === q.addresseeId && !(await accessHeld(tx, t)) && accessBack(tx, t, now);
-  // Off, which refused what waited.
+  // Read under its lock, which a claim's change of who it is for takes too (`openAccessHeld`).
+  const addressee = await accessAddressee(tx, t.id);
+  if (addressee === undefined) return false;
+  // On and still theirs: closed once they may open it again.
+  if (t.enabled && t.ownerId === addressee) return !(await accessHeld(tx, t)) && accessBack(tx, t, now);
+  // Off, which refused what waited, or handed to someone else, told in turn if their claim finds it held.
   if (!(await retireAccessHeld(tx, "trigger", [t.id]))) return false;
   const agent = await agentOf(tx, t.agentId);
-  if (agent) await recordAudit(tx, audited(agent.workspaceId, t, "trigger.released"));
+  if (agent) await recordAudit(tx, { ...audited(agent.workspaceId, t, "trigger.released"), ownerId: addressee });
   return true;
 }
 

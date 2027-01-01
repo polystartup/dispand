@@ -1,7 +1,7 @@
 import { restricted } from "../access/kinds.ts";
 import { limitsOpen, limitsOpenTo } from "../access/limits.ts";
 import { ORPCError } from "@orpc/server";
-import { and, type Column, desc, eq, exists, gt, inArray, isNotNull, isNull, ne, not, or, type SQL, sql } from "drizzle-orm";
+import { and, asc, type Column, desc, eq, exists, gt, inArray, isNotNull, isNull, ne, not, or, type SQL, sql } from "drizzle-orm";
 import type { AuditDetails } from "../audit/model.ts";
 import { type AuditEntry, recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -678,19 +678,41 @@ export async function retireAccessHeld(tx: Tx, kind: "trigger" | "workflow", ids
 }
 
 /**
- * Up to `limit` access items still open of workspaces not held, read in the caller's scope, with their workspace (`settleAccessItems`).
- * shortcut: a random pick, so each is visited in time without a cursor; a cursor if many wait for long.
+ * Up to `limit` access items still open of workspaces not held, after id `after` and in id order, read in the caller's scope, with their
+ * workspace (`settleAccessItems`).
  */
-export const openAccessItems = (db: Db, limit: number) =>
+export const openAccessItems = (db: Db, after: string, limit: number) =>
   db
-    .select({ workspaceId: spending.workspaceId, addresseeId: questions.addresseeId, payload: questions.payload })
+    .select({ id: questions.id, workspaceId: spending.workspaceId, addresseeId: questions.addresseeId, payload: questions.payload })
     .from(questions)
     .innerJoin(spending, eq(spending.id, questions.spendingId))
     .where(
-      and(eq(questions.kind, "notice"), eq(questions.status, "pending"), sql`${questions.payload}->>'notice' = 'accessHeld'`, notHeld(spending.workspaceId)),
+      and(
+        eq(questions.kind, "notice"),
+        eq(questions.status, "pending"),
+        sql`${questions.payload}->>'notice' = 'accessHeld'`,
+        gt(questions.id, after),
+        notHeld(spending.workspaceId),
+      ),
     )
-    .orderBy(sql`random()`)
+    .orderBy(asc(questions.id))
     .limit(limit);
+
+/** Who a trigger's open access item is for, read under its trigger's lock; undefined when none is open. */
+export async function accessAddressee(tx: Tx, triggerId: string): Promise<string | null | undefined> {
+  const [q] = await tx
+    .select({ addresseeId: questions.addresseeId })
+    .from(questions)
+    .where(
+      and(
+        eq(questions.kind, "notice"),
+        eq(questions.status, "pending"),
+        sql`${questions.payload}->>'notice' = 'accessHeld'`,
+        sql`${questions.payload}->'source'->>'triggerId' = ${triggerId}`,
+      ),
+    );
+  return q ? q.addresseeId : undefined;
+}
 
 /** Closes that item, as a tick finds access back or the source gone: false when none was open. */
 export async function closeAccessHeld(tx: Tx, workspaceId: string, source: AccessHeldPayload["source"], now: Date): Promise<boolean> {

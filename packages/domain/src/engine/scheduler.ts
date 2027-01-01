@@ -4,7 +4,7 @@ import { and, asc, type Column, count, desc, eq, inArray, isNull, max, ne, notIn
 import type { Db, Tx } from "../db/client.ts";
 import { lists, meetsConditions, watches } from "./watch.ts";
 import { harnessesWithLists, takeOn } from "./take-next.ts";
-import { againUnlessHeld, detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
+import { againUnlessHeld, currentScope, detached, eachScope, inRunScope, inScope, refuses, type Scope, SYSTEM } from "../db/scope.ts";
 import {
   agents,
   eventFires,
@@ -359,6 +359,8 @@ export class Scheduler {
   /** Runs created whose `continueRun` failed: retried every tick (a restart's `recover()` covers the rest). */
   private readonly stalled = new Set<string>();
   private readonly polls: PollCaller;
+  /** Where each scope's sweep of access items goes on from (`settleAccessItems`). */
+  private readonly accessSettled = new Map<string, string>();
   /** When the sweep last looked at the questions of runs that used restricted items (`LIMITS_SWEEP_MS`). */
   private limitsSwept = -Infinity;
 
@@ -498,7 +500,11 @@ export class Scheduler {
     // Access items whose reason went while no claim visits their source (`settleAccessItems`), as often as the limits' sweep.
     if (limits)
       await eachScope(this.db, accessItemScopes, async () => {
-        for (const workspaceId of await settleAccessItems(this.db, now, claimAgentOf)) this.engine.questionChanged(workspaceId);
+        const scope = currentScope();
+        const key = scope && scope !== SYSTEM ? (scope.workspaceId ?? "") : "";
+        const { changed, next } = await settleAccessItems(this.db, now, claimAgentOf, this.accessSettled.get(key));
+        this.accessSettled.set(key, next);
+        for (const workspaceId of changed) this.engine.questionChanged(workspaceId);
       }).catch((err: unknown) => logError("triggers.settleAccessItems failed", err));
     // Per workspace with due work (`eachScope`): the claims in turn, then each one's poll claim,
     // whose walks run at once, after all of them. One pass, as is, on a single-tenant database.
