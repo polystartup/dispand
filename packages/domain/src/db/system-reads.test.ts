@@ -49,6 +49,7 @@ const ALSO = new Set([
   "organizations.audit_retention_days", // a period, which schedules the Audit sweep
   "spending.period_end", // a time
   "questions.answer_by", // a time
+  "questions.decides", // a question's id: whether a decider still looks at it (`push/items.ts`)
   "questions.apart", // whether its run waits for it
   "poll_items.first_seen", // a time
   "poll_items.version", // a number, from a sequence

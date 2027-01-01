@@ -229,6 +229,11 @@ export const PassesCheck = z
     minutes: z.int().min(CHECK_MINUTES.min).max(CHECK_MINUTES.max).default(CHECK_MINUTES.default),
     /** How many times its agent may finish before its person is asked: each failed check after the first sends a correction turn. */
     tries: z.int().min(CHECK_TRIES.min).max(CHECK_TRIES.max).default(CHECK_TRIES.default),
+    /**
+     * An agent that may send the Job back with guidance once its tries run out, before its person decides (`engine/check-decider.ts`):
+     * set with the command, by whoever may set it.
+     */
+    decider: z.string().min(1).max(64).optional(),
     /** Then wait for GitHub's checks on that commit, up to `minutes` (`engine/github-checks.ts`): off when absent. */
     github: z
       .object({ minutes: z.int().min(GITHUB_MINUTES.min).max(GITHUB_MINUTES.max).default(GITHUB_MINUTES.default) })
@@ -238,6 +243,11 @@ export const PassesCheck = z
   .strict()
   .refine((p) => (p.branch === undefined) === (p.published === true), { error: "a branch, or the branch the Job publishes", path: ["branch"] });
 export type PassesCheck = z.infer<typeof PassesCheck>;
+/** A check as an archive carries it: never its decider, an agent of this workspace that an import never restores (`imports/values.ts`). */
+export function withoutDecider(passes: PassesCheck): PassesCheck {
+  const { decider: _, ...rest } = passes;
+  return rest;
+}
 
 /**
  * What must hold when a Job of the trigger ends (`engine/done-when.ts`): its own Audit rows say it added or changed a

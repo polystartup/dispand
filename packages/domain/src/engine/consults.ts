@@ -104,12 +104,13 @@ export async function chainAgents(db: Db | Tx, runId: string): Promise<string[]>
  * may: its rights (`rightsProblem`), an agent not already in its chain of consults (itself
  * included), and a root that isn't stopped.
  */
-export async function consultProblem(db: Db | Tx, askingRunId: string, consultedId: string): Promise<string | null> {
+export async function consultProblem(db: Db | Tx, askingRunId: string, consultedId: string, { decision = false } = {}): Promise<string | null> {
   const [run] = await db.select().from(runs).where(eq(runs.id, askingRunId));
   if (!run || run.source !== "agent") return NOT_LISTED;
   // Checked here, at the ask (and as a held one opens), never at delivery: the answer that steered it is not taken back. One
   // steered by consults alone whose agent keeps its own settings may ask: the Job made for it starts steered (`openConsult`).
-  if (run.steeredAt && (!run.agentId || (await toolsAskAlways(db, run, run.agentId)))) return STEERED;
+  // A decision Dispand asks, in its own words, is no question of the steered Job's (`check-decider.ts`): its Job starts steered.
+  if (!decision && run.steeredAt && (!run.agentId || (await toolsAskAlways(db, run, run.agentId)))) return STEERED;
   const rights = await rightsProblem(db, run, consultedId);
   if (rights) return rights;
   if ((await chainAgents(db, askingRunId)).includes(consultedId)) return IN_CHAIN;

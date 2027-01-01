@@ -53,6 +53,7 @@ const PUBLISH_BRANCHES =
   'else if (e.type === "attention") this.attentionChanged(e.workspaceId, e.ownerId); ' +
   'else if (e.type === "checkStop") this.stopCheck(e.runnerId, e.requestId); ' +
   'else if (e.type === "runnerRevoked") this.revokedRunner(e.runnerId, e.scope); ' +
+  'else if (e.type === "consults") this.keep(inRunScope(this.db, e.runId, () => this.consults.openWaitingConsults([e.runId])).catch((err: unknown) => logError("waiting consults failed", err, { ref: e.runId }))); ' +
   "else this.events.publish(runOf(e), e);";
 
 type Kind = "inherits" | "re-scoped" | "detached" | "no database work";
@@ -150,6 +151,15 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
     1,
     "re-scoped",
     'this.keep(this.settleLinked(e.runId).catch((err: unknown) => logError("linked waits failed", err, { ref: e.runId })))',
+  ],
+  // A decision's consult asked with its run locked, opened once that commits, in its run's scope (`openWaitingConsults`).
+  [
+    "engine/engine.ts",
+    "Engine.publish",
+    PUBLISH_BRANCHES,
+    1,
+    "re-scoped",
+    'this.keep(inRunScope(this.db, e.runId, () => this.consults.openWaitingConsults([e.runId])).catch((err: unknown) => logError("waiting consults failed", err, { ref: e.runId }),),)',
   ],
   // A round of pull request looks: ids read under SYSTEM, each wait claimed, read and settled in its run's scope (`lookDue`).
   ["engine/engine.ts", "Engine.lookPullRequests", "this.keep(work);", 1, "re-scoped"],

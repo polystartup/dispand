@@ -16,7 +16,7 @@ export const MAX_LISTED = 50;
  * with another agent) and, in no conversation, of the calling one's person: every Job reads the
  * workspace's runs, but answers only what its own person's ask; its root going (an item held at a checkpoint is invisible), the asking Job and
  * the calling one on the same side of `configure` by their snapshots, never by their agents' current
- * settings, not asked by a steered Job, and not the Job started for it, whose end is its answer.
+ * settings, not asked by a steered Job, no decision (`decides`), and not the Job started for it, whose end is its answer.
  */
 export async function ownInbox(db: Db | Tx, runId: string, questionId?: string) {
   const [caller] = await db
@@ -46,6 +46,8 @@ export async function ownInbox(db: Db | Tx, runId: string, questionId?: string) 
         or(isNull(questions.consultRunId), ne(questions.consultRunId, runId)),
         // A steered Job's question only the Job made for it answers: that one starts steered (`Consulting.openConsult`).
         isNull(runs.steeredAt),
+        // A decision only the Job made for it decides, with `decide_check` (`engine/check-decider.ts`).
+        isNull(questions.decides),
         questionId ? eq(questions.id, questionId) : undefined,
       ),
     )

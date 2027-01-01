@@ -1,6 +1,6 @@
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lt, or, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { harnesses, spendingCalls, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
+import { harnesses, questions, spendingCalls, spendingReservations, stepRuns, workspaces } from "../db/schema.ts";
 import { eachScope, inScope, SYSTEM } from "../db/scope.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
@@ -8,7 +8,7 @@ import type { PendingAction } from "../db/jsonb.ts";
 import { notHeld } from "../workspace/gate.ts";
 import type { Hold } from "./holds.ts";
 import { lockedZone } from "./periods.ts";
-import { type Applying, limitsFor, noRoom, type PeriodState, periodState, stepOf, type StepSubject } from "./scopes.ts";
+import { type Applying, limitsFor, noRoom, payingJob, type PeriodState, periodState, stepOf, type StepSubject } from "./scopes.ts";
 import { type Price, priceOf } from "./prices.ts";
 import { keyTagOf, tagPayer } from "../harnesses/cloud.ts";
 import { stored } from "../messages/index.ts";
@@ -91,23 +91,31 @@ async function keyTagNow(tx: Tx, harnessId: string): Promise<string | null> {
 }
 
 /**
- * What a step's Job spent: all its run's calls; a workflow run's agent step, its own (each has its own limit). Two sums, never
+ * What a step's paying Job spent (`payingJob`): all its run's calls, and those of the decision Jobs that decided its check
+ * (`engine/check-decider.ts`), which spend its limit; a workflow run's agent step, its own (each has its own limit). Two sums, never
  * mixed, by each call's payer as it was booked: the workspace's (its cost), which every limit, item and figure of the workspace
  * reads, or with `owner`, what its owner's own model key spent (its value), which only the gate's hard stop reads (`decide`).
  */
 export async function jobSpent(
   db: Db | Tx,
-  s: Pick<StepSubject, "runId" | "source">,
+  step: Pick<StepSubject, "runId" | "source"> & { payer?: StepSubject["payer"] },
   stepId: string,
   payer: "workspace" | "owner" = "workspace",
 ): Promise<number> {
+  const s = payingJob(step);
+  const itsStep = step.payer?.stepId ?? stepId;
+  const decisions = db
+    .select({ id: questions.consultRunId })
+    .from(questions)
+    .where(and(eq(questions.runId, s.runId), isNotNull(questions.decides), isNotNull(questions.consultRunId)));
   const [spent] = await db
     .select({ micros: sql<string>`coalesce(sum(${payer === "owner" ? spendingCalls.valueMicros : spendingCalls.costMicros}), 0)` })
     .from(spendingCalls)
     .where(
       and(
-        eq(spendingCalls.runId, s.runId),
-        s.source === "workflow" ? eq(spendingCalls.stepRunId, stepId) : undefined,
+        s.source === "workflow"
+          ? and(eq(spendingCalls.runId, s.runId), eq(spendingCalls.stepRunId, itsStep))
+          : or(eq(spendingCalls.runId, s.runId), inArray(spendingCalls.runId, decisions)),
         payer === "owner" ? ownKeyCall : sql`not (${ownKeyCall})`,
       ),
     );

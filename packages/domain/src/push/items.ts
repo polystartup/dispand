@@ -6,8 +6,15 @@ import { hiddenSource, withOwnNames } from "../spending/items.ts";
 
 // What a notice tells of, by push (`push/sender.ts`) or by e-mail (`notifications/email.ts`).
 
-/** A pending Inbox item, never a consult: of the notices, only a reached budget's item and a limit-per-Job item. */
-export const asked = and(eq(questions.status, "pending"), ne(questions.kind, "consult"));
+/**
+ * A pending Inbox item, never a consult, nor a check's end-of-tries Question while its trigger's decider still looks at it
+ * (`engine/check-decider.ts`): told once it left it, or its time is up. Of the notices, only a reached budget's item and a limit-per-Job item.
+ */
+export const asked = and(
+  eq(questions.status, "pending"),
+  ne(questions.kind, "consult"),
+  sql`not exists (select 1 from ${questions} as "deciding" where "deciding"."decides" = ${questions.id} and "deciding"."status" = 'pending')`,
+);
 export const toldKinds = or(ne(questions.kind, "notice"), sql`${questions.payload}->>'notice' in ('reached', 'jobLimit')`);
 /** An item's workspace: its run's, for a notice its spending row's, or for a page's request its page's (each joined by its query). */
 export const ofItem = eq(workspaces.id, sql`coalesce(${runs.workspaceId}, ${spending.workspaceId}, ${pageRequests.workspaceId})`);

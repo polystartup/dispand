@@ -83,6 +83,8 @@ import {
   usesPrivate,
 } from "./private-use.ts";
 import { doneWhenProblem } from "../engine/done-when.ts";
+import { decidesForSome, handsOver } from "../engine/check-decider.ts";
+import type { Out } from "../engine/views.ts";
 import { githubRepository } from "../git/check-token.ts";
 import { watches } from "../engine/watch.ts";
 import { filtersRelisted } from "../engine/source-waits.ts";
@@ -172,6 +174,23 @@ async function checkDoneWhen(db: Db | Tx, agent: Awaited<ReturnType<typeof requi
     // One only managers open is no part of "all": the agent writes in it only named.
     if (!agent.bundles.includes("data") || !inScope(agent.dataTables, table)) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.doneWhenTable"));
   }
+}
+
+/**
+ * A trigger's decider (`engine/check-decider.ts`), set with its check command and by whoever may set that (`checkPassesBy`): an agent
+ * of the workspace everyone opens, never a private one nor the trigger's own, on a trigger that isn't private. Deciders are leaves:
+ * its own triggers name none, and this trigger's agent decides for no trigger, so no two agents decide for each other. Read again at use.
+ */
+async function checkDecider(db: Db | Tx, trigger: { id: string | null; agentId: string; workspaceId: string; access: string }, decider: string) {
+  if (trigger.access === "private") throw new ORPCError("BAD_REQUEST", message("triggers.invalid.deciderPrivate"));
+  if (decider === trigger.agentId) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.deciderSelf"));
+  const [agent] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.id, decider), eq(agents.workspaceId, trigger.workspaceId), eq(agents.access, "workspace")));
+  if (!agent) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.deciderNotFound"));
+  if (await handsOver(db, decider, trigger.id ?? undefined)) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.deciderHandsOver"));
+  if (await decidesForSome(db, trigger.agentId, trigger.id ?? undefined)) throw new ORPCError("BAD_REQUEST", message("triggers.invalid.deciderDecides"));
 }
 
 /**
@@ -773,6 +792,8 @@ const create = memberProcedure
       const { ownerId, workspaceKey } = await ownershipAfter(tx, context, null, { workspaceKey: input.workspaceKey });
       const person = personOfCall(context);
       const use = await privateUseAfter(tx, null, { agentId, config, ownerId, person, asked: input.access, shown: context.approvedAccounts ?? input.accounts });
+      const decider = input.doneWhen?.passes?.decider;
+      if (decider) await checkDecider(tx, { id: null, agentId, workspaceId: context.access.workspaceId, access: use.access }, decider);
       const [created] = await tx
         .insert(triggersTable)
         .values({
@@ -933,7 +954,7 @@ export async function updateIn(
   input: z.infer<typeof UpdateInput>,
   now: Date,
   { managed = false }: { managed?: boolean } = {},
-): Promise<{ row: Row; moves: boolean }> {
+): Promise<{ row: Row; moves: boolean; settle: Out[] }> {
   // Locked: the scheduler moves a schedule's times under the same lock.
   const previous = await holdTrigger(tx, context, input.id);
   // What it was sent while its workspace was held is its items first, as it is now: every count and drop below sees them.
@@ -979,6 +1000,12 @@ export async function updateIn(
     managed,
   });
   const { access } = use;
+  // A decider named anew is checked, and a trigger made private keeps none (cleared first); one cleared or changed decides nothing open any more (`takeBackDecisions`).
+  const decider = doneWhen?.passes?.decider;
+  const decided = previous.doneWhen?.passes?.decider;
+  if (decider && (decider !== decided || access === "private"))
+    await checkDecider(tx, { id: previous.id, agentId: previous.agentId, workspaceId: context.access.workspaceId, access }, decider);
+  const settle = decided && (decider !== decided || access === "private") ? await context.engine.takeBackDecisions(tx, [previous.id]) : [];
   const opens = previous.access === "private" && access === "workspace";
   // An approved item drops no kind its card didn't name, whatever the count.
   if (context.job && (opens || owned.ownerId !== previous.ownerId) && dropsUnnamed(await dropsOf(tx, previous, owned.ownerId), context.approvedDropKinds))
@@ -1083,12 +1110,13 @@ export async function updateIn(
   const moves = access !== previous.access;
   if (moves) await forgetConflicts(tx, [previous.id]);
   await context.pageAct?.(tx, previous.id);
-  return { row: updated!, moves };
+  return { row: updated!, moves, settle };
 }
 
 const update = memberProcedure.input(UpdateInput).handler(async ({ input, context }) => {
   const now = (context.now ?? (() => new Date()))();
-  const { row, moves } = await context.db.transaction((tx) => updateIn(tx, context, input, now));
+  const { row, moves, settle } = await context.db.transaction((tx) => updateIn(tx, context, input, now));
+  context.engine.settled(settle);
   if (moves) context.engine.questionChanged(context.access.workspaceId);
   return (await told(context, () => Promise.resolve([row])))[0]!;
 });
@@ -1314,17 +1342,21 @@ const remove = memberProcedure
   .input(z.object({ id: z.string(), expected: Expected.optional().describe("Leave it out: how many a person's dialog showed waiting.") }))
   .handler(async ({ input, context }) => {
     // Its budget goes on holding its Jobs until its period ends, and its limit per Job stays theirs (`deleteTriggers`).
-    await context.db.transaction(async (tx) => {
+    const settle = await context.db.transaction(async (tx) => {
       // Its owner's, or a manager's, who may delete one they can't read.
       const row = await holdTrigger(tx, context, input.id, { toDelete: true });
       await refuseOwnDelete(tx, row.pluginId);
       await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: triggerTables(row.config, row.doneWhen) });
       refuseDropOnPersonsHold(context, row);
       if (input.expected !== undefined) await refuseMoreWaiting(tx, row, input.expected);
+      // Its decider decides nothing open any more: those Questions are their people's now, found while its Jobs still name it.
+      const settle = row.doneWhen?.passes?.decider ? await context.engine.takeBackDecisions(tx, [input.id]) : [];
       // What this call deleted: a concurrent delete or rename isn't recorded as this one's.
       const [gone] = await deleteTriggers(tx, context.access.workspaceId, [input.id]);
       if (gone) await recordTrigger(tx, context, "trigger.deleted", { ...row, ...gone });
+      return settle;
     });
+    context.engine.settled(settle);
   });
 
 /**

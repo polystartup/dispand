@@ -660,7 +660,12 @@
       "doneWhenRow": "Seul un déclencheur sur un changement de table vérifie la ligne qui l’a lancé, et pas quand une ligne est supprimée.",
       "doneWhenTable": "L’agent ne peut pas modifier cette table : la vérification ferait échouer chaque Job.",
       "doneWhenRunner": "Une commande de vérification s’exécute sur un runner : le harnais de cet agent n’en a pas.",
-      "doneWhenByJob": "Une commande de vérification est définie par un gestionnaire de l’espace de travail, sur la fiche du déclencheur : un agent, un plugin ou un membre ne peut ni la définir ni la modifier."
+      "doneWhenByJob": "Une commande de vérification est définie par un gestionnaire de l’espace de travail, sur la fiche du déclencheur : un agent, un plugin ou un membre ne peut ni la définir ni la modifier.",
+      "deciderPrivate": "Un déclencheur privé ne peut pas laisser un agent décider d’abord : les décisions de ses Jobs restent à sa personne.",
+      "deciderSelf": "L’agent du déclencheur ne peut pas décider de son propre travail : choisissez un autre agent.",
+      "deciderNotFound": "Tout l’espace de travail ne peut pas ouvrir cet agent : choisissez un agent de l’espace de travail.",
+      "deciderHandsOver": "Les déclencheurs de cet agent laissent déjà un agent décider d’abord : il ne peut donc pas décider pour d’autres.",
+      "deciderDecides": "L’agent de ce déclencheur décide pour un autre déclencheur : ses propres décisions restent donc aux personnes."
     },
     "notWebhook": "Seul un déclencheur Webhook a une URL.",
     "notStandardSecret": "Ce n’est pas un secret Standard Webhooks. Copiez-le de nouveau depuis l’expéditeur, il commence par whsec_.",

@@ -7,6 +7,7 @@ import { offerForQuestion } from "../agents/remember.ts";
 import { EventPublisher } from "@orpc/server";
 import { type Answer, cutToolArgs, GRANT_ENDED, type HarnessEvent, MODEL_KEY_REFUSED, type QuestionPayload, toolArgs } from "@dispand/runner-protocol";
 import { and, type Column, count, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, type SQL, type SQLWrapper, sql } from "drizzle-orm";
+import type { DecideCheck } from "./check-decider.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { prepared } from "../db/prepared.ts";
 import { begun, READY_MS, readying, readyingLapsed, stopReadying, waitsToStart } from "../workspace/readying.ts";
@@ -498,6 +499,7 @@ export class Engine {
         publish: (out) => this.publish(out),
         refused: (tx, runId) => refusedRun(tx, runId, this.refused),
         correct: (tx, runId, text, out) => this.correct(tx, runId, text, out),
+        openDecision: (tx, q, agentId, out) => this.consults.openDecision(tx, q, agentId, out),
         corrected: (turn) => this.corrected(turn),
         syncWaiting: async (tx, runId, out) => {
           const [last] = await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, runId)).orderBy(desc(stepRuns.startedAt)).limit(1);
@@ -542,6 +544,7 @@ export class Engine {
         stopIn: (tx, runId, out) => this.stopIn(tx, runId, out),
         toolSettled: (tx, stepId, state, byNobody, out) => this.toolSettled(tx, stepId, state, byNobody, out),
         advance: (runId) => this.advance(runId),
+        endDecisions: (tx, where, how, out) => this.consults.endDecisions(tx, where, how, out),
       },
     );
     this.consults = new Consulting(db, {
@@ -1033,7 +1036,7 @@ export class Engine {
       if (!h || !(CLOUD_KINDS as readonly string[]).includes(h.kind))
         throw new EngineError("INVALID", message("plugins.notes.cloudOnly", { harness: h?.name ?? "" }));
     }
-    const def = jobDef({ agent: snapshot, trigger: trigger ?? null, stem: stem ? firing.type : undefined });
+    const def = jobDef({ agent: snapshot, trigger: trigger ?? null, stem: stem ? firing.type : undefined, decides: "decides" in firing });
     const conversation = await conversationOf(tx, runId, def, cause, trigger?.access);
     if (agent.access !== "workspace" && !conversation.id) throw new EngineError("NOT_FOUND", message("agent.notFound"));
     // Its person's private agents are for their own conversation alone, as at each ask (`rightsProblem`).
@@ -1331,13 +1334,25 @@ export class Engine {
       .select()
       .from(stepRuns)
       .where(and(eq(stepRuns.runId, runId), inArray(stepRuns.status, OPEN_STEP)));
-    const error = reason === "stopped-move" ? STOPPED_BY_MOVE : STOPPED;
-    for (const step of open) await this.fail(tx, step, error, out, reason);
+    // A decider that decided (`decide`) is cut as a stop's turn is, but its Job did its work: it ends well.
+    const decided = reason === "decided";
+    const error = decided ? null : reason === "stopped-move" ? STOPPED_BY_MOVE : STOPPED;
+    const ended: StepRow[] = [];
+    for (const step of open) {
+      if (!decided) await this.fail(tx, step, error!, out, reason);
+      else {
+        const row = await endStep(tx, step, { status: "succeeded", outputs: step.outputs ?? {} }, out);
+        if (row) await this.personal.consentsEnded(tx, row, out);
+        if (row) ended.push(row);
+      }
+    }
     // Between two steps, as a check's Question waits (`check-tries.ts`), its questions expire as a failed step's would.
-    await this.consults.expire(tx, and(eq(questions.runId, runId), eq(questions.apart, false))!, out, reason);
+    await this.consults.expire(tx, and(eq(questions.runId, runId), eq(questions.apart, false))!, out, decided ? "stopped" : reason);
     await this.checks.stopped(tx, runId, out);
     // A run with no step open (between two steps) is closed here.
-    await this.finishRun(tx, runId, "failed", error, out, reason);
+    await this.finishRun(tx, runId, decided ? "succeeded" : "failed", error, out, reason);
+    // Last, once its run is over, as `fail` does: none of its steps is handed the slot.
+    for (const row of ended) await release(tx, row, out, this.refused);
     return open;
   }
 
@@ -1644,6 +1659,27 @@ export class Engine {
   /** A Job of the consulted agent answers an item of its own inbox (`Consulting.answerFromInbox`). */
   answerFromInbox(runId: string, questionId: string, text: string): Promise<boolean> {
     return this.consults.answerFromInbox(runId, questionId, text);
+  }
+
+  /**
+   * The deciding Job `runId` decides its check (`decide_check`, `Consulting.decide`): a Job sent back goes on once committed.
+   */
+  async decideCheck(runId: string, input: DecideCheck): Promise<{ ok: true } | { ok: false; error: string }> {
+    const decided = await this.consults.decide(runId, input);
+    if (decided.ok && decided.advance) await this.advance(decided.advance);
+    return decided.ok ? { ok: true } : decided;
+  }
+
+  /**
+   * These triggers' deciders were cleared or changed (`triggers/procedures.ts`), in `tx`: the decisions still open for their Jobs
+   * end, and their Questions are their people's alone. What it returns goes once `tx` commits (`settled`).
+   */
+  async takeBackDecisions(tx: Tx, triggerIds: string[]): Promise<Out[]> {
+    const out: Out[] = [];
+    if (!triggerIds.length) return out;
+    const jobs = tx.select({ id: runs.id }).from(runs).where(inArray(runs.triggerId, triggerIds));
+    await this.consults.endDecisions(tx, inArray(questions.runId, jobs), "takenBack", out);
+    return out;
   }
 
   /** A right was taken back from these agents: the consults they no longer allow end now, in `tx` (`Consulting.endConsults`). */
@@ -4172,6 +4208,12 @@ export class Engine {
       } else if (e.type === "attention") this.attentionChanged(e.workspaceId, e.ownerId);
       else if (e.type === "checkStop") this.stopCheck(e.runnerId, e.requestId);
       else if (e.type === "runnerRevoked") this.revokedRunner(e.runnerId, e.scope);
+      else if (e.type === "consults")
+        this.keep(
+          inRunScope(this.db, e.runId, () => this.consults.openWaitingConsults([e.runId])).catch((err: unknown) =>
+            logError("waiting consults failed", err, { ref: e.runId }),
+          ),
+        );
       else this.events.publish(runOf(e), e);
     }
     // A run that failed by itself needs its person: their streams, read in the run's own scope.

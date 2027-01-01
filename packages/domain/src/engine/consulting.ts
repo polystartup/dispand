@@ -1,6 +1,7 @@
+import { addresseeOf } from "./addressee.ts";
 import { inheritLimits } from "../access/limit-writes.ts";
 import { type Answer, TEXT } from "@dispand/runner-protocol";
-import { and, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, type AnsweredBy, type JobCause, questions, runs, type RunTrigger, stepRuns } from "../db/schema.ts";
@@ -19,13 +20,25 @@ import { REFUSES_NONE, refusedOf, type Refused } from "./slots.ts";
 import { isManagersOnly, markManagersOnly } from "./managers-mark.ts";
 import { markSteered, takesSteering } from "./steering.ts";
 import { lockAgents, lockRoot, lockRun, lockRuns, rootGoingLocked } from "./step-rows.ts";
+import {
+  DECISION_LINES,
+  DECISION_MINUTES,
+  DECISION_REFUSALS,
+  type DecideCheck,
+  deciderFor,
+  deciderProblem,
+  decisionQuestion,
+  withLine,
+} from "./check-decider.ts";
+import { sendBack } from "./check-tries.ts";
+import { newId } from "../ids.ts";
 import { isRunBound, type Out, type QuestionRow, questionView, runBound, type RunRow, type StepRow } from "./views.ts";
 
 const counts = meter("engine");
 
 /** Why a Job was stopped, as its `job.failed` Audit row says: a person, a declined checkpoint, a consult taken back, its conversation's person gone, its workspace moved. */
-/** Why a Job ended failed, in its Audit row; `result-missing`: it ended without what its trigger's check asks for (`done-when.ts`); `case-change`: a case run at its first proposed change or question. */
-export type StopReason = "case-change" | "stopped" | "stopped-checkpoint" | "consult-revoked" | "stopped-left" | "stopped-move" | "result-missing";
+/** Why a Job ended failed, in its Audit row; `result-missing`: it ended without what its trigger's check asks for (`done-when.ts`); `case-change`: a case run at its first proposed change or question; `decided`: a decider's Job that decided, which ends succeeded instead. */
+export type StopReason = "case-change" | "stopped" | "stopped-checkpoint" | "consult-revoked" | "stopped-left" | "stopped-move" | "result-missing" | "decided";
 
 /** What consults call on the engine and its parts, looked up when called. */
 type Host = {
@@ -52,6 +65,23 @@ async function consultedAgent(tx: Tx, q: QuestionRow): Promise<{ agentId?: strin
     .innerJoin(runs, and(eq(runs.id, q.runId), eq(runs.workspaceId, agents.workspaceId)))
     .where(eq(agents.id, q.payload.agentId));
   return row ? { agentId: row.id } : {};
+}
+
+/** Why an agent's answer to consult `q` can't reach its asker: its delivery's refusal, or steering a Job whose CLI can't take it. */
+async function answerProblem(tx: Tx, q: QuestionRow, answeredBy: AnsweredBy, steering: boolean): Promise<string | null> {
+  return (await deliveryProblem(tx, { ...q, answeredBy })) ?? (steering && !(await takesSteering(tx, q.runId)) ? STEERING_ON_CLI : null);
+}
+/** A consult was asked, in `tx`: its Audit row (the consulted agent, never its question) and its metric. */
+async function consultAsked(tx: Tx, row: QuestionRow) {
+  await recordAudit(tx, {
+    ownerId: row.ownerId,
+    actor: { type: "job", runId: row.runId },
+    jobId: row.runId,
+    action: "consult.asked",
+    resource: { type: "consult", id: row.id },
+    details: await consultedAgent(tx, row),
+  });
+  counts.counter("dispand.consults.asked").add(1);
 }
 
 /** A consult ended, in `tx`: how, and how long its asker waited (never its question or its answer). `by`: the consulted Job that answered. */
@@ -132,15 +162,7 @@ export class Consulting {
    */
   async recordAsk(tx: Tx, row: QuestionRow, routed: Awaited<ReturnType<typeof firstHop>> | undefined, out: Out[]): Promise<void> {
     if (row.kind === "consult") {
-      await recordAudit(tx, {
-        ownerId: row.ownerId,
-        actor: { type: "job", runId: row.runId },
-        jobId: row.runId,
-        action: "consult.asked",
-        resource: { type: "consult", id: row.id },
-        details: await consultedAgent(tx, row),
-      });
-      counts.counter("dispand.consults.asked").add(1);
+      await consultAsked(tx, row);
       await this.openConsult(tx, row, out);
       return;
     }
@@ -186,7 +208,12 @@ export class Consulting {
   private async openConsult(tx: Tx, q: QuestionRow, out: Out[]): Promise<void> {
     if (q.payload.kind !== "consult") return;
     const consultedId = q.payload.agentId;
-    const problem = await consultProblem(tx, q.runId, consultedId);
+    const problem =
+      q.decides !== null && (await deciderFor(tx, q.runId))?.agentId !== consultedId
+        ? "the trigger no longer names it."
+        : q.decides !== null && q.answerBy && q.answerBy <= new Date()
+          ? "its time to decide ran out first."
+          : await consultProblem(tx, q.runId, consultedId, { decision: q.decides !== null });
     if (problem) {
       await this.settleConsult(tx, q.id, failed(problem), out, { by: null, outcome: "refused" });
       return;
@@ -209,6 +236,7 @@ export class Consulting {
           type: "consult",
           questionId: q.id,
           outputs: consultOutputs({ question: q.payload.question, askingAgent }),
+          ...(q.decides ? { decides: true as const } : {}),
         },
         rootId: asker!.rootId!,
         startedBy: q.runId,
@@ -219,8 +247,10 @@ export class Consulting {
       return;
     }
     await tx.update(questions).set({ consultRunId: runId }).where(eq(questions.id, q.id));
-    // A steered asker's question is outside text for the Job made for it: marked before it starts, as an answer passes it on.
-    if (asker!.steeredAt) await markSteered(tx, runId, "consult-question", { questionId: q.id }, asker!.steeredByConsult);
+    // A decision's question carries the check's output, the repository's words; a steered asker's question is outside text for the
+    // Job made for it. Either is marked before it starts, as an answer passes it on.
+    if (q.decides) await markSteered(tx, runId, "check-output", { questionId: q.id });
+    else if (asker!.steeredAt) await markSteered(tx, runId, "consult-question", { questionId: q.id }, asker!.steeredByConsult);
     out.push({ type: "job", runId });
   }
 
@@ -262,7 +292,7 @@ export class Consulting {
     const given = across && outcome === "failed" ? failed(CONSULTED_FAILED) : answer;
     const steering = across && given.outcome === "answered";
     const answeredBy: AnsweredBy = { type: "agent", agentId: by.agentId!, runId: by.id, name: by.snapshot?.name ?? (await agentName(tx, by.agentId!)) };
-    const problem = (await deliveryProblem(tx, { ...q, answeredBy })) ?? (steering && !(await takesSteering(tx, q.runId)) ? STEERING_ON_CLI : null);
+    const problem = await answerProblem(tx, q, answeredBy, steering);
     // What a managers' record says may hold what it read: its asker becomes one before it is told.
     if (!problem && (await isManagersOnly(tx, by.id))) await markManagersOnly(tx, q.runId, { questionId: q.id, consultedJobId: by.id });
     // And what it used: whoever reads the asker then needs access to each.
@@ -333,6 +363,9 @@ export class Consulting {
     if (!settled) return false;
     const q = runBound(settled);
     await consultEnded(tx, q, outcome, by);
+    // A decision that ended with no decide_check: its person's Question says so, and is theirs alone now.
+    if (q.decides)
+      await this.decisionEnded(tx, q, outcome === "refused" && answer.kind === "consult" ? { kind: "refused", reason: answer.text } : { kind: "ended" }, out);
     if (steered) await markSteered(tx, q.runId, "consult-answer", { questionId: q.id, consultedJobId: steered.jobId }, steered.byConsult);
     const step = await this.host.toSession(tx, q, out);
     // It holds a slot: its answers go once `tx` commits, as a step handed one does (`handOver`).
@@ -382,6 +415,7 @@ export class Consulting {
     for (const q of expired) {
       if (q.kind !== "consult") continue;
       await consultEnded(tx, q, "stopped");
+      if (q.decides) await this.decisionEnded(tx, q, { kind: "ended" }, out);
       // Stopped for the reason its asker was, if any (a declined checkpoint, a consult taken back).
       if (q.consultRunId && going.includes(q.consultRunId)) out.push({ type: "end", steps: await this.host.stopIn(tx, q.consultRunId, out, stop) });
     }
@@ -441,6 +475,164 @@ export class Consulting {
     }
     if (ended.length) spanEvent("engine.consults.ended", { "dispand.consults.count": ended.length });
     return out;
+  }
+
+  /**
+   * Opens the consult that lets the trigger's decider `agentId` decide the end-of-tries Question `q` first, in the transaction that
+   * asked it (`RunnerChecks.ask`), and opened once that commits: its question is Dispand's (`decisionQuestion`), and it ends
+   * `DECISION_MINUTES` from now (`QuestionFlow.sweepEscalations`). Refused as any consult is (`openConsult`), its person's Question says why.
+   */
+  async openDecision(tx: Tx, q: QuestionRow, agentId: string, out: Out[]): Promise<void> {
+    const [row] = await tx
+      .insert(questions)
+      .values({
+        id: newId("q"),
+        // Whom its Job works for, as any consult of that Job: never the fallback manager its Question may go to.
+        ownerId: await addresseeOf(tx, q.runId, { consult: true }),
+        runId: q.runId,
+        placement: "notifications",
+        kind: "consult",
+        route: null,
+        answerBy: new Date(Date.now() + DECISION_MINUTES * 60_000),
+        payload: { kind: "consult", agentId, question: await decisionQuestion(tx, q.runId, q.id) },
+        status: "pending",
+        decides: q.id,
+      })
+      .returning();
+    await consultAsked(tx, runBound(row!));
+    // Its run is locked, and a consult's Job is made in its root, locked first: opened once this commits (`openWaitingConsults`).
+    out.push({ type: "consults", runId: q.runId });
+  }
+
+  /**
+   * The deciding Job `runId` decides (`decide_check`): it sends the Job back with guidance, or leaves it to its person with a
+   * reason. Read again as it lands, the Job's run locked: its Question still waiting, and its trigger still naming this agent,
+   * allowed to decide. Its consult is answered as this Job's. `advance`: the Job sent back, to advance once committed.
+   */
+  async decide(runId: string, input: DecideCheck): Promise<{ ok: true; advance?: string } | { ok: false; error: string }> {
+    const out: Out[] = [];
+    const result = await this.db.transaction(async (tx): Promise<{ ok: true; advance?: string } | { ok: false; error: string }> => {
+      const [me] = await tx.select().from(runs).where(eq(runs.id, runId));
+      const consultId = me?.trigger.type === "consult" ? me.trigger.questionId : undefined;
+      const [asked] = consultId
+        ? await tx.select({ runId: questions.runId, decides: questions.decides }).from(questions).where(eq(questions.id, consultId))
+        : [];
+      if (!me?.agentId || !asked?.decides || !asked.runId) return { ok: false, error: DECISION_REFUSALS.notDeciding };
+      // The Job decided for, then this one, then the rows: the order its end takes them in (`answerConsult`).
+      await lockRun(tx, asked.runId);
+      await lockRun(tx, runId);
+      const [consult] = await tx
+        .select()
+        .from(questions)
+        .where(and(eq(questions.id, consultId!), eq(questions.status, "pending")))
+        .for("update");
+      const [tries] = await tx
+        .select()
+        .from(questions)
+        .where(and(eq(questions.id, asked.decides), eq(questions.status, "pending")))
+        .for("update");
+      // Past its time, it is the person's, whenever the sweep ends it (`QuestionFlow.sweepEscalations`).
+      // Only the Job made for it decides it.
+      if (!consult || consult.consultRunId !== runId || !tries || (consult.answerBy && consult.answerBy <= new Date()))
+        return { ok: false, error: DECISION_REFUSALS.decided };
+      const decider = await deciderFor(tx, asked.runId);
+      if (decider?.agentId !== me.agentId || (await deciderProblem(tx, asked.runId, me.agentId))) return { ok: false, error: DECISION_REFUSALS.takenBack };
+      const name = me.snapshot?.name ?? decider.name;
+      // Refused as its delivery would refuse it (`deliverConsult`), before either outcome writes a word: its consult fails, and its person is told why.
+      const problem = await answerProblem(tx, runBound(consult), { type: "agent", agentId: me.agentId, runId, name }, await steers(tx, asked.runId, me));
+      if (problem) {
+        await this.settleConsult(tx, consult.id, failed(problem), out, { by: null, outcome: "refused" });
+        // Nothing left for it to decide: it ends here too, and spends no more of the Job's limit.
+        out.push({ type: "end", steps: await this.host.stopIn(tx, runId, out) });
+        return { ok: false, error: problem };
+      }
+      const q = runBound(tries);
+      if (input.decision === "sendBack") {
+        const sent = await sendBack(tx, q, { agentId: me.agentId, runId, name }, input.text);
+        if (!sent) return { ok: false, error: DECISION_REFUSALS.noMore };
+        out.push({ type: "question", question: questionView(sent) });
+      } else await this.decisionEnded(tx, runBound(consult), { kind: "left", reason: input.text, name }, out);
+      await this.deliverConsult(tx, runBound(consult), { kind: "consult", outcome: "answered", text: storableText(input.text) }, out, {
+        by: me,
+        outcome: "answered",
+      });
+      // Decided, its Job ends here (succeeded), before the Job it sent back goes on: the two never spend that Job's limit at once (`payingJob`).
+      out.push({ type: "end", steps: await this.host.stopIn(tx, runId, out, "decided") });
+      return input.decision === "sendBack" ? { ok: true, advance: asked.runId } : { ok: true };
+    });
+    this.host.settled(out);
+    return result;
+  }
+
+  /**
+   * A decision consult ended or is ending (`consult` is its row), in `tx`: its person's Question, still waiting, drops the line that
+   * said its decider was looking for one that says why it isn't, and is theirs alone now, pushed to them (`push/items.ts`). Left
+   * or late, its Audit row says so (`job.decisionLeft`), never the reason.
+   */
+  private async decisionEnded(
+    tx: Tx,
+    consult: QuestionRow,
+    how: { kind: "left"; reason: string; name?: string } | { kind: "refused"; reason: string } | { kind: "late" | "ended" | "takenBack" | "passed" },
+    out: Out[],
+  ): Promise<void> {
+    if (!consult.decides || consult.payload.kind !== "consult") return;
+    const [tries] = await tx
+      .select()
+      .from(questions)
+      .where(and(eq(questions.id, consult.decides), eq(questions.status, "pending")))
+      .for("update");
+    if (!tries) return;
+    // The name its line was written with: its Job's, taken as it opened, when the agent was renamed since.
+    const [ran] = consult.consultRunId ? await tx.select({ snapshot: runs.snapshot }).from(runs).where(eq(runs.id, consult.consultRunId)) : [];
+    const current = await agentName(tx, consult.payload.agentId);
+    const name = [ran?.snapshot?.name, current].find((n) => n && withLine(runBound(tries), DECISION_LINES.looking(n), "")) ?? current;
+    const to =
+      how.kind === "left"
+        ? DECISION_LINES.left(how.name ?? name, how.reason)
+        : how.kind === "refused"
+          ? DECISION_LINES.refused(name, how.reason)
+          : how.kind === "passed"
+            ? null
+            : how.kind === "late"
+              ? DECISION_LINES.late(name)
+              : how.kind === "ended"
+                ? DECISION_LINES.ended(name)
+                : DECISION_LINES.takenBack(name);
+    const payload = withLine(runBound(tries), DECISION_LINES.looking(name), to);
+    if (payload) {
+      const [changed] = await tx.update(questions).set({ payload }).where(eq(questions.id, tries.id)).returning();
+      out.push({ type: "question", question: questionView(runBound(changed!)) });
+    }
+    if (how.kind === "left" || how.kind === "late")
+      await recordAudit(tx, {
+        ownerId: tries.ownerId,
+        actor: how.kind === "left" && consult.consultRunId ? { type: "job", runId: consult.consultRunId } : { type: "scheduler" },
+        jobId: consult.runId,
+        action: "job.decisionLeft",
+        resource: { type: "job", id: consult.runId },
+        details: { questionId: tries.id, reason: how.kind },
+      });
+  }
+
+  /**
+   * Ends the decision consults `where` selects, still waiting, in `tx`: their person's Questions say why (`decisionEnded`), and each
+   * consulted Job stops (`expire`). On a person's answer, a Question passed on, a decider taken back, or its time up.
+   */
+  async endDecisions(tx: Tx, where: SQL, how: "late" | "ended" | "takenBack" | "passed", out: Out[]): Promise<void> {
+    const open = (
+      await tx
+        .select()
+        .from(questions)
+        .where(and(where, isNotNull(questions.decides), eq(questions.status, "pending")))
+    ).filter(isRunBound);
+    if (!open.length) return;
+    // The Jobs decided for first, then the consulted ones (`expire`): the order a consulted Job's end takes them in.
+    await lockRuns(
+      tx,
+      open.map((q) => q.runId),
+    );
+    for (const q of open) await this.decisionEnded(tx, q, { kind: how }, out);
+    await this.expire(tx, and(where, isNotNull(questions.decides))!, out);
   }
 
   /**

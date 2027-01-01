@@ -14,7 +14,7 @@ import { caseOf, pollSource } from "../engine/kept-input.ts";
 import { ofToolKey } from "../tools/cloud.ts";
 import { isBuilt } from "../pages/built.ts";
 import { toolMark } from "../tools/store.ts";
-import { type DoneWhen, INTERACTION, JOB } from "../triggers/model.ts";
+import { type DoneWhen, INTERACTION, JOB, withoutDecider } from "../triggers/model.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { MEMORY, RAN_ON } from "../workspace/private-reads.ts";
 import { again, pagesOf, type Raw, recordsOf, utc } from "./cursor.ts";
@@ -259,7 +259,7 @@ function jobWords(h: Ground) {
       ? {
           wroteInId: nameOrNull("tables", d.wroteIn),
           rowMeets: d.rowMeets?.map(({ fieldId, op, value }) => ({ fieldId: its("fields", fieldId), op, value: value ?? null })) ?? null,
-          passes: d.passes ?? null,
+          passes: d.passes ? withoutDecider(d.passes) : null,
         }
       : null;
   const firing = (f: db.RunTrigger): HistoryRecord<"jobs">["trigger"] => {

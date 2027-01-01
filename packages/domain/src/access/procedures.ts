@@ -288,7 +288,7 @@ async function lockServing(tx: Tx, items: Item[]) {
   const named = items.filter((i) => i.kind === "runner").map((i) => i.id);
   const keyed = items.filter((i) => i.kind === "harness").map((i) => i.id);
   const under = keyed.length ? await tx.select({ runnerId: harnesses.runnerId }).from(harnesses).where(inArray(harnesses.id, keyed)) : [];
-  const ids = [...new Set([...named, ...under.flatMap((h) => (h.runnerId ? [h.runnerId] : []))])].sort();
+  const ids = [...new Set([...named, ...under.flatMap((h) => (h.runnerId ? [h.runnerId] : []))])].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   if (ids.length) await tx.select({ id: runners.id }).from(runners).where(inArray(runners.id, ids)).orderBy(asc(runners.id)).for("update");
   if (named.length) await tx.select({ id: harnesses.id }).from(harnesses).where(inArray(harnesses.runnerId, named)).orderBy(asc(harnesses.id)).for("update");
 }
@@ -702,7 +702,9 @@ const set = memberProcedure
             // As it is taken over too: what its check counted, of a poll of the owner's private account or a private one.
             const counted = (from === "private" && access === "workspace" && takesItems(kind!.kind)) || notes.resetsPoll || notes.takenDrops;
             const expected = counted ? (notes.drops?.waiting ?? 0) : undefined;
-            moved = (await updateIn(tx, context, { id: item.id, access, accounts, expected, ...takeOver }, now, { managed: true })).moves || moved;
+            const updated = await updateIn(tx, context, { id: item.id, access, accounts, expected, ...takeOver }, now, { managed: true });
+            moved = updated.moves || moved;
+            out.push(...updated.settle);
             continue;
           }
           await apply(tx, workspaceId, item, save.access, save.grants);

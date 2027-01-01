@@ -3,7 +3,8 @@ import { isProcedure, ORPCError } from "@orpc/server";
 import { LEAVE_NOTE_DESCRIPTION, LeaveNoteInput, leaveNote, leaveNoteDetails } from "../notes/notes.ts";
 import { settleCall } from "../tools/effect-settling.ts";
 import { REPORT_PROOF_DESCRIPTION, ReportProofInput, reportProof, reportProofDetails } from "../jobs/proof.ts";
-import { MAX_CHECK_RUNS } from "../jobs/check-proof.ts";
+import { MAX_CHECK_RUNS, MORE_TRIES } from "../jobs/check-proof.ts";
+import { type DecideCheck, DecideCheckInput, GUIDANCE_MAX, REASON_MAX } from "../engine/check-decider.ts";
 import { definedConsultMode } from "../agents/consults.ts";
 import { MadeAgent } from "../agents/procedures.ts";
 import { definedEscalateMode } from "../agents/escalations.ts";
@@ -1540,6 +1541,25 @@ export const REPORT_PROOF: PlatformTool = {
   tables: none,
   details: reportProofDetails,
   run: (app, job, input) => reportProof(app, job, input as never),
+};
+
+/**
+ * The Job Dispand opened for a trigger's decider decides the failed check it was asked about (`engine/check-decider.ts`): back with
+ * guidance, or left to its person. Never accepted or failed: those stay a person's.
+ */
+export const DECIDE_CHECK: PlatformTool = {
+  path: "",
+  name: "decide_check",
+  bundle: null,
+  available: (rights) => !!rights.decides,
+  description: `Decides the failed check Dispand asked you about: \`sendBack\` with guidance for the Job's agent (up to ${GUIDANCE_MAX} characters; it gets ${MORE_TRIES} more tries and its check must still pass), or \`leave\` it to the person the Job runs for, with your reason (up to ${REASON_MAX} characters), both in \`text\`. You can't accept or fail it. Once decided, end your work.`,
+  input: strictInput(DecideCheckInput),
+  tables: none,
+  details: (input) => ({ format: (input as DecideCheck).decision }),
+  run: async (app, job, input) => {
+    const decided = await app.engine.decideCheck(job.runId, input as DecideCheck);
+    return decided.ok ? { ok: true, output: { next: "Recorded. Your decision is made: end your work now." } } : { ok: false, error: decided.error };
+  },
 };
 
 /**

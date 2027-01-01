@@ -1,5 +1,5 @@
 import { type Answer, CHECK_REFUSALS, dataBlock, dataRule, dataTag } from "@dispand/runner-protocol";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { recordAudit } from "../audit/record.ts";
 import type { Tx } from "../db/client.ts";
 import { agents, type AnsweredBy, type JobCheckProof, questions, runs } from "../db/schema.ts";
@@ -12,6 +12,7 @@ import { CHECK_CAPPED, checkRuns, MAX_CHECK_RUNS, MORE_TRIES } from "../jobs/che
 import { can } from "../workspace/permissions.ts";
 import { GITHUB_REFUSALS } from "../git/github-checks.ts";
 import { addresseeOf } from "./addressee.ts";
+import { guidanceText } from "./check-decider.ts";
 import { CHECK_MOVED, CHECK_NOT_PUBLISHED, CHECK_STACK } from "./check-branch.ts";
 import { EngineError } from "./errors.ts";
 import { recordInteraction } from "./interactions.ts";
@@ -58,6 +59,9 @@ export function correctionText(passes: PassesCheck, check: JobCheckProof, next: 
     const tag = dataTag();
     lines.push(`${check.github ? "The checks that failed" : "The end of its output"}:\n${dataBlock(tag, check.output)}\n\n${dataRule(tag)}`);
   }
+  // The agent its trigger names sent it back (`check-decider.ts`): its guidance, as its words.
+  const sent = check.sentBack?.at(-1);
+  if (sent) lines.push(guidanceText(sent));
   // The branch the Job publishes is checked on what it published: a fix only pushed is never checked.
   const publish = passes.published ? ", publish it with publish_branch" : "";
   lines.push(`Fix it, push to ${check.branch}${publish}, and finish again. Try ${next} of ${of}.`);
@@ -73,7 +77,13 @@ export async function askAtEnd(
   runId: string,
   passes: PassesCheck,
   check: JobCheckProof,
-  { used, limitMicros, more = true, capped = false }: { used: number; limitMicros: number | null; more?: boolean; capped?: boolean },
+  {
+    used,
+    limitMicros,
+    more = true,
+    capped = false,
+    line,
+  }: { used: number; limitMicros: number | null; more?: boolean; capped?: boolean; /** What its decider does (`check-decider.ts`). */ line?: string },
 ): Promise<QuestionRow> {
   // Its person, or past them only someone who sets budgets: who may decide (`settleTries`).
   const addresseeId = await addresseeOf(tx, runId, { decides: true });
@@ -94,6 +104,7 @@ export async function askAtEnd(
       ? [`Correcting stopped: this Job reached its limit per Job ($${(limitMicros / 1_000_000).toFixed(2)}). Raise the limit or decide below.`]
       : []),
     ...(capped && ran ? [`Correcting stopped: its runners ran its ${MAX_CHECK_RUNS} checks, as many as one Job may.`] : []),
+    ...(line ? [line] : []),
   ].join(" ");
   const [q] = await tx
     .insert(questions)
@@ -198,4 +209,46 @@ export async function settleTries(tx: Tx, q: QuestionRow, answer: Answer, by: An
 export async function asksTries(tx: Tx, q: Pick<QuestionRow, "id" | "runId">): Promise<boolean> {
   const [run] = await tx.select({ proof: runs.proof }).from(runs).where(eq(runs.id, q.runId));
   return !!run?.proof?.some((p) => p.kind === "check" && p.asking === q.id);
+}
+
+/**
+ * The trigger's decider sends the Job back at the end of its tries (`decide_check`), in its transaction, its run locked: the same
+ * tries a person's Give it more tries adds, with its guidance for the next correction turn, and its Question answered as the
+ * agent's. Null when it may no longer: its Question was decided meanwhile, or no more tries can be given (no check left to run).
+ */
+export async function sendBack(tx: Tx, q: QuestionRow, by: { agentId: string; runId: string; name: string }, guidance: string): Promise<QuestionRow | null> {
+  const [run] = await tx
+    .select({ proof: runs.proof, workspaceId: runs.workspaceId, ownerId: runs.ownerId, trigger: runs.trigger })
+    .from(runs)
+    .where(eq(runs.id, q.runId));
+  const check = run?.proof?.find((p): p is JobCheckProof => p.kind === "check" && p.asking === q.id);
+  const passes = run && "doneWhen" in run.trigger ? run.trigger.doneWhen?.passes : undefined;
+  if (!run || !check || check.passed !== false || !passes || q.status !== "pending" || q.payload.kind !== "choice") return null;
+  // Only while its person could still give more tries: the option is on their Question.
+  const question = q.payload.questions[0]!;
+  if (!question.options.some((o) => o.label === TRIES_OPTIONS.more)) return null;
+  const at = new Date();
+  const { asking: _, ...rest } = check;
+  const sent = { ...by, at: at.toISOString(), sha: check.sha, ...(check.exitCode === undefined ? {} : { exitCode: check.exitCode }), guidance };
+  await setCheck(tx, q.runId, check.requestId, { ...rest, more: (check.more ?? 0) + 1, sentBack: [...(check.sentBack ?? []), sent] });
+  const answeredBy: AnsweredBy = { type: "agent", ...by };
+  const [answered] = await tx
+    .update(questions)
+    .set({ status: "answered", answer: { kind: "choice", answers: { [question.question]: TRIES_OPTIONS.more } }, answeredAt: at, answeredBy })
+    .where(and(eq(questions.id, q.id), eq(questions.status, "pending")))
+    .returning();
+  if (!answered) return null;
+  const settled = runBound(answered);
+  await recordInteraction(tx, settled, "answered", { type: "job", runId: by.runId });
+  // Which agent and Job sent it back, for which Job and Question: never its guidance.
+  await recordAudit(tx, {
+    workspaceId: run.workspaceId,
+    ownerId: run.ownerId,
+    actor: { type: "job", runId: by.runId },
+    jobId: q.runId,
+    action: "job.checkSentBack",
+    resource: { type: "job", id: q.runId },
+    details: { questionId: q.id },
+  });
+  return settled;
 }

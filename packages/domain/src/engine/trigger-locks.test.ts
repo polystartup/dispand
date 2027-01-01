@@ -181,8 +181,9 @@ const LISTED: Record<string, string[]> = {
   "engine/checkpoints.ts": ["lockFires", "lockRuns", "update eventFires"],
   // A consult opened once its root goes on (`openWaitingConsults`): its consulted agent, shared, between its root and
   // its run. The consulted runs after their askers, before their consults (`expire`, and `endConsults` when a right
-  // is taken back), as a consulted run's end takes them.
-  "engine/consulting.ts": ["lockAgents", "lockRuns", "lockRuns"],
+  // is taken back), as a consulted run's end takes them. A decision's consult (`openDecision`): a question of its run, after its
+  // `lockRun`, its Job made once that commits; the runs it decides for before their consulted runs as it ends (`endDecisions`).
+  "engine/consulting.ts": ["insert questions", "lockAgents", "lockRuns", "lockRuns", "lockRuns"],
   // The helpers' calls: an agent's deletion (the agents, their triggers and any other deleted with them, their runs,
   // their fires, then the agents' delete), a consult's ask (the consulted agent before the asking run), and stops
   // (`stopRuns`; `endConversation`, a conversation's runs after the chat's own lock), and an agent's cases run (`startCases`,

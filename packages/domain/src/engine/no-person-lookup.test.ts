@@ -44,6 +44,14 @@ type Kind = "identity" | "copy" | "caller";
 const ALLOWED: [string, string, string, number, Kind][] = [
   // A limit on an item since deleted leaves the run to its own person: whether the reader is that person.
   ["access/limits.ts", "limitsOpen", "return heldBy(db, run, workspaces, open, sql`(${run.ownerId} = ${person}) is not true`);", 1, "identity"],
+  // A decider's Job works for the Job's person alone: whether that person is still the one its consults work for.
+  [
+    "engine/check-decider.ts",
+    "decisionOffer",
+    "if (!run?.ownerId || (await addresseeOf(db, runId, { consult: true })) !== run.ownerId) return null;",
+    1,
+    "identity",
+  ],
   // An account whose name a Job's answer shows limits the Job if its person may use it (`accessible`): who the Job acts as.
   [
     "access/limit-writes.ts",
@@ -422,7 +430,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/consulting.ts",
     "Consulting.openConsult",
-    'runId = await this.host.createJob(tx, { ownerId: q.ownerId, agentId: consultedId, cause: { kind: "consult", questionId: q.id, jobId: q.runId, depth: (asker!.cause?.depth ?? 0) + 1 }, firing: { type: "consult", questionId: q.id, outputs: consultOutputs({ question: q.payload.question, askingAgent }) }, rootId: asker!.rootId!, startedBy: q.runId });',
+    'runId = await this.host.createJob(tx, { ownerId: q.ownerId, agentId: consultedId, cause: { kind: "consult", questionId: q.id, jobId: q.runId, depth: (asker!.cause?.depth ?? 0) + 1 }, firing: { type: "consult", questionId: q.id, outputs: consultOutputs({ question: q.payload.question, askingAgent }), ...(q.decides ? { decides: true as const } : {}) }, rootId: asker!.rootId!, startedBy: q.runId });',
     1,
     "identity",
   ],
@@ -494,6 +502,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     "engine/check-tries.ts",
     "settleTries",
     'if (action[picked]) await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "user", userId: by.userId }, agentId: run.agentId, jobId: q.runId, action: action[picked], resource: { type: "job", id: q.runId }, details: { questionId: q.id }, });',
+    1,
+    "identity",
+  ],
+  // A check sent back by its decider (`sendBack`): the Audit row names the Job's person, as a person's more tries do.
+  [
+    "engine/check-tries.ts",
+    "sendBack",
+    'await recordAudit(tx, { workspaceId: run.workspaceId, ownerId: run.ownerId, actor: { type: "job", runId: by.runId }, jobId: q.runId, action: "job.checkSentBack", resource: { type: "job", id: q.runId }, details: { questionId: q.id }, });',
     1,
     "identity",
   ],
@@ -772,7 +788,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   ],
   [
     "engine/consulting.ts",
-    "Consulting.recordAsk",
+    "consultAsked",
     'await recordAudit(tx, { ownerId: row.ownerId, actor: { type: "job", runId: row.runId }, jobId: row.runId, action: "consult.asked", resource: { type: "consult", id: row.id }, details: await consultedAgent(tx, row) });',
     1,
     "identity",

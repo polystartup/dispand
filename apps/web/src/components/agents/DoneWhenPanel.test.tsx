@@ -37,4 +37,6 @@ test("GitHub's checks are asked for with a switch, then their time limit; saved 
   expect(saved).toEqual({ passes });
   // Without a whole command, nothing of it is saved.
   expect(doneWhenOf({ passes: { ...passes, command: " ", github: {} } }, null)).toBeNull();
+  // A decider the trigger names stays through a save.
+  expect(doneWhenOf({ passes: { ...passes, decider: "agt_1" } }, null)).toEqual({ passes: { ...passes, decider: "agt_1" } });
 });

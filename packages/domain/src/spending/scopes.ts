@@ -1,6 +1,6 @@
-import { and, eq, isNull, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, harnesses, runs, spending, stepRuns } from "../db/schema.ts";
+import { agents, harnesses, questions, runs, spending, stepRuns } from "../db/schema.ts";
 import { recordedAgentNameSql } from "../triggers/access.ts";
 import { stepAgentId } from "../engine/tooling.ts";
 import { newId } from "../ids.ts";
@@ -31,10 +31,43 @@ export async function stepOf(db: Db | Tx, stepId: string) {
 }
 
 /**
- * The steps `where` selects, as `stepOf` gives each, in one statement with their Job's agent: only a
- * workflow run's step, whose agent its node names, reads it after (and its version's definition first).
+ * The steps `where` selects, as `stepOf` gives each, with the Job that pays and holds for each (`payingJob`): a decision Job
+ * (`engine/check-decider.ts`) spends the limit per Job of the Job whose check it decides, so that Job's agent step is its `payer`,
+ * read here once for every limit, spend, hold, release and Inbox item that reads a step (`limitsFor`, `jobSpent`).
  */
 export async function stepsWhere(db: Db | Tx, where: SQL | undefined) {
+  const found = await subjectsWhere(db, where);
+  const deciding = [...new Set(found.filter((s) => s.decides).map((s) => s.runId))];
+  // No statement more for a read without a decision Job.
+  if (!deciding.length) return found.map((s) => ({ ...s, payer: undefined as Payer | undefined }));
+  const paid = await db
+    .select({ runId: questions.consultRunId, stepId: stepRuns.id })
+    .from(questions)
+    // Its agent's step, whose harness its limit holds: never its trigger's step, which has none.
+    .innerJoin(stepRuns, and(eq(stepRuns.runId, questions.runId), isNotNull(stepRuns.harnessId)))
+    .where(and(inArray(questions.consultRunId, deciding), isNotNull(questions.decides)));
+  const payers = new Map<string, Payer>();
+  for (const { runId, stepId } of paid) {
+    const [payer] = runId && !payers.has(runId) ? await subjectsWhere(db, eq(stepRuns.id, stepId)) : [];
+    // Only a Job with a limit per Job pays and holds for it: one with none (its person's own subscription) leaves a
+    // decision Job on the workspace's account under its own, as any Job.
+    if (payer && (await limitsFor(db, payer)).jobLimitCents !== null) payers.set(runId!, payer);
+  }
+  return found.map((s) => ({ ...s, payer: payers.get(s.runId) }));
+}
+
+/** The Job that pays and holds for a step: its own, or, for a decision Job, the Job whose check it decides (`stepsWhere`). */
+export function payingJob<T extends { payer?: Payer }>(s: T): T | Payer {
+  return s.payer ?? s;
+}
+
+type Payer = Awaited<ReturnType<typeof subjectsWhere>>[number];
+
+/**
+ * The steps `where` selects, in one statement with their Job's agent: only a
+ * workflow run's step, whose agent its node names, reads it after (and its version's definition first).
+ */
+async function subjectsWhere(db: Db | Tx, where: SQL | undefined) {
   const rows = await db
     .select({
       workspaceId: runs.workspaceId,
@@ -54,6 +87,8 @@ export async function stepsWhere(db: Db | Tx, where: SQL | undefined) {
       },
       // A chat before its start (queued, or held at it) too: the node its Job's chat trigger names.
       chat: sql<boolean>`coalesce((${stepRuns.start}->>'interactive')::boolean, false) or (${runs.def}->'trigger'->'field'->>'type' = 'chat' and ${runs.def}->'trigger'->'field'->>'id' = ${stepRuns.nodeId})`,
+      // A decision Job (`engine/check-decider.ts`), whose payer `stepsWhere` looks up.
+      decides: sql<boolean>`coalesce((${runs.trigger}->>'decides')::boolean, false)`,
       jobTriggerId: runs.jobTriggerId,
       jobTriggerName: runs.jobTriggerName,
       jobLimitCents: runs.jobLimitCents,
@@ -113,10 +148,13 @@ export const hasJobLimit = (s: Pick<StepSubject, "chat" | "placement">) => !s.ch
  */
 export async function limitsFor(
   db: Db | Tx,
-  s: Pick<StepSubject, "workspaceId" | "agentId" | "chat" | "placement" | "trigger"> & { runId?: string; ownKey?: boolean },
+  s: Pick<StepSubject, "workspaceId" | "agentId" | "chat" | "placement" | "trigger"> & { runId?: string; ownKey?: boolean; payer?: Payer },
   now = new Date(),
-) {
-  return limitsFrom(await appliedLimits(db, { workspaceId: s.workspaceId, agentId: s.agentId, triggerId: s.trigger?.id, runId: s.runId }, now), s);
+): Promise<ReturnType<typeof limitsFrom>> {
+  const own = limitsFrom(await appliedLimits(db, { workspaceId: s.workspaceId, agentId: s.agentId, triggerId: s.trigger?.id, runId: s.runId }, now), s);
+  // Its budgets are its own; its limit per Job is the paying Job's (`payingJob`), but on its owner's own key, whose hard stop it keeps.
+  if (!s.payer || own.ownKeyCapCents !== undefined) return own;
+  return { ...own, jobLimitCents: (await limitsFor(db, s.payer, now)).jobLimitCents };
 }
 
 /** `limitsFor`, of the limits read for the subject (`appliedLimits`). */

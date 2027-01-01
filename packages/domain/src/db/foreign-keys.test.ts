@@ -86,6 +86,7 @@ const LISTED: Record<string, [Kind, string]> = {
   "proposals.run_id → runs": ["child", "the Job's proposals"],
   "questions.addressee_agent_id → agents": ["checked", "pairProblem, before a consult opens"],
   "questions.consult_run_id → runs": ["written", "Engine.createJob: the asking run's root"],
+  "questions.decides → questions": ["written", "Consulting.openDecision: the end-of-tries Question of the same run"],
   "questions.root_id → roots": ["written", "the run's root"],
   "questions.run_id → runs": ["child", "the run's questions"],
   "questions.spending_id → spending": ["child", "a run-less item's spending row"],

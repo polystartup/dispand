@@ -22,6 +22,8 @@ export type Passes = {
   minutes?: number;
   tries?: number;
   github?: { minutes?: number };
+  /** The agent that may send a Job back when its tries run out, kept as it is through a save. */
+  decider?: string;
 };
 /**
  * A trigger's check on what each Job leaves behind: a table it adds or changes a row in, what the row that started it
@@ -45,6 +47,7 @@ export function doneWhenOf(check: DoneWhen | null, rowTableId: string | null): D
           ...(p.minutes !== undefined ? { minutes: p.minutes } : {}),
           ...(p.tries !== undefined ? { tries: p.tries } : {}),
           ...(p.github ? { github: p.github.minutes !== undefined ? { minutes: p.github.minutes } : {} } : {}),
+          ...(p.decider ? { decider: p.decider } : {}),
         }
       : undefined;
   return wroteIn || rowMeets || passes ? { ...(wroteIn ? { wroteIn } : {}), ...(rowMeets ? { rowMeets } : {}), ...(passes ? { passes } : {}) } : null;
