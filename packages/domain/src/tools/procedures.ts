@@ -966,8 +966,7 @@ async function saveOwnMailbox(tx: Tx, context: Parameters<typeof calledBy>[0] & 
   const before = mine!.settingsSealed ? openMailbox(context.secrets, row.id, userId, mine!.settingsSealed) : undefined;
   const same =
     mine!.oauthStatus !== "authorize" &&
-    before !== undefined &&
-    before.url === mailbox.url &&
+    before?.url === mailbox.url &&
     (["address", "user"] as const).every((key) => before.headers[key] === mailbox.headers[key]);
   const id = same ? mine!.id : await replaceOwn(tx, mine!);
   await tx

@@ -64,7 +64,7 @@ const ACCOUNTS = ["private", "shared"] as const;
 type Account = (typeof ACCOUNTS)[number];
 
 /** "Private or shared?", as an OAuth tool's Connect asks it: a new mailbox tool of each person's own, or one shared. */
-function AccountChoice({ account, onChange }: { account: Account; onChange: (account: Account) => void }) {
+function AccountChoice({ account, onChange }: Readonly<{ account: Account; onChange: (account: Account) => void }>) {
   const { t } = useTranslation("tools");
   const id = useId();
   return (
@@ -124,14 +124,16 @@ export function ImapForm({
   onPick,
   onBack,
   onInstalled,
-}: {
-  microsoft?: Entry | undefined;
+}: Readonly<{
+  microsoft?: Entry;
   toolId?: string;
   onPick?: (entry: Entry) => void;
   onBack?: () => void;
   onInstalled: (tool: Tool) => void;
-}) {
+}>) {
   const { t } = useTranslation("tools");
+  // Its fields' ids: the setup card and the bar's panel may show two at once.
+  const id = useId();
   const [account, setAccount] = useState<Account>("private");
   const connectOwn = useMutation(orpc.tools.connectMailbox.mutationOptions());
   const [address, setAddress] = useState("");
@@ -176,9 +178,9 @@ export function ImapForm({
   }
 
   const server = (key: ServerField) => (
-    <FormField key={key} label={t(SERVER_LABELS[key])} htmlFor={`mail-${key}`}>
+    <FormField key={key} label={t(SERVER_LABELS[key])} htmlFor={`${id}-${key}`}>
       <Input
-        id={`mail-${key}`}
+        id={`${id}-${key}`}
         value={servers[key]}
         onChange={(e) => setServers((s) => ({ ...s, [key]: e.target.value }))}
         autoComplete="off"
@@ -204,8 +206,16 @@ export function ImapForm({
           <ArrowLeft /> {t("mail.back")}
         </Button>
       )}
-      <FormField label={t("mail.address")} htmlFor="mail-address">
-        <Input id="mail-address" type="email" autoComplete="email" value={address} onChange={(e) => changeAddress(e.target.value)} maxLength={320} required />
+      <FormField label={t("mail.address")} htmlFor={`${id}-address`}>
+        <Input
+          id={`${id}-address`}
+          type="email"
+          autoComplete="email"
+          value={address}
+          onChange={(e) => changeAddress(e.target.value)}
+          maxLength={320}
+          required
+        />
       </FormField>
       {outlook ? (
         <div className="space-y-3 rounded-xl bg-stripe px-4 py-3 text-[14px]">
@@ -218,9 +228,9 @@ export function ImapForm({
         </div>
       ) : (
         <>
-          <FormField label={t("mail.password")} htmlFor="mail-password">
+          <FormField label={t("mail.password")} htmlFor={`${id}-password`}>
             <Input
-              id="mail-password"
+              id={`${id}-password`}
               type="password"
               autoComplete="off"
               value={password}
@@ -266,7 +276,7 @@ export function ImapForm({
  * The person's own mailbox on the workspace's tool of private mailboxes: whether it is connected, and the form that connects it, or another in
  * its place. Nobody else's is shown, nor theirs to anyone.
  */
-export function OwnMailbox({ tool, onSaved }: { tool: Tool; onSaved: (tool: Tool) => void }) {
+export function OwnMailbox({ tool, onSaved }: Readonly<{ tool: Tool; onSaved: (tool: Tool) => void }>) {
   const { t } = useTranslation("tools");
   const id = useId();
   const connected = tool.mine?.status === "connected";

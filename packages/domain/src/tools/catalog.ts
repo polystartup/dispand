@@ -2016,6 +2016,9 @@ export function oauthStatusOf(
   return mine === undefined ? "connected" : ((mine?.oauthStatus as "authorize" | "connected" | "reauthorize" | undefined) ?? "authorize");
 }
 
+/** A person's own sign-in, as `oauthStatusOf` reads it: none asked about (`undefined`) counts as connected. */
+const ownConnected = (mine: Mine | undefined) => mine === undefined || mine?.oauthStatus === "connected";
+
 /**
  * Whether a tool waits for its owner to sign in: an HTTP catalog entry with settings whose
  * headers aren't filled, or an OAuth tool not connected (or to re-authorize; `oauthStatusOf`). `none` for a tool
@@ -2035,7 +2038,7 @@ export function signInOf(
   if (row.kind !== "http") return "none";
   if (row.auth === "oauth") return oauthStatusOf(row, tools, mine) === "connected" ? "connected" : "needed";
   // A tool of private mailboxes: each person's own, as an OAuth one's (`tools/store.ts` `sealMailbox`).
-  if (row.signInMode === "private") return mine === undefined || mine?.oauthStatus === "connected" ? "connected" : "needed";
+  if (row.signInMode === "private") return ownConnected(mine) ? "connected" : "needed";
   const entry = catalogEntry(row.catalogId);
   if (entry?.kind === "http" && entry.settings.length > 0) {
     // Every header a setting fills is there: a fixed one (GitHub's toolsets) carries no credential.

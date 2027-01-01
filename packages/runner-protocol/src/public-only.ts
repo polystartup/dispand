@@ -50,7 +50,7 @@ export function refused(list: BlockList, address: string): boolean {
   const canonical = new URL(`http://[${address}]`).hostname.slice(1, -1);
   const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(canonical);
   if (mapped) {
-    const [hi, lo] = [parseInt(mapped[1]!, 16), parseInt(mapped[2]!, 16)];
+    const [hi, lo] = [Number.parseInt(mapped[1]!, 16), Number.parseInt(mapped[2]!, 16)];
     return list.check([hi >> 8, hi & 255, lo >> 8, lo & 255].join("."), "ipv4");
   }
   return list.check(address, "ipv6");

@@ -10,7 +10,7 @@ For a mailbox at iCloud, Yahoo, Fastmail, GMX, WEB.DE, Orange, Free, La Poste, Z
 
 For Gmail, use [Gmail](gmail.md). Outlook.com, Hotmail and Live addresses don't accept passwords from other apps: Dispand says so as you type one, with a **Sign in with Microsoft** button that opens [Microsoft mail](microsoft-mail.md).
 
-**Agents in this workspace can read the mailbox you connect and save drafts in it.** A tool serves the whole workspace: connect a mailbox only if every agent of the workspace may read it.
+**Agents can read the mailbox you connect and save drafts in it.** A shared mailbox serves the whole workspace: connect one only if every agent of the workspace may read it. A private one serves only your own work: see [Private or shared](#private-or-shared).
 
 ## What agents can do
 
@@ -64,7 +64,7 @@ To change the app password, open the tool and enter its settings again. Another 
 
 ## Private or shared
 
-- **Private**: the workspace's one **Mail (IMAP)** tool holds each person's own mailbox, as a [private account](tools.md#private-and-shared-accounts). Agents use it only in your own chats, and in each of your triggers once you allow it there. Someone with **Set up tools** adds the tool, with their own mailbox. Then any member opens it and, under **Your account**, enters their own address and app password and clicks **Connect**. Dispand signs in once to check them first. **Connect another mailbox** replaces yours; the same address keeps what you allowed agents to do with it, and another address starts again. **Disconnect my account** removes yours. Nobody sees or uses another person's mailbox, and a private mailbox can't be shared: add it as a shared mailbox instead.
+- **Private**: the workspace's one **Mail (IMAP)** tool holds each person's own mailbox, as a [private account](tools.md#private-and-shared-accounts). Agents use it only in your own chats, and in each of your triggers once you allow it there. Someone with **Set up tools** adds the tool, with their own mailbox. Then any member opens it and, under **Your account**, enters their own address and app password and clicks **Connect**. Dispand signs in once to check them first. **Connect another mailbox** replaces yours; the same address, user name and servers (ports included) keep what you allowed agents to do with it, and any other starts again. **Disconnect my account** removes yours. Nobody sees or uses another person's mailbox, and a private mailbox can't be shared: add it as a shared mailbox instead.
 - **Shared**: one mailbox, its own tool, for everyone in the workspace. Agents you give it to use it for anyone's work.
 
 :::self-hosted

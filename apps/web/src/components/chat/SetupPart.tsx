@@ -23,7 +23,7 @@ import { PluginSetupSheet } from "../settings/PluginSetupSheet.tsx";
 import { ConnectDialog, neverConnected, startsSharing, type TypedClient } from "../settings/OwnAccount.tsx";
 import { ToolSignIn } from "../settings/ToolSignIn.tsx";
 import { NotifyPrompt } from "../shell/NotifyPrompt.tsx";
-import { errorMessage } from "../settings/ToolSheet.tsx";
+import { errorMessage, type Tool } from "../settings/ToolSheet.tsx";
 import { useStored } from "../../lib/message.ts";
 import { AgentMarkdown } from "./AgentText.tsx";
 import { useConversationPerson } from "./reader.ts";
@@ -587,6 +587,43 @@ export function useSignIn(id: string | undefined, runId: string | undefined, whe
 const wantsClient = (key: string | null | undefined) => ["tools.fail.needsClient", "tools.fail.otherAuthServer"].includes(key ?? "");
 const keyOf = (e: unknown) => (e as { data?: { key?: string } }).data?.key ?? "";
 
+/**
+ * A settings step's action: the person's own mailbox, the catalog's form (`inForm`), or else where a manager enters them, the line saying
+ * so for anyone else.
+ */
+function ToolSettings({
+  name,
+  tool,
+  runId,
+  refused,
+  ownMailbox,
+  inForm,
+}: Readonly<{ name: string; tool: Tool; runId: string | undefined; refused: string | undefined; ownMailbox: boolean; inForm: boolean }>) {
+  const { t } = useTranslation("chat");
+  const manages = useManages();
+  const queryClient = useQueryClient();
+  if (ownMailbox) return <OwnMailbox tool={tool} onSaved={() => void queryClient.invalidateQueries({ queryKey: orpc.tools.key() })} />;
+  if (inForm)
+    return (
+      <>
+        <CatalogSettings tool={tool} title={t("setup.settings", { tool: name })} refused={refused} runId={runId} onSaved={() => {}} />
+        <p className="mt-2 text-muted">{t("setup.secret")}</p>
+      </>
+    );
+  if (!manages) return <p>{t("setup.manager", { tool: name })}</p>;
+  // A server with no declared fields (a plugin's): its headers are entered on its page.
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <p className="min-w-0 flex-1 basis-56">{t("setup.settings", { tool: name })}</p>
+      <Button asChild size="sm" variant="outline">
+        <Link to="/settings/tools" search={{ tool: tool.id }}>
+          {t("setup.openTool")}
+        </Link>
+      </Button>
+    </div>
+  );
+}
+
 /** A tool's step and its action: a sign-in for any member, settings for a manager (the line saying so for anyone else). */
 function ToolStep({ step, runId, where }: { step: Extract<Step, { toolId: string }>; runId: string | undefined; where: Where }) {
   const { t } = useTranslation(["chat", "tools"]);
@@ -666,25 +703,8 @@ function ToolStep({ step, runId, where }: { step: Extract<Step, { toolId: string
             />
           )}
         </>
-      ) : ownMailbox ? (
-        <OwnMailbox tool={tool} onSaved={() => void queryClient.invalidateQueries({ queryKey: orpc.tools.key() })} />
-      ) : inForm ? (
-        <>
-          <CatalogSettings tool={tool} title={t("setup.settings", { tool: step.name })} refused={refused} runId={runId} onSaved={() => {}} />
-          <p className="mt-2 text-muted">{t("setup.secret")}</p>
-        </>
-      ) : manages ? (
-        // A server with no declared fields (a plugin's): its headers are entered on its page.
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="min-w-0 flex-1 basis-56">{t("setup.settings", { tool: step.name })}</p>
-          <Button asChild size="sm" variant="outline">
-            <Link to="/settings/tools" search={{ tool: tool.id }}>
-              {t("setup.openTool")}
-            </Link>
-          </Button>
-        </div>
       ) : (
-        <p>{t("setup.manager", { tool: step.name })}</p>
+        <ToolSettings name={step.name} tool={tool} runId={runId} refused={refused} ownMailbox={ownMailbox} inForm={inForm} />
       )}
       {error && (
         <p role="alert" className="mt-2 text-danger">

@@ -645,7 +645,9 @@ export async function refreshOwn(
             .from(toolSignIns)
             .where(and(eq(toolSignIns.id, mine.id), eq(toolSignIns.oauthStatus, "connected")))
         ).length > 0
-      : personStore(tx, secrets, row, mine).change((state) => void delete state.failed);
+      : personStore(tx, secrets, row, mine).change((state) => {
+          delete state.failed;
+        });
   const now = await storeListing(db, row, asked, values, async (_, tx) => (await works(tx)) && store && can(tx, row.workspaceId, userId, "tools"));
   return { row: now, stored: now.refreshedAt?.getTime() === asked.getTime() };
 }
