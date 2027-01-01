@@ -7,9 +7,10 @@ import { eventFires, events, questions, roots, runs, stepRuns } from "../db/sche
 import { inRunScope, inScope, SYSTEM } from "../db/scope.ts";
 import { logError } from "../log.ts";
 import { meter, spanEvent } from "../telemetry/index.ts";
-import { ACTIVE_RUN, unaskedRoot } from "./discovery.ts";
+import { ACTIVE_RUN, leftRoot, unaskedRoot } from "./discovery.ts";
 import { askCheckpoint, pausedGauge, ROOT_STOPPED } from "./roots.ts";
 import { lockFires, lockRoot, lockRuns } from "./step-rows.ts";
+import { recordInteractions } from "./interactions.ts";
 import { isRunBound, type Out, type QuestionRow, questionView, runBound, type StepRow } from "./views.ts";
 
 const counts = meter("engine");
@@ -141,6 +142,41 @@ export class Checkpoints {
     }
     await tx.update(roots).set({ declinedJobId: q.runId }).where(eq(roots.id, rootId));
     return { stopped: await this.stopRoot(tx, root, audited) };
+  }
+
+  /**
+   * A paused root set off in a conversation whose person left (`leftRoot`), in `tx`, locked first: its pending Approval is withdrawn,
+   * answered by nobody, and the root stops as a decline stops it. Gives the sessions to end once it commits.
+   */
+  async withdraw(tx: Tx, rootId: string, out: Out[]): Promise<StepRow[]> {
+    const root = await lockRoot(tx, rootId);
+    // Read again under its lock: its person may be back, or it was answered meanwhile.
+    const [still] = await tx
+      .select({ id: roots.id })
+      .from(roots)
+      .where(and(eq(roots.id, rootId), leftRoot(tx)));
+    if (!root || !still) return [];
+    const withdrawn = (
+      await tx
+        .update(questions)
+        .set({ status: "expired" })
+        .where(and(eq(questions.rootId, rootId), eq(questions.status, "pending")))
+        .returning()
+    ).filter(isRunBound);
+    await recordInteractions(tx, withdrawn, "expired");
+    for (const q of withdrawn) out.push({ type: "question", question: questionView(runBound(q)) });
+    const { outs, sessions } = await this.stopRoot(tx, root, (counted) =>
+      recordAudit(tx, {
+        workspaceId: root.workspaceId,
+        ownerId: root.ownerId,
+        actor: { type: "scheduler" },
+        action: "checkpoint.answered",
+        resource: { type: "root", id: rootId },
+        details: { decision: "withdrawn", ...counted },
+      }),
+    );
+    for (const o of outs.values()) out.push(...o);
+    return sessions;
   }
 
   /**

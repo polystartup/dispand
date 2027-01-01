@@ -6,7 +6,7 @@ import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import type { PendingAction } from "../db/jsonb.ts";
 import { inRunScope } from "../db/scope.ts";
-import { agents, type AnsweredBy, type EventActor, questions, type Route, runs, stepRuns, toolSignIns } from "../db/schema.ts";
+import { agents, type AnsweredBy, type EventActor, questions, roots, type Route, runs, stepRuns, toolSignIns } from "../db/schema.ts";
 import { logError } from "../log.ts";
 import { message } from "../messages/index.ts";
 import { settleProposal } from "../platform/proposals.ts";
@@ -23,7 +23,7 @@ import { privateCallAsked, type Settled, settleFromAnswer } from "../tools/effec
 import { addresseeOf } from "./addressee.ts";
 import { answerText, REPLIED } from "./answers.ts";
 import type { Checkpoints } from "./checkpoints.ts";
-import { lapsedEscalation } from "./discovery.ts";
+import { lapsedEscalation, leftRoot } from "./discovery.ts";
 import { EngineError } from "./errors.ts";
 import { recordInteraction } from "./interactions.ts";
 import { admitted, type PlaceGate, type PlaceWork } from "./places.ts";
@@ -162,6 +162,17 @@ export class QuestionFlow {
    * it, locked in `tx`: to whom its run's questions go (`addresseeOf`), given back; null when there is no one.
    */
   private async readdress(tx: Tx, q: QuestionRow, actor: AuditActor, out: Out[]): Promise<string | null> {
+    // A conversation ends when its person leaves, and its open Approvals with it (`Engine.endLeft`): its checkpoint goes to nobody else.
+    if (
+      q.rootId &&
+      (
+        await tx
+          .select({ id: roots.id })
+          .from(roots)
+          .where(and(eq(roots.id, q.rootId), leftRoot(tx)))
+      ).length
+    )
+      return null;
     // An organization whose owner was deleted has no one to ask: the question waits, and the tick goes on.
     const decides = await asksTries(tx, q);
     const to = await addresseeOf(tx, q.runId, { checkpoint: q.rootId !== null, decides }).catch(

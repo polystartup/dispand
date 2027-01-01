@@ -245,6 +245,20 @@ export const leftConversation = (db: Db | Tx) =>
       ),
   );
 /**
+ * A root paused at a checkpoint, set off in a conversation whose person may no longer open its workspace: a conversation ends when
+ * its person leaves, and its open Approvals with it (`Engine.endLeft`). Nobody else is asked about it.
+ */
+export const leftRoot = (db: Db | Tx) =>
+  and(
+    eq(roots.state, "paused"),
+    exists(
+      db
+        .select({ id: runs.id })
+        .from(runs)
+        .where(and(eq(runs.id, roots.runId), leftConversation(db))),
+    ),
+  );
+/**
  * A run of a Private workflow whose person may no longer open its workspace (`Engine.endLeft`): it stops, as their conversations do. A
  * Workspace one's runs are the workspace's and go on.
  */
@@ -362,7 +376,7 @@ export function escalationScopes(db: Db, now: Date, limits = true): Promise<Scop
   );
 }
 
-/** Workspaces with a conversation of someone who left that goes on, or that a question still waits in, or a run of their Private workflow (`Engine.endLeft`). */
+/** Workspaces with a conversation of someone who left that goes on, or that a question or a checkpoint still waits in, or a run of their Private workflow (`Engine.endLeft`). */
 export function leftScopes(db: Db): Promise<Scope[]> {
   return listed(
     () => ofRuns(db).where(and(activeRun, leftConversation(db))),
@@ -375,6 +389,7 @@ export function leftScopes(db: Db): Promise<Scope[]> {
         .innerJoin(questions, eq(questions.runId, runs.id))
         .where(and(asksInRun, leftConversation(db))),
     () => ofRuns(db).where(and(activeRun, leftPrivateRun(db))),
+    () => db.selectDistinct(scope).from(roots).innerJoin(workspaces, eq(workspaces.id, roots.workspaceId)).where(leftRoot(db)),
   );
 }
 

@@ -25,6 +25,7 @@ import {
   handedStep,
   leftConversation,
   leftPrivateRun,
+  leftRoot,
   consultToOpen,
   heldStep,
   heldWork,
@@ -1167,6 +1168,9 @@ export class Engine {
       .where(and(asksInRun, inLeft));
     for (const id of new Set([...going, ...working, ...asking].map((r) => r.id!)))
       await inRunScope(this.db, id, () => this.endConversation(id)).catch((err: unknown) => logError("engine.endLeft failed", err, { ref: id }));
+    // A checkpoint such a conversation set off goes with it, asked of nobody else; in its own transaction, as a root is locked before any run.
+    for (const { id } of await this.db.select({ id: roots.id }).from(roots).where(leftRoot(this.db)))
+      await this.stopAll((tx, out) => this.checkpoints.withdraw(tx, id, out)).catch((err: unknown) => logError("engine.endLeft failed", err, { ref: id }));
     // Their Private workflows' runs too: nobody else may open them, and their private agents work for nobody now.
     const flows = await this.db
       .select({ id: runs.id })
