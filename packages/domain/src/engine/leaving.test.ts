@@ -389,6 +389,17 @@ test.each([
   },
 );
 
+test("a conversation's checkpoint waiting on someone else still goes with its person: their answer is refused too", async () => {
+  const s = await pausedChat("with a Job left");
+  await s.db.update(questions).set({ ownerId: s.context.ownerId, addresseeId: s.context.ownerId }).where(eq(questions.id, s.approvalId));
+  await s.archive();
+  await expect(s.engine.answer(s.approvalId, { kind: "permission", decision: "allow" }, { type: "user", userId: s.context.ownerId })).rejects.toThrow();
+  expect(await s.db.select({ state: roots.state }).from(roots).where(eq(roots.id, s.rootId))).toEqual([{ state: "paused" }]);
+  await s.scheduler.tick();
+  expect(await s.question(s.approvalId)).toMatchObject({ status: "expired" });
+  expect(await s.db.select({ state: roots.state }).from(roots).where(eq(roots.id, s.rootId))).toEqual([{ state: "stopped" }]);
+});
+
 test("a conversation with Stem ends with its person too, and its checkpoint with it", async () => {
   const s = await pausedChat("with a Job left");
   const stem = await stemOf(s.bo, s.harness.id);

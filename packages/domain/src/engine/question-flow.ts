@@ -162,17 +162,7 @@ export class QuestionFlow {
    * it, locked in `tx`: to whom its run's questions go (`addresseeOf`), given back; null when there is no one.
    */
   private async readdress(tx: Tx, q: QuestionRow, actor: AuditActor, out: Out[]): Promise<string | null> {
-    // A conversation ends when its person leaves, and its open Approvals with it (`Engine.endLeft`): its checkpoint goes to nobody else.
-    if (
-      q.rootId &&
-      (
-        await tx
-          .select({ id: roots.id })
-          .from(roots)
-          .where(and(eq(roots.id, q.rootId), leftRoot(tx)))
-      ).length
-    )
-      return null;
+    if (await leftCheckpoint(tx, q)) return null;
     // An organization whose owner was deleted has no one to ask: the question waits, and the tick goes on.
     const decides = await asksTries(tx, q);
     const to = await addresseeOf(tx, q.runId, { checkpoint: q.rootId !== null, decides }).catch(
@@ -251,6 +241,7 @@ export class QuestionFlow {
 
   /** `checkEscalation` on a pending question already locked in `tx`: its addressee now, or null once it no longer waits. */
   private async checkLocked(tx: Tx, q: QuestionRow, actor: AuditActor, out: Out[]): Promise<string | null> {
+    if (await leftCheckpoint(tx, q)) return null;
     if (await qualifies(tx, q)) return q.addresseeId;
     // About a call made with a person's private account: theirs alone, never given to anyone else. Ends unanswered instead.
     if (await privateCallAsked(tx, q)) return this.closeUnanswered(tx, q, actor, out);
@@ -635,3 +626,13 @@ export class QuestionFlow {
     await lockRun(tx, asked.runId);
   }
 }
+
+/** A conversation ends when its person leaves, and its open Approvals with it (`Engine.endLeft`): its checkpoint is answered by nobody else, whoever it waits on. */
+const leftCheckpoint = async (tx: Tx, q: QuestionRow) =>
+  q.rootId !== null &&
+  (
+    await tx
+      .select({ id: roots.id })
+      .from(roots)
+      .where(and(eq(roots.id, q.rootId), leftRoot(tx)))
+  ).length > 0;
