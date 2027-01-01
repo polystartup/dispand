@@ -221,7 +221,7 @@ const inConversation = and(isNull(questions.answerBy), ofConversation)!;
 /**
  * A question that must move on by `now` (`Engine.sweepEscalations`): a routed one whose hop lapsed, or any whose
  * addressee is gone (a consult's goes to its agent, never a person). A checkpoint's Approval moves on wherever it was
- * asked (`readdress`): the workspace's Jobs wait on it. An item with no run is never routed.
+ * asked (`readdress`): the workspace's Jobs wait on it. A conversation's ends with its person instead (`leftRoot`). An item with no run is never routed.
  */
 export const lapsedEscalation = (db: Db | Tx, now: Date, limits: SQL = closedToAddressee(db)) =>
   and(
