@@ -11,6 +11,8 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { accessApi, ItemAccess } from "../components/access/ItemAccess.tsx";
+import { extraOf } from "../components/access/KindNotes.tsx";
 import { AddToPage } from "../components/dashboard/AddToPage.tsx";
 import { BannerSlot, focusOnMount } from "../components/settings/parts.tsx";
 import { Canvas } from "../components/workflow/Canvas.tsx";
@@ -101,8 +103,21 @@ const askOf = (pending: SaveInput | null): Ask => ({
   ...(pending?.workspaceKey !== undefined ? { workspaceKey: pending.workspaceKey } : {}),
 });
 
-/** The agents of the workspace: a workflow is everyone's, so no private agent works in it. */
-const ofWorkspace = <A extends { access: string }>(agents: A[]) => agents.filter((a) => a.access === "workspace");
+/**
+ * The agents a workflow's steps may run, as the server decides (`presentAgents`): everyone's, and on a Private workflow its
+ * owner's own too. Who that is comes from its access, read once with its "Who has access" line, and again once saved.
+ */
+function useRunnableAgents(id: string) {
+  const access = useQuery({ queryKey: ["access", "workflow", id], queryFn: () => accessApi.get({ kind: "workflow", id }), retry: false });
+  const owner = access.data?.access === "private" ? (access.data.owner?.userId ?? null) : null;
+  const select = useCallback(
+    <A extends { access: string; ownerId: string | null }>(agents: A[]) =>
+      agents.filter((a) => a.access === "workspace" || (owner !== null && a.ownerId === owner)),
+    [owner],
+  );
+  // Read once its owner is known, so a step on their private agent isn't told missing meanwhile.
+  return useQuery({ ...orpc.agents.list.queryOptions(), select, enabled: !access.isPending });
+}
 
 /** A refused autosave, which isn't one of the page's mutations, is a change lost all the same. */
 const lost = (error: unknown): never => {
@@ -125,6 +140,15 @@ function useDeleteWorkflow(getKey: readonly unknown[]) {
   );
 }
 
+/** Who has access to the workflow: its line, with the dialog any item has behind Change. */
+function WorkflowAccess({ id }: { id: string }) {
+  return (
+    <div className="mb-4">
+      <ItemAccess item={{ kind: "workflow", id }} extraOf={extraOf} />
+    </div>
+  );
+}
+
 /** `gone`: the last read was refused, so the editor leaves the page, unless it holds edits that aren't saved: they would be lost with it. */
 function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
   const { t } = useTranslation("workflows");
@@ -135,8 +159,7 @@ function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
   // The steps are saved under the last name while there is none, but the empty name isn't.
   const state = saving === "saved" && !name.trim() ? "unsaved" : saving;
   usePageTitle(gone && state === "saved" ? undefined : name);
-  // A workflow is everyone's, so no private agent works in it.
-  const agents = useQuery({ ...orpc.agents.list.queryOptions(), select: ofWorkspace });
+  const agents = useRunnableAgents(workflow.id);
   const queryClient = useQueryClient();
   const [edited, setEdited] = useState(false);
   // Once an edit is saved, "Workflow saved" stays through the next autosaves instead of blinking.
@@ -277,6 +300,7 @@ function Editor({ workflow, gone }: { workflow: Workflow; gone: boolean }) {
           </DropdownMenuContent>
         </DropdownMenu>
       </header>
+      <WorkflowAccess id={workflow.id} />
       {forbidden && (
         <p ref={focusOnMount} tabIndex={-1} role="alert" className="mb-4 text-[14px] text-danger">
           {forbidden}

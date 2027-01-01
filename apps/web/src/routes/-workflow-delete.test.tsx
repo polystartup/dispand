@@ -20,17 +20,25 @@ vi.mock("../components/workflow/Canvas.tsx", () => ({
   ),
 }));
 // Its schedule's "Make it mine" stands in for the panel's ownership controls, "Change the steps" and "Change them again" for any of its edits.
+// Its "Agents offered" list stands in for the step's agent picker.
 vi.mock("../components/workflow/StepPanel.tsx", () => ({
   StepPanel: ({
     ownership,
+    agents,
     onChange,
     onPause,
   }: {
     ownership?: { apply: (ask: { takeOver: true }) => void };
+    agents: { id: string; name: string }[];
     onChange: (def: unknown) => void;
     onPause: (enabled: boolean) => void;
   }) => (
     <>
+      <ul aria-label="Agents offered">
+        {agents.map((a) => (
+          <li key={a.id}>{a.name}</li>
+        ))}
+      </ul>
       {ownership && <button onClick={() => ownership.apply({ takeOver: true })}>Make it mine</button>}
       {ownership && <button onClick={() => onPause(false)}>Pause</button>}
       <button onClick={() => onChange(manual("Run now"))}>Change the steps</button>
@@ -476,4 +484,71 @@ test("on a phone, opening a step brings its settings into view, the step already
     cleanup();
     scrollIntoView.mockClear();
   }
+});
+
+test("the workflow page says who has access to it, with Change to whoever manages it", async () => {
+  fake.workflows.get.mockResolvedValue(saved("wf_access", 3, "Start"));
+  fake.access.get.mockResolvedValue({
+    version: "v1",
+    name: "Invoices",
+    owner: { userId: "ana", name: "Ana Diaz" },
+    access: "private",
+    settings: ["private", "workspace"],
+    gives: "edit",
+    grants: [],
+    manage: true,
+    you: "ana",
+    workspace: "Acme",
+  });
+  show("wf_access");
+  expect(await screen.findByText("Who has access: Private")).toBeTruthy();
+  expect(fake.access.get).toHaveBeenCalledWith({ kind: "workflow", id: "wf_access" });
+  expect(screen.getByRole("button", { name: "Change" })).toBeTruthy();
+});
+
+test("a Private workflow's steps may run its owner's private agents, as the server allows; a Workspace one only everyone's", async () => {
+  const { agentRow } = await import("../test/fixtures.ts");
+  fake.agents.list.mockResolvedValue([
+    agentRow({ id: "agent_ledger", name: "Ledger", access: "private", ownerId: "ana" }),
+    agentRow({ id: "agent_ben", name: "Ben's own", access: "private", ownerId: "ben" }),
+    agentRow({ id: "agent_writer", name: "Writer", access: "workspace", ownerId: "ben" }),
+  ]);
+  const step = { id: "s1", key: "count", type: "agent" as const, name: "Count", agentId: "agent_ledger", prompt: "Count." };
+  const workflow = { ...saved("wf_agents", 3, "Start"), def: { ...manual("Start"), steps: [step], edges: [{ from: "start", to: "s1" }] } };
+  const access = (given: { access: "private" | "workspace" }) => ({
+    version: "v1",
+    name: "Invoices",
+    owner: { userId: "ana", name: "Ana Diaz" },
+    settings: ["private" as const, "workspace" as const],
+    gives: "edit" as const,
+    grants: [],
+    manage: true,
+    you: "ana",
+    workspace: "Acme",
+    ...given,
+  });
+  const offered = async () => {
+    const list = await screen.findByRole("list", { name: "Agents offered" });
+    return within(list)
+      .queryAllByRole("listitem")
+      .map((li) => li.textContent);
+  };
+
+  // Private: its owner's private agent is offered, and a step on it is no issue; another person's private agent never is.
+  fake.workflows.get.mockResolvedValue({ ...workflow, access: "private" });
+  fake.access.get.mockResolvedValue(access({ access: "private" }));
+  const user = userEvent.setup();
+  show("wf_agents");
+  await user.click(await screen.findByRole("button", { name: "Pick a step" }));
+  await vi.waitFor(async () => expect(await offered()).toEqual(["Ledger", "Writer"]));
+  expect(screen.getByRole("status").textContent).toBe("Saved");
+  cleanup();
+
+  // Workspace: everyone's agents alone, and the step on a private one is an issue.
+  fake.workflows.get.mockResolvedValue(workflow);
+  fake.access.get.mockResolvedValue(access({ access: "workspace" }));
+  show("wf_agents");
+  await user.click(await screen.findByRole("button", { name: "Pick a step" }));
+  await vi.waitFor(async () => expect(await offered()).toEqual(["Writer"]));
+  expect(screen.getByRole("status").textContent).toBe("Saved · 1 issue to fix before it can run");
 });

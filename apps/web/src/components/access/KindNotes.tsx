@@ -11,13 +11,21 @@ import type { Access, AccessNotes, ExtraOf } from "./types.ts";
 
 const opening = (from: string, to: string) => from === "private" && to === "workspace";
 
-/** The notes of each kind: an agent's opening, and all a trigger's save means. */
+/** The notes of each kind: an agent's opening, all a trigger's save means, and what a workflow's change opens or stops. */
 export const extraOf: ExtraOf = (item) =>
   item.kind === "agent"
     ? { notes: (access, state, notes, close) => opening(state.access, access) && <Opening id={item.id} told={notes?.opening} close={close} /> }
     : item.kind === "trigger"
       ? { notes: (access, state, notes) => notes && <TriggerLines notes={notes} access={access} changes={access !== state.access} /> }
-      : undefined;
+      : item.kind === "workflow"
+        ? { notes: (access, state) => access !== state.access && <WorkflowLine access={access} /> }
+        : undefined;
+
+/** What a workflow's change means: who lists, runs and changes it, and its runs; those it already started stay readable. */
+function WorkflowLine({ access }: { access: Access }) {
+  const { t } = useTranslation("workflows");
+  return <p>{t(access === "private" ? "access.narrow" : "access.open")}</p>;
+}
 
 /** What opening a private agent does: what the workspace will see, and, once checked, its memory, to clear first. */
 export function Opening({ id, told, close }: { id: string; told: AccessNotes["opening"] | undefined; close: () => void }) {

@@ -3,9 +3,9 @@ import { Bot } from "lucide-react";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
+import { DeleteClosed } from "../settings/DeleteClosed.tsx";
 import { List } from "../settings/parts.tsx";
 import { SpendAmount } from "../spending/ThisMonth.tsx";
 import { useCan } from "../../lib/can.ts";
@@ -21,10 +21,6 @@ export function ClosedAgents() {
   const below = useRef<HTMLDivElement>(null);
   const [deleting, setDeleting] = useState<(typeof rows)[number] | null>(null);
   const remove = useMutation(orpc.agents.delete.mutationOptions());
-  const onDeleted = () => {
-    setDeleting(null);
-    below.current?.focus();
-  };
   const personOf = (r: (typeof rows)[number]) => r.owner?.name ?? t("access.someone");
   // Who it is and when it was made: one person's several private agents told apart.
   const named = (r: (typeof rows)[number]) => ({ person: personOf(r), date: format.date(r.createdAt) });
@@ -69,30 +65,16 @@ export function ClosedAgents() {
         </List>
       )}
       {deleting && (
-        <Dialog
-          open
-          onOpenChange={(next) => {
-            if (!next && !remove.isPending) close();
-          }}
-        >
-          <DialogContent>
-            <DialogTitle>{t("access.deleteTitle", named(deleting))}</DialogTitle>
-            <DialogDescription>{t("access.deleteText")}</DialogDescription>
-            {remove.error && (
-              <p role="alert" className="text-[13px] text-danger">
-                {remove.error.message}
-              </p>
-            )}
-            <div className="flex flex-wrap justify-end gap-2">
-              <Button variant="ghost" disabled={remove.isPending} onClick={close}>
-                {t("access.deleteCancel")}
-              </Button>
-              <Button variant="destructive" disabled={remove.isPending} onClick={() => remove.mutate({ id: deleting.id }, { onSuccess: onDeleted })}>
-                {t("access.managerDelete")}
-              </Button>
-            </div>
-          </DialogContent>
-        </Dialog>
+        <DeleteClosed
+          title={t("access.deleteTitle", named(deleting))}
+          text={t("access.deleteText")}
+          cancel={t("access.deleteCancel")}
+          confirm={t("access.managerDelete")}
+          remove={remove}
+          onDelete={() => remove.mutateAsync({ id: deleting.id })}
+          onClose={close}
+          list={below}
+        />
       )}
     </div>
   );

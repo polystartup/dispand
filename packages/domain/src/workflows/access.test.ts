@@ -48,6 +48,8 @@ test("a Private workflow lists, opens, runs and changes for its owner alone, its
   expect(await setAccess(owner, "workflow", created.id, "private")).toMatchObject({ version: expect.any(String) });
   expect(await owner.db.select({ action: audit.action }).from(audit).where(eq(audit.resourceId, created.id))).toEqual([{ action: "workflow.accessChanged" }]);
   expect(await names(owner)).toEqual(["Ship"]);
+  // Its owner's list says it is Private: only they list it, so the setting tells nobody anything new.
+  expect(await call(router.workflows.list, undefined, { context: owner })).toMatchObject([{ access: "private" }]);
   expect(await names(bo)).toEqual([]);
   // Anyone else finds nothing there: not to open, run, change, pause or delete, nor its runs to list.
   const notThere = { code: "NOT_FOUND", data: { key: "workflows.notFound" } };

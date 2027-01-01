@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, expect, test, vi } from "vitest";
 import { permissionsAt } from "../test/permissions.ts";
@@ -130,4 +130,16 @@ test("the grouped sections link to the original plugin, tool, skill and memory r
   show(Data);
   expect(screen.getByRole("link", { name: "Tables" }).getAttribute("href")).toBe("/settings/data");
   expect(screen.getByRole("link", { name: "Mémoire" }).getAttribute("href")).toBe("/settings/memory");
+});
+
+test("the Workflows list marks a Private workflow, as the Agents list does", async () => {
+  const row = { version: 1, updatedAt: new Date("2026-12-01T10:00:00Z") };
+  fake.workflows.list.mockResolvedValue([
+    { ...row, id: "wf_1", name: "Month-end close", access: "private" },
+    { ...row, id: "wf_2", name: "Onboarding", access: "workspace" },
+  ]);
+  show(Workflows, "en");
+  const mine = (await screen.findByText("Month-end close")).closest("a")!;
+  expect(within(mine).getByText("Private")).toBeTruthy();
+  expect(within(screen.getByText("Onboarding").closest("a")!).queryByText("Private")).toBeNull();
 });

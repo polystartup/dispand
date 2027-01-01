@@ -35,8 +35,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   // A runner's harnesses moved: the harnesses list names their runner.
   "runners.move": ["runners", "harnesses"],
   // Its triggers and memory follow it.
-  // Who may open an agent, a trigger or a page: what lists them, and an agent's memory, which opening it forgets.
-  "access.set": ["access", "agents", "triggers", "pages", "memories"],
+  // Who may open an agent, a trigger, a page or a workflow: what lists them, an agent's memory, which opening it forgets, and an open workflow's schedule, which going Private gives its owner.
+  "access.set": ["access", "agents", "triggers", "pages", "memories", "workflows.list", "workflows.get"],
   "agents.privateCopy": ["agents", "memories"],
   "agents.delete": ["agents", "triggers", "spending"],
   // An agent lists its tools and what each allows.
