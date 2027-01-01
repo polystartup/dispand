@@ -497,14 +497,17 @@ export class Scheduler {
     await eachScope(this.db, heldScopes, async () => {
       for (const workspaceId of await reconcileHeldJobLimits(this.db, now)) this.engine.questionChanged(workspaceId);
     }).catch((err: unknown) => logError("spending.reconcileJobLimits failed", err));
-    // Access items whose reason went while no claim visits their source (`settleAccessItems`), as often as the limits' sweep.
-    if (limits)
+    // Access items whose reason went while no claim visits their source (`settleAccessItems`): a pass as often as the limits' sweep,
+    // its batches on each tick until it is through, each told to its addressee alone.
+    if (limits || [...this.accessSettled.values()].some(Boolean))
       await eachScope(this.db, accessItemScopes, async () => {
         const scope = currentScope();
         const key = scope && scope !== SYSTEM ? (scope.workspaceId ?? "") : "";
-        const { changed, next } = await settleAccessItems(this.db, now, claimAgentOf, this.accessSettled.get(key));
+        const next = await settleAccessItems(this.db, now, claimAgentOf, {
+          after: this.accessSettled.get(key),
+          ended: (workspaceId, addresseeId) => this.engine.attentionChanged(workspaceId, addresseeId),
+        });
         this.accessSettled.set(key, next);
-        for (const workspaceId of changed) this.engine.questionChanged(workspaceId);
       }).catch((err: unknown) => logError("triggers.settleAccessItems failed", err));
     // Per workspace with due work (`eachScope`): the claims in turn, then each one's poll claim,
     // whose walks run at once, after all of them. One pass, as is, on a single-tenant database.

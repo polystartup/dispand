@@ -52,25 +52,25 @@ const SETTLE_BATCH = 20;
  * Ends the access items whose reason went while no claim visits their source: one deleted, turned off or handed to someone else, or
  * a trigger whose owner may open it and its agent again while nothing makes a claim take it (a hold set by hand, a schedule's next
  * time far off, a Take next list with nothing to pick). A batch at a time from after id `after`, each in its own transaction, its
- * trigger locked as a claim locks it (`lock`), skipped while another holds it. The workspaces whose Inbox changed, and where the next
- * batch starts: from the first again once all were visited.
+ * trigger locked as a claim locks it (`lock`), skipped while another holds it; each addressee whose Inbox changed is told (`ended`). Where the next batch
+ * starts: from the first again once all were visited.
  */
 export async function settleAccessItems(
   db: Db,
   now: Date,
   lock: (tx: Tx, triggerId: string) => Promise<boolean>,
-  after = "",
-): Promise<{ changed: string[]; next: string }> {
+  { after = "", ended }: { after?: string; ended: (workspaceId: string, addresseeId: string) => void },
+): Promise<string> {
   const batch = await openAccessItems(db, after, SETTLE_BATCH);
-  const changed = new Set<string>();
   for (const q of batch) {
     const { source } = q.payload as AccessHeldPayload;
-    const ended = await db.transaction((tx) =>
+    const done = await db.transaction((tx) =>
       source.kind === "trigger" ? settleTrigger(tx, source.triggerId, now, lock) : settleSchedule(tx, source.workflowId),
     );
-    if (ended) changed.add(q.workspaceId);
+    // Told as it commits: a later one's failure leaves none of those before it untold.
+    if (done && q.addresseeId) ended(q.workspaceId, q.addresseeId);
   }
-  return { changed: [...changed], next: batch.length < SETTLE_BATCH ? "" : batch.at(-1)!.id };
+  return batch.length < SETTLE_BATCH ? "" : batch.at(-1)!.id;
 }
 
 async function settleTrigger(tx: Tx, triggerId: string, now: Date, lock: (tx: Tx, triggerId: string) => Promise<boolean>) {
