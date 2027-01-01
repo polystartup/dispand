@@ -1,6 +1,6 @@
 import { givePermissions } from "../agents/test-support.ts";
 import { call } from "@orpc/server";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
 import {
   agents,
@@ -1014,6 +1014,53 @@ test("access wait › a poll whose owner lost its agent calls nothing, and its i
   await s.db.update(triggers).set({ enabled: true }).where(eq(triggers.id, poll.id));
   expect(await call(router.questions.notices, { status: "pending" }, { context: pat })).toHaveLength(1);
   await s.db.delete(triggers).where(eq(triggers.id, poll.id));
+  expect(await call(router.questions.notices, { status: "pending" }, { context: pat })).toEqual([]);
+});
+
+test("access wait › a poll whose owner can no longer use its tool account calls nothing, they are told once to ask for it, and it reads once they can", async () => {
+  const s = await setup();
+  const pat = await personContext(s.context, "pat", "member");
+  const poll = await call(
+    router.triggers.create,
+    { agentId: s.agent.id, name: "Mail", instructions: "Work.", rateCap: 60, config: { kind: "webhook" } },
+    { context: pat },
+  );
+  await s.db
+    .update(triggers)
+    .set({
+      kind: "poll",
+      config: { kind: "poll", toolId: "tool_mail", action: "list", arguments: {}, itemsPath: "", idPath: "id", interval: 60 },
+      nextFireAt: s.time.now(),
+    })
+    .where(eq(triggers.id, poll.id));
+  const account = (access: "custom" | "workspace") =>
+    s.db
+      .update(tools)
+      .set({ access: access as never, ownerId: s.context.ownerId })
+      .where(eq(tools.id, "tool_mail"));
+  // Custom with no one on its list, its owner's alone (Custom isn't open yet: its check lifted, as `poll-trigger.test.ts` does).
+  await s.db.execute(sql`alter table tools drop constraint if exists tools_access_check`);
+  // Put back as the schema has it, for the tests after this one on this database (`poll-trigger.test.ts` does the same).
+  onTestFinished(async () => {
+    await s.db.execute(sql`update tools set access = 'workspace' where access <> 'workspace'`);
+    await s.db.execute(sql`alter table tools add constraint tools_access_check check ("tools"."access" in ('workspace'))`);
+  });
+  await account("custom");
+  s.mailbox.push({ id: "m1" });
+  for (let i = 0; i < 2; i++) {
+    await s.scheduler.tick();
+    s.time.add(61 * MINUTE);
+  }
+  expect(s.calls).toEqual([]);
+  const items = await s.db.select().from(questions).where(eq(questions.addresseeId, "pat"));
+  expect(items).toHaveLength(1);
+  expect(items[0]).toMatchObject({ status: "pending", payload: { closed: { kind: "account", id: "tool_mail" }, ask: s.context.ownerId } });
+  // The trigger is still theirs to open; the account, and whose it is, they aren't told.
+  const [told] = await call(router.questions.notices, { status: "pending" }, { context: pat });
+  expect(told).toMatchObject({ notice: { notice: "accessHeld", closed: "account" }, access: { name: "Mail", agent: null, ask: null } });
+  await account("workspace");
+  await s.scheduler.tick();
+  expect(s.calls.length).toBeGreaterThan(0);
   expect(await call(router.questions.notices, { status: "pending" }, { context: pat })).toEqual([]);
 });
 

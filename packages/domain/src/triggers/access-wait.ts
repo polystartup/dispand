@@ -4,7 +4,7 @@ import { accessible } from "../access/check.ts";
 import { recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { closedAgents, privateTo } from "../engine/problems.ts";
-import { agents, schedules, triggers, user, workflowVersions, workflows } from "../db/schema.ts";
+import { agents, schedules, tools, triggers, user, workflowVersions, workflows } from "../db/schema.ts";
 import { type AccessHeldPayload, closeAccessHeld, accessAddressee, openAccessHeld, openAccessItems, retireAccessHeld } from "../spending/items.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { type AccessHeld, accessHeld, openAgent, openTrigger, recordedName } from "./access.ts";
@@ -12,7 +12,7 @@ import { type AccessHeld, accessHeld, openAgent, openTrigger, recordedName } fro
 // A trigger whose owner, still in the workspace, may no longer open it or its agent: its work waits (`Scheduler.room`, a schedule's
 // claim), as a budget's hold keeps it, with the same caps; its owner is told once, and the item closes as a tick finds access back.
 
-type Held = Pick<typeof triggers.$inferSelect, "id" | "name" | "kind" | "access" | "agentId" | "ownerId">;
+type Held = Pick<typeof triggers.$inferSelect, "id" | "name" | "kind" | "access" | "agentId" | "ownerId" | "config">;
 
 const audited = (workspaceId: string, trigger: Held, action: "trigger.held" | "trigger.released") => ({
   workspaceId,
@@ -31,8 +31,16 @@ const agentOf = async (tx: Tx, agentId: string) =>
 export async function waitForAccess(tx: Tx, trigger: Held, held: AccessHeld, now: Date): Promise<void> {
   const agent = await agentOf(tx, trigger.agentId);
   if (!agent || !trigger.ownerId) return;
-  const closed = held === "agent" ? { kind: "agent" as const, id: trigger.agentId } : { kind: "trigger" as const, id: trigger.id };
-  const ask = held === "agent" ? agent.ownerId : null;
+  // A poll's account: who manages its access, its owner, is whom to ask, as of an agent.
+  const toolId = held === "account" ? (trigger.config as { toolId: string }).toolId : null;
+  const account = toolId ? (await tx.select({ ownerId: tools.ownerId }).from(tools).where(eq(tools.id, toolId)))[0] : undefined;
+  const closed =
+    held === "agent"
+      ? { kind: "agent" as const, id: trigger.agentId }
+      : toolId
+        ? { kind: "account" as const, id: toolId }
+        : { kind: "trigger" as const, id: trigger.id };
+  const ask = held === "agent" ? agent.ownerId : (account?.ownerId ?? null);
   const payload = { source: { kind: "trigger" as const, triggerId: trigger.id }, closed, ask, openedAt: now.toISOString() };
   if (await openAccessHeld(tx, agent.workspaceId, trigger.ownerId, payload, now)) await recordAudit(tx, audited(agent.workspaceId, trigger, "trigger.held"));
 }
@@ -186,8 +194,9 @@ export async function accessWords(db: Db | Tx, workspaceId: string, p: AccessHel
             .where(and(eq(agents.id, p.closed.id), openAgent(reader))),
         )
       : null;
-  // Whose a private agent or workflow is, only to who may open it or holds Oversee now (`oversees`): anyone else is told to ask a manager.
-  const opens = p.closed.kind === "agent" ? agent !== null : p.closed.kind === "workflow" ? name !== null : true;
+  // Whose a private agent, workflow or account is, only to who may open it or holds Oversee now (`oversees`): anyone else is told to
+  // ask a manager. An account they can't use isn't named to them (`tools/access.ts`), nor whose it is.
+  const opens = p.closed.kind === "agent" ? agent !== null : p.closed.kind === "workflow" ? name !== null : p.closed.kind !== "account";
   const ask =
     p.ask && (opens || oversees)
       ? await one(

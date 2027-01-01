@@ -1281,6 +1281,8 @@
       "agentNobody": "One of your triggers is waiting: you can no longer open its agent.",
       "workflow": "One of your scheduled workflows is waiting: you can no longer open it.",
       "workflowAgent": "“{{name}}” is waiting: you can no longer open an agent it uses.",
+      "account": "“{{name}}” is waiting: you can no longer use the tool account it reads.",
+      "accountNobody": "One of your triggers is waiting: you can no longer use the tool account it reads.",
       "text": "Its work waits and starts once you have access again.",
       "ask": "Ask {{name}} for access.",
       "askManager": "Ask a manager of this workspace for access.",

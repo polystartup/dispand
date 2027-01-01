@@ -162,24 +162,28 @@ function useCopyWords() {
 
 /**
  * What an access item says: the trigger or scheduled workflow that waits for its person to get access back, what they may no longer
- * open (the agent by name only while they may open it), and whom to ask. Never acknowledged: it closes as a tick finds access back.
+ * open (the agent by name only while they may open it, or the account its poll reads), and whom to ask. Never acknowledged: it closes as a tick finds access back.
  */
 function useAccessHeldWords() {
   const { t } = useTranslation("questions");
   return (entry: NoticeEntry, notice: Extract<NoticeEntry["notice"], { notice: "accessHeld" }>, open: boolean) => {
     const { name = null, agent = null, ask = null } = entry.access ?? {};
     const title =
-      notice.closed !== "agent"
-        ? t(`notice.accessHeld.${notice.source.kind === "workflow" ? "workflow" : "trigger"}`)
-        : notice.source.kind === "workflow"
-          ? name
-            ? t("notice.accessHeld.workflowAgent", { name })
-            : t("notice.accessHeld.workflow")
-          : !name
-            ? t("notice.accessHeld.agentNobody")
-            : agent
-              ? t("notice.accessHeld.agentNamed", { name, agent })
-              : t("notice.accessHeld.agent", { name });
+      notice.closed === "account"
+        ? name
+          ? t("notice.accessHeld.account", { name })
+          : t("notice.accessHeld.accountNobody")
+        : notice.closed !== "agent"
+          ? t(`notice.accessHeld.${notice.source.kind === "workflow" ? "workflow" : "trigger"}`)
+          : notice.source.kind === "workflow"
+            ? name
+              ? t("notice.accessHeld.workflowAgent", { name })
+              : t("notice.accessHeld.workflow")
+            : !name
+              ? t("notice.accessHeld.agentNobody")
+              : agent
+                ? t("notice.accessHeld.agentNamed", { name, agent })
+                : t("notice.accessHeld.agent", { name });
     return {
       title,
       text: open ? [t("notice.accessHeld.text"), ask ? t("notice.accessHeld.ask", { name: ask }) : t("notice.accessHeld.askManager")] : [],

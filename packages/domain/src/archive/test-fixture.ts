@@ -1534,6 +1534,19 @@ const HISTORY: Omit<History, InstallKind> = {
       addresseeId: "p2",
       answer: { kind: "notice", action: "released" },
     }),
+    question("qu22", {
+      spendingId: "sp1",
+      payload: {
+        kind: "notice",
+        notice: "accessHeld",
+        source: { kind: "trigger", triggerId: "tr5" },
+        closed: { kind: "account", id: "tl1" },
+        askId: "p1",
+        openedAt: T(4),
+      },
+      addresseeId: "p2",
+      answer: { kind: "notice", action: "released" },
+    }),
   ],
   proposals: [
     {

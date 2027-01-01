@@ -103,6 +103,8 @@ test("an access item's title says what its reader may no longer open, naming onl
   const trigger = { kind: "trigger", triggerId: "trg_1" } as const;
   const workflow = { kind: "workflow", workflowId: "wf_1" } as const;
   const cases = [
+    [trigger, "account", { name: "Inbox poll" }, "“Inbox poll” is waiting: you can no longer use the tool account it reads."],
+    [trigger, "account", {}, "One of your triggers is waiting: you can no longer use the tool account it reads."],
     [trigger, "trigger", {}, "One of your triggers is waiting: you can no longer open it."],
     [workflow, "agent", { name: "Weekly" }, "“Weekly” is waiting: you can no longer open an agent it uses."],
     [workflow, "agent", {}, "One of your scheduled workflows is waiting: you can no longer open it."],

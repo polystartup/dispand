@@ -97,6 +97,8 @@ A private trigger goes with its agent: deleting the agent deletes its triggers, 
 
 When you are still in the workspace but can no longer open your trigger or its agent, say someone else made the agent private, the trigger starts nothing and what it receives waits, as on hold: up to 100 deliveries for a webhook, and a schedule's missed times, which fire once, for the latest, when it can start again. A poll reads nothing meanwhile, and reads again from where it stopped. Your [Inbox](../inbox/inbox.md) gets one item, "One of your triggers is waiting: you can no longer open its agent." (or "…you can no longer open it."), and asks you to ask a manager for access: it doesn't name the trigger, the agent or whose the agent is while you can't open them, unless you hold Oversee, when it names whose the agent is and asks you to ask them. It goes if the trigger is deleted or turned off. You can't close it: it closes by itself, "Access is back: its work goes on.", once you can open them again, within a few minutes even while the trigger is on hold, and what waited starts. The [Audit](../workspace/audit.md) records that the trigger was held and released. A private trigger whose owner left the workspace stops as above: nothing waits for them, and a webhook's URL answers as an unknown one.
 
+A poll waits the same way when you can no longer use the tool account it reads: its item says "…you can no longer use the tool account it reads." and asks you to ask a manager for access. It reads again once you can use the account.
+
 Jobs a trigger started before it became private stay readable by the workspace.
 
 ## Settings of a trigger

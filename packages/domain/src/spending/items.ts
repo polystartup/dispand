@@ -85,7 +85,7 @@ export type AccessHeldPayload = {
   kind: "notice";
   notice: "accessHeld";
   source: { kind: "trigger"; triggerId: string } | { kind: "workflow"; workflowId: string };
-  closed: { kind: "trigger" | "agent" | "workflow"; id: string };
+  closed: { kind: "trigger" | "agent" | "workflow" | "account"; id: string };
   ask: string | null;
   openedAt: string;
 };

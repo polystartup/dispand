@@ -330,7 +330,7 @@ const PLACES: Record<Kind, Record<string, Kind | readonly Kind[]>> = {
     "payload.reopened.jobId": "jobs",
     "payload.source.triggerId": "triggers",
     "payload.source.workflowId": ["workflows", "deletedWorkflows"],
-    "payload.closed.id": ["triggers", "agents", "workflows", "deletedWorkflows"],
+    "payload.closed.id": ["triggers", "agents", "workflows", "deletedWorkflows", "tools"],
     "payload.askId": "people",
     "payload.byId": "people",
     "payload.source.jobId": "jobs",
