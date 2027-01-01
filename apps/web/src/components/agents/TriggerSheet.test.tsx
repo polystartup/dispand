@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "../../test/jsdom-shims.ts";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { permissionsAt } from "../../test/permissions.ts";
 
 vi.mock("../../lib/api.ts", async () => (await import("../../test/fake-api.ts")).apiModule());
@@ -104,6 +104,36 @@ test("TriggerSheet › at View alone, a trigger is read, never changed or delete
   expect(await screen.findByText("You can start this trigger and read its settings. To change them, ask its owner for Can edit.")).toBeTruthy();
   expect(screen.getByLabelText("Name").matches(":disabled")).toBe(true);
   expect(screen.getByRole("button", { name: "Delete trigger" }).matches(":disabled")).toBe(true);
+});
+
+test("TriggerSheet › on Stem, one without Change workspace settings makes a trigger theirs alone, told why, and reads a shared one", async () => {
+  workspace.role = "member";
+  onTestFinished(() => {
+    workspace.role = "manager";
+  });
+  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", builtIn: "assistant" }));
+  fake.triggers.create.mockResolvedValue(triggerRow());
+  const stemOwn = "Only you use this trigger: opening it to others takes Change workspace settings, as Stem runs in everyone's chats.";
+  const { user } = mount();
+  expect(await screen.findByText(stemOwn)).toBeTruthy();
+  expect(screen.queryByRole("radio", { name: "Workspace" })).toBeNull();
+  await user.type(screen.getByLabelText("Name"), "My questions");
+  await user.type(screen.getByLabelText("Instructions"), "Answer me.");
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({ access: "private", accounts: [] });
+  cleanup();
+  // Its chat, everyone's: read, with why.
+  mount({ ...(triggerRow() as object), id: "trigger_1", kind: "manual", access: "workspace", lastFires: [], edits: false });
+  expect(
+    await screen.findByText("You can start this trigger and read its settings. Changing it takes Change workspace settings: ask someone who holds it."),
+  ).toBeTruthy();
+  expect(screen.queryByText(stemOwn)).toBeNull();
+  // A manager makes one as on any agent.
+  cleanup();
+  workspace.role = "manager";
+  mount();
+  await screen.findByLabelText("Name");
+  expect(screen.queryByText(stemOwn)).toBeNull();
 });
 
 test("TriggerSheet edits a trigger without changing its kind, and deletes it", async () => {

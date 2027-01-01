@@ -49,7 +49,7 @@ import { MAX_SESSION_NATIVE_PLUGINS } from "../engine/tooling.ts";
 import { enabledActions } from "../tools/catalog.ts";
 import { StorableText } from "../workflows/model.ts";
 import { agentInUse } from "../workflows/procedures.ts";
-import { assistantGuard, ensureAssistant, findAssistant } from "./builtin.ts";
+import { assistantGuard, ensureAssistant, findAssistant, stemChange } from "./builtin.ts";
 import { ensureChat } from "./chat-trigger.ts";
 import { consultsOf, MAX_CONSULTS, pairProblem, ROUTING_MODES, setConsults, type ConsultEntry } from "./consults.ts";
 import { escalationsOf, MAX_ESCALATIONS, members, setEscalations } from "./escalations.ts";
@@ -306,6 +306,12 @@ async function refuseLocked(
   throw new ORPCError("FORBIDDEN", message("agent.template.locked", { plugin: plugin?.name ?? "" }));
 }
 
+/** Refuses changing Stem's settings to who doesn't hold Change workspace settings (`stemChange`): an approved change's approver. */
+async function refuseStem(db: Db | Tx, context: Caller, agentId: string) {
+  const refused = await stemChange(db, context.access.workspaceId, context.approvedBy ?? context.actorId, agentId);
+  if (refused) throw new ORPCError("FORBIDDEN", message(refused.key, refused.values));
+}
+
 /** Refuses a change Stem can't take (`assistantGuard`), with its reason. */
 async function guard(db: Db, workspaceId: string, agentId: string, change: Parameters<typeof assistantGuard>[3]) {
   const refused = await assistantGuard(db, workspaceId, agentId, change);
@@ -331,6 +337,7 @@ async function find(context: Caller, id: string, need: AccessLevel | "delete" = 
   const [row] = await agentsWithTables(context.db).where(oversees ? ofWorkspace : seen(context, id, context.db, need === "delete" ? "edit" : need));
   const managesIt = async () => hasLevel(triggerReader(context), context.access.workspaceId, { kind: "agent", id }, "manage");
   if (!row || (need === "delete" && !oversees && byList(row) && !(await managesIt()))) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+  if (need === "edit" || need === "manage") await refuseStem(context.db, context, row.id);
   return row;
 }
 
@@ -714,6 +721,8 @@ const update = memberProcedure
     const { row, ended, closed } = await context.db.transaction(async (tx) => {
       // First: a consult opened meanwhile is either seen by `endConsults` or sees this change.
       await lockConsults(tx, current.workspaceId);
+      // Stem's: read again as it is written (`find` read it before).
+      await refuseStem(tx, context, current.id);
       // Then its tables, before its row (`ownTables`).
       const dataTables = await ownTables(tx, current.workspaceId, input.dataTables);
       const [locked] = await tx
@@ -908,8 +917,10 @@ const opening = memberProcedure
 
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
   const row = await find(context, input.id);
-  // Whether the caller may change it: View uses it and reads it, no more.
-  const edits = await hasLevel(triggerReader(context), context.access.workspaceId, { kind: "agent", id: row.id }, "edit");
+  // Whether the caller may change it: View uses it and reads it, no more; Stem takes Change workspace settings too.
+  const edits =
+    (await hasLevel(triggerReader(context), context.access.workspaceId, { kind: "agent", id: row.id }, "edit")) &&
+    !(await stemChange(context.db, context.access.workspaceId, context.actorId, row.id));
   return told(context, [row], { ...(await withSkillsAndTools(context.db, row, triggerReader(context), context.actorId)), edits });
 });
 
@@ -1018,6 +1029,7 @@ const setToolPermission = memberProcedure
     const agent = await find(context, input.agentId, "edit");
     await context.db.transaction(async (tx) => {
       await refuseChange(tx, context, { agentIds: [agent.id] });
+      await refuseStem(tx, context, agent.id);
       await refuseClosedAccount({ ...context, db: tx }, agent.workspaceId, input.toolId);
       const written = await setPermission(tx, agent.workspaceId, { ...input, seenAs: context.permissionSeen });
       if (!written) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
@@ -1040,6 +1052,7 @@ const setToolLimits = memberProcedure
     const agent = await find(context, input.agentId, "edit");
     await context.db.transaction(async (tx) => {
       await refuseChange(tx, context, { agentIds: [agent.id] });
+      await refuseStem(tx, context, agent.id);
       await refuseClosedAccount({ ...context, db: tx }, agent.workspaceId, input.toolId);
       if (!(await setLimits(tx, agent.workspaceId, input))) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
       await recordAgentUpdated(tx, calledBy(context), agent.id, { permissions: "changed", toolId: input.toolId });
@@ -1116,6 +1129,7 @@ const setNativePlugins = permittedTo("plugins")
         .where(seen(context, input.agentId, tx, "edit"))
         .for("update");
       if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+      await refuseStem(tx, context, agent.id);
       if (found.length !== input.pluginIds.length) throw new ORPCError("NOT_FOUND", message("plugins.notFound"));
       // What runs in its sessions reaches what it works on: a table only managers open keeps this a manager's.
       await refuseChange(tx, context, { agentIds: [agent.id] });
@@ -1172,6 +1186,7 @@ const setPushDefaultBranch = memberProcedure
     const agent = await find(context, input.agentId, "edit");
     await context.db.transaction(async (tx) => {
       await refuseChange(tx, context, { agentIds: [agent.id] });
+      await refuseStem(tx, context, agent.id);
       const [changed] = await tx
         .update(agentsTable)
         .set({ pushDefaultBranch: input.on })
@@ -1209,6 +1224,7 @@ const removeCliRule = memberProcedure
         .where(seen(context, input.id, tx, "edit"))
         .for("update");
       if (!agent) throw new ORPCError("NOT_FOUND", message("agent.notFound"));
+      await refuseStem(tx, context, input.id);
       await refuseChange(tx, context, { agentIds: [input.id] });
       const cliRules = agent.cliRules.filter((entry) => entry.cli !== input.cli || entry.rule !== input.rule);
       await tx

@@ -16,6 +16,7 @@ import { signInMark, UNOPENED } from "../tools/oauth-store.ts";
 import { signInFor } from "../tools/sign-in-for.ts";
 import { serverName, toolMark } from "../tools/store.ts";
 import { recordAgentUpdated } from "./audit.ts";
+import { stemChange } from "./builtin.ts";
 import type { LimitAsked, LimitRule } from "./limits.ts";
 import { packagesRequiring, rememberAllowedAction, setPermission, strictTargets, toolPermissionTarget } from "./tool-ask.ts";
 
@@ -87,6 +88,10 @@ export async function remember(db: Db | Tx, input: Input): Promise<boolean> {
   });
 }
 
+/** Whether the run's person may change its agent's settings for good: any agent, but Stem only with Change workspace settings. */
+const mayChangeFor = async (db: Db | Tx, run: { agentId: string | null; workspaceId: string; ownerId: string | null }) =>
+  !run.agentId || !run.ownerId || !(await stemChange(db, run.workspaceId, run.ownerId, run.agentId));
+
 /** Who an agent's change by an answer is by: the run's person, who alone may have it remembered. */
 const byItsPerson = (run: typeof runs.$inferSelect) => ({
   workspaceId: run.workspaceId,
@@ -94,8 +99,12 @@ const byItsPerson = (run: typeof runs.$inferSelect) => ({
   actor: { type: "user" as const, userId: run.ownerId! },
 });
 
-/** Whether changing the agent is refused this person (`refuseChange`), their role read in `tx`: it names a table they may not open. */
+/**
+ * Whether changing the agent is refused this person, their role read in `tx`: it names a table they may not open (`refuseChange`), or it is
+ * Stem and they don't hold Change workspace settings (`stemChange`), read at the answer as at the offer.
+ */
 export async function mayNotChange(tx: Tx, workspaceId: string, userId: string, agentId: string): Promise<boolean> {
+  if (await stemChange(tx, workspaceId, userId, agentId)) return true;
   try {
     await refuseChange(tx, { actorId: userId, access: { workspaceId } }, { agentIds: [agentId] });
     return false;
@@ -223,6 +232,7 @@ export async function offerForQuestion(
       status: runs.status,
       snapshot: runs.snapshot,
       workspaceId: runs.workspaceId,
+      ownerId: runs.ownerId,
       steeredAt: runs.steeredAt,
       runnerId: stepRuns.runnerId,
     })
@@ -233,10 +243,19 @@ export async function offerForQuestion(
   // A steered Job asks every time: nothing is remembered for it, for this Job or for good (`engine/steering.ts`). Its
   // offer keeps its subject, with no scope: what a one-time answer is checked against still binds the tool's destination.
   const steered = !!run.steeredAt;
+  // "Always" changes the agent for good: Stem's, only for who holds Change workspace settings (`stemChange`).
+  const always = await mayChangeFor(db, run);
   if (input.payload.remembers) {
     const subject = await nativeSubject(db, input.sessionId, input.payload);
     return subject
-      ? { remember: { scopes: steered ? [] : ["run", "always"], subject, ...(subject.cli === "codex" ? { decisions: ["allow" as const] } : {}) }, about: null }
+      ? {
+          remember: {
+            scopes: steered ? [] : always ? ["run", "always"] : ["run"],
+            subject,
+            ...(subject.cli === "codex" ? { decisions: ["allow" as const] } : {}),
+          },
+          about: null,
+        }
       : null;
   }
   const tooling = await sessionTooling(db, input.sessionId);
@@ -283,7 +302,7 @@ export async function offerForQuestion(
       scopes:
         steered || asks || "refused" in signIn
           ? []
-          : !mine && run.source === "agent" && run.agentId === tooling.agentId && (chosen || withSkill)
+          : always && !mine && run.source === "agent" && run.agentId === tooling.agentId && (chosen || withSkill)
             ? ["run", "always"]
             : ["run"],
       subject: {

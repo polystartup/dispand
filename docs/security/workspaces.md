@@ -316,8 +316,9 @@
   `enrollment_id`), with its value at list prices: never inferred later from today's logins, so a removed or replaced
   enrollment keeps its calls and older calls stay unknown. A purged person's calls keep their amounts and lose their person.
 - **A workspace has one Stem, its default agent, and what each person does with it is theirs.** The database keeps one per
-  workspace (`agents_one_assistant_idx`). It is the workspace's as any agent: every member reads and changes its page and its
-  triggers, reads its budget, which only a manager changes, and reads its Jobs in no conversation (its scheduled review's). A person's conversations with it,
+  workspace (`agents_one_assistant_idx`). It is the workspace's as any agent: every member reads its page and its triggers, and only
+  who holds Change workspace settings changes them, or approves a change another proposes, since it works in everyone's chats
+  (`agents/builtin.test.ts`); every member reads its budget, which only a manager changes, and reads its Jobs in no conversation (its scheduled review's). A person's conversations with it,
   what those consulted and their private memory with it are theirs alone, under the rules of any agent's ([Agents](agents.md)).
   It was one per person before migration 0186, which keeps the organization owner's, else the oldest. Nothing of one person's past
   becomes another's: each past Job of every Stem, the kept one's too, is made a private conversation of its person's, marked as

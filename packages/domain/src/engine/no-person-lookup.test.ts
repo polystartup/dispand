@@ -68,6 +68,14 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // Whether the run's person may change Stem now, before offering them Always on it.
+  [
+    "agents/remember.ts",
+    "mayChangeFor",
+    "const mayChangeFor = async (db: Db | Tx, run: { agentId: string | null; workspaceId: string; ownerId: string | null }) => !run.agentId || !run.ownerId || !(await stemChange(db, run.workspaceId, run.ownerId, run.agentId));",
+    1,
+    "identity",
+  ],
   // Whether the run's person manages the workspace now, for a table only managers open.
   [
     "data/table-access.ts",

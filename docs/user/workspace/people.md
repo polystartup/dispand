@@ -205,7 +205,7 @@ The section is one table: the ten permissions down the side, each with a line sa
 | **Manage teams** | Create, rename and delete teams, and choose who is in them. |
 | **Read the Audit** | Open and download the [Audit](audit.md). |
 | **Set budgets and limits** | Set budgets, limits per Job and prices, and let paused work go on. |
-| **Change workspace settings** | Change the workspace's name, strict permissions and the **System** page. |
+| **Change workspace settings** | Change the workspace's name, strict permissions and the **System** page, and [Stem](../agents/stem.md)'s settings and skills. |
 | **Set up tools** | Add a kind of tool, set it up, and remove it. |
 | **Install plugins** | Add marketplaces, and install, update and remove plugins. |
 | **Manage runners** | Pair, move and revoke runners. |

@@ -9,7 +9,7 @@ import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
 import { captureTelemetry } from "../telemetry/testing.ts";
 import { toolPermissionTarget } from "./tool-ask.ts";
-import { offerForQuestion, remember, toolAnswerPermission, rememberedDecision, type Subject } from "./remember.ts";
+import { mayNotChange, offerForQuestion, remember, toolAnswerPermission, rememberedDecision, type Subject } from "./remember.ts";
 import { runBound } from "../engine/views.ts";
 import { toolMark } from "../tools/store.ts";
 
@@ -332,4 +332,30 @@ test("an undelivered remembered allow is checked again before native caching", a
   expect(await toolAnswerPermission(s.context.db, runBound(q!))).toBe("once");
   await s.context.db.update(tools).set({ permissionRevision: 1 }).where(eq(tools.id, s.subject.toolId));
   expect(await toolAnswerPermission(s.context.db, runBound(q!))).toBe("deny");
+});
+
+test("on Stem, Always is offered only to who holds Change workspace settings: it changes Stem for everyone's chats", async () => {
+  const s = await setup();
+  const [tool] = await s.context.db.select().from(tools).where(eq(tools.id, s.subject.toolId));
+  const name = `mcp__${runnerServerName({ id: tool!.id, runnerId: tool!.runnerId!, tool: tool!.runnerTool! })}__${s.subject.action}`;
+  const input = {
+    ownerId: s.context.ownerId,
+    sessionId: s.step.sessionId!,
+    questionId: "rq_stem",
+    payload: { kind: "permission" as const, toolName: name, input: {}, canAlwaysAllow: false },
+    harness: "codex",
+  };
+  await s.context.db.update(agents).set({ builtIn: "assistant" }).where(eq(agents.id, s.subject.agentId));
+  expect(await offerForQuestion(s.context.db, input)).toMatchObject({ remember: { scopes: ["run", "always"] } });
+  // A member's chat with Stem: this run only.
+  await personContext(s.context, "mia", "member");
+  await s.context.db.update(runs).set({ ownerId: "mia" }).where(eq(runs.id, s.step.runId));
+  expect(await offerForQuestion(s.context.db, input)).toMatchObject({ remember: { scopes: ["run"] } });
+  // And an answer offered before is kept for good only while its person holds it, read as it is answered.
+  const refused = (userId: string) => s.context.db.transaction((tx) => mayNotChange(tx, s.context.workspaceId, userId, s.subject.agentId));
+  expect(await refused("mia")).toBe(true);
+  expect(await refused(s.context.ownerId)).toBe(false);
+  // Another agent's run of hers still offers it.
+  await s.context.db.update(agents).set({ builtIn: null }).where(eq(agents.id, s.subject.agentId));
+  expect(await offerForQuestion(s.context.db, input)).toMatchObject({ remember: { scopes: ["run", "always"] } });
 });

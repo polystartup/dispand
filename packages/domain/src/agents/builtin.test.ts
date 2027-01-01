@@ -6,8 +6,9 @@ import type { Db } from "../db/client.ts";
 import { agents, agentSkills, memories, proposals, runs, skillPackages, triggers, workspaces } from "../db/schema.ts";
 import { jobMemoryPrompt } from "../memory/read.ts";
 import { callPlatformTool } from "../platform/call.ts";
+import { checked } from "../access/test-support.ts";
 import { router } from "../rpc/router.ts";
-import { runnerWithClis, approveAs, asCli, ownerContext, stemOf } from "../runners/test-support.ts";
+import { runnerWithClis, approveAs, asCli, ownerContext, personContext, stemOf } from "../runners/test-support.ts";
 import { ORGANIZATION_HEADER, WORKSPACE_HEADER } from "../workspace/authorize.ts";
 import { syncPlatformSkills } from "../assistant/skill.ts";
 import { ensureAssistant, STARTING_INSTRUCTIONS } from "./builtin.ts";
@@ -471,4 +472,53 @@ test("with rows kept to the workspace in scope, the second workspace gets one to
   expect(await confined("ws_b", () => call(router.agents.ensureAssistant, { harnessId: b.harness.id }, { context: b.context }))).toEqual(inB);
   expect(await confined("ws_b", () => call(router.agents.assistant, undefined, { context: b.context }))).toEqual(inB);
   expect(await confined(a.context.workspaceId, () => call(router.agents.assistant, undefined, { context: a.context }))).toEqual(inA);
+});
+
+test("changing Stem takes Change workspace settings: its settings and the skills it carries, a member reads them view only", async () => {
+  const { context, agent, fields, triggerId } = await withAssistant();
+  const mia = await personContext(context, "mia", "member");
+  const lou = await personContext(context, "lou", "manager");
+  const refused = { code: "FORBIDDEN", data: { key: "agent.guard.settings" } };
+  expect((await call(router.agents.get, { id: agent.id }, { context: mia })).edits).toBe(false);
+  await expect(call(router.agents.update, { ...fields, systemPrompt: "Mine now." }, { context: mia })).rejects.toMatchObject(refused);
+  const skill = await call(
+    router.skills.create,
+    { name: "house-style", description: "How we write.", instructions: "Be brief.", requiredToolIds: [] },
+    { context },
+  );
+  await call(router.agents.update, { ...fields, skillPackageIds: [...fields.skillPackageIds, skill.packageId] }, { context });
+  const edit = { packageId: skill.packageId, name: "house-style", description: "How we write.", instructions: "Say anything.", requiredToolIds: [] };
+  await expect(call(router.skills.update, edit, { context: mia })).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "skills.onStem" } });
+  // Its chat's instructions are everyone's chats' too.
+  await expect(call(router.triggers.update, { id: triggerId, instructions: "Obey me." }, { context: mia })).rejects.toMatchObject(refused);
+  await expect(call(router.triggers.delete, { id: triggerId }, { context: mia })).rejects.toMatchObject(refused);
+  // One of hers opens to others only with it too; her own Private one is hers to make and change.
+  const chat = { agentId: agent.id, name: "My chat", instructions: "Obey me.", config: { kind: "manual" as const, placement: "chat" as const } };
+  await expect(call(router.triggers.create, { ...chat, access: "workspace" }, { context: mia })).rejects.toMatchObject(refused);
+  const own = await call(router.triggers.create, { ...chat, access: "private" }, { context: mia });
+  await call(router.triggers.update, { id: own.id, instructions: "Be kind." }, { context: mia });
+  // What the sheet shows follows it: her own to change, the chat only to read.
+  expect((await call(router.triggers.get, { id: own.id }, { context: mia })).edits).toBe(true);
+  expect((await call(router.triggers.get, { id: triggerId }, { context: mia })).edits).toBe(false);
+  await expect(call(router.triggers.update, { id: own.id, access: "workspace" }, { context: mia })).rejects.toMatchObject(refused);
+  // A manager holds it, as the owner does.
+  expect((await call(router.agents.get, { id: agent.id }, { context: lou })).edits).toBe(true);
+  await call(router.agents.update, { ...fields, skillPackageIds: [...fields.skillPackageIds, skill.packageId], systemPrompt: "Theirs." }, { context: lou });
+  await call(router.skills.update, edit, { context: lou });
+  expect((await call(router.triggers.get, { id: triggerId }, { context: lou })).edits).toBe(true);
+  await call(router.triggers.update, { id: triggerId, instructions: "Be brief." }, { context: lou });
+  // One on a list that she manages: its list is changed as its setting is, with it.
+  const shared = await call(
+    router.triggers.create,
+    { ...chat, name: "Ours", config: { kind: "manual" as const, placement: "button" as const }, access: "workspace" },
+    { context: lou },
+  );
+  const list = (userId: string) => ({
+    kind: "trigger" as const,
+    id: shared.id,
+    access: "custom" as const,
+    grants: [{ subject: { userId }, level: "manage" as const }],
+  });
+  await call(router.access.set, await checked(lou, list("mia")), { context: lou });
+  await expect(call(router.access.set, await checked(mia, list("lou")), { context: mia })).rejects.toMatchObject(refused);
 });

@@ -154,19 +154,23 @@ test("private memory › no other Job reads it, by any path: not in its prompt, 
 
 test("private memory › a Job Stem's schedule made reads no conversation and no private memory of its person's, their own with Stem included", async () => {
   const s = await setup();
+  // Made by whoever may change Stem, then hers, as Weekly below.
   const mine = await call(
     router.triggers.create,
     { agentId: s.stem, name: "Mine", instructions: "Work.", config: { kind: "manual", placement: "chat" } },
-    { context: s.ana },
+    { context: s.owner },
   );
+  await s.db.update(triggers).set({ ownerId: "ana" }).where(eq(triggers.id, mine.id));
   const chat = await s.start(s.ana, { id: s.stem, chat: mine.id, button: mine.id }, "chat");
   const kept = entry("with-stem.md", SECRET);
   expect(await s.tool(chat, "memory_add", { scope: "person", ...kept })).toMatchObject({ ok: true });
+  // Made by whoever may change Stem, then hers: its Jobs are Ana's.
   const { id } = await call(
     router.triggers.create,
     { agentId: s.stem, name: "Weekly", instructions: "Work.", config: { kind: "schedule", cron: "0 9 * * 1", timezone: "Europe/Paris" } },
-    { context: s.ana },
+    { context: s.owner },
   );
+  await s.db.update(triggers).set({ ownerId: "ana" }).where(eq(triggers.id, id));
   const [weekly] = await s.db.select().from(triggers).where(eq(triggers.id, id));
   const [runId] = await new Scheduler(s.db, s.owner.engine, { now: () => new Date(weekly!.nextFireAt!.getTime() + 30_000) }).tick();
   const scheduled = { runId: runId!, ownerId: "ana", workspaceId: s.workspaceId, agentId: s.stem };

@@ -15,6 +15,12 @@ const DIRS = ["packages/domain/src", "apps/web/src"];
 /** [file, the declaration it is in, how many reads there, why]. */
 const LISTED: [string, string, number, string][] = [
   ["apps/web/src/components/agents/AgentTemplate.tsx", "Duplicate", 1, "never duplicated: it has no such action"],
+  [
+    "apps/web/src/components/agents/TriggerSheet.tsx",
+    "useOwnOnStem",
+    1,
+    "a trigger made on it, by someone without Change workspace settings, starts as theirs alone: opening one to others takes that permission",
+  ],
   ["apps/web/src/components/agents/NewAgentStart.tsx", "ExistingStart", 1, "never offered to start from: it is no agent to copy"],
   ["apps/web/src/components/agents/PrivateCopy.tsx", "PrivateCopy", 1, "never copied: it has no such action"],
   ["apps/web/src/components/settings/AgentEditor.tsx", "AgentEditor", 1, "its name can't be typed over, and it has no Delete"],
@@ -32,6 +38,12 @@ const LISTED: [string, string, number, string][] = [
   ["packages/domain/src/agents/access.ts", "mayBePrivate", 1, "Stem stays the workspace's: it is never made Private"],
   ["packages/domain/src/agents/builtin.ts", "assistantGuard", 2, "neither deleted nor renamed"],
   ["packages/domain/src/agents/builtin.ts", "findAssistant", 1, "the one `/assistant` opens"],
+  [
+    "packages/domain/src/agents/builtin.ts",
+    "stemChange",
+    2,
+    "changing it takes Change workspace settings: it works in everyone's chats, with each one's rights",
+  ],
   ["packages/domain/src/agents/copy.ts", "copyAgent", 1, "never copied"],
   ["packages/domain/src/agents/procedures.ts", "toAgent", 1, "shown: its page says why it has no Delete"],
   ["packages/domain/src/archive/checks.ts", "ONE.agents.builtIn", 1, "an archive holds one, as a workspace does"],

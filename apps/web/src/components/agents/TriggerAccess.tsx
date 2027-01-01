@@ -159,6 +159,12 @@ export function TriggerAccess({
         ))}
       {/* To its owner: what people here can do with their account when it is open to them, or that its Jobs don't use it yet. */}
       <div ref={line} tabIndex={-1} role="status" className="space-y-2 text-[13px] text-muted outline-none empty:hidden">
+        {/* With no setting to pick, what saving does with the accounts it names is said all the same. */}
+        {!choose && saves && mine.length > 0 && (
+          <p>
+            <AccountsLine names={names} access={value} />
+          </p>
+        )}
         {now?.information && <p>{text(now.information)}</p>}
         {unconnected.length > 0 && <p>{t("own.access.unconnected", { tool: named(unconnected) })}</p>}
         {dropped.length > 0 && <p>{t("own.access.dropsAccount", { tool: named(dropped) })}</p>}

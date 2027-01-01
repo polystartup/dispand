@@ -114,6 +114,22 @@ const mount = (trigger?: unknown) => {
 const scheduled = (given: Record<string, unknown> = {}) =>
   triggerRow({ kind: "schedule", config: { kind: "schedule", cron: "0 9 * * *", timezone: "UTC" }, ...given } as never);
 
+test("on Stem, one without Change workspace settings makes a trigger theirs alone, still told which account it will use", async () => {
+  workspace.role = "member";
+  fake.agents.get.mockResolvedValue(agentDetail({ id: "agent_1", builtIn: "assistant", tools: [toolEntry({ toolId: "tool_gmail", name: "Gmail" })] }));
+  fake.tools.list.mockResolvedValue([gmail("private")]);
+  fake.triggers.create.mockResolvedValue(scheduled());
+  const user = mount();
+  await user.click(await screen.findByRole("radio", { name: "Button" }));
+  expect(await screen.findByText("Only you see this trigger and its Jobs, which may use your Gmail account.")).toBeTruthy();
+  expect(screen.queryByRole("radio", { name: "Private" })).toBeNull();
+  await user.type(screen.getByLabelText("Name"), "Mine");
+  await user.type(screen.getByLabelText("Instructions"), "Go.");
+  await user.click(screen.getByRole("button", { name: "Create trigger" }));
+  await waitFor(() => expect(fake.triggers.create).toHaveBeenCalled());
+  expect(fake.triggers.create.mock.calls[0]![0]).toMatchObject({ access: "private", accounts: [GMAIL] });
+});
+
 test("a trigger of an agent that may use a private account is Private by default, with its line, and Workspace says who reads what", async () => {
   fake.tools.list.mockResolvedValue([gmail("private")]);
   fake.triggers.create.mockResolvedValue(scheduled());
