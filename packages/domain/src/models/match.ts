@@ -45,6 +45,8 @@ export type HarnessFacts = {
   free: boolean;
   /** A metered key serves it: a cloud harness's key, or its runner's model key for its provider. An OpenAI-compatible endpoint is the workspace's, with a key or none. */
   key: boolean;
+  /** Who pays for its key (`payerOf`): its owner's own Private model key is theirs, as their subscription is. Absent: the workspace. */
+  keyPayer?: Billing;
   /** A budget holds this Job's metered work now: never on a model its endpoint doesn't charge for (`freeModels`). */
   held: boolean;
   /** The models its endpoint charges nothing for; absent: none. */
@@ -67,6 +69,16 @@ export type Candidate = {
 const providerOf = (kind: HarnessFacts["kind"]) =>
   kind === "claude-code" || kind === "anthropic" ? "anthropic" : kind === "codex" || kind === "openai" ? "openai" : null;
 
+const cli = (kind: HarnessFacts["kind"]) => kind === "claude-code" || kind === "codex";
+
+/** Who may pay for work on a harness of its kind: a CLI the requester's subscription or a key, any other its key's payer (`payerOf`). */
+const mayBill = (h: Pick<HarnessFacts, "kind" | "keyPayer">): Billing[] => (cli(h.kind) ? ["user", "workspace"] : [h.keyPayer ?? "workspace"]);
+
+/** Who pays for work on it now, which is its billing: the requester's subscription on a CLI they enrolled; its key, paid by whoever `payerOf` says. */
+const billingsOf = (h: HarnessFacts): Billing[] => [
+  ...new Set<Billing>([...(cli(h.kind) && h.enrollment ? ["user" as const] : []), ...(h.key || !providerOf(h.kind) ? [h.keyPayer ?? "workspace"] : [])]),
+];
+
 /** The models a harness may run: its default, then its provider's in the catalog's order. */
 const modelsOf = (h: Pick<HarnessFacts, "kind" | "model">) => {
   const provider = providerOf(h.kind);
@@ -77,7 +89,7 @@ const modelsOf = (h: Pick<HarnessFacts, "kind" | "model">) => {
  * Whether `rule` could ever match this harness, whatever is free, signed in or paid for now: named, of a provider and a
  * class it allows, and, for an endpoint with no provider or a harness that skips approvals, named.
  */
-export function mayMatch(rule: ModelRule, h: Pick<HarnessFacts, "id" | "kind" | "bypass" | "model">): boolean {
+export function mayMatch(rule: ModelRule, h: Pick<HarnessFacts, "id" | "kind" | "bypass" | "model" | "keyPayer">): boolean {
   const provider = providerOf(h.kind);
   const named = rule.harness.includes(h.id);
   if (rule.harness.length && !named) return false;
@@ -85,8 +97,8 @@ export function mayMatch(rule: ModelRule, h: Pick<HarnessFacts, "id" | "kind" | 
   // purpose: only naming them matches them.
   if ((!provider || h.bypass) && !named) return false;
   if (rule.provider.length && (!provider || !rule.provider.includes(provider))) return false;
-  // A subscription is a CLI's alone: a rule only for one never runs on any other harness.
-  if (rule.billing.length && !rule.billing.includes("workspace") && h.kind !== "claude-code" && h.kind !== "codex") return false;
+  // Who pays is its billing: a subscription is a CLI's, an own key its owner's, any other key the workspace's.
+  if (rule.billing.length && !mayBill(h).some((b) => rule.billing.includes(b))) return false;
   // An OpenAI-compatible endpoint takes no effort level: a rule that names one never runs there.
   if (rule.effort && h.kind === "openai-compatible") return false;
   // Only a provider's own models have a class: an endpoint's model id that happens to match one doesn't.
@@ -94,8 +106,8 @@ export function mayMatch(rule: ModelRule, h: Pick<HarnessFacts, "id" | "kind" | 
 }
 
 /**
- * Every connection `rule` matches, in the order it prefers them: the requester's subscriptions before workspace
- * keys; then the harness's default model, then the catalog's order (class, then its order in it); then harness name.
+ * Every connection `rule` matches, in the order it prefers them: the requester's subscriptions, then their own
+ * Private keys, then workspace keys; then the harness's default model, then the catalog's order (class, then its order in it); then harness name.
  * The first one without `blocked` is the one to take.
  */
 export function matches(rule: ModelRule, harnesses: readonly HarnessFacts[]): Candidate[] {
@@ -104,10 +116,7 @@ export function matches(rule: ModelRule, harnesses: readonly HarnessFacts[]): Ca
     if (!mayMatch(rule, h)) continue;
     const provider = providerOf(h.kind);
     const models = modelsOf(h);
-    const billings: Billing[] = [
-      ...((h.kind === "claude-code" || h.kind === "codex") && h.enrollment ? ["user" as const] : []),
-      ...(h.key || !provider ? ["workspace" as const] : []),
-    ];
+    const billings = billingsOf(h);
     for (const model of models) {
       // Only a provider's own models have a class: an endpoint's model id that happens to match one doesn't.
       if (rule.class.length && (!provider || !rule.class.includes(classOf(model ?? "") as never))) continue;
@@ -129,7 +138,8 @@ export function matches(rule: ModelRule, harnesses: readonly HarnessFacts[]): Ca
         const at = CATALOG.entries.findIndex((e) => e.model === model);
         ranked.push({
           c: { harnessId: h.id, model, billing, ...(blocked ? { blocked } : {}) },
-          rank: [billing === "user" ? 0 : 1, model === h.model ? 0 : 1, at < 0 ? CATALOG.entries.length : at, h.name],
+          // A subscription the requester enrolled costs them nothing more: it goes before their own paid key.
+          rank: [billing === "workspace" ? 2 : cli(h.kind) && h.enrollment ? 0 : 1, model === h.model ? 0 : 1, at < 0 ? CATALOG.entries.length : at, h.name],
         });
       }
     }

@@ -736,10 +736,10 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
-  // Who a personal action acts for (its actor, `runners/grants.ts`), and its Audit rows.
-  ["runners/grants.ts", "ownActor", "const person = run.ownerId;", 1, "identity"],
+  // Whose own money a run may spend (`ownSpendOf`: a personal action's actor, a Private model key's owner), and its Audit rows.
+  ["runners/grants.ts", "ownSpendOf", "const person = run?.ownerId;", 1, "identity"],
   // A run a Job started follows that Job only when it is the same person's.
-  ["runners/grants.ts", "ownActor", "return job?.ownerId === person && (await ownActor(db, job, kind, depth + 1)) === person ? person : null;", 1, "identity"],
+  ["runners/grants.ts", "ownSpendOf", "return job?.ownerId === person && (await ownSpendOf(db, job, depth + 1)) === person ? person : null;", 1, "identity"],
   // Whether a consult's asking Jobs are all the person's, and whose private account a tool's call may use.
   // A trigger's Jobs follow its owner's subscription only while the Job is still its owner's.
   ["runners/grants.ts", "onSubscription", "return !!s && !s.workspaceKey && s.ownerId === run.ownerId;", 1, "identity"],

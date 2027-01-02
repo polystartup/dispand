@@ -361,7 +361,7 @@ test("a model call no budget holds has its row before it goes, of nothing, until
   await call(router.spending.setBudget, { scope: "workspace", cents: null }, { context: s.context });
   const runId = await s.start();
   const step = (await db.select().from(schema.stepRuns).where(eq(schema.stepRuns.runId, runId))).find((x) => x.sessionId)!;
-  const gate = await db.transaction((tx) => decide(tx, step.id, { tokens: 10, cap: 10, model: "m" }, "here"));
+  const gate = await db.transaction((tx) => decide(tx, step.id, { tokens: 10, cap: 10, model: "m", keyTag: "none:workspace" }, "here"));
   if (gate.kind !== "go") throw new Error(gate.kind);
   expect(
     await db

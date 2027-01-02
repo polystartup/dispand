@@ -7,10 +7,11 @@ import type { Effort } from "../harnesses/model.ts";
 import { stored } from "../messages/index.ts";
 import { ownActor, placementFor, type RunFacts } from "../runners/grants.ts";
 import { budgetHolds } from "../spending/holds.ts";
+import { billingOf, paysAsChosen } from "../spending/own-key.ts";
 import { chargesNothing } from "../spending/prices.ts";
 import { loginHold, nobodyWaits, planHold } from "../spending/plan-holds.ts";
 import { emitLog, meter, spanEvent } from "../telemetry/index.ts";
-import { holdsRun, servedFor, serves, servesRow } from "../runners/serves.ts";
+import { harnessServes, holdsRun, servedFor, serves, servesRow } from "../runners/serves.ts";
 import { classOf } from "./catalog.ts";
 import { matches, type Candidate, type HarnessFacts, type ModelRule } from "./match.ts";
 
@@ -40,7 +41,8 @@ export async function resolveRule(
   { toolIds, online }: { toolIds: string[]; online?: (runnerId: string) => boolean },
 ): Promise<{ matched: Matched } | { waiting: Waiting[]; wake: string[] } | { problem: string }> {
   // Of metered work: a plan limit is its subscription's alone (`enrollmentOf`).
-  const hold = await budgetHolds(db, step.id);
+  // Read for the workspace, whatever harness it started on: each candidate its owner pays for is let off itself (`factsOf`).
+  const hold = await budgetHolds(db, step.id, new Date(), false, { kind: "workspace" });
   const facts = await factsOf(db, run, rule, { toolIds, online, held: hold !== null && hold !== "planLimit", job: run.id });
   const candidates = matches(rule, facts);
   // Held all for one reason, the first pauses until it ends; held for two, a budget raised or a window reset each frees
@@ -143,10 +145,15 @@ export async function availableNow(db: Db | Tx, run: RunRow, stepId: string, c: 
   if (h.runnerId !== c.runnerId || (h.permissionMode === "bypassPermissions") !== c.bypass) return null;
   // A Private harness or runner serves only its owner's own work, read again as the slot is handed (`runners/serves.ts`).
   const person = h.access === "workspace" && (!runner || runner.access === "workspace") ? null : await servedFor(db, run);
-  if (!serves(h, person) || (runner && !serves(runner, person))) return null;
+  if (!(await harnessServes(db, h, run, person)) || (runner && !serves(runner, person))) return null;
   if (runner && !(await holdsRun(db, run.id, runner.id))) return null;
-  const held = async () => (await budgetHolds(db, stepId)) !== null && !(await chargesNothing(db, h.id, c.model));
-  if (!runner) return h.type === "cloud" && c.billing === "workspace" && !(await held()) ? WORKSPACE : null;
+  // Read for the workspace's money alone: a candidate its owner pays for never asks a budget.
+  const held = async () => (await budgetHolds(db, stepId, new Date(), false, { kind: "workspace" })) !== null && !(await chargesNothing(db, h.id, c.model));
+  if (!runner) {
+    // Paid for otherwise than when it was chosen: passed over, never spent on so.
+    if (h.type !== "cloud" || !paysAsChosen(h, c.billing)) return null;
+    return c.billing === "user" || !(await held()) ? WORKSPACE : null;
+  }
   if (runner.revokedAt || runner.workspaceId !== run.workspaceId || !h.permissionMode) return null;
   if (c.billing === "user") {
     const placement = await placementFor(db, run, { kind: h.kind, runnerId: runner.id });
@@ -156,6 +163,18 @@ export async function availableNow(db: Db | Tx, run: RunRow, stepId: string, c: 
   // A runner's login at its manager's limit takes no work nobody waits for.
   if (loginHold(runner, h.kind) && (await nobodyWaits(db, run.id))) return null;
   return (await credentialProblem(db, h.kind, runner, WORKSPACE)) ? null : WORKSPACE;
+}
+
+/**
+ * Whether a waiting step's cloud candidate is paid for otherwise than its rule chose it (`paysAsChosen`): a key added or
+ * removed, or the harness made Private or Workspace, since. Dropped, never spent on so (`engine/slots.ts`).
+ */
+export async function payerChanged(db: Db | Tx, c: Pick<Waiting, "harnessId" | "billing">): Promise<boolean> {
+  const [h] = await db
+    .select({ type: harnesses.type, access: harnesses.access, apiKeySealed: harnesses.apiKeySealed })
+    .from(harnesses)
+    .where(eq(harnesses.id, c.harnessId));
+  return !!h && h.type === "cloud" && !paysAsChosen(h, c.billing);
 }
 
 /** Why nothing matched, as the person can fix it. */
@@ -232,6 +251,7 @@ async function factsOf(
     enrollments?: boolean;
   },
 ): Promise<HarnessFacts[]> {
+  const person = await servedFor(db, run);
   const listed = await db
     .select({ h: harnesses, runner: runners })
     .from(harnesses)
@@ -241,7 +261,7 @@ async function factsOf(
         eq(harnesses.workspaceId, run.workspaceId),
         or(eq(harnesses.type, "cloud"), and(isNull(runners.revokedAt), eq(runners.workspaceId, run.workspaceId))),
         // Private ones only for their owner's own work (`runners/serves.ts`), a Job not made yet's as it will be.
-        servesRow(await servedFor(db, run)),
+        servesRow(person),
       ),
     );
   // A runner only for work its registrant may open (`holdsRun`), a Job not made yet's as it will be, so a rule passes over one for the next.
@@ -263,6 +283,8 @@ async function factsOf(
   const facts: HarnessFacts[] = [];
   for (const { h, runner } of rows) {
     if (h.type !== "cloud" && (!runner || !h.permissionMode)) continue;
+    // One on its owner's own key only for work that key may pay for (`harnessServes`).
+    if (!(await harnessServes(db, h, run, person))) continue;
     if (missingOn(bound, h.runnerId).length) continue;
     facts.push({
       id: h.id,
@@ -274,8 +296,10 @@ async function factsOf(
       // Absent: no hub to ask (a reopening), so taken as connected.
       online: !runner || (online?.(runner.id) ?? true),
       free: free ? await free(h.id) : (await workingOn(db, h.id)) < h.maxWorking,
-      // A cloud harness is the workspace's own credential; a CLI's needs its runner's model key for its provider.
-      key: !runner || !(await credentialProblem(db, h.kind, runner, { kind: "workspace" })),
+      // A cloud harness runs on its own key, none needed by an OpenAI-compatible endpoint; a CLI's needs its runner's model key for its provider.
+      key: runner ? !(await credentialProblem(db, h.kind, runner, { kind: "workspace" })) : h.apiKeySealed !== null || h.kind === "openai-compatible",
+      // Who pays for its key is its candidates' billing: its owner's own key is theirs, held by no budget (`matches`).
+      keyPayer: billingOf(h),
       held,
       freeModels: priced.filter((f) => f.harnessId === h.id).map((f) => f.model),
       loginHeld: unattended && !!runner && !!loginHold(runner, h.kind),

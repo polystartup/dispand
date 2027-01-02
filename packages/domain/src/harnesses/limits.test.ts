@@ -55,6 +55,8 @@ test("the limits list gives every harness its limit, and its sessions working an
       model: null,
       runner: { name: "Workstation", connected: false },
       maxWorking: 1,
+      access: "workspace",
+      mine: true,
       working: 1,
       queued: 1,
     },

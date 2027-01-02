@@ -15,7 +15,7 @@ import type { RunRow, StepRow } from "./views.ts";
 import { resolveRule, type Matched, type Waiting } from "../models/resolve.ts";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import { withAdditional } from "../agents/template.ts";
-import { holdsRun, servedFor, serves } from "../runners/serves.ts";
+import { harnessServes, holdsRun, servedFor, serves } from "../runners/serves.ts";
 import { openAgent, runReader } from "../triggers/access.ts";
 import { everyone } from "../access/kinds.ts";
 
@@ -123,7 +123,7 @@ export async function sessionHarness(
   if (!agent || !h) return { problem: stored("engine.fail.agentGone") };
   // A Private harness or runner serves only its owner's own work (`runners/serves.ts`), read at each start.
   const person = h.access === "workspace" ? null : await servedFor(db, run.id);
-  if (!serves(h, person)) return { problem: stored("engine.fail.notServed") };
+  if (!(await harnessServes(db, h, run.id, person))) return { problem: stored("engine.fail.notServed") };
   if (h.type === "cloud") {
     // The harness's settings and key are read at each model call: only explicit agent overrides are kept.
     return {

@@ -22,10 +22,9 @@ type Provider = Enrollment["provider"];
 const COMPACT: Intl.NumberFormatOptions = { notation: "compact", maximumFractionDigits: 1 };
 
 /**
- * User › Your usage: the person's own Claude and ChatGPT subscriptions in this workspace. Limits
- * first (what is left of each window, as its runner last saw it), then the tokens their work here
- * used and its value at list price, which they don't pay and no budget counts. Its filters stay
- * as the view changes. Never anyone else's subscriptions.
+ * User › Your usage: the person's own Claude and ChatGPT subscriptions and Private harnesses in this workspace. Limits
+ * first (what is left of each subscription's window, as its runner last saw it), then the tokens their work here
+ * used and its value, which no budget counts. Its filters stay as the view changes. Never anyone else's.
  */
 function YourUsage() {
   const { t } = useTranslation("spending");
@@ -40,14 +39,20 @@ function YourUsage() {
   const read = useQuery({ ...orpc.spending.mine.queryOptions({ input: asked! }), enabled: asked !== undefined, placeholderData: keepPreviousData });
   const mine = read.data;
   const enrollments = mine?.enrollments ?? [];
-  const providers = [...new Set(enrollments.map((e) => e.provider))].sort((a, b) => a.localeCompare(b));
+  // Each subscription, then each Private harness, as the filter lists them.
+  const sources = [
+    ...enrollments.map((e) => ({ id: e.enrollmentId, provider: e.provider, label: name(e) })),
+    ...(mine?.keys ?? []).map((k) => ({ id: k.harnessId, provider: k.provider, label: k.name ?? t("mine.removedHarness") })),
+  ];
+  // A harness's provider as each call recorded it too: a key whose provider changed keeps its earlier calls under theirs.
+  const providers = [...new Set([...sources.map((e) => e.provider), ...(mine?.rows ?? []).map((r) => r.provider)])].sort((a, b) => a.localeCompare(b));
   // A choice whose option is gone from this range's answer falls back to all, in the control too.
   const chosen = providers.includes(provider as Provider) ? provider : "all";
-  const ofProvider = enrollments.filter((e) => chosen === "all" || e.provider === chosen);
-  const picked = ofProvider.some((e) => e.enrollmentId === enrollment) ? enrollment : "all";
-  const shown = ofProvider.filter((e) => picked === "all" || e.enrollmentId === picked);
-  const ids = new Set(shown.map((e) => e.enrollmentId));
-  const rows = (mine?.rows ?? []).filter((r) => ids.has(r.enrollmentId));
+  const ofProvider = sources.filter((e) => chosen === "all" || e.provider === chosen || mine?.rows.some((r) => r.harnessId === e.id && r.provider === chosen));
+  const picked = ofProvider.some((e) => e.id === enrollment) ? enrollment : "all";
+  const ids = new Set(ofProvider.filter((e) => picked === "all" || e.id === picked).map((e) => e.id));
+  const shown = enrollments.filter((e) => ids.has(e.enrollmentId));
+  const rows = (mine?.rows ?? []).filter((r) => ids.has(r.enrollmentId ?? r.harnessId ?? "") && (chosen === "all" || r.provider === chosen));
 
   return (
     <>
@@ -84,8 +89,8 @@ function YourUsage() {
             <SelectContent>
               <SelectItem value="all">{t("mine.allSubscriptions")}</SelectItem>
               {ofProvider.map((e) => (
-                <SelectItem key={e.enrollmentId} value={e.enrollmentId}>
-                  {name(e)}
+                <SelectItem key={e.id} value={e.id}>
+                  {e.label}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -116,18 +121,30 @@ function YourUsage() {
         <>
           {(enrollments.every((e) => !e.live) || shown.some((e) => e.live)) && <MyLimits enrollments={shown.filter((e) => e.live)} />}
           {shown.some((e) => !e.live) && <p className="mt-4 text-[13px] text-muted">{t("mine.removedNote")}</p>}
+          {mine.keys.some((k) => ids.has(k.harnessId)) && <p className="mt-4 text-[13px] text-muted">{t("mine.harnessesNote")}</p>}
         </>
       ) : (
-        <MyHistory mine={mine} rows={rows} view={view} format={format} />
+        <MyHistory mine={mine} rows={rows} labels={new Map(sources.map((e) => [e.id, e.label]))} view={view} format={format} />
       )}
     </>
   );
 }
 
-/** Tokens or value over the range: the total, a chart by provider and day, then rows by subscription and model, or by day. */
-function MyHistory({ mine, rows, view, format }: { mine: Mine; rows: Row[]; view: "tokens" | "value"; format: ReturnType<typeof useFormat> }) {
+/** Tokens or value over the range: the total, a chart by provider and day, then rows by subscription or harness and model, or by day. */
+function MyHistory({
+  mine,
+  rows,
+  labels,
+  view,
+  format,
+}: {
+  mine: Mine;
+  rows: Row[];
+  labels: Map<string, string>;
+  view: "tokens" | "value";
+  format: ReturnType<typeof useFormat>;
+}) {
   const { t } = useTranslation("spending");
-  const name = useEnrollmentName();
   const [group, setGroup] = useState<Group>("model");
   const measure = (r: Row) => (view === "tokens" ? tokensOf(r) : r.valueMicros);
   const shown = (n: number) => (view === "tokens" ? format.number(n, COMPACT) : format.money.spend(n));
@@ -137,10 +154,10 @@ function MyHistory({ mine, rows, view, format }: { mine: Mine; rows: Row[]; view
   const series = [...new Set(rows.map((r) => r.provider))]
     .sort((a, b) => a.localeCompare(b))
     .map((p) => ({ key: String(slotOf(p)), slot: slotOf(p), label: t(`usage.provider.${p}`) }));
-  const enrollment = new Map(mine.enrollments.map((e) => [e.enrollmentId, e]));
+  const sourceOf = (r: Row) => `${r.enrollmentId ?? r.harnessId ?? ""}/${r.provider}`;
   const groups = new Map<string, Row>();
   for (const r of rows) {
-    const key = `${r.enrollmentId}/${r.model}`;
+    const key = `${sourceOf(r)}/${r.model}`;
     const g = groups.get(key);
     groups.set(
       key,
@@ -183,11 +200,11 @@ function MyHistory({ mine, rows, view, format }: { mine: Mine; rows: Row[]; view
           {[...groups.values()]
             .sort((a, b) => measure(b) - measure(a) || a.model.localeCompare(b.model))
             .map((r) => {
-              const e = enrollment.get(r.enrollmentId);
+              const label = labels.get(r.enrollmentId ?? r.harnessId ?? "");
               return (
-                <tr key={`${r.enrollmentId}/${r.model}`}>
+                <tr key={`${sourceOf(r)}/${r.model}`}>
                   <th scope="row" className={`${cell} font-normal`}>
-                    {e ? t("byModel.named", { harness: name(e), model: r.model }) : r.model}
+                    {label ? t("byModel.named", { harness: label, model: r.model }) : r.model}
                     {r.unpricedCalls > 0 && <span className="block text-[12px] text-warning">{t("usage.unpriced", { count: r.unpricedCalls })}</span>}
                   </th>
                   <td className={cell}>

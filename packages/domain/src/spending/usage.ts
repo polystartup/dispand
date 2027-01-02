@@ -9,6 +9,7 @@ import { authorize } from "../workspace/authorize.ts";
 import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
 import { type AccountLimits, type PlanCaps, planAccounts } from "./plan-holds.ts";
+import { ownKeyCall } from "./own-key.ts";
 
 // Usage over a date range, for a person's own subscriptions (`mine`) and for the workspace (`usage`,
 // `shares`), and a budget's current day and month (`periodTotals`). Amounts are in millionths of a
@@ -68,19 +69,29 @@ export type MyEnrollment = {
   caps: PlanCaps;
 };
 
-/** My calls of one day, enrollment and model. */
+/** One of my Private model keys in this workspace (a Private cloud harness): a live one, or one with calls in the range. Charged to me, never to the workspace. */
+export type MyKey = {
+  harnessId: string;
+  /** Null once it was removed. */
+  name: string | null;
+  provider: Provider | "unknown";
+  live: boolean;
+};
+
+/** My calls of one day, subscription (`enrollmentId`) or Private harness (`harnessId`), and model. */
 export type MyUsageRow = Tokens & {
   day: string;
-  enrollmentId: string;
-  provider: Provider;
+  enrollmentId: string | null;
+  harnessId: string | null;
+  provider: Provider | "unknown";
   model: string;
   valueMicros: number;
   /** Calls of a model without a price: counted at the provider's dearest rates. */
   unpricedCalls: number;
 };
 
-/** `spending.mine`: the caller's own subscriptions in this workspace and their use. Never someone else's, never a Job's. */
-export type MyUsage = Coverage & { enrollments: MyEnrollment[]; rows: MyUsageRow[] };
+/** `spending.mine`: the caller's own subscriptions and Private harnesses in this workspace and their use. Never someone else's, never a Job's. */
+export type MyUsage = Coverage & { enrollments: MyEnrollment[]; keys: MyKey[]; rows: MyUsageRow[] };
 
 /** The workspace's calls of one day, harness, model and credential. */
 export type UsageRow = Tokens & {
@@ -155,6 +166,8 @@ export type PeriodTotals = { day: PeriodTotal | null; month: PeriodTotal };
 // ---- The reads ----
 
 const PROVIDER_OF: Record<SubscriptionHarness, Provider> = { "claude-code": "anthropic", codex: "openai" };
+const providerOf = (p: string | null): Provider | "unknown" => (p === "anthropic" || p === "openai" ? p : "unknown");
+
 const HARNESS_OF: Record<string, SubscriptionHarness> = { anthropic: "claude-code", openai: "codex" };
 
 type Place = { organizationId: string; workspaceId: string };
@@ -234,21 +247,50 @@ async function enrollmentsOf(db: Db | Tx, place: Place, where?: SQL) {
 }
 
 /**
- * `spending.mine`: `userId`'s own live enrollments here with their plan limits, and their personal calls in the range by
- * day, enrollment, provider and model. Read only for `userId` itself: nobody else's, whatever their role.
+ * `spending.mine`: `userId`'s own live enrollments here with their plan limits, their Private model keys, and their personal
+ * calls in the range by day, enrollment or Private harness, provider and model. Read only for `userId` itself: nobody else's, whatever their role.
  */
 export async function myUsage(db: Db | Tx, place: Place, userId: string, range: UsageRange, now: Date): Promise<MyUsage> {
   const { cover, at, day, byDay } = await coverage(db, place.workspaceId, range, now);
+  const keyHarness = sql<string | null>`case when ${spendingCalls.enrollmentId} is null then ${spendingCalls.harnessId} end`;
   const grouped = await db
-    .select({ day, enrollmentId: spendingCalls.enrollmentId, provider: spendingCalls.provider, model: spendingCalls.model, ...tokenColumns })
+    .select({
+      day,
+      enrollmentId: spendingCalls.enrollmentId,
+      harnessId: keyHarness.as("key_harness"),
+      provider: spendingCalls.provider,
+      model: spendingCalls.model,
+      ...tokenColumns,
+    })
     .from(spendingCalls)
-    .where(and(at, eq(spendingCalls.personal, true), eq(spendingCalls.userId, userId), isNotNull(spendingCalls.enrollmentId)))
-    .groupBy(byDay, spendingCalls.enrollmentId, spendingCalls.provider, spendingCalls.model)
-    .orderBy(byDay, spendingCalls.enrollmentId, spendingCalls.model);
+    .where(and(at, eq(spendingCalls.personal, true), eq(spendingCalls.userId, userId), or(isNotNull(spendingCalls.enrollmentId), ownKeyCall)))
+    .groupBy(byDay, spendingCalls.enrollmentId, sql`key_harness`, spendingCalls.provider, spendingCalls.model)
+    .orderBy(byDay, spendingCalls.enrollmentId, sql`key_harness`, spendingCalls.model);
   const rows: MyUsageRow[] = grouped.map((r) => {
     const { unvaluedCalls: _, ...part } = partOf(r);
-    return { day: r.day, enrollmentId: r.enrollmentId!, provider: r.provider as Provider, model: r.model, ...part };
+    return { day: r.day, enrollmentId: r.enrollmentId, harnessId: r.harnessId, provider: providerOf(r.provider), model: r.model, ...part };
   });
+  // Their live Private model keys, and every one with calls in the range, a removed one too (by its calls).
+  const used = [...new Set(rows.flatMap((r) => (r.harnessId ? [r.harnessId] : [])))];
+  const own = await db
+    .select({ id: harnesses.id, name: harnesses.name, kind: harnesses.kind })
+    .from(harnesses)
+    .where(
+      and(
+        eq(harnesses.workspaceId, place.workspaceId),
+        eq(harnesses.access, "private"),
+        eq(harnesses.ownerId, userId),
+        used.length ? or(eq(harnesses.type, "cloud"), inArray(harnesses.id, used)) : eq(harnesses.type, "cloud"),
+      ),
+    );
+  const keys: MyKey[] = own.map((h) => ({
+    harnessId: h.id,
+    name: h.name,
+    provider: providerOf(PROVIDER_OF[h.kind as SubscriptionHarness] ?? h.kind),
+    live: true,
+  }));
+  for (const id of used)
+    if (!keys.some((k) => k.harnessId === id)) keys.push({ harnessId: id, name: null, provider: rows.find((r) => r.harnessId === id)!.provider, live: false });
   const live = await enrollmentsOf(db, place, eq(subscriptionEnrollments.userId, userId));
   const account = await planAccounts(db, place.workspaceId, userId, [...live.values()]);
   const enrollments: MyEnrollment[] = [...live.values()].map((e) => ({
@@ -263,11 +305,11 @@ export async function myUsage(db: Db | Tx, place: Place, userId: string, range: 
   }));
   // A removed or replaced one, by the calls it served: never another person's.
   for (const r of rows)
-    if (!enrollments.some((e) => e.enrollmentId === r.enrollmentId))
+    if (r.enrollmentId && !enrollments.some((e) => e.enrollmentId === r.enrollmentId))
       enrollments.push({
         enrollmentId: r.enrollmentId,
         harness: HARNESS_OF[r.provider] ?? "claude-code",
-        provider: r.provider,
+        provider: r.provider === "unknown" ? "anthropic" : r.provider,
         runnerId: null,
         runnerName: null,
         live: false,
@@ -275,7 +317,7 @@ export async function myUsage(db: Db | Tx, place: Place, userId: string, range: 
         limits: null,
         caps: {},
       });
-  return { ...cover, enrollments, rows };
+  return { ...cover, enrollments, keys, rows };
 }
 
 const credentialOf = sql<Credential>`case when ${spendingCalls.personal} and ${spendingCalls.userId} is null then 'unknown'
@@ -318,7 +360,8 @@ export async function workspaceUsage(
     })
     .from(spendingCalls)
     .leftJoin(harnesses, eq(harnesses.id, spendingCalls.harnessId))
-    .where(at)
+    // A Private model key's calls are its owner's, as the shares leave them out: on Your usage only.
+    .where(and(at, sql`not (${ownKeyCall})`))
     .groupBy(byDay, sql`told_harness`, sql`told_harness_name`, spendingCalls.provider, sql`told_model`, credentialOf)
     .orderBy(byDay, sql`told_model`, sql`told_harness`, credentialOf);
   return {
@@ -397,7 +440,8 @@ export async function subscriptionShares(
       ...tokenColumns,
     })
     .from(spendingCalls)
-    .where(and(at, or(eq(spendingCalls.personal, true), eq(spendingCalls.planLogin, true))))
+    // A Private model key's calls are its owner's money, not a subscription's share.
+    .where(and(at, or(eq(spendingCalls.personal, true), eq(spendingCalls.planLogin, true)), sql`not (${ownKeyCall})`))
     .groupBy(spendingCalls.personal, spendingCalls.userId, spendingCalls.enrollmentId, spendingCalls.provider);
   const { shared, unknown, byPerson } = splitShares(grouped);
   const ids = [...byPerson.keys()];

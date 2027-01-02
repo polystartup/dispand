@@ -102,7 +102,7 @@ test("a person reads their own subscription's limits, tokens and value under You
   await page.setViewportSize({ width: 390, height: 844 });
   await shoot(page, "your-usage-limits-phone");
 
-  // Tokens and Costs keep the choices; Costs is the value at list price, not charged.
+  // Tokens and Costs keep the choices; Costs is the value, not charged.
   await page.setViewportSize({ width: 1024, height: 900 });
   await page.getByRole("radio", { name: "Tokens" }).click();
   await expect(page.getByText("1.2M tokens processed")).toBeVisible();
@@ -111,7 +111,7 @@ test("a person reads their own subscription's limits, tokens and value under You
   await page.keyboard.press("ArrowLeft");
   await expect(page.locator("[data-slot='chart-readout']")).not.toContainText("Not kept");
   await page.getByRole("radio", { name: "Costs" }).click();
-  await expect(page.getByText(/at list price$/).first()).toBeVisible();
+  await expect(page.getByText(/ in value$/).first()).toBeVisible();
   await expect(page.getByRole("table", { name: "Value breakdown" })).toContainText("Codex on Usage box · gpt-6.2-sol");
   await fits(page);
   await page.setViewportSize({ width: 1024, height: 900 });

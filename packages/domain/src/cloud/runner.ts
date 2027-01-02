@@ -183,6 +183,8 @@ type Execution = {
   reservation?: string[] | null;
   /** The price its gate admitted that call at: what it costs, whatever the price is by the time it is recorded. */
   price?: Price;
+  /** Admitted on its owner's Private model key: theirs, whatever the harness's access is by the time it is recorded. */
+  ownKey?: { userId: string | null };
 };
 
 /** How long a model call waits for other calls' reservations before it asks again: a call settled on another replica wakes nothing here. */
@@ -210,12 +212,14 @@ async function cancellable<T>(signal: AbortSignal, work: () => Promise<T>): Prom
 export const MAX_CALLS_PER_TURN = 50;
 
 /** Why a model call failed, in a few words: never the provider's body or the key. */
-export function providerError(err: unknown, h: { kind: ClientHarness["kind"]; baseUrl?: string }): string {
+export function providerError(err: unknown, h: { kind: ClientHarness["kind"]; baseUrl?: string; apiKey?: string }): string {
   if (err instanceof SecretError) return stored("cloud.fail.keyNotOpened");
   const failure = failureOf(err);
   if (failure) {
     const { status, type, outOfCredit } = failure;
     if (outOfCredit) return stored("cloud.fail.outOfCredit");
+    // Refused with no key at all (one removed, `0396_private_keys_removed`): what to do, rather than a key it never had.
+    if ((status === 401 || status === 403) && !h.apiKey && h.kind !== "openai-compatible") return stored("cloud.fail.noKey");
     if (status === 401 || status === 403) return stored("cloud.fail.keyRefused");
     if (status === 429) return stored("cloud.fail.rateLimited");
     if (contextTooLong(err)) return stored("cloud.fail.contextTooLong");
@@ -854,6 +858,17 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
     this.settled = new AbortController();
   }
 
+  /**
+   * A call its gate didn't let go: waiting for room, as at a retry, then made again from the session's loop (the harness,
+   * its key and its price read again, so a harness changed meanwhile is used); never to go (`decide`), told as a failed call is.
+   */
+  private async notGoing(id: string, execution: Execution, items: ChatItem[], gate: Exclude<Gate, { kind: "go" }>, done: () => Promise<void>) {
+    if (gate.kind === "wait")
+      await sleep(ROOM_RETRY_MS, undefined, { signal: AbortSignal.any([execution.controller.signal, this.settled.signal]) }).catch(() => {});
+    await done();
+    if (gate.kind === "refused") await this.active(id, execution, () => this.emit(id, { items, status: "done" }, { type: "error", message: gate.message }));
+  }
+
   private async waitToRetry(id: string, execution: Execution, kind: ClientHarness["kind"], wait: number) {
     execution.retries++;
     counts
@@ -892,7 +907,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       await this.active(id, execution, () => this.emit(id, { status: "done" }, { type: "error", message: unserved }));
       return;
     }
-    let harness: ClientHarness & { systemPrompt: string };
+    // `keyTag`: which key it was loaded with, for its gate (`decide`).
+    let harness: ClientHarness & { systemPrompt: string; keyTag: string };
     try {
       const h = await loadCloudHarness(this.db, this.secrets, workspaceId ?? "", row.harnessId);
       harness = { ...h, ...(row.model ? { model: row.model } : {}), ...(row.effort ? { effort: row.effort } : {}) };
@@ -944,13 +960,9 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       // An endpoint that doesn't charge is sent no cap but the harness's own.
       if (price.free) harness = { ...harness, free: true };
       const cap = outputCap(harness);
-      const gate = await this.reserve(id, { tokens: fit.tokens, cap, model: harness.model });
+      const gate = await this.reserve(id, { tokens: fit.tokens, cap, model: harness.model, keyTag: harness.keyTag });
       if (gate.kind !== "go") {
-        // Waiting for room, as at a retry, then made again from the session's loop: the harness,
-        // its key and its price are read again, so a harness a manager changed meanwhile is used.
-        if (gate.kind === "wait")
-          await sleep(ROOM_RETRY_MS, undefined, { signal: AbortSignal.any([execution.controller.signal, this.settled.signal]) }).catch(() => {});
-        await text.done();
+        await this.notGoing(id, execution, items, gate, () => text.done());
         return gate.kind === "held" || gate.kind === "paused" ? "held" : undefined;
       }
       execution.reservation = gate.ids;
@@ -961,8 +973,8 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
         await text.done();
         return undefined;
       }
-      // Priced and timed at its gate: it costs what that price makes it, in the periods it was admitted in.
-      execution.price = gate.price;
+      // Priced, timed and paid as at its gate: it costs what that price makes it, in the periods it was admitted in, to whom it decided.
+      Object.assign(execution, { price: gate.price, ownKey: gate.ownKey });
       // Stopped while it reserved: nothing is sent, so nothing is counted; its reservation is given back as it ends.
       execution.controller.signal.throwIfAborted();
       sentTokens = fit.tokens;
@@ -1084,6 +1096,7 @@ export class CloudRunner implements HarnessAdapter<CloudHarness> {
       estimated,
       reservation: execution.reservation ?? null,
       ...(execution.price ? { price: execution.price } : {}),
+      ...(execution.ownKey ? { ownKey: execution.ownKey } : {}),
     }).catch((err: unknown) => logError("spending.record failed", err, { ref: row.id }));
   }
 

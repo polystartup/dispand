@@ -210,6 +210,7 @@ test("update without apiKey keeps it; an empty one clears it", async () => {
     model: "claude-opus-5-5",
     systemPrompt: "Be brief.",
     apiKey: KEY,
+    keyTag: expect.any(String) as string,
   });
   // Anthropic needs a key: clearing it is refused.
   await expect(call(router.harnesses.update, { ...cloud, id: created.id, apiKey: "" }, { context })).rejects.toMatchObject({
@@ -616,9 +617,9 @@ test("a Private CLI harness moves only to its own owner's Private runner, whoeve
   await context.db.update(runners).set({ access: "private", ownerId: context.ownerId }).where(eq(runners.id, ownRunner));
   const fields = { name: "Claude", runnerId: patRunner, kind: "claude-code", permissionMode: "default", access: "private" } as const;
   const made = await call(router.harnesses.create, fields, { context: pat });
-  await expect(call(router.harnesses.update, { ...fields, id: made.id, runnerId: ownRunner }, { context })).rejects.toMatchObject({
-    data: { key: "harness.privateRunner" },
-  });
+  // Pat can't move it to another person's runner, which she doesn't see; nobody else edits it, a manager neither (`changeable`).
+  await expect(call(router.harnesses.update, { ...fields, id: made.id, runnerId: ownRunner }, { context: pat })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(router.harnesses.update, { ...fields, id: made.id, runnerId: ownRunner }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
 });
 
 test("a manager made a member while saving widens nothing: the address is read against their role now", async () => {
@@ -638,7 +639,7 @@ test("a manager made a member while saving widens nothing: the address is read a
   ).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "harness.cloud.addressManagers" } });
 });
 
-test("a Private harness whose owner is made Read-only reads as paused, in the list and in an edit's answer", async () => {
+test("a Private harness whose owner is made Read-only reads as paused, in the list and in its edit's answer once they work again", async () => {
   const { context } = await setup();
   const pat = await personContext(context, "pat", "member");
   const key = await call(router.harnesses.create, { ...cloud, access: "private" }, { context: pat });
@@ -647,5 +648,32 @@ test("a Private harness whose owner is made Read-only reads as paused, in the li
     .set({ role: "reader" })
     .where(and(eq(workspaceMembers.workspaceId, context.workspaceId), eq(workspaceMembers.userId, "pat")));
   expect(await call(router.harnesses.list, undefined, { context })).toMatchObject([{ id: key.id, paused: true }]);
-  expect(await call(router.harnesses.update, { ...cloud, id: key.id, name: "Renamed" }, { context })).toMatchObject({ paused: true });
+  // Only its owner edits it, once they work in the workspace again: no longer paused then.
+  await expect(call(router.harnesses.update, { ...cloud, id: key.id, name: "Renamed" }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await context.db
+    .update(workspaceMembers)
+    .set({ role: "member" })
+    .where(and(eq(workspaceMembers.workspaceId, context.workspaceId), eq(workspaceMembers.userId, "pat")));
+  expect(await call(router.harnesses.update, { ...cloud, id: key.id, name: "Renamed" }, { context: pat })).toMatchObject({ paused: false });
+});
+
+test("only its owner changes a Private harness, its key, address, model, token cap and limit included; who manages harnesses sees it and deletes it", async () => {
+  const { context } = await setup();
+  const pat = await personContext(context, "pat", "member");
+  const theirs = await call(router.harnesses.create, { ...cloud, access: "private" }, { context: pat });
+  const changes = [{ apiKey: "sk-ant-other" }, { baseUrl: "https://models.example.com/v1" }, { model: "claude-sonnet-5-5" }, { maxTokens: 64_000 }];
+  for (const change of changes)
+    await expect(call(router.harnesses.update, { ...cloud, id: theirs.id, ...change } as never, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(router.harnesses.setLimit, { id: theirs.id, maxWorking: 3 }, { context })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect((await call(router.harnesses.list, undefined, { context })).map((h) => h.id)).toContain(theirs.id);
+  // Its owner changes it; a Workspace one the manager still changes.
+  expect(await call(router.harnesses.update, { ...cloud, id: theirs.id, model: "claude-sonnet-5-5" }, { context: pat })).toMatchObject({
+    model: "claude-sonnet-5-5",
+  });
+  const shared = await call(router.harnesses.create, { ...cloud, access: "workspace" } as never, { context });
+  expect(await call(router.harnesses.update, { ...cloud, id: shared.id, model: "claude-sonnet-5-5" }, { context })).toMatchObject({
+    model: "claude-sonnet-5-5",
+  });
+  await call(router.harnesses.delete, { id: theirs.id }, { context });
+  expect((await call(router.harnesses.list, undefined, { context })).map((h) => h.id)).not.toContain(theirs.id);
 });

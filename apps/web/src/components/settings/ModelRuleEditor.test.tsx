@@ -135,7 +135,7 @@ test("Economy on a user subscription the viewer hasn't connected offers to set i
   const user = mount();
   await user.click(await screen.findByRole("button", { name: "Match tags" }));
   await user.click(tag("Class", "Economy"));
-  await user.click(tag("Billing", "User subscription"));
+  await user.click(tag("Billing", "Own subscription or key"));
   expect(lastRule()).toMatchObject({ class: ["economy"], billing: ["user"] });
   expect(await screen.findByRole("heading", { name: "Connect your subscription on a runner" })).toBeTruthy();
   expect(screen.getByText("Set up on Codex on xyz")).toBeTruthy();
@@ -174,7 +174,7 @@ test("a harness tag, the reasoning and Clear tags: an all-empty rule can't be sa
   expect(await screen.findByText("CLI default via Codex on xyz")).toBeTruthy();
   expect(
     screen.getByText(
-      "Work you start uses your own subscriptions, and a schedule its owner's; a schedule set to run on the workspace model key matches nothing. If they're all busy, the run waits.",
+      "Work you start uses your own subscriptions or Private model keys, and a schedule its owner's; a schedule set to run on the workspace model key matches nothing. If they're all busy, the run waits.",
     ),
   ).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Clear tags" }));

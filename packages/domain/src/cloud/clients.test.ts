@@ -139,7 +139,7 @@ test("an error a provider sends inside its stream is told and retried as the sam
   ];
   for (const [kind, sse, said, again] of cases) {
     const err = await thrown(kind, sse);
-    expect(providerError(err, { kind }), sse).toBe(said);
+    expect(providerError(err, { kind, apiKey: "sk" }), sse).toBe(said);
     expect(retryDelay(err, 0) !== undefined, sse).toBe(again);
   }
 });
@@ -240,6 +240,10 @@ test("an account out of credit isn't asked again, however the provider says so, 
   const quota = OpenAI.APIError.generate(429, { error: { type: "insufficient_quota", code: "insufficient_quota" } }, undefined, new Headers());
   expect(retryDelay(quota, 0)).toBeUndefined();
   expect(providerError(quota, h)).toBe(stored("cloud.fail.outOfCredit"));
+  // A harness whose key was removed: refused as it has none, its owner told to add one.
+  const refused401 = Object.assign(new Error("x"), { status: 401 });
+  expect(providerError(refused401, { kind: "anthropic" })).toBe(stored("cloud.fail.noKey"));
+  expect(providerError(refused401, { kind: "anthropic", apiKey: "sk" })).toBe(stored("cloud.fail.keyRefused"));
   const cut = new OpenAI.APIConnectionError({ message: "reset" });
   expect(retryDelay(cut, 0)).toBeDefined();
   expect(providerError(cut, h)).toBe(stored("cloud.fail.unreachable", { host: "api.openai.com" }));

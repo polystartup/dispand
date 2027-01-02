@@ -308,7 +308,8 @@ export async function otherLimits(db: Db | Tx, workspaceId: string, now: Date, s
 }
 
 /** Who reads: the person, and what of waiting work they are told (`WaitsReader`). */
-export type Reader = WaitsReader & { id: string };
+/** `asJob`: a Job reads as its person, but never their own money (`jobSpending`). */
+export type Reader = WaitsReader & { id: string; asJob?: boolean };
 
 /**
  * Who set each limit of a private agent, or of its trigger's, by name while they may still open the workspace: told to `ownerId`, the agent's

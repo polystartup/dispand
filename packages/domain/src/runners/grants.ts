@@ -213,18 +213,24 @@ const FOLLOW_OWNER: Readonly<Record<string, TriggerKind>> = { schedule: "schedul
 /** How far a run started by a Job is followed back to the Job that started it. */
 const MAX_FOLLOW = 8;
 
+/** The person whose own work this run's action on CLI `kind` (one of `OPEN`) is, read now (`ownSpendOf`); none while personal execution is off. */
+export async function ownActor(db: Db | Tx, run: RunFacts, kind: string): Promise<string | null> {
+  return personalSwitch.on && OPEN.has(kind) ? ownSpendOf(db, run) : null;
+}
+
 /**
- * The person whose own work this run's action on CLI `kind` (one of `OPEN`) is, read now; null for anyone else's and
- * for no one's. Their own: a Job they started by hand or from a page they had open, a workflow run they started
+ * The person whose own work this run is, for their own money (their subscription, `ownActor`, or their Private model key,
+ * `runners/serves.ts`), read now; null for anyone else's and for no one's. `run`: a run made, by its id, or its facts. Their own: a Job they started by hand or from a page they had open, a workflow run they started
  * themselves or from a page, the Jobs and runs of a trigger or schedule they own (`FOLLOW_OWNER`) while it isn't kept on
  * the workspace's model key, a trial they started (`jobs.try`: steered from its start, so every change waits for them),
  * a workflow run one of these Jobs started, and a consult whose every Job up its chain is theirs, from one of these.
  * Never a saved case's run (only a model's API runs one, `cases.runner`: a rule never picks a runner for it), a Job
  * someone else ran again, Stem's own work, nor a connected AI app's conversation or what it consults.
  */
-export async function ownActor(db: Db | Tx, run: RunFacts, kind: string, depth = 0): Promise<string | null> {
-  const person = run.ownerId;
-  if (!personalSwitch.on || !OPEN.has(kind) || !person || depth > MAX_FOLLOW) return null;
+export async function ownSpendOf(db: Db | Tx, facts: string | RunFacts, depth = 0): Promise<string | null> {
+  const [run] = typeof facts === "string" ? await db.select(RUN_FACTS).from(runs).where(eq(runs.id, facts)) : [facts];
+  const person = run?.ownerId;
+  if (!run || !person || depth > MAX_FOLLOW) return null;
   const first = await firstOf(db, run);
   if (!first || [run, first].some(byOther) || "case" in first.trigger) return null;
   if (first.source === "workflow") {
@@ -233,7 +239,7 @@ export async function ownActor(db: Db | Tx, run: RunFacts, kind: string, depth =
     if (first.trigger.own) return person;
     // A run a Job started follows that Job: its person's own work only when that Job is theirs and their own work.
     const [job] = first.trigger.job ? await db.select(RUN_FACTS).from(runs).where(eq(runs.id, first.trigger.job)) : [];
-    return job?.ownerId === person && (await ownActor(db, job, kind, depth + 1)) === person ? person : null;
+    return job?.ownerId === person && (await ownSpendOf(db, job, depth + 1)) === person ? person : null;
   }
   if (first.source !== "agent") return null;
   // A trial is its presser's start (its cause is its trigger's): only ever started by hand, never by its trigger.

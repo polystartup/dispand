@@ -243,6 +243,26 @@ test("a rule on the workspace's API waits for its slot and takes it on the works
   expect(await stepOf(second)).toMatchObject({ status: "running", harnessId: api.id, placement: { kind: "workspace" }, candidates: null });
 });
 
+test("a rule on the workspace's API whose harness becomes someone's own key while it waits matches again, never on their key", async () => {
+  const { context, trigger, job, finish, stepOf, startsOf } = await setup();
+  const api = await call(
+    router.harnesses.create,
+    { type: "cloud", name: "OpenAI API", kind: "openai", apiKey: "sk-test", model: "gpt-6.2-sol", systemPrompt: "" },
+    { context },
+  );
+  await context.db.update(harnesses).set({ maxWorking: 1 }).where(eq(harnesses.id, api.id));
+  const metered = await trigger(api.id, { v: 1, class: [], provider: ["openai"], billing: ["workspace"], harness: [api.id], effort: null });
+  const first = await job(metered);
+  const second = await job(metered);
+  expect((await stepOf(second)).candidates!.map((c) => c.billing)).toContain("workspace");
+  // Made Mia's own Private key while the step waits: who pays is no longer who its rule chose.
+  await context.db.update(harnesses).set({ access: "private", ownerId: "mia" }).where(eq(harnesses.id, api.id));
+  await finish(first);
+  // Its connection went, and it matched its rule again: the workspace's API only, so not her key.
+  expect(startsOf(second)).toBe(0);
+  expect(await stepOf(second)).toMatchObject({ candidates: null, matched: null, queuedAt: null });
+});
+
 test("a rule on a runner's own Codex login, billed to the workspace, waits for its slot and takes it there", async () => {
   const { context, trigger, job, finish, stepOf, startsOf } = await setup();
   const { runnerId } = await runnerWithClis(context, "Runner C");

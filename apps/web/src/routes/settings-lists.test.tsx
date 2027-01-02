@@ -108,7 +108,19 @@ test("Harnesses no longer hold the checkpoint: it moved to Spending", async () =
   fake.harnesses.list.mockResolvedValue([cloudHarness({ id: "h1", name: "Claude API" })]);
   fake.runners.list.mockResolvedValue([]);
   fake.harnesses.limits.mockResolvedValue([
-    { id: "h1", name: "Claude API", type: "cloud", kind: "anthropic", model: "model-1", runner: null, maxWorking: 5, working: 0, queued: 0 },
+    {
+      id: "h1",
+      name: "Claude API",
+      type: "cloud",
+      kind: "anthropic",
+      model: "model-1",
+      runner: null,
+      maxWorking: 5,
+      working: 0,
+      queued: 0,
+      access: "workspace",
+      mine: false,
+    },
   ]);
   fake.workspace.checkpoint.mockResolvedValue({ checkpoint: 100 });
   show(Harnesses, "en");

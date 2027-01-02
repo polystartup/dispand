@@ -77,7 +77,7 @@ test("a call made once the budget is reached is never sent: the step is held, no
       kind: "deliver",
       paused: "budget",
       need: expect.any(Number) as number,
-      call: { tokens: expect.any(Number) as number, cap: 16_000, model: "m" },
+      call: { tokens: expect.any(Number) as number, cap: 16_000, model: "m", keyTag: "none:workspace" },
       by: { scope: "workspace", period: "month" },
     }),
   );

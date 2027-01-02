@@ -31,7 +31,8 @@ import { tableScope } from "../platform/rights.ts";
 import { type Candidate as Matched, type HarnessFacts, mayMatch, ModelRule } from "../models/match.ts";
 import { availableNow, ruleCandidates } from "../models/resolve.ts";
 import { placementFor, type RunFacts } from "../runners/grants.ts";
-import { holdsRun, servedFor, serves } from "../runners/serves.ts";
+import { harnessServes, holdsRun, servedFor, serves } from "../runners/serves.ts";
+import type { Payable } from "../spending/own-key.ts";
 import { spentBudgets, triggerHold } from "../spending/trigger-hold.ts";
 import { meter, spanEvent } from "../telemetry/index.ts";
 import { recordAudit } from "../audit/record.ts";
@@ -564,13 +565,18 @@ async function placeByRule(
 /** Whether a fixed list's next Job would be served on `harness` and held by its runner, read as it will be once made. */
 async function servesList(
   tx: Tx,
-  harness: { access: string; ownerId: string | null; workspaceId: string; runnerId: string | null; runner: { access: string; ownerId: string | null } | null },
+  harness: Payable & {
+    ownerId: string | null;
+    workspaceId: string;
+    runnerId: string | null;
+    runner: { access: string; ownerId: string | null } | null;
+  },
   trigger: TriggerRow,
 ): Promise<boolean> {
   const facts = ruleRun(trigger, harness.workspaceId);
   const { runner } = harness;
   const person = harness.access === "workspace" && (!runner || runner.access === "workspace") ? null : await servedFor(tx, facts);
-  if (!serves(harness, person) || (runner && !serves(runner, person))) return false;
+  if (!(await harnessServes(tx, harness, facts, person)) || (runner && !serves(runner, person))) return false;
   return !harness.runnerId || holdsRun(tx, facts, harness.runnerId);
 }
 
@@ -613,6 +619,8 @@ export async function takeOn(
       workspaceId: harnesses.workspaceId,
       access: harnesses.access,
       ownerId: harnesses.ownerId,
+      type: harnesses.type,
+      apiKeySealed: harnesses.apiKeySealed,
       runner: { access: runners.access, ownerId: runners.ownerId },
     })
     .from(harnesses)
