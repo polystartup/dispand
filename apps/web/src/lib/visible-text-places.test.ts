@@ -20,6 +20,7 @@ const FED = new Map([
   ["components/settings/PluginRowScan.tsx", "a list row's scan lines: their only plugin text is the report, which the scan card writes out"],
   ["components/settings/PluginRow.tsx", "a list row: deciding happens in the sheet it opens"],
   ["components/settings/SkillEditor.tsx", "an editor: the person's own text, shown as it will be saved"],
+  ["components/settings/SkillAccess.tsx", "shows no skill text: the shared Who has access dialog it mounts names the items"],
 ]);
 
 // Every screen where a person approves, answers or accepts something shows invisible characters written out: a new one must too.
