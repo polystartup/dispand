@@ -240,7 +240,8 @@
       "harness": "Connect an AI model for {{name}}",
       "runner": "Connect a runner for {{name}}",
       "runnerAway": "Start the runner of {{name}}",
-      "set-up": "Set up {{name}}"
+      "set-up": "Set up {{name}}",
+      "ownMailbox": "Connect your mailbox to {{name}}"
     },
     "do": {
       "tool-sign-in": "Sign in",
@@ -250,7 +251,8 @@
       "runnerAway": "See how",
       "set-up": "Set up",
       "asked": "Mark as done",
-      "manager": "Send to a manager"
+      "manager": "Send to a manager",
+      "ownMailbox": "Connect"
     },
     "bar": "Next step",
     "next": "Next: {{step}}",
@@ -296,6 +298,11 @@
         "1": "Choose Set up.",
         "2": "Pick what {{name}} runs on, and read what it may do.",
         "3": "Save: {{name}} can then start work."
+      },
+      "ownMailbox": {
+        "1": "Ask your mail provider for an app password, often in your account’s security settings.",
+        "2": "Enter your address and that app password here, never in the chat, then choose Connect.",
+        "3": "Dispand signs in once to check them. Nobody else sees or uses your mailbox."
       }
     },
     "loading": "Reading what the setup needs…",

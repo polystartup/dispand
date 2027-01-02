@@ -54,7 +54,7 @@ type Interrupted = { interrupted: true; proposalId: string; item: number };
  * that sign-in or key down.
  */
 export type SetupStep =
-  | { kind: "tool-sign-in" | "tool-settings"; toolId: string; name: string; refused?: true }
+  | { kind: "tool-sign-in" | "tool-settings"; toolId: string; name: string; refused?: true; own?: true }
   | ({ kind: "item-refused" | "item-not-made"; tool: string; name: string | null } & Partial<Interrupted>)
   | { kind: "harness" | "runner"; name: string; draft: boolean; pluginId?: string; runnerId?: string }
   | { kind: "set-up"; name: string; pluginId: string };
@@ -180,6 +180,8 @@ const toolStep = (t: typeof tools.$inferSelect, signIn: ReturnType<typeof signIn
   toolId: t.id,
   name: t.name,
   ...(signIn === "connected" ? { refused: true as const } : {}),
+  // A person's own mailbox: theirs to connect, as a sign-in is (`setup-next.ts`).
+  ...(t.auth !== "oauth" && t.signInMode === "private" ? { own: true as const } : {}),
 });
 
 type Draft = { plugin: string; name: unknown };

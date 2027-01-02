@@ -50,6 +50,8 @@ const makesStale: Partial<Record<OrpcPath, OrpcPath[]>> = {
   "tools.sendSetupStep": ["tools.setupReadiness", "questions.setups", "questions.count"],
   // Out of the Inbox and off the bell; the conversation stays as it is.
   "tools.postponeSetup": ["questions.setups", "questions.count"],
+  // A person's own mailbox: its tool and their setup step, on the card, in the Inbox and on the bell.
+  "tools.connectMailbox": ["tools", "questions.setups", "questions.count"],
   // A schema change: the table reads its fields, and rows hold the cells it changed.
   "fields.create": ["fields", "tables", "rows"],
   "fields.update": ["fields", "tables", "rows"],

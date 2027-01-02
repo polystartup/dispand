@@ -14,6 +14,7 @@ import { startFakeMcp } from "../tools/test-server.ts";
 import { signInOwn } from "../tools/test-support-own.ts";
 import { callPlatformTool, type JobIdentity } from "./call.ts";
 import { type Readiness, wakeSetupsOnRunner } from "./readiness.ts";
+import { nextStep } from "./setup-next.ts";
 import { inInbox } from "./setup-test-support.ts";
 
 const APP = "https://dispand.test";
@@ -457,6 +458,36 @@ test("settings saved from the setup card wake its conversation once, only when t
   expect(wakeChat.mock.calls).toEqual([[w.job.runId, { kind: "event", event: "settings-saved", toolId: github, name: "GitHub" }, w.context.ownerId]]);
   // Saved again: the step was already clear.
   await call(router.tools.fillSettings, { id: github, settings: { token: "t2" }, runId: w.job.runId }, { context: w.context });
+  expect(wakeChat).toHaveBeenCalledTimes(1);
+});
+
+test("a person's own mailbox is theirs to connect on the card, a member's too, and connecting it there wakes the conversation once; another person's conversation is refused", async () => {
+  const APP_CODE = "app-pass"; // invented
+  const settings = { address: "ada@fastmail.com", password: APP_CODE };
+  const w = await world();
+  w.context.tools = { ...w.context.tools, listActions: async () => [{ name: "search_messages", description: "Search", inputSchema: { type: "object" } }] };
+  const wakeChat = vi.spyOn(w.context.engine, "wakeChat").mockResolvedValue(true);
+  const made = await call(router.tools.installFromCatalog, { catalogId: "imap", settings, signInMode: "private" }, { context: w.context });
+  if (!("tool" in made)) throw new Error("no tool");
+  const mail = made.tool;
+  await w.apply([{ tool: "agents_create", input: { name: "Clerk", harnessId: w.harness.id, systemPrompt: "Read mail.", toolIds: [mail.id] } }]);
+  await call(router.tools.disconnectMine, { id: mail.id }, { context: w.context });
+  const step = { kind: "tool-settings", toolId: mail.id, name: mail.name, own: true };
+  const card = await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context });
+  expect(card.steps).toEqual([step]);
+  // A member's own too, not only a manager's.
+  expect(nextStep(card, false)).toEqual({ detected: step });
+  expect(await inInbox(w.context, w.job.runId)).toBe(true);
+
+  const manager = await personContext(w.context, "user_bob", "manager");
+  await expect(call(router.tools.connectMailbox, { id: mail.id, settings, runId: w.job.runId }, { context: manager })).rejects.toMatchObject({
+    code: "NOT_FOUND",
+  });
+  await call(router.tools.connectMailbox, { id: mail.id, settings, runId: w.job.runId }, { context: w.context });
+  expect(wakeChat.mock.calls).toEqual([[w.job.runId, { kind: "event", event: "signed-in", toolId: mail.id, name: mail.name }, w.context.ownerId]]);
+  expect((await call(router.tools.setupReadiness, { runId: w.job.runId }, { context: w.context })).steps).toEqual([]);
+  // Connected again: the step was already clear.
+  await call(router.tools.connectMailbox, { id: mail.id, settings, runId: w.job.runId }, { context: w.context });
   expect(wakeChat).toHaveBeenCalledTimes(1);
 });
 

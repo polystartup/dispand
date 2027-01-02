@@ -756,7 +756,7 @@ test("SetupPart › a tool of private mailboxes: any member connects their own o
   fake.tools.setupReadiness.mockResolvedValue({
     made: true,
     title: null,
-    steps: [step(mailbox)],
+    steps: [{ ...step(mailbox), own: true }],
     done: [],
     asked: [],
     waiting: 0,
@@ -771,5 +771,12 @@ test("SetupPart › a tool of private mailboxes: any member connects their own o
   await user.type(within(card()).getByLabelText("App password"), APP_CODE);
   expect(within(card()).queryByText(/A workspace manager finishes this/)).toBeNull();
   await user.click(within(card()).getByRole("button", { name: "Connect" }));
-  expect(fake.tools.connectMailbox.mock.calls[0]![0]).toEqual({ id: "tool_mail", settings: { address: "pat@gmx.net", password: APP_CODE } });
+  // How to do it is theirs to read too.
+  expect(within(card()).getByText("How to do this")).toBeTruthy();
+  // The server wakes this conversation once the step is done.
+  expect(fake.tools.connectMailbox.mock.calls[0]![0]).toEqual({
+    id: "tool_mail",
+    settings: { address: "pat@gmx.net", password: APP_CODE },
+    runId: "run_1",
+  });
 });

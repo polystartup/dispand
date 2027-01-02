@@ -192,7 +192,10 @@ export function progress(data: Setup): { done: number; total: number } {
 /** A detected step's row, whichever list shows it. */
 export const rowOf = (step: Detected) => ("toolId" in step ? `${step.kind}:${step.toolId}` : `agent:${step.name}`);
 /** A detected step's words: `setup.about`, `setup.how` and `setup.do`. A made agent's runner that is away is started again, not connected. */
-export const wordsOf = (step: Detected) => (step.kind === "runner" && !step.draft ? "runnerAway" : step.kind);
+export function wordsOf(step: Detected) {
+  if (step.kind === "runner" && !step.draft) return "runnerAway";
+  return step.kind === "tool-settings" && step.own ? "ownMailbox" : step.kind;
+}
 
 /** A step its person can't do, which the setup does without. */
 const settled = (s: Setup["asked"][number]) => s.state === "cant" && (!s.required || s.otherwise !== null);
@@ -219,7 +222,7 @@ function DetectedStep({ step, mine, how = true, children }: { step: Detected; mi
       </span>
       <div className="min-w-0 flex-1 px-2">
         {children}
-        {how && (manages || step.kind === "tool-sign-in") && (
+        {how && (manages || step.kind === "tool-sign-in" || ("own" in step && step.own)) && (
           <Collapsible.Root className="-mb-2 mt-1">
             <Collapsible.Trigger className="group -mx-2 flex min-h-11 items-center gap-2 rounded-lg px-2 text-left text-muted hover:bg-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent">
               <span>
@@ -602,7 +605,7 @@ function ToolSettings({
   const { t } = useTranslation("chat");
   const manages = useManages();
   const queryClient = useQueryClient();
-  if (ownMailbox) return <OwnMailbox tool={tool} onSaved={() => void queryClient.invalidateQueries({ queryKey: orpc.tools.key() })} />;
+  if (ownMailbox) return <OwnMailbox tool={tool} runId={runId} onSaved={() => void queryClient.invalidateQueries({ queryKey: orpc.tools.key() })} />;
   if (inForm)
     return (
       <>
@@ -656,7 +659,7 @@ function ToolStep({ step, runId, where }: { step: Extract<Step, { toolId: string
   // A catalog tool's form says it in place of the state it shows.
   const entry = catalog.data?.find((e) => e.id === tool.catalogId);
   // A tool of private mailboxes: each member connects their own here, as on its page.
-  const ownMailbox = step.kind !== "tool-sign-in" && tool.catalogId !== null && tool.signInMode === "private";
+  const ownMailbox = step.kind === "tool-settings" && step.own === true;
   const inForm = !ownMailbox && step.kind !== "tool-sign-in" && manages && entry?.kind === "http" && entry.settings.length > 0;
   // Nothing to enter here (a keyless server that refused its listing, such as Exa from an IPv6 address): why, and a way to try again.
   const listing = step.kind !== "tool-sign-in" && !inForm && !ownMailbox && tool.actionsError;
