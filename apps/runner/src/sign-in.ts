@@ -29,11 +29,11 @@ export function claudeTokenProblem(token: string): string | undefined {
 }
 
 // oxlint-disable-next-line no-control-regex -- escape codes are what these read past: links and queries,
-const LINKS = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
+const LINKS = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g; // NOSONAR: escape codes are what it reads past
 // oxlint-disable-next-line no-control-regex -- a cursor move forward, which stands for spaces,
-const CURSOR_FORWARD = /\x1b\[[\d;]*[CG]/g;
+const CURSOR_FORWARD = /\x1b\[[\d;]*[CG]/g; // NOSONAR: as above
 // oxlint-disable-next-line no-control-regex -- and every other code and control character but the newline.
-const OTHER_CODES = /\x1b\[[\d;?>=<]*[A-Za-z~]|\x1b[()][\dA-Z]|\x1b[78=>]|[\x00-\x09\x0b-\x1f]/g;
+const OTHER_CODES = /\x1b\[[\d;?>=<]*[A-Za-z~]|\x1b[()][\dA-Z]|\x1b[78=>]|[\x00-\x09\x0b-\x1f]/g; // NOSONAR: as above
 
 /**
  * The token a `claude setup-token` screen shows, or undefined: read only between the line that introduces it and the one
@@ -64,13 +64,18 @@ export function tokenFromScreen(screen: string): string | undefined {
 const TOKEN_END = /sk-ant-oat\d+-[\w-]+$/;
 
 /**
- * Runs `command` on this terminal through util-linux `script`, which gives it a pseudo-terminal of the terminal's
+ * Runs `command` on this terminal through util-linux `script` (at the path `script`), which gives it a pseudo-terminal of the terminal's
  * size: what it shows goes to `output` as it comes, and is kept in memory only (the typescript goes to /dev/null).
  * Its exit code and what it showed.
  */
-export function onTerminal(command: string[], env: NodeJS.ProcessEnv, output: Writable = process.stdout): Promise<{ code: number; screen: string }> {
-  const quoted = command.map((arg) => `'${arg.replaceAll("'", "'\\''")}'`).join(" ");
-  const child = spawn("script", ["-q", "-e", "-c", quoted, "/dev/null"], { env, stdio: ["inherit", "pipe", "inherit"] });
+export function onTerminal(
+  script: string,
+  command: string[],
+  env: NodeJS.ProcessEnv,
+  output: Writable = process.stdout,
+): Promise<{ code: number; screen: string }> {
+  const quoted = command.map((arg) => `'${arg.replaceAll("'", String.raw`'\''`)}'`).join(" ");
+  const child = spawn(script, ["-q", "-e", "-c", quoted, "/dev/null"], { env, stdio: ["inherit", "pipe", "inherit"] });
   const shown: Buffer[] = [];
   child.stdout.on("data", (chunk: Buffer) => {
     output.write(chunk);

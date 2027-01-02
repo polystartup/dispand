@@ -350,8 +350,9 @@ async function claudeToken(dir: string, paste: boolean): Promise<string> {
   let shown: { code: number; token?: string };
   try {
     // util-linux `script`: BSD `script`, on a Mac, takes no command with -c.
-    if (process.platform === "linux" && findOnPath("script")) {
-      const { code, screen } = await onTerminal([cli, "setup-token"], env);
+    const script = process.platform === "linux" ? findOnPath("script") : undefined;
+    if (script) {
+      const { code, screen } = await onTerminal(script, [cli, "setup-token"], env);
       shown = { code, token: tokenFromScreen(screen) };
       // What follows starts on a line of its own, wherever Claude left the cursor.
       process.stdout.write("\n");

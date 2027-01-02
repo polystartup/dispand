@@ -1,6 +1,6 @@
 import { PassThrough, Readable } from "node:stream";
 import { expect, test } from "vitest";
-import { claudeTokenProblem, tokenFromScreen, typedLine } from "./sign-in.ts";
+import { claudeTokenProblem, onTerminal, tokenFromScreen, typedLine } from "./sign-in.ts";
 
 const typed = (chunks: string[]) => typedLine("Token: ", Readable.from(chunks), new PassThrough());
 
@@ -54,4 +54,14 @@ test("the token is read off Claude's screen: escape codes dropped, cursor moves 
   expect(tokenFromScreen(`${TOKEN}\r\n`)).toBeUndefined();
   expect(tokenFromScreen(screen(intro).replace("Store this token", "Keep it"))).toBeUndefined();
   expect(tokenFromScreen("")).toBeUndefined();
+});
+
+test.skipIf(process.platform !== "linux")("a command on the terminal shows as it comes, and its screen and exit code come back", async () => {
+  const output = new PassThrough();
+  const passed: string[] = [];
+  output.on("data", (chunk) => passed.push(String(chunk)));
+  const ran = await onTerminal("script", ["sh", "-c", 'printf "it\'s shown"; exit 3'], process.env, output);
+  expect(ran.code).toBe(3);
+  expect(ran.screen).toContain("it's shown");
+  expect(passed.join("")).toBe(ran.screen);
 });

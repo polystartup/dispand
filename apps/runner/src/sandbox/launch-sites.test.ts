@@ -271,7 +271,7 @@ const SITES: Site[] = [
   {
     file: "src/sign-in.ts",
     in: "onTerminal",
-    code: 'const child = spawn("script", ["-q", "-e", "-c", quoted, "/dev/null"], { env, stdio: ["inherit", "pipe", "inherit"] });',
+    code: 'const child = spawn(script, ["-q", "-e", "-c", quoted, "/dev/null"], { env, stdio: ["inherit", "pipe", "inherit"] });',
     where: "supervisor",
     why: "`dispand-runner sign-in claude-code`: Claude's own sign-in (`claude setup-token`) on a pseudo-terminal, typed on the machine",
   },
