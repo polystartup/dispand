@@ -98,6 +98,8 @@ export const CHECK_REFUSALS = {
   served: "The check couldn't run: Dispand didn't serve the repository to it. Check that the tool that opened it can still read it.",
   /** The server's, for a Job that holds private code and a repository it didn't open: no check reaches past what the Job opened. */
   notOpened: "The check couldn't run: this Job holds private code, so it checks only a repository it opened with checkout_repository.",
+  /** The server's, for a runner whose owner can't hold the Job now (`holdsRun`): it is sent nothing of it. */
+  notHeld: "The check couldn't run: its runner's owner can't open everything this Job uses. Run the agent on another runner.",
   stopping: "The check couldn't run: the runner is stopping. Run the Job again once it's back.",
   notStarted: "The check couldn't run: the runner couldn't start it.",
   noSandbox: "The check couldn't run: this runner has no gVisor sandbox. Checks run only on a runner image under gVisor.",

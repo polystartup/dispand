@@ -1941,6 +1941,16 @@ test("a challenge replayed, expired or confirmed on another runner binds nothing
   expect(await context.db.select().from(subscriptionEnrollments)).toEqual([]);
 });
 
+test("another person's Private runner: its enrollments aren't listed and nobody else starts one", async () => {
+  const { context, runnerId, mia, confirm } = await subscriberRunner();
+  const { challenge } = await call(router.runners.startEnrollment, { runnerId }, { context });
+  expect(await confirm(challenge)).toMatchObject({ enrollmentId: expect.any(String) });
+  await context.db.update(runners).set({ access: "private", ownerId: context.ownerId }).where(eq(runners.id, runnerId));
+  expect(await call(router.runners.subscriptions, undefined, { context: mia })).toEqual([]);
+  await expect(call(router.runners.startEnrollment, { runnerId }, { context: mia })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  expect(await call(router.runners.subscriptions, undefined, { context })).toHaveLength(1);
+});
+
 test("a changed provider identity invalidates the binding", async () => {
   const { context, mia, runnerId, confirm, reconnect } = await subscriberRunner();
   const { challenge } = await call(router.runners.startEnrollment, { runnerId }, { context: mia });

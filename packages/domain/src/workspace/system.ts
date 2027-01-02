@@ -3,7 +3,8 @@ import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { agents, polls, triggers } from "../db/schema.ts";
 import { STALE_TICK_MS } from "../engine/scheduler.ts";
 import { permittedTo } from "../rpc/context.ts";
-import { runnersSeen, workspaceRunners } from "../runners/procedures.ts";
+import { workspaceRunners } from "../runners/procedures.ts";
+import { runnersSeen } from "../runners/seen.ts";
 import { openTrigger, triggerReader } from "../triggers/access.ts";
 
 /**

@@ -29,6 +29,7 @@ import { openAgent, triggerReader } from "../triggers/access.ts";
 import { managing } from "../triggers/procedures.ts";
 import { recordAgentUpdated, ruleChange } from "./audit.ts";
 import { canonicalHash } from "../platform/canonical.ts";
+import { requireHarness, requireRuleHarnesses } from "./harness-check.ts";
 import { requiredToolIds } from "./skills-and-tools.ts";
 import { copyTools, toolTargets } from "./tool-ask.ts";
 
@@ -48,7 +49,7 @@ const copies = meter("agents").counter("dispand.agent.copies", { description: "A
 
 type Caller = Parameters<typeof calledBy>[0] &
   Pick<Admitted, "access" | "actorId"> &
-  Pick<InitialContext, "approvedOver" | "auditCall" | "pluginScans"> & { db: Db };
+  Pick<InitialContext, "approvedBy" | "approvedOver" | "auditCall" | "pluginScans"> & { db: Db };
 
 /**
  * Makes a new agent of the caller's from the configuration of agent `id`, which stays as it is: its instructions, skills, tools, harness, model,
@@ -115,6 +116,10 @@ export function copyAgent(
       if (context.job && (!context.approvedOver || context.approvedOver.version !== original.revision))
         throw new ORPCError("CONFLICT", message("agent.template.copyChanged", { agent: original.name }));
       const { harnessId, description, model, effort, modelRule, bundles, allTables, selfLearning } = original;
+      // Only on what the copier may have work run on, as one they made naming it (`agents.create`): the original's harness may be another's.
+      const viewer = { db: tx, ownerId, job: context.job, approvedBy: context.approvedBy };
+      await requireHarness(tx, workspaceId, harnessId, viewer);
+      await requireRuleHarnesses(tx, workspaceId, modelRule, viewer);
       // A private agent follows no template: it has the instructions an unlinked agent keeps (`UNLINKED`).
       const follows = original.pluginId !== null && access === "workspace";
       const template = follows

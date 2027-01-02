@@ -18,7 +18,7 @@ import { CloudFields, cloudRefusal, EFFORTS, type CloudKind, isLoopback, Name, t
 import { message, type MessageKey, type MessageValues } from "../messages/index.ts";
 import { logError } from "../log.ts";
 import { ownRun } from "../tools/procedures.ts";
-import { requireAdder } from "../workspace/people.ts";
+import { managesOrMember, requireAdder } from "../workspace/people.ts";
 
 /** A model the CLI is started with (`--model`): an alias like `opus` or a full model id. */
 export const ModelName = StorableText(100).trim().min(1);
@@ -144,7 +144,8 @@ async function refuseWider(
 ) {
   const cloud = fields.type === "cloud";
   if (cloud ? !fields.baseUrl && fields.kind !== "openai-compatible" : !WIDENING.includes(fields.permissionMode ?? "default")) return;
-  if (await holds({ ...context, db }, "harnesses")) return;
+  // A person's role read again in `db`, as the write's own check reads it (`requireAdder`): one just taken away widens nothing.
+  if (context.job ? await holds({ ...context, db }, "harnesses") : await managesOrMember(db, context.actorId, context.access, "harnesses")) return;
   if (cloud) throw new ORPCError("FORBIDDEN", message("harness.cloud.addressManagers"));
   const [runner] = await db.select({ access: runners.access, ownerId: runners.ownerId }).from(runners).where(eq(runners.id, fields.runnerId!));
   if (context.job || runner?.access !== "private" || runner.ownerId !== context.actorId) throw new ORPCError("FORBIDDEN", message("harness.modeManagers"));
@@ -287,6 +288,10 @@ const update = memberProcedure
       // Locked: the key this keeps is the one stored now, never one another save just replaced. And its prices go
       // when this save changes its provider or address as it is now: a price a proposal applies locks it before
       // writing (`platform/spending-proposals.ts`), so one never outlives the address it was approved for.
+      // Its runners first, the one it is on and the one it moves to, in id order: as an access save holds them (`access.set`).
+      const [on] = await tx.select({ runnerId: harnessesTable.runnerId }).from(harnessesTable).where(eq(harnessesTable.id, id));
+      const held = [...new Set([on?.runnerId, "runnerId" in fields ? fields.runnerId : undefined].filter((r): r is string => !!r))].sort();
+      if (held.length) await tx.select({ id: runners.id }).from(runners).where(inArray(runners.id, held)).orderBy(asc(runners.id)).for("share");
       const current = await findChangeable(context, tx, id, true);
       if ((fields.type ?? "cli") !== current.type) bad("harness.kindFixed");
       let values;

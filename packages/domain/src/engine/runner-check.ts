@@ -25,6 +25,7 @@ import { GithubAccessGone, type GithubMemo, GITHUB_REFUSALS, type GithubRead, re
 import { GITHUB } from "../git/publish.ts";
 import type { SecretBox } from "../secrets.ts";
 import { CHECK_MOVED, CHECK_STACK, checkTarget } from "./check-branch.ts";
+import { holdsRun } from "../runners/serves.ts";
 
 // A trigger's "Done when" check on a commit (`passes`): as a Job that ended well is about to succeed, its runner checks the
 // branch's commit, cloned from its repository, anonymously or through the Git gateway (`check.run`); the Job stays running ("Checking…") until the reply, which is
@@ -287,10 +288,13 @@ export class RunnerChecks {
       const route = await this.host.runTx(runId, async (tx) => {
         const [run] = await tx.select({ proof: runs.proof }).from(runs).where(eq(runs.id, runId));
         if (!run?.proof?.some((p) => p.kind === "check" && p.requestId === requestId && p.at === null)) return "ended" as const;
+        // Nor to a runner that can't hold the Job now, one made Private since it began say (`runners/serves.ts`): the check names its repository and branch.
+        if (!(await holdsRun(tx, runId, runnerId))) return "notHeld" as const;
         return checkRoute(tx, runId, { repository, branch });
       });
       if (route === undefined || route === "ended") return refused(CHECK_STOPPED);
       if (route === "notOpened") return refused(CHECK_REFUSALS.notOpened);
+      if (route === "notHeld") return refused(CHECK_REFUSALS.notHeld);
       if (!route) return adapter.runCheck(runnerId, msg);
       // shortcut: only a test engine has no secrets, and runs no check through the gateway.
       if (!secrets) return refused(CHECK_REFUSALS.notStarted);

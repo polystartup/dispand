@@ -15,6 +15,7 @@ import { unheldAgents } from "./serves.ts";
 import { accessible } from "../access/check.ts";
 import { hasRole } from "../workspace/authorize.ts";
 import { moveProcedures } from "./move.ts";
+import { runnersSeen } from "./seen.ts";
 import { subscriptionProcedures } from "./subscriptions.ts";
 import { message } from "../messages/index.ts";
 import { recordAuditAfter } from "../audit/record.ts";
@@ -49,7 +50,7 @@ const Code = z.string().trim().min(1).max(32);
 const pairing = memberProcedure
   .use(notJob)
   .input(z.object({ code: Code }))
-  .handler(({ input, context }) => findPairing(context.db, input.code, context.access));
+  .handler(({ input, context }) => findPairing(context.db, context.actorId, input.code, context.access));
 
 /**
  * Approves the machine a pairing code finds into this workspace, as a runner named `name`, Private to the approver or the
@@ -138,12 +139,6 @@ type Caller = Parameters<typeof holds>[0];
  * (`unheldAgents`): those they may use, and for who oversees the workspace, everyone's. `mine`: the caller's own. Who
  * registered one is never shown to the rest: to who oversees, anyone else's name (`owner`), as for any item.
  */
-/** The runners the caller sees (`list`): those they may use, and for who oversees the workspace, everyone's. */
-export async function runnersSeen(context: Caller & { actorId: string; job?: { runId: string } | undefined; approvedBy?: string | undefined }) {
-  if (!context.job && (await holds(context, "oversee"))) return undefined;
-  return accessible("runner", { db: context.db, ownerId: context.actorId, job: context.job, approvedBy: context.approvedBy }, "view");
-}
-
 const list = memberProcedure.handler(async ({ context }) => {
   const caller = { db: context.db, ownerId: context.actorId, job: context.job, approvedBy: context.approvedBy };
   const unheld = await unheldAgents(context.db, context.access.workspaceId, caller);

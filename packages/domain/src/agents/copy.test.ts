@@ -12,6 +12,7 @@ import {
   agentToolDecisions,
   agentTools,
   audit,
+  harnesses,
   memories,
   memoryRevisions,
   plugins,
@@ -71,6 +72,15 @@ test("private copy › refuses who can't read the original, and Stem, and makes 
   expect(await s.db.$count(agents)).toBe(before + 1);
   // Its owner copies their own.
   expect((await configurationOf(s.db, await copy(s.pat, id))).row).toMatchObject({ ownerId: "pat", access: "private" });
+});
+
+test("private copy › not onto a harness its maker may not have work run on: the original's Private harness stays its owner's", async () => {
+  const s = await privateMail();
+  await s.db.update(harnesses).set({ access: "private", ownerId: "pat" }).where(eq(harnesses.id, s.harnessId));
+  const before = await s.db.$count(agents);
+  await expect(copy(s.sam, s.agent.id)).rejects.toMatchObject({ code: "NOT_FOUND", data: { key: "agent.harnessNotFound" } });
+  expect(await s.db.$count(agents)).toBe(before);
+  expect((await configurationOf(s.db, await copy(s.pat, s.agent.id))).row).toMatchObject({ ownerId: "pat", harnessId: s.harnessId });
 });
 
 test("private copy › its instructions, skills, tools, rights and permissions are the original's as they are, which stays as it was; it is its maker's, private, in no plugin", async () => {

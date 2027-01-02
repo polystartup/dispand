@@ -178,6 +178,21 @@ test("a list whose harness's runner is offline takes nothing, and says it is ref
   expect(await s.namesOf(await pick(true))).toEqual(["Lead"]);
 });
 
+test("a list on another person's Private harness claims no row and says it is refused; made Workspace, it takes", async () => {
+  const s = await setup(1);
+  await personContext(s.context, "sam", "member");
+  const { id } = await s.list();
+  await s.create("Lead", 1);
+  await s.context.db.update(harnesses).set({ access: "private", ownerId: "sam" }).where(eq(harnesses.id, s.harness.id));
+  expect(await s.scheduler.tick()).toEqual([]);
+  expect(await s.context.db.select({ outcome: takeDecisions.outcome }).from(takeDecisions).where(eq(takeDecisions.triggerId, id))).toEqual([
+    { outcome: "refused" },
+  ]);
+  expect(await s.context.db.select().from(takeRows)).toEqual([]);
+  await s.context.db.update(harnesses).set({ access: "workspace" }).where(eq(harnesses.id, s.harness.id));
+  expect(await s.namesOf(await s.scheduler.tick())).toEqual(["Lead"]);
+});
+
 test("a Job paused at a checkpoint before it starts holds no place: the next row is taken meanwhile", async () => {
   const s = await setup(1);
   await s.list();

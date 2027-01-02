@@ -18,6 +18,7 @@ const NOT_RUN = new Set<string>([
   CHECK_REFUSALS.cut,
   CHECK_REFUSALS.sandboxPending,
   CHECK_REFUSALS.notOpened,
+  CHECK_REFUSALS.notHeld,
   CHECK_CAPPED,
 ]);
 

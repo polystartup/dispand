@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
-import { asc, eq } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 import { expect, test, vi } from "vitest";
-import { audit, harnesses, organizations, runners, user, workspaces } from "../db/schema.ts";
+import { audit, harnesses, organizations, runners, user, workspaceMembers, workspaces } from "../db/schema.ts";
 import { forced } from "../db/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { addRunner, runnerWithClis, ownerContext, personContext } from "../runners/test-support.ts";
@@ -616,4 +616,21 @@ test("a Private CLI harness moves only to its own owner's Private runner, whoeve
   await expect(call(router.harnesses.update, { ...fields, id: made.id, runnerId: ownRunner }, { context })).rejects.toMatchObject({
     data: { key: "harness.privateRunner" },
   });
+});
+
+test("a manager made a member while saving widens nothing: the address is read against their role now", async () => {
+  const { context } = await setup();
+  const mia = await personContext(context, "mia", "manager");
+  // Admitted as a manager; made a member as the save's transaction begins, before it reads the role.
+  const transaction = context.db.transaction.bind(context.db);
+  vi.spyOn(context.db, "transaction").mockImplementation((async (run: never) => {
+    await context.db
+      .update(workspaceMembers)
+      .set({ role: "member" })
+      .where(and(eq(workspaceMembers.workspaceId, context.workspaceId), eq(workspaceMembers.userId, "mia")));
+    return transaction(run);
+  }) as never);
+  await expect(
+    call(router.harnesses.create, { ...cloud, access: "private", baseUrl: "https://models.example.com/v1" }, { context: mia }),
+  ).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "harness.cloud.addressManagers" } });
 });
