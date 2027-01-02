@@ -28,7 +28,8 @@
     "emptyText": "Un harnais est une CLI sur l’une de vos machines, ou l’API d’un fournisseur. Les agents tournent dessus.",
     "cloud": "{{provider}} · {{model}}",
     "cli": "{{cli}} sur {{runner}} · {{permission}}",
-    "removedRunner": "un runner supprimé"
+    "removedRunner": "un runner supprimé",
+    "addedBy": "Ajouté par {{name}}"
   },
   "runners": {
     "claude": "Claude Code {{version}}",
@@ -102,7 +103,10 @@
     "keyDescription": "Commencez par votre clé d’API. Nous la vérifions auprès du fournisseur et remplissons le reste.",
     "next": "Suivant",
     "checking": "Vérification de la clé…",
-    "checkingServer": "Vérification du serveur…"
+    "checkingServer": "Vérification du serveur…",
+    "cantChange": "Seule une personne avec Gérer les harnais et clés de modèle le modifie, ou son propriétaire tant qu’il est privé.",
+    "modeManagers": "Les modes plus larges demandent la permission « Gérer les harnais et clés de modèle », sauf sur votre propre runner privé.",
+    "addressManagers": "Une clé à sa propre adresse demande Gérer les harnais et clés de modèle pour être modifiée. Vous pouvez toujours la supprimer."
   },
   "cloud": {
     "provider": "Fournisseur",
@@ -455,6 +459,8 @@
       "privateDetail": "Ne paie que votre propre travail : vos conversations et les Jobs de vos déclencheurs privés.",
       "workspaceDetail": "Paie le travail de toute personne de l’espace dont l’agent le choisit.",
       "privateOnly": "Il sera privé : il ne sert que votre propre travail. Pour partager un harnais avec l’espace de travail, il vous faut la permission « Gérer les harnais et clés de modèle »."
-    }
+    },
+    "keyHolds": "Un harnais privé ne sert que le travail de son propriétaire : ses conversations et les Jobs de ses déclencheurs privés. Un harnais CLI s’exécute sur son runner, et qui détient cette machine peut lire tout ce qui s’y exécute.",
+    "keyGoes": "Rendu privé, il perd sa clé de modèle : ajoutez votre propre clé pour l’utiliser à nouveau."
   }
 }

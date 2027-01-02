@@ -163,3 +163,30 @@ test("the Runners list tells each runner's access, a paused one, and who registe
   expect(await screen.findByText("Privé")).toBeTruthy();
   expect(screen.getByText("En pause")).toBeTruthy();
 });
+
+test("the Harnesses list tells each one's access, a paused one, and who added one to a manager; a member adds their own, a Read-only person none", async () => {
+  fake.harnesses.list.mockResolvedValue([
+    cloudHarness({ id: "h1", name: "Team key" }),
+    cloudHarness({ id: "h2", name: "Pat's key", access: "private", paused: true, owner: { name: "Pat" } }),
+  ]);
+  fake.runners.list.mockResolvedValue([]);
+  fake.harnesses.limits.mockResolvedValue([]);
+  show(Harnesses, "en");
+  expect(await screen.findByText("Team key")).toBeTruthy();
+  expect(screen.getByText("Workspace")).toBeTruthy();
+  expect(screen.getByText("Private")).toBeTruthy();
+  expect(screen.getByText("Paused")).toBeTruthy();
+  expect(screen.getByText(/Added by Pat/)).toBeTruthy();
+  expect(screen.getByText(/A Private harness serves only its owner's own work/)).toBeTruthy();
+  for (const [role, adds] of [
+    ["member", true],
+    ["reader", false],
+  ] as const) {
+    cleanup();
+    workspace.role = role;
+    show(Harnesses, "fr");
+    expect(await screen.findByText("Team key")).toBeTruthy();
+    expect(!!screen.queryByRole("button", { name: /Nouveau/ })).toBe(adds);
+  }
+  workspace.role = "owner";
+});

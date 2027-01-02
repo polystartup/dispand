@@ -151,7 +151,10 @@
   one its saver may use; no save, move or access change leaves a Workspace harness on a Private runner, nor Stem on a
   Private one. A base URL, a compatible provider, and a CLI mode wider than Default
   on a runner other than one's own Private one take Manage harnesses (`refuseWider`). Its owner may rename, refresh, update, stop and revoke their Private runner, and change or
-  delete their Private harness; the rest takes the permission. Nobody takes over a runner or harness, and its owner
+  delete their Private harness; the rest takes the permission. A model key made Private loses its key, so a Private key
+  is always one its owner typed, and making one that holds the workspace's key Private takes Manage harnesses; shared
+  again, a provider that needs a key gets one first (`refuseKeyTaken`, the access test "a model key made Private loses
+  its key"). Nobody takes over a runner or harness, and its owner
   never changes: whoever holds the machine or the key stays whoever registered it. Members never see who registered
   one; its owner sees their own name, and whoever oversees the workspace sees it as for any item. When someone is
   removed from a workspace, their Private runners there are unpaired and their Private harnesses deleted, or, one an

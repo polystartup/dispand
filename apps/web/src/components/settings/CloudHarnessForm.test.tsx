@@ -28,9 +28,12 @@ function form(harness?: Parameters<typeof CloudHarnessForm>[0]["harness"], langu
   const onSaved = vi.fn();
   render(
     <I18nextProvider i18n={createI18n(language)}>
-      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <CloudHarnessForm harness={harness} onClose={() => {}} onSaved={onSaved} />
-      </QueryClientProvider>
+      {/* Manage harnesses alone: a server address of their own, and no budget to ask. */}
+      <WorkspaceScope workspaces={[{ organizationId: "o", workspaceId: "w", name: "Engineering", role: "member", permissions: ["harnesses"] }]} w="w">
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <CloudHarnessForm harness={harness} onClose={() => {}} onSaved={onSaved} />
+        </QueryClientProvider>
+      </WorkspaceScope>
     </I18nextProvider>,
   );
   return { onSaved, user: userEvent.setup() };
@@ -294,6 +297,9 @@ test("CloudHarnessForm › a harness made before its budget was refused is updat
   await user.click(screen.getByRole("button", { name: "Create harness" }));
   expect(await screen.findByRole("alert")).toBeTruthy();
   expect(onSaved).not.toHaveBeenCalled();
+  // Made as the workspace's: its access stays as it was made, never offered again.
+  expect(fake.harnesses.create.mock.calls[0]![0]).toMatchObject({ access: "workspace" });
+  expect(screen.getByRole("radio", { name: /Only my own work/ }).matches(":disabled")).toBe(true);
   await user.click(screen.getByRole("button", { name: "Create harness" }));
   await vi.waitFor(() => expect(onSaved).toHaveBeenCalledWith(saved, true));
   expect(fake.harnesses.create).toHaveBeenCalledTimes(1);

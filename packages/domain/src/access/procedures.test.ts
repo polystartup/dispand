@@ -325,6 +325,47 @@ test("access › a runner or a harness: its owner shares it with the workspace o
   );
 });
 
+test("access › a model key made Private loses its key, only by someone who may manage harnesses; made Workspace, it keeps it", async () => {
+  const s = await setup();
+  const { db, workspaceId } = s.owner;
+  await db.insert(harnesses).values({
+    id: "harness_key",
+    workspaceId,
+    ownerId: "pat",
+    access: "workspace",
+    name: "Key",
+    type: "cloud",
+    kind: "anthropic",
+    apiKeySealed: "sealed-company-key",
+  });
+  const item = { kind: "harness", id: "harness_key" } as const;
+  const save = (access: "private" | "workspace") =>
+    checked(s.pat, { ...item, access, grants: [] }).then((change) => call(router.access.set, change, { context: s.pat }));
+  const key = async () => (await db.select({ sealed: harnesses.apiKeySealed }).from(harnesses).where(eq(harnesses.id, item.id)))[0]!.sealed;
+  // Without Manage harnesses its owner can't remove the workspace's key, nor so make it Private: told before saving.
+  const keyStays = { code: "FORBIDDEN", data: { key: "access.keyStays" } };
+  await expect(call(router.access.preview, { ...item, access: "private", grants: [] }, { context: s.pat })).rejects.toMatchObject(keyStays);
+  const unchecked = { ...item, access: "private" as const, grants: [], version: (await call(router.access.get, item, { context: s.pat })).version };
+  await expect(call(router.access.set, unchecked, { context: s.pat })).rejects.toMatchObject(keyStays);
+  expect(await key()).toBe("sealed-company-key");
+  await db.insert(teamPermissions).values({ teamId: await builtin(db, workspaceId, "members"), permission: "harnesses" });
+  // Said before it is saved, in the check's version: a key added after the dialog opened is told again.
+  expect(await call(router.access.preview, { ...item, access: "private", grants: [] }, { context: s.pat })).toMatchObject({
+    items: [{ notes: { keyGoes: true } }],
+  });
+  await save("private");
+  expect(await key()).toBeNull();
+  // Shared again with no key, it couldn't run: its own key first.
+  await expect(call(router.access.preview, { ...item, access: "workspace", grants: [] }, { context: s.pat })).rejects.toMatchObject({
+    code: "BAD_REQUEST",
+    data: { key: "access.keyFirst" },
+  });
+  await db.update(harnesses).set({ apiKeySealed: "sealed-own-key" }).where(eq(harnesses.id, item.id));
+  // Shared again by its owner: the key they typed stays.
+  await save("workspace");
+  expect(await key()).toBe("sealed-own-key");
+});
+
 test("access › a runner made Private takes its Workspace harnesses with it in the same save, and a version names nobody", async () => {
   const s = await setup();
   const { db, workspaceId } = s.owner;

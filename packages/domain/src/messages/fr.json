@@ -1495,6 +1495,8 @@
     "fixed": "Qui a accès à cet élément ne peut pas encore être changé ici.",
     "pluginAgent": "Un agent venu d'un plugin reste celui de l'espace de travail : faites-en une copie privée, ou déliez-le d'abord de son plugin.",
     "notManager": "Seule une personne qui gère l'accès à cet élément peut le changer.",
+    "keyFirst": "Ajoutez d’abord sa clé de modèle : partagé sans clé, il ne peut pas fonctionner.",
+    "keyStays": "Il détient la clé de modèle de l’espace de travail : une personne qui peut gérer les harnais et les clés de modèle le rend privé.",
     "namedTwice": "Une liste nomme chaque personne ou équipe une seule fois.",
     "notOfWorkspace": "Une liste ne nomme que des personnes et des équipes de l’espace de travail.",
     "readOnlyViews": "Une personne en lecture seule peut seulement consulter.",

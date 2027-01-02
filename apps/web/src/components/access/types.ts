@@ -61,6 +61,8 @@ export type AccessNotes = {
   drops?: { waiting: number; polls: boolean; changes?: number } | null;
   /** Opening a private poll or webhook: all it collected goes. */
   opensItems?: boolean;
+  /** A model key made Private: the key it holds goes. */
+  keyGoes?: boolean;
 };
 
 /**

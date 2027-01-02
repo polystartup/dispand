@@ -345,6 +345,16 @@ test("either item changed before a save of both: the other item closes and this 
   expect(screen.queryByRole("heading", { name: "Who has access to Payroll" })).toBeNull();
 });
 
+test("a change the server refuses as such says why, and Save waits", async () => {
+  const api = fakeApi();
+  const why = "It holds the workspace's model key: someone who may manage harnesses and model keys makes it Private.";
+  api.preview.mockRejectedValue(Object.assign(new Error(why), { code: "FORBIDDEN" }));
+  open(api);
+  await userEvent.click(await screen.findByRole("button", { name: "Remove Ben Okafor" }));
+  expect(within(await screen.findByRole("alert")).getByText(why)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Save access" }).getAttribute("aria-disabled")).toBe("true");
+});
+
 test("Save waits until what the change does is known, and a check that fails offers Try again", async () => {
   const api = fakeApi();
   api.preview.mockRejectedValueOnce(new Error("offline"));

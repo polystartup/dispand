@@ -1495,6 +1495,8 @@
     "fixed": "Who has access to this item can't be changed here yet.",
     "pluginAgent": "An agent from a plugin stays the workspace's: make a private copy of it, or unlink it from its plugin first.",
     "notManager": "Only someone who manages access to this item can change it.",
+    "keyFirst": "Add its model key first: shared without one, it can't run.",
+    "keyStays": "It holds the workspace's model key: someone who may manage harnesses and model keys makes it Private.",
     "namedTwice": "A list names each person or team once.",
     "notOfWorkspace": "A list names only people and teams of this workspace.",
     "readOnlyViews": "A read-only person can only view.",

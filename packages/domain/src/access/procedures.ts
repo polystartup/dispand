@@ -313,6 +313,23 @@ async function mayGive(context: Context, db: Db | Tx, kind: CheckedKind, access:
     throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
 }
 
+/**
+ * A Workspace model key made Private loses its key (`set`): without Manage harnesses its owner can't remove that key
+ * themselves (`harnesses/procedures.ts`), nor so take it from the workspace. Shared again, a provider that needs a key
+ * gets its own first (`cloudRefusal`): never a Workspace harness that can't run. Read in `db`, the save's transaction.
+ */
+async function refuseKeyTaken(context: Context, db: Db | Tx, item: Item, access: Setting) {
+  if (item.kind !== "harness") return;
+  const [row] = await db
+    .select({ access: harnesses.access, type: harnesses.type, kind: harnesses.kind, sealed: harnesses.apiKeySealed })
+    .from(harnesses)
+    .where(eq(harnesses.id, item.id));
+  if (row?.type !== "cloud" || row.access === access) return;
+  if (access !== "private" && row.sealed === null && row.kind !== "openai-compatible") throw new ORPCError("BAD_REQUEST", message("access.keyFirst"));
+  if (access === "private" && row.sealed !== null && !(await managesOrMember(db, context.actorId, context.access, "harnesses")))
+    throw new ORPCError("FORBIDDEN", message("access.keyStays"));
+}
+
 /** The item, while the caller may open it: anything else, of another workspace or none, is the same "not found". */
 async function opened(context: Context, db: Db | Tx, input: { kind: string; id: string }) {
   if (!checked(input.kind)) throw notFound();
@@ -507,6 +524,7 @@ async function checksOf(context: Context, tx: Tx, changes: ChangeInput[], takenO
     await refuseSetting(tx, workspaceId, item, change.access);
     if (!(await mayChangeAccess(context, tx, item))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
     await mayGive(context, tx, item.kind, change.access, false);
+    await refuseKeyTaken(context, tx, item, change.access);
     const taken = takenOver?.kind === change.kind && takenOver.id === change.id;
     // What uses it, with who each already misses: the change stops it only for people it newly misses.
     const missedBefore = new Map<Item, Set<string>>();
@@ -642,6 +660,7 @@ const set = memberProcedure
           const { item } = await opened(context, tx, save);
           await refuseSetting(tx, workspaceId, item, save.access);
           await mayGive(context, tx, item.kind, save.access, input.takeOver && save === input);
+          await refuseKeyTaken(context, tx, item, save.access);
           if (!(await mayChangeAccess(context, tx, item))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
         }
         // Before any row lock, as every change of what an agent may consult takes it (`lockConsults`).
@@ -689,6 +708,13 @@ const set = memberProcedure
           await apply(tx, workspaceId, item, save.access, save.grants);
           // As any change of a workflow: one that reaches a table only managers open is a manager's to change (`refuseWorkflow`).
           if (item.kind === "workflow") await refuseWorkflow(tx, context, await currentDef(tx, item.id), null);
+          // A model key made Private loses its key: a Private one is always a key its owner typed, their money (`ledger.ts`), never
+          // one the workspace pays for that stayed behind. Made Workspace, it keeps it: its owner shares it.
+          if (item.kind === "harness" && from === "workspace" && save.access === "private")
+            await tx
+              .update(harnesses)
+              .set({ apiKeySealed: null })
+              .where(and(eq(harnesses.id, item.id), eq(harnesses.type, "cloud")));
           if (item.kind !== "agent") continue;
           out.push(...(await agentAccessChanged(tx, context, item.id, from, save.access)));
           if (from !== save.access) agentsTo.push(save.access);
