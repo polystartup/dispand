@@ -100,6 +100,7 @@ const STARTERS = [
   "tools.authorize",
   "tools.connect",
   "tools.fillSettings",
+  "tools.connectMailbox",
   "harnesses.create",
   "plugins.setUp",
   // The skills a conversation's message box offers.
@@ -361,6 +362,7 @@ test("run controls › only its person sends in a chat, changes its model or its
     ["tools.authorize", { id: "tool_none", runId }],
     ["tools.connect", { id: "tool_none", account: "private", runId }],
     ["tools.fillSettings", { id: "tool_none", settings: {}, runId }],
+    ["tools.connectMailbox", { id: "tool_none", settings: {}, runId }],
     ["plugins.setUp", { id: "plugin_none", pick: { agents: [], primitives: [], triggers: [] }, reviewed, runId }],
     ["harnesses.create", { name: "Another", kind: "claude-code", runnerId: s.runnerId, permissionMode: "default", runId }],
     ["runs.setChatSelection", { runId, chatSelection: { harnessId: s.harness.id, model: "opus", effort: null } }],
@@ -499,6 +501,7 @@ test("run controls › everyone in the workspace reads a colleague's workflow ru
     ["tools.authorize", { id: "tool_none", runId }],
     ["tools.connect", { id: "tool_none", account: "private", runId }],
     ["tools.fillSettings", { id: "tool_none", settings: {}, runId }],
+    ["tools.connectMailbox", { id: "tool_none", settings: {}, runId }],
     ["plugins.setUp", { id: "plugin_none", pick: { agents: [], primitives: [], triggers: [] }, reviewed: "a".repeat(64), runId }],
     ["harnesses.create", { name: "Another", kind: "claude-code", runnerId: s.runnerId, permissionMode: "default", runId }],
     ["runs.setChatSelection", { runId, chatSelection: { harnessId: s.harness.id, model: "opus", effort: null } }],
