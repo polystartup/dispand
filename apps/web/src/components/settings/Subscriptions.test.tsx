@@ -65,6 +65,9 @@ test("a runner with Claude Code offers its own enrollment, with its own command"
   );
   const card = await screen.findByLabelText("Claude Code");
   expect(within(card).getByLabelText("Command").textContent).toBe("sudo docker exec -it dispand-runner dispand-runner sign-in claude-code");
+  // The command shows Claude's own sign-in: nothing to make elsewhere first.
+  expect(within(card).getByText(/it shows Claude's own sign-in/)).toBeTruthy();
+  expect(within(card).queryByText(/setup-token/)).toBeNull();
   expect(screen.queryByLabelText("Codex")).toBeNull();
 });
 

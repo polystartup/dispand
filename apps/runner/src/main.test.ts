@@ -708,6 +708,111 @@ test("a new sign-in asks the running runner to tell Dispand at once", async () =
   expect(asks).toEqual([{ kind: "report", harness: "claude-code", challenge: "" }]);
 });
 
+const SETUP_TOKEN = `sk-ant-oat01-${"Ab1_-".repeat(18)}xyzAA`;
+
+/**
+ * Runs `sign-in claude-code` on a pseudo-terminal of 80 columns (util-linux `script`), with a fake `claude` whose
+ * `setup-token` shows a link, asks for the browser's code, then prints the token broken over two lines as Claude
+ * Code does on a narrow terminal. `typed` answers its prompt. What the terminal showed, the exit code, the stored login
+ * and what the store holds after.
+ */
+async function claudeSignInOnTerminal(typed: string, before?: (dir: string) => Promise<void>) {
+  const base = await realpath(await mkdtemp(join(SCRATCH, "setup-token-")));
+  try {
+    const dir = join(base, "config");
+    const bin = join(base, "bin");
+    await mkdir(dir);
+    await mkdir(bin);
+    await before?.(dir);
+    const screen = [
+      "\\033[2GUse\\033[6Gthe\\033[10Gurl\\033[14Gbelow",
+      "\\033]8;id=a;https://claude.ai/oauth/authorize?code=true\\007https://claude.ai/oauth/authorize?code=true\\033]8;;\\007",
+      "\\033[2GPaste\\033[8Gcode\\033[13Ghere\\033[18Gif\\033[21Gprompted > ",
+    ].join("\\r\\r\\n");
+    const token = [
+      `\\033[2G${SETUP_TOKEN.slice(0, 78)}`,
+      `\\033[2G${SETUP_TOKEN.slice(78)}`,
+      "",
+      "\\033[2GStore\\033[8Gthis\\033[13Gtoken\\033[19Gsecurely.",
+    ].join("\\r\\r\\n");
+    await writeFile(
+      join(bin, "claude"),
+      `#!/bin/sh\n[ "$1" = setup-token ] && [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] || exit 2\ntouch "$CLAUDE_CONFIG_DIR/kept"\nprintf '${screen}'\nread code\n[ "$code" = "good#code" ] || exit 1\nprintf '\\r\\r\\n${token}\\r\\r\\n'\n`,
+    );
+    await chmod(join(bin, "claude"), 0o755);
+    const command = `stty cols 80 rows 24; exec '${process.execPath}' src/main.ts sign-in claude-code --config '${dir}'`;
+    const child = spawn("script", ["-q", "-e", "-c", command, "/dev/null"], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, DISPAND_CLAUDE_TOKEN: undefined, CLAUDE_CODE_OAUTH_TOKEN: "outer" },
+    });
+    let shown = "";
+    child.stdout.on("data", (d: Buffer) => {
+      shown += d.toString();
+      if (!shown.includes("prompted > ") || !typed) return;
+      child.stdin.write(typed);
+      typed = "";
+    });
+    const code = await new Promise<number | null>((done) => child.once("exit", done));
+    const stored = existsSync(claudeLoginPath(dir)) ? (JSON.parse(await readFile(claudeLoginPath(dir), "utf8")) as { token: string }).token : undefined;
+    return { code, shown, stored, store: await readdir(join(dir, "subscriptions"), { recursive: true }).catch(() => []) };
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+}
+
+test("on a terminal, sign-in claude-code shows Claude's own sign-in and stores the token it prints, with nothing to copy", async () => {
+  const signedIn = await claudeSignInOnTerminal("good#code\r");
+  expect(signedIn).toMatchObject({ code: 0, stored: SETUP_TOKEN });
+  expect(signedIn.shown).toContain("https://claude.ai/oauth/authorize?code=true");
+  expect(signedIn.shown).toContain("Signed in to Claude Code on this runner. Next, in Dispand, open Harnesses, then Runners, then this runner");
+  // Its own config folder is gone: the store holds the login alone.
+  expect(signedIn.store.sort()).toEqual(["claude-code", join("claude-code", "token.json")]);
+});
+
+test("a sign-in cancelled on the terminal stores nothing and says how to start again", async () => {
+  const cancelled = await claudeSignInOnTerminal("\x04\r");
+  expect(cancelled).toMatchObject({ code: 1, stored: undefined, store: [] });
+  expect(cancelled.shown).toContain("Not signed in: the sign-in stopped before Claude gave a token. Run `dispand-runner sign-in claude-code` to start again.");
+});
+
+test("a sign-in goes straight on to enrolling with the challenge the pairing carried", async () => {
+  const asks: unknown[] = [];
+  const servers: { close(): void }[] = [];
+  const challenge = "Ab3_".repeat(8);
+  const { code, shown } = await claudeSignInOnTerminal("good#code\r", async (dir) => {
+    await writeFile(join(dir, "enrollment-challenge"), challenge, { mode: 0o600 });
+    servers.push(await serveControl(controlSocket(dir), async (ask) => (asks.push(ask), { ok: true, message: "Enrolled: bound." })));
+  });
+  for (const s of servers) s.close();
+  expect(code).toBe(0);
+  expect(asks).toEqual([
+    { kind: "report", harness: "claude-code", challenge: "" },
+    { harness: "claude-code", challenge },
+  ]);
+  expect(shown).toContain("Enrolling it with the challenge from the pairing");
+  expect(shown).toContain("Enrolled: bound.");
+});
+
+test("enroll says to sign in first, and where the challenge comes from, instead of its usage", async () => {
+  const base = await mkdtemp(join(SCRATCH, "enroll-"));
+  const enroll = (env: NodeJS.ProcessEnv = {}) =>
+    promisify(execFile)(process.execPath, ["src/main.ts", "enroll", "--config", base, "claude-code"], { env: { ...process.env, ...env } }).then(
+      () => "",
+      (err: { stderr: string }) => err.stderr,
+    );
+  try {
+    expect(await enroll()).toBe(
+      "dispand-runner: Not enrolled: Claude Code isn't signed in on this runner yet. Run `dispand-runner sign-in claude-code` first.\n",
+    );
+    await mkdir(join(base, "subscriptions", "claude-code"), { recursive: true });
+    await writeFile(claudeLoginPath(base), "{}");
+    expect(await enroll({ DISPAND_ENROLLMENT_CHALLENGE: "" })).toBe(
+      "dispand-runner: Not enrolled: no challenge. To get one, in Dispand, open Harnesses, then Runners, then this runner, and choose Enroll my subscription, then run this again and paste it.\n",
+    );
+  } finally {
+    await rm(base, { recursive: true, force: true });
+  }
+});
+
 /** Runs `allow-plugin` against a fake server returning `plugin` for tool `t1`, typing `answer`. */
 async function allowPlugin(
   spec: (digest: string) => string,

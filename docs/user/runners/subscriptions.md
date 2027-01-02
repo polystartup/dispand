@@ -47,15 +47,17 @@ On Claude Code and Codex harnesses, all of those use the runner's model key and 
    sudo docker exec -it dispand-runner dispand-runner sign-in codex -- --device-auth
    ```
 
-   For Claude Code, sign in in two steps. First run `claude setup-token` anywhere you can sign in to your Claude subscription. The browser page it opens shows a one-time code: paste that code back into `claude setup-token` in its terminal. It then prints a token that starts with `sk-ant-oat`. Then:
+   For Claude Code:
 
    ```sh
    sudo docker exec -it dispand-runner dispand-runner sign-in claude-code
    ```
 
-   Paste that token when it asks for the token from `claude setup-token`. The command refuses anything else, and says so when you paste the browser's one-time code instead. You can also set `DISPAND_CLAUDE_TOKEN` for the command. `claude` is accepted in place of `claude-code`. The token is never passed as an argument.
+   It shows Claude's own sign-in, the runner's `claude setup-token`: a link to open in your browser, then `Paste code here if prompted`. Sign in to your Claude subscription on that page, and paste the code it shows where the command asks. Claude then prints a long-lived token that starts with `sk-ant-oat`, and the command keeps it for the runner: there is nothing to copy. To stop, press Ctrl+C twice. The command then ends with `Not signed in: the sign-in stopped before Claude gave a token.` and keeps nothing.
 
-   Both commands end with `Signed in. Start enrollment in Dispand, then confirm it here with dispand-runner enroll …`. If the runner is running, it tells Dispand of the new sign-in at once, and the runner's card moves on by itself.
+   To use a token you already made with `claude setup-token` elsewhere, add `--paste` (`sign-in claude-code --paste`) and paste it when it asks, or set `DISPAND_CLAUDE_TOKEN` for the command, or pipe it in. The command refuses anything else, and says so when you paste the browser's one-time code instead. `claude` is accepted in place of `claude-code`. The token is never passed as an argument.
+
+   If the runner is running, it tells Dispand of the new sign-in at once, and the runner's card moves on by itself. If you chose **Use my subscription on this runner** when you approved the runner, the command goes straight on to enrolling: it shows `Enrolling it with the challenge from the pairing…`, then `Enrolled: …`, and you are done. Otherwise it ends with `Signed in to Claude Code on this runner. Next, in Dispand, open Harnesses, then Runners, then this runner, and choose Enroll my subscription, then run dispand-runner enroll claude-code here.` (`Codex` for Codex). Every failure starts with `Not signed in:` and says what to do next.
 
 2. In Dispand, open the account menu, then **Harnesses**, then the **Runners** tab, and open the runner. Under **Your subscription**, choose **Enroll my subscription** for the CLI. The section lists only the CLIs the runner reports.
 3. Dispand shows **Waiting for you to confirm it on the runner.** with a **Command** and a **Challenge**. The challenge works once, for 10 minutes. Copy it.
@@ -65,10 +67,10 @@ On Claude Code and Codex harnesses, all of those use the runner's model key and 
    sudo docker exec -it dispand-runner dispand-runner enroll codex
    ```
 
-   Use `claude-code` for Claude Code. It asks `Enrollment challenge:`. Paste the challenge. You can also set `DISPAND_ENROLLMENT_CHALLENGE`.
+   Use `claude-code` for Claude Code. It asks `Enrollment challenge:`. Paste the challenge. You can also set `DISPAND_ENROLLMENT_CHALLENGE`. If the CLI isn't signed in on the runner yet, the command says so before asking: sign in first. With no challenge, it says where to get one.
 5. The card now reads **Your subscription is enrolled on this runner.** The runners list shows **Subscription enrolled** next to the runner.
 
-If the challenge expired, Dispand says **The challenge expired. Start again.** If the command says `can't reach the running runner: start it (dispand-runner run) and try again`, the runner is not running: start it and retry. **Hide the challenge** removes it from the screen.
+If the challenge expired, Dispand says **The challenge expired. Start again.** If the command says `can't reach the running runner: start it (dispand-runner run), then run dispand-runner enroll …`, the runner is not running: start it and retry. **Hide the challenge** removes it from the screen.
 
 ## Rules
 
@@ -98,7 +100,7 @@ Codex has no fetch tool of its own: it reads a page with `curl` in a command.
 
 The runners list shows **Sign-in needed** next to the runner. On your card, Dispand says `A fresh sign-in is needed.` and shows the `sign-in` command to run on the runner's machine. Once you sign in again, the card follows by itself. After a new Claude token it shows **Enroll my subscription** again: enroll again.
 
-- A Claude setup token has no renewal. When it expires or is revoked, make a new one with `claude setup-token`. A new token is a new sign-in, so it ends the enrollment: enroll again after it.
+- A Claude setup token has no renewal. When it expires or is revoked, sign in again with `dispand-runner sign-in claude-code`. A new token is a new sign-in, so it ends the enrollment: enroll again after it.
 - Codex renews its sign-in on its own, and stops trying after 3 failures in a row until you sign in again.
 
 A chat, Job or workflow step that needs your subscription while it waits for a new sign-in pauses at once and keeps your message. The chat and the Job's page say which subscription, on which runner, and link to **How to sign in again**. Once the runner reports that your subscription serves again, the step goes on by itself. Other people who read the chat see only the Job's line.

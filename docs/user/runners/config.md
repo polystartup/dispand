@@ -154,7 +154,7 @@ A bare install has no `dispand-runner` command on the path. By default the servi
 | `run` | The service itself. On SIGTERM or SIGINT it stops its CLIs without reporting errors, saves its backlog and exits within 10 seconds. Dispand resumes the sessions when the runner is back. |
 | `model-key anthropic` or `openai` | Sets, or with an empty key removes, a model key. Reads it from stdin or `DISPAND_MODEL_KEY`. Restart afterwards. See [Model keys and machine logins](credentials.md). |
 | `sign-in codex [-- <flags>]` | Signs the runner's own Codex in to a ChatGPT subscription. Flags after `--` go to the login, such as `--device-auth`. |
-| `sign-in claude-code` | Stores a token from `claude setup-token`. Reads it from stdin or `DISPAND_CLAUDE_TOKEN`. `claude` works as an alias. |
+| `sign-in claude-code` | On a terminal, shows Claude's own sign-in (`claude setup-token`) and keeps the token it prints. With `--paste`, stdin or `DISPAND_CLAUDE_TOKEN`, stores a token from `claude setup-token` instead. `claude` works as an alias. |
 | `enroll codex` or `claude-code` | Confirms an enrollment challenge. Reads it from stdin or `DISPAND_ENROLLMENT_CHALLENGE`. See [Use your Claude or ChatGPT subscription](subscriptions.md). |
 | `allow-plugin <tool id> <name>@<digest>` | Allows a plugin's server on this machine. |
 | `native-plugins` | Bare install: sets `pluginTargets` to `"managed"`, which installs nothing new. |

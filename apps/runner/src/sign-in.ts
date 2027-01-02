@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { Writable, type Readable } from "node:stream";
 
@@ -25,4 +26,52 @@ export function claudeTokenProblem(token: string): string | undefined {
     return "that is the one-time code from the browser: paste it into `claude setup-token` where it asks, then paste here the token it prints (it starts with sk-ant-oat)";
   if (!/^sk-ant-oat\d+-\S+$/.test(token)) return "that isn't a token from `claude setup-token`: the token it prints starts with sk-ant-oat";
   return undefined;
+}
+
+// oxlint-disable-next-line no-control-regex -- escape codes are what these read past: links and queries,
+const LINKS = /\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g;
+// oxlint-disable-next-line no-control-regex -- a cursor move forward, which stands for spaces,
+const CURSOR_FORWARD = /\x1b\[[\d;]*[CG]/g;
+// oxlint-disable-next-line no-control-regex -- and every other code and control character but the newline.
+const OTHER_CODES = /\x1b\[[\d;?>=<]*[A-Za-z~]|\x1b[()][\dA-Z]|\x1b[78=>]|[\x00-\x09\x0b-\x1f]/g;
+
+/**
+ * The token a `claude setup-token` screen shows, or undefined. Claude Code draws with escape codes, moving the cursor
+ * between words, and breaks a line too long for the terminal's width: a token at the end of a line goes on through
+ * the next lines made of token characters alone.
+ */
+export function tokenFromScreen(screen: string): string | undefined {
+  const lines = screen
+    .replaceAll(LINKS, "")
+    .replaceAll(CURSOR_FORWARD, " ")
+    .replaceAll(OTHER_CODES, "")
+    .split("\n")
+    .map((line) => line.trim());
+  let token: string | undefined;
+  lines.forEach((line, i) => {
+    let found = /sk-ant-oat\d+-[\w-]+$/.exec(line)?.[0];
+    if (!found) return;
+    for (let next = i + 1; next < lines.length && /^[\w-]+$/.test(lines[next]!); next++) found += lines[next];
+    token = found;
+  });
+  return token;
+}
+
+/**
+ * Runs `command` on this terminal through util-linux `script`, which gives it a pseudo-terminal of the terminal's
+ * size: what it shows goes to `output` as it comes, and is kept in memory only (the typescript goes to /dev/null).
+ * Its exit code and what it showed.
+ */
+export function onTerminal(command: string[], env: NodeJS.ProcessEnv, output: Writable = process.stdout): Promise<{ code: number; screen: string }> {
+  const quoted = command.map((arg) => `'${arg.replaceAll("'", "'\\''")}'`).join(" ");
+  const child = spawn("script", ["-q", "-e", "-c", quoted, "/dev/null"], { env, stdio: ["inherit", "pipe", "inherit"] });
+  const shown: Buffer[] = [];
+  child.stdout.on("data", (chunk: Buffer) => {
+    output.write(chunk);
+    shown.push(chunk);
+  });
+  const screen = () => Buffer.concat(shown).toString("utf8");
+  return new Promise((done) =>
+    child.once("error", () => done({ code: 1, screen: screen() })).once("close", (code) => done({ code: code ?? 1, screen: screen() })),
+  );
 }
