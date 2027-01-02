@@ -160,10 +160,11 @@ const HELD_LEFT_OUT: Record<string, (s: Setup) => unknown[]> = {
 const OTHERS: Record<string, string[]> = {
   "a plugin's install, its marketplaces, its servers and the notes on its updates: a table it makes or changes goes through that table's own procedure, and the notes leave out one the person who asked for them may not open":
     [...paths("plugins", "install addServer resetOverride approveNative setReleaseNotes"), ...paths("marketplaces", "add remove sync")],
-  "which private agents, triggers and pages others closed: ids, owners, an agent's and a page's date, and a page's kind": [
+  "which private agents, triggers, pages and skills others closed: ids, owners, an agent's, a page's and a skill's date, and a page's kind": [
     "agents.closed",
     "triggers.closed",
     "pages.closed",
+    "skills.closed",
   ],
   "which tool accounts the reader can't use: ids, owners and dates": ["tools.closed"],
   "whom to ask for an account an agent or a trigger uses: people's names, and the account's only to who can use it": ["tools.askFor"],

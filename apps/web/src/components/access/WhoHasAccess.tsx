@@ -476,10 +476,10 @@ function Options({ ref, kind, state, value, disabled, onChange }: OptionsProps) 
   const help = (access: Access) =>
     access === "private"
       ? isYours(state)
-        ? t("help.private")
+        ? t(kind === "skill" ? "help.privateSkill" : "help.private")
         : state.owner
           ? t("help.privateOther", { name: state.owner.name })
-          : t("help.privateNoOwner")
+          : t(kind === "skill" ? "help.privateNoOwnerSkill" : "help.privateNoOwner")
       : access === "workspace"
         ? t(kind === "page" ? "help.workspace_page" : `help.workspace_${state.gives === "view" ? viewWord(kind) : "edit"}`, { workspace: state.workspace })
         : t("help.custom");

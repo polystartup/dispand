@@ -64,11 +64,11 @@ For the same reason, a form that starts a trigger some people in the workspace c
 
 ## People who oversee private items
 
-People with **Oversee private items** (see [People and roles](people.md#teams-and-permissions)) see under the list of pages that another person's Private or Custom page they aren't on exists: "Private page, Ada's" ("Restricted page, Ada's" for a Custom one), whether an agent built it or it holds widgets, and when it was made ("Widgets · Made Dec 1, 2026"). They never see its name or what is in it, and can't open it. They can delete it: **Delete**, then confirm "Delete Ada's private page?" ("Delete Ada's restricted page?"). [Audit](audit.md) records "Page deleted" without the page's name.
+People with **Oversee private items** (see [People and roles](people.md#teams-and-permissions)) see under the list of pages that another person's Private or Custom page they aren't on exists: "Private page, Ada's" ("Restricted page, Ada's" for a Custom one), whether an agent built it or it holds widgets, and when it was made ("Widgets · Made Dec 1, 2026"). They never see its name or what is in it, and can't open it. They can delete it: **Delete**, then confirm "Delete Ada's private page?" ("Delete Ada's restricted page?"). [Audit](audit.md) records "Page deleted" without the page's name. Other people's private skills are listed by owner and date alone (see [Private skills](../tools/skills.md#private-skills)).
 
 In a workspace [loaded from a copy](export.md#who-comes-with-it): Until its owner accepts the invitation, a Custom item belongs to the person who loaded the copy.
 
-When a person is purged, their Private pages go with them. Their Workspace and Custom pages stay, with "No owner" (a Custom one still opens to whom its list names), and so do the widgets they added (see [Delete and restore people](people.md#delete-and-restore-people)).
+When a person is purged, their Private pages and Private skills go with them. Their Workspace and Custom pages stay, with "No owner" (a Custom one still opens to whom its list names), and so do the widgets they added (see [Delete and restore people](people.md#delete-and-restore-people)).
 
 ## Related pages
 

@@ -19,6 +19,7 @@ const LISTED: [string, string, number, string][] = [
   ["apps/web/src/components/agents/PrivateCopy.tsx", "PrivateCopy", 1, "never copied: it has no such action"],
   ["apps/web/src/components/settings/AgentEditor.tsx", "AgentEditor", 1, "its name can't be typed over, and it has no Delete"],
   ["apps/web/src/components/settings/AgentEditor.tsx", "WhoHasAccess", 1, "not told of Stem, the workspace's"],
+  ["apps/web/src/components/settings/SkillAccess.tsx", "SkillAccess", 1, "a skill's"],
   ["apps/web/src/routes/_app.settings.agents.index.tsx", "Agents", 1, "shown: its row wears Stem's mark"],
   ["apps/web/src/routes/_app.settings.plugins.index.tsx", "Marketplaces", 2, "a marketplace's"],
   ["apps/web/src/routes/_app.settings.skills.tsx", "Skills", 2, "a skill's"],

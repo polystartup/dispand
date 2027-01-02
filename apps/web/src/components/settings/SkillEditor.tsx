@@ -13,6 +13,7 @@ import { useFormat } from "../../lib/format.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { toBase64 } from "../../lib/utils.ts";
 import { FormField } from "./parts.tsx";
+import { SkillAccess } from "./SkillAccess.tsx";
 
 export type SkillPackage = Awaited<ReturnType<typeof api.skills.list>>[number];
 
@@ -225,6 +226,7 @@ function SkillForm({ pkg, onClose }: { pkg?: Details; onClose: () => void }) {
       </section>
 
       <RequiredTools tools={pkg?.requiredTools ?? []} />
+      {pkg && <SkillAccess pkg={pkg} />}
 
       {error && (
         <p role="alert" className="text-[13px] text-danger">

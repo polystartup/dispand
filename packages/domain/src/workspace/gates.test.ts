@@ -66,6 +66,7 @@ const GATES: Record<string, Gate> = {
   "runners/procedures.ts#setup": "runners",
   "runners/procedures.ts#stopWaiting": "runners",
   "runners/procedures.ts#update": "runners",
+  "skills/procedures.ts#closed": "oversee",
   "spending/procedures.ts#dropItems": "budgets",
   "spending/procedures.ts#setBudget": "budgets",
   "spending/procedures.ts#setJobLimit": "budgets",

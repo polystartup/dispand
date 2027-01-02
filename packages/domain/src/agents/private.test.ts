@@ -46,8 +46,8 @@ const OTHERS: Record<string, string> = {
   "makes a new agent, Stem, a plugin's draft, or one from a plugin's template, which consults no private agent":
     "agents.ensureAssistant agents.draft agents.createFromTemplate",
   "a plugin's agent templates, which no private agent is of": "agents.templates agents.templatePreview",
-  "makes a new skill, which no agent has yet; writes one of its files and answers nothing; or a marketplace, which holds plugins only":
-    "skills.create skills.setFile skills.removeFile marketplaces.list marketplaces.add marketplaces.remove marketplaces.sync",
+  "makes a new skill, which no agent has yet; writes one of its files and answers nothing; lists others' private skills by id, owner and date alone; or a marketplace, which holds plugins only":
+    "skills.closed skills.create skills.setFile skills.removeFile marketplaces.list marketplaces.add marketplaces.remove marketplaces.sync",
   "a plugin, which no private agent is of":
     "plugins.discover plugins.preview plugins.install plugins.uninstall plugins.update plugins.updatePreview plugins.setUp plugins.addServer plugins.resolveConflict plugins.tableChanges plugins.applyTableChange plugins.approveNative plugins.nativePreview plugins.releaseNotes plugins.setReleaseNotes plugins.scanOf plugins.setAutoUpdate starters.get",
   "Dispand's own help": "help.page help.pages",

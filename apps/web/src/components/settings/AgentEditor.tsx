@@ -370,12 +370,7 @@ export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps)
                       type="checkbox"
                       className="mt-1"
                       checked={skillPackageIds.includes(p.packageId)}
-                      onChange={(e) =>
-                        form.setFieldValue(
-                          "skillPackageIds",
-                          e.target.checked ? [...skillPackageIds, p.packageId] : skillPackageIds.filter((id) => id !== p.packageId),
-                        )
-                      }
+                      onChange={(e) => form.setFieldValue("skillPackageIds", toggled(skillPackageIds, p.packageId, e.target.checked))}
                     />
                     <span className="min-w-0">
                       <span className="block font-medium">{p.name}</span>
@@ -389,6 +384,7 @@ export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps)
               ))}
             </ul>
           )}
+          <RestrictedSkills skills={agent?.skills ?? []} chosen={skillPackageIds} onChange={(ids) => form.setFieldValue("skillPackageIds", ids)} />
           {packages.error && !packages.data && (
             <p role="alert" className="text-[13px] text-danger">
               {t("editor.skillsFailed")}
@@ -754,5 +750,33 @@ export function AgentSaved() {
         <Link to="/settings/workflows">{t("editor.nextWorkflow")}</Link>
       </Button>
     </NextStep>
+  );
+}
+
+/** `ids` with `id` in or out. */
+const toggled = (ids: string[], id: string, on: boolean) => (on ? [...ids, id] : ids.filter((other) => other !== id));
+
+/** Skills of the agent its reader can't open: never named, they may only take one off. */
+function RestrictedSkills({ skills, chosen, onChange }: { skills: Agent["skills"]; chosen: string[]; onChange: (ids: string[]) => void }) {
+  const { t } = useTranslation("agents");
+  const restricted = skills.filter((s) => "restricted" in s && s.restricted && chosen.includes(s.packageId));
+  if (restricted.length === 0) return null;
+  return (
+    <ul className="space-y-0.5 rounded-xl bg-stripe p-1">
+      {restricted.map((s, i) => (
+        <li key={s.packageId} className="flex min-h-11 items-center justify-between gap-3 px-3 py-1 text-[14px]">
+          <span className="text-muted">{t("editor.restrictedSkill")}</span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-label={t("editor.removeRestricted", { n: i + 1 })}
+            onClick={() => onChange(toggled(chosen, s.packageId, false))}
+          >
+            {t("editor.removeSkill")}
+          </Button>
+        </li>
+      ))}
+    </ul>
   );
 }

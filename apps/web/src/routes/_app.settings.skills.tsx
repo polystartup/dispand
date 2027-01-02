@@ -8,6 +8,7 @@ import { useFormat } from "../lib/format.ts";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { Empty, focusOnMount, List } from "../components/settings/parts.tsx";
+import { ClosedSkills } from "../components/settings/ClosedSkills.tsx";
 import { PluginSkillSheet } from "../components/settings/PluginSkillSheet.tsx";
 import { SkillEditor, type SkillPackage } from "../components/settings/SkillEditor.tsx";
 import { PluginTabs } from "../components/settings/ResourceTabs.tsx";
@@ -79,7 +80,13 @@ function Skills() {
                     <span className="min-w-0">
                       <span className="block truncate text-[15px] font-medium">{p.name}</span>
                       <span className="block truncate text-[13px] text-muted">
-                        {p.builtIn ? t("list.builtIn") : p.plugin ? t("list.pluginOwned", { plugin: p.plugin.name }) : ""}
+                        {p.builtIn
+                          ? t("list.builtIn")
+                          : p.plugin
+                            ? t("list.pluginOwned", { plugin: p.plugin.name })
+                            : p.access === "private"
+                              ? t("list.private")
+                              : ""}
                         {p.skills.length === 1 ? p.description : t("list.count", { count: p.skills.length })}
                       </span>
                     </span>
@@ -116,6 +123,7 @@ function Skills() {
           })}
         </List>
       )}
+      <ClosedSkills />
       {filesOf && <PluginSkillSheet key={filesOf.packageId} pkg={filesOf} onClose={() => setFilesOf(null)} />}
       {sheet && <SkillEditor key={sheet.pkg?.packageId ?? "new"} pkg={sheet.pkg} onClose={() => setSheet(null)} />}
     </>

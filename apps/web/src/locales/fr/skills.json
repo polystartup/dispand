@@ -16,7 +16,8 @@
     "files": "Fichiers",
     "editLabel": "Modifier {{name}}",
     "edit": "Modifier",
-    "requires": "Nécessite {{tools}}"
+    "requires": "Nécessite {{tools}}",
+    "private": "Privée · "
   },
   "files": {
     "resetLabel": "Rétablir {{path}} comme dans le plugin",
@@ -59,5 +60,19 @@
     "save": "Enregistrer",
     "cancel": "Annuler",
     "delete": "Supprimer"
+  },
+  "access": {
+    "narrow": "Les agents qui l’utilisent le gardent pour vous. Pour toute autre personne, ils s’arrêtent à leur prochaine utilisation, en disant pourquoi.",
+    "builtIn": "La compétence intégrée reste celle de l’espace de travail.",
+    "plugin": "Une compétence venue d’un plugin reste celle de l’espace de travail.",
+    "onStem": "Stem porte cette compétence : elle reste celle de l’espace de travail. Pour la rendre privée, retirez-la d’abord des <stem>compétences de Stem</stem>.",
+    "someone": "quelqu’un",
+    "managerRow": "Privée, de {{person}}",
+    "managerDelete": "Supprimer",
+    "managerDeleteNamed": "Supprimer la compétence privée de {{person}} créée le {{date}}",
+    "deleteTitle": "Supprimer la compétence privée de {{person}} créée le {{date}} ?",
+    "deleteText": "Ses instructions et ses fichiers sont supprimés avec elle. Cette action est définitive.",
+    "deleteCancel": "Annuler",
+    "made": "Créée le {{date}}"
   }
 }

@@ -105,7 +105,10 @@
     "back": "Retour aux agents",
     "saved": "Agent enregistré.",
     "nextWorkflow": "Configurer un workflow manuel",
-    "editInSpending": "Modifier dans Dépenses"
+    "editInSpending": "Modifier dans Dépenses",
+    "restrictedSkill": "Un élément restreint",
+    "removeRestricted": "Retirer l’élément restreint {{n}}",
+    "removeSkill": "Retirer"
   },
   "consults": {
     "title": "Peut consulter",
