@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ORPCError } from "@orpc/server";
-import { and, asc, eq, inArray, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, not, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { agentAccessChanged, countAgentAccess, mayBePrivate } from "../agents/access.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
@@ -89,7 +89,7 @@ export const SETTINGS_OF: Record<CheckedKind, readonly Setting[]> = {
   harness: ["private", "workspace"],
   // A tool's shared account: Workspace, and Custom once it opens, never Private.
   account: ["workspace"],
-  workflow: ["private", "workspace"],
+  workflow: ["private", "workspace", "custom"],
   skill: ["private", "workspace"],
 };
 
@@ -179,7 +179,8 @@ async function closedAgentsOf(db: Db | Tx, item: Item): Promise<string[]> {
     .select({ def: workflowVersions.def })
     .from(workflows)
     .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion)))
-    .where(and(eq(workflows.id, item.id), everyone("workflow")));
+    // Workspace or Custom: either takes only agents everyone may open, a Private one its owner's own too (`privateTo`).
+    .where(and(eq(workflows.id, item.id), not(ownersAloneAt(workflows.access))));
   const ids = open ? agentIdsOf(open.def) : [];
   if (!ids.length) return [];
   const rows = await db

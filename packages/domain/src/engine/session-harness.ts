@@ -194,12 +194,12 @@ const agentThere = async (db: Db | Tx, workspaceId: string, agentId: string) =>
 
 /**
  * Which agent a workflow run's step may run, as a condition on its row: one everyone may open, or the run's person's own that its
- * start kept as a limit, as a Private workflow's run does (`limitWorkflowRun`): who reads the run must open it too. Only a run its workflow
- * is a limit of, while that workflow is Private still: a Workspace or Custom one keeps an agent only to close the run to readers,
- * never to run one made private since, nor does one made Private after the start. A workflow chat has no workflow.
+ * start kept as a limit, as a Private workflow's run does (`limitWorkflowRun`): who reads the run must open it too. Only a run a Private
+ * workflow started (`privateStart`), while it is Private still: a Workspace or Custom one keeps an agent only to close the run to
+ * readers, never to run one made private since, nor does one made Private after the start. A workflow chat has no workflow.
  */
-const workflowAgent = (db: Db | Tx, run: Pick<RunRow, "id" | "workflowId" | "ownerId">) =>
-  run.workflowId && run.ownerId
+const workflowAgent = (db: Db | Tx, run: Pick<RunRow, "id" | "workflowId" | "ownerId" | "privateStart">) =>
+  run.workflowId && run.ownerId && run.privateStart
     ? or(
         everyone("agent"),
         and(
@@ -209,12 +209,6 @@ const workflowAgent = (db: Db | Tx, run: Pick<RunRow, "id" | "workflowId" | "own
               .select({ id: runLimits.runId })
               .from(runLimits)
               .where(and(eq(runLimits.runId, run.id), eq(runLimits.itemType, "agent"), eq(runLimits.itemId, agents.id))),
-          ),
-          exists(
-            db
-              .select({ id: runLimits.runId })
-              .from(runLimits)
-              .where(and(eq(runLimits.runId, run.id), eq(runLimits.itemType, "workflow"))),
           ),
           exists(
             db

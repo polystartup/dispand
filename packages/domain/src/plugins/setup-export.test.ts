@@ -986,7 +986,18 @@ const FATES = {
     ...{ name: DERIVED, readOnly: DERIVED, allowed: "permissions", askedBy: DERIVED, pollable: DERIVED, disabled: "permissions" },
   } satisfies Record<keyof Of<typeof getPolled>[number], Fate>,
   workflow: {
-    ...{ id: ID, name: "draft", access: "people", version: HISTORY, def: "rowRefs", updatedAt: HISTORY, archived: DERIVED, schedule: "draft", fires: HISTORY },
+    ...{
+      id: ID,
+      name: "draft",
+      access: "people",
+      version: HISTORY,
+      def: "rowRefs",
+      updatedAt: HISTORY,
+      archived: DERIVED,
+      schedule: "draft",
+      fires: HISTORY,
+      edits: DERIVED,
+    },
   } satisfies Record<keyof Of<typeof getWorkflow>, Fate>,
   schedule: {
     ...{ enabled: "draft", nextFireAt: DERIVED, workspaceKey: "workspaceKeys", owner: "people", changedBy: HISTORY, waitsFor: DERIVED },

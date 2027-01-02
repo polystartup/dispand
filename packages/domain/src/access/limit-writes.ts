@@ -6,7 +6,7 @@ import { catalogEntry } from "../tools/catalog.ts";
 import { openAgent, openTrigger } from "../triggers/access.ts";
 import { AGENTS, TRIGGERS } from "../workspace/private-reads.ts";
 import { accessible, type Caller } from "./check.ts";
-import { everyone, KINDS, LIMITED, type LimitedKind, restricted, restrictedAt } from "./kinds.ts";
+import { everyone, KINDS, LIMITED, type LimitedKind, ownersAloneAt, restricted, restrictedAt } from "./kinds.ts";
 
 // What a run keeps as its limits (`run_limits`, read by `limits.ts`): each restricted agent, trigger, page, tool account and skill it used, and its workflow.
 
@@ -165,21 +165,22 @@ export async function limitAccount(db: Db, runId: string, toolIds: string[]): Pr
 }
 
 /**
- * A new run of a workflow: when not everyone may open it, the workflow kept as a limit of the run, and each agent its steps name that
- * not everyone may open (its owner's own, `privateTo`), and each such skill they carry, so only who may open them reads the run, whatever the workflow becomes. Its
- * steps run such an agent only as one of these limits (`session-harness.ts`). Of any workflow, a Custom agent everyone may run now,
- * as `limitStart` keeps one: the run closes to whom a narrower list leaves out later, and lets no step run what it couldn't.
+ * A new run of a workflow: when it is Private or Custom, the workflow kept as a limit of the run, a Custom one even while its list
+ * names everyone, as `limitStart` keeps an agent; and of a Private one, each agent its steps name that not everyone may open (its
+ * owner's own, `privateTo`), and, of either, each such skill they carry that its person may open, so only who may open them reads the run, whatever the workflow becomes. Its steps run such an agent
+ * only as one of these limits (`session-harness.ts`). Of any workflow, a Custom agent everyone may run now: the run closes to whom a
+ * narrower list leaves out later, and lets no step run what it couldn't.
  */
 export async function limitWorkflowRun(tx: Tx, runId: string, workflowId: string, agentIds: string[]): Promise<void> {
   const { table } = KINDS.workflow;
   const [workflow] = await tx
-    .select({ closed: sql<boolean>`${restricted("workflow")}` })
+    .select({ closed: sql<boolean>`${restrictedAt(table.access)}`, own: sql<boolean>`${ownersAloneAt(table.access)}` })
     .from(table)
     .where(eq(table.id, workflowId));
   if (!workflow) return;
   const agentTable = KINDS.agent.table;
-  // Of a workflow open to all, only one everyone may run: a limit lets its owner's own run too (`workflowAgent`).
-  const held = and(restrictedAt(agentTable.access), workflow.closed ? undefined : everyone("agent"));
+  // Of any but a Private one, only one everyone may run: a limit lets its owner's own run too (`workflowAgent`).
+  const held = and(restrictedAt(agentTable.access), workflow.own ? undefined : everyone("agent"));
   // And, of a closed one, the skills not everyone may open that those agents carry, of those its person may open: their sessions get
   // only skills the run holds (`unheldSkills`), and never one closed to its person (`closedSkills`), which then limits nothing.
   const [run] = await tx.select({ ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId));
@@ -195,6 +196,8 @@ export async function limitWorkflowRun(tx: Tx, runId: string, workflowId: string
       : []),
   ];
   if (parts.length) await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id) ${sql.join(parts, sql` union all `)} on conflict do nothing`);
+  // A Private workflow's alone: a Custom one keeps limits too, which never let a step run a private agent.
+  if (workflow.own) await tx.update(runs).set({ privateStart: true }).where(eq(runs.id, runId));
 }
 
 /**

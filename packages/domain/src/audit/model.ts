@@ -454,6 +454,7 @@ export const AuditDetails = z
     leftCustomAgents: n,
     leftCustomTriggers: n,
     leftCustomPages: n,
+    leftCustomWorkflows: n,
     /** What an export of the setup (`setup.exported`) carried beside those, what it left behind, and its values that look like a key. */
     workflows: n,
     leftBehind: n,

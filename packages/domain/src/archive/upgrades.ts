@@ -76,9 +76,29 @@ const skillAccess: Upgrade = (kind, record) => {
 
 /** Format 9: an agent or a trigger may be open to its owner and a list (`custom`). One of format 8 never is: each reads as it was. */
 const customAgents: Upgrade = (kind, record) => (kind === "manifest" ? { ...(record as Record_), format: 9 } : record);
+/**
+ * Format 10: a workflow may be open to its owner and a list (`custom`). One of format 9 never is: each reads as it was. A Job says
+ * whether a Private workflow started it; one of format 9 is told by its limits as it is restored (`privateStart` null).
+ */
+const customWorkflows: Upgrade = (kind, record) => {
+  const r = record as Record_;
+  if (kind === "manifest") return { ...r, format: 10 };
+  if (r?.more === true) return record;
+  return kind === "jobs" ? { ...r, privateStart: null } : record;
+};
 
 /** The step at `n` reads format `n + 1` as format `n + 2`. */
-export const UPGRADES: Upgrade[] = [githubDefaults, nativeManifests, pageAccess, mergeAsks, customPages, workflowAccess, skillAccess, customAgents];
+export const UPGRADES: Upgrade[] = [
+  githubDefaults,
+  nativeManifests,
+  pageAccess,
+  mergeAsks,
+  customPages,
+  workflowAccess,
+  skillAccess,
+  customAgents,
+  customWorkflows,
+];
 
 /** A record of format `from` as the current format has it. */
 export const upgraded = (kind: Kind | "manifest", record: unknown, from: number, steps = UPGRADES): unknown =>

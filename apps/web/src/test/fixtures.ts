@@ -266,6 +266,7 @@ export const workflowView = (given: Partial<Outputs["workflows"]["get"]> = {}): 
   archived: false,
   schedule: null,
   fires: [],
+  edits: true,
   ...given,
 });
 

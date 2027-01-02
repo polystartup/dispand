@@ -1,5 +1,5 @@
 import { ownersAlone } from "../access/kinds.ts";
-import { and, eq, getTableName, inArray, not, sql } from "drizzle-orm";
+import { and, eq, exists, getTableName, inArray, not, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { PLUGIN_MANIFESTS } from "@dispand/runner-protocol";
 import { FROZEN_REVISION, schemaPrint, type StrictTargets, strictTargets, toolPermissionTarget } from "../agents/tool-ask.ts";
@@ -115,6 +115,8 @@ export class Writer {
   readonly #heldQuestions = new Set<string>();
   /** The Jobs whose content was removed, by archive id: none of it comes back with them, nor is held. */
   readonly #erased = new Set<string>();
+  /** Jobs of an archive from before Custom workflows: whether a Private workflow started each is read from its limits. */
+  readonly #startsUntold: string[] = [];
   /** The first node of a trigger's Jobs, by the id the trigger had in its install: that node has its trigger's (`jobDef`). */
   readonly #nodes = new Map<string, string>();
   /** The steps that waited on a wait, which stays behind: each goes on here, told it can't be met (`#waitsEnded`). */
@@ -844,12 +846,14 @@ export class Writer {
         for (const s of j.remembered.deny) deny.push(await this.#subjectOf(s));
         // Its session asks for one as it goes on; an ended chat's is made as it is opened again.
         const token = source === "agent" && (status === "running" || status === "waiting") ? issueJobToken(secrets, id) : null;
+        if (j.privateStart === null) this.#startsUntold.push(id);
         await this.#add(schema.runs, {
           ...{ id, workspaceId, ownerId: await this.#owner("jobs", j), source, workflowId, version, agentId, agentName, triggerId },
           ...{ jobTriggerId: madeBy?.triggerId ?? null, jobTriggerName: madeBy?.name ?? null, jobLimitCents: madeBy?.limitCents ?? null, def },
           ...{ snapshot: j.agent && values.snapshotOf(j.agent, 0), remembered: { allow, deny } as never, cause: values.causeOf(j.cause), rootId, status },
           ...{ tokenHash: token?.hash ?? null, tokenSealed: token?.sealed ?? null, trigger: values.firingOf(j, (t) => this.#polls.get(t) ?? GONE), error },
           ...{ createdAt, finishedAt, failureAcknowledgedAt: j.failureSeenAt, contentRemovedAt, steeredAt, managersOnly, sharedAt, shareVersion },
+          privateStart: j.privateStart ?? false,
           failureAcknowledgedBy: await this.#by("jobs", id, "failureSeenById", j.failureSeenById),
           ...{ conversationId: itself ? id : null, agentPrint: await printOf(j, def), setupWakeAt, setupPostponedAt, planOverrideUntil },
           ...{ wouldHave: values.wouldHaveOf(j.wouldHave), proof: values.proofOf(j.proof, contentRemovedAt !== null) },
@@ -901,6 +905,27 @@ export class Writer {
       .from(runs)
       .where(eq(runs.id, runId));
     return run?.source === "workflow" && (await defOf(run, this.#at.tx)).steps.some((step) => step.id === nodeId && step.type === "wait");
+  }
+
+  /** Jobs of an archive from before Custom workflows, told a Private workflow's start by their limits: only a Private one kept itself as one then. */
+  async #privateStarts() {
+    const { tx } = this.#at;
+    // A thousand at a time, as `#versions` writes: an archive's Jobs are more than one statement's parameters.
+    for (let i = 0; i < this.#startsUntold.length; i += 1000)
+      await tx
+        .update(schema.runs)
+        .set({ privateStart: true })
+        .where(
+          and(
+            inArray(schema.runs.id, this.#startsUntold.slice(i, i + 1000)),
+            exists(
+              tx
+                .select({ id: schema.runLimits.runId })
+                .from(schema.runLimits)
+                .where(and(eq(schema.runLimits.runId, schema.runs.id), eq(schema.runLimits.itemType, "workflow"))),
+            ),
+          ),
+        );
   }
 
   async #steps() {
@@ -1023,6 +1048,7 @@ export class Writer {
       }),
     );
     await this.#all("limits", ({ jobId: runId, item, createdAt }) => this.#add(schema.runLimits, { runId, itemType: item.kind, itemId: item.id, createdAt }));
+    await this.#privateStarts();
     await this.#all("sessions", async (s) => {
       const { id, stepId: stepRunId, harnessId, model: of, effort, status, turnId, pending, approved, running, reminded, seq, createdAt } = s;
       await this.#add(schema.cloudSessions, {

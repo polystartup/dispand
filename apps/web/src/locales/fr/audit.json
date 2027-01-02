@@ -386,6 +386,7 @@
     "deletedWorkflows": "Workflows privés supprimés",
     "leftWorkflows": "Workflows restés à cette personne",
     "leftPrivateWorkflows": "Dont workflows privés non supprimés lors du retrait",
+    "leftCustomWorkflows": "Dont workflows sur une liste que l’auteur du retrait ne supervise pas",
     "leftBehind": "Laissés de côté",
     "flagged": "Valeurs ressemblant à une clé",
     "added": "Proposés par la nouvelle version",

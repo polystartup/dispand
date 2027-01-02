@@ -405,8 +405,8 @@ async function save(
     await syncSchedule(tx, context, workflow.id, input.def, { ...ask, now, privateTo: privateTo(current) });
     return row!;
   });
-  // As `get` gives it: the editor keeps the saved workflow as its cached `get`.
-  return withSchedule(asReader(context), toWorkflow(row, input.def));
+  // As `get` gives it: the editor keeps the saved workflow as its cached `get`. Saved, so its caller may change it.
+  return { ...(await withSchedule(asReader(context), toWorkflow(row, input.def))), edits: true };
 }
 
 /** `version`: the one the steps were edited from; the save is refused once a newer one holds other steps. */
@@ -530,8 +530,9 @@ const list = memberProcedure.handler(async ({ context }) => {
 });
 
 /**
- * To who oversees private items, the workflows they can't open, other people's Private ones: that each is there, whose (`owner` null
- * once they may no longer open the workspace) and whether a run of it is going. Never its name; they may delete it. Never a Job's read.
+ * To who oversees private items, the workflows they can't open, other people's Private and Custom ones: that each is there, whose (`owner`
+ * null once they may no longer open the workspace), when it was made and whether a run of it is going. Never its name; they may delete it.
+ * Never a Job's read.
  */
 /** Of a workflow's row, that the caller may not open it: an imported Private one with no owner yet included (`is not true`). */
 const closedTo = (context: Parameters<typeof triggerReader>[0]) => sql`(${accessible("workflow", triggerReader(context), "view")}) is not true`;
@@ -542,12 +543,12 @@ const closedWorkflows = permittedTo("oversee")
     const { db, access } = context;
     const going = sql<boolean>`exists (select 1 from ${runsTable} where ${runsTable.workflowId} = ${workflowsTable.id} and ${runsTable.status} in ('running', 'waiting'))`;
     const rows = await db
-      .select({ id: workflowsTable.id, ownerId: workflowsTable.ownerId, running: going, name: user.name })
+      .select({ id: workflowsTable.id, ownerId: workflowsTable.ownerId, running: going, name: user.name, createdAt: workflowsTable.createdAt })
       .from(workflowsTable)
       .leftJoin(user, and(eq(user.id, workflowsTable.ownerId), hasRole(db, user.id, access.workspaceId)))
       .where(and(eq(workflowsTable.workspaceId, access.workspaceId), isNull(workflowsTable.archivedAt), closedTo(context)))
       .orderBy(asc(workflowsTable.createdAt), asc(workflowsTable.id));
-    return rows.map(({ id, name, running }) => ({ id, owner: name === null ? null : { name }, running }));
+    return rows.map(({ id, name, running, createdAt }) => ({ id, owner: name === null ? null : { name }, createdAt, running }));
   });
 
 /** Stops every run going of a workflow listed by `closedWorkflows`, for who oversees private items: then they may delete it. */
@@ -613,7 +614,9 @@ const get = memberProcedure.input(z.object({ id: z.string(), version: z.number()
   if (version !== row.currentVersion && !(await ranOn(context, row.id, version))) throw new ORPCError("NOT_FOUND", message("workflows.versionNotFound"));
   const def = await defOf(context.db, row.id, version);
   const shown = shownDef(def, await hiddenTables(context.db, tableCaller(context), tableIdsOf(def)));
-  return { ...(await withSchedule(asReader(context), toWorkflow(row, shown))), version };
+  // Whether the caller may change it: View opens and runs it, no more.
+  const edits = await hasLevel(triggerReader(context), context.access.workspaceId, { kind: "workflow", id: row.id }, "edit");
+  return { ...(await withSchedule(asReader(context), toWorkflow(row, shown))), version, edits };
 });
 
 export const workflows = { create, update, save: saveProcedure, delete: remove, list, get, closed: closedWorkflows, stopClosed, setScheduleEnabled };

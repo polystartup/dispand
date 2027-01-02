@@ -210,7 +210,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/session-harness.ts",
     "workflowAgent",
-    'const workflowAgent = (db: Db | Tx, run: Pick<RunRow, "id" | "workflowId" | "ownerId">) => run.workflowId && run.ownerId ? or( everyone("agent"), and( eq(agents.ownerId, run.ownerId), exists( db .select({ id: runLimits.runId }) .from(runLimits) .where(and(eq(runLimits.runId, run.id), eq(runLimits.itemType, "agent"), eq(runLimits.itemId, agents.id))), ), exists( db .select({ id: runLimits.runId }) .from(runLimits) .where(and(eq(runLimits.runId, run.id), eq(runLimits.itemType, "workflow"))), ), exists( db .select({ id: workflows.id }) .from(workflows) .where(and(eq(workflows.id, run.workflowId), ownersAloneAt(workflows.access))), ), ), ) : everyone("agent");',
+    'const workflowAgent = (db: Db | Tx, run: Pick<RunRow, "id" | "workflowId" | "ownerId" | "privateStart">) => run.workflowId && run.ownerId && run.privateStart ? or( everyone("agent"), and( eq(agents.ownerId, run.ownerId), exists( db .select({ id: runLimits.runId }) .from(runLimits) .where(and(eq(runLimits.runId, run.id), eq(runLimits.itemType, "agent"), eq(runLimits.itemId, agents.id))), ), exists( db .select({ id: workflows.id }) .from(workflows) .where(and(eq(workflows.id, run.workflowId), ownersAloneAt(workflows.access))), ), ), ) : everyone("agent");',
     1,
     "identity",
   ],

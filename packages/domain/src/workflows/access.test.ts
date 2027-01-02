@@ -276,7 +276,7 @@ test("who oversees private items sees that a Private workflow is there and whose
   const run = await call(router.runs.start, { workflowId: created.id }, { context: bo });
 
   const closed = await call(router.workflows.closed, undefined, { context: owner });
-  expect(closed).toEqual([{ id: created.id, owner: { name: expect.any(String) }, running: true }]);
+  expect(closed).toEqual([{ id: created.id, owner: { name: expect.any(String) }, createdAt: expect.any(Date), running: true }]);
   expect(JSON.stringify(closed)).not.toContain("Bo's plan");
   await expect(call(router.workflows.closed, undefined, { context: bo })).rejects.toMatchObject({ code: "FORBIDDEN" });
   // Nor found by search, nor opened.
