@@ -331,11 +331,12 @@ async function signIn(args: string[]) {
 
 /**
  * Claude Code's long-lived token. Given (DISPAND_CLAUDE_TOKEN, piped stdin or --paste): read as it is, never from argv.
- * Else, on a terminal: from the runner's own `claude setup-token`, whose screens show here and whose output this
+ * Else, with stdin and stdout on a terminal: from the runner's own `claude setup-token`, whose screens show here and whose output this
  * process reads in memory, so the person copies nothing.
  */
 async function claudeToken(dir: string, paste: boolean): Promise<string> {
-  if (paste || process.env.DISPAND_CLAUDE_TOKEN !== undefined || !process.stdin.isTTY)
+  // Both ends on a terminal: Claude's screen shows the token, which must not go to a file or a pipe.
+  if (paste || process.env.DISPAND_CLAUDE_TOKEN !== undefined || !process.stdin.isTTY || !process.stdout.isTTY)
     return secretInput("DISPAND_CLAUDE_TOKEN", "Token from `claude setup-token`: ");
   const cli = findOnPath("claude");
   if (!cli)

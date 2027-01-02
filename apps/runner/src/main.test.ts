@@ -713,10 +713,10 @@ const SETUP_TOKEN = `sk-ant-oat01-${"Ab1_-".repeat(18)}xyzAA`;
 /**
  * Runs `sign-in claude-code` on a pseudo-terminal of 80 columns (util-linux `script`), with a fake `claude` whose
  * `setup-token` shows a link, asks for the browser's code, then prints the token broken over two lines as Claude
- * Code does on a narrow terminal. `typed` answers its prompt. What the terminal showed, the exit code, the stored login
- * and what the store holds after.
+ * Code does on a narrow terminal. `typed` answers its prompt, or the command's own when `piped` sends its stdout to a
+ * pipe. What the terminal showed, the exit code, the stored login and what the store holds after.
  */
-async function claudeSignInOnTerminal(typed: string, before?: (dir: string) => Promise<void>) {
+async function claudeSignInOnTerminal(typed: string, before?: (dir: string) => Promise<void>, piped = false) {
   const base = await realpath(await mkdtemp(join(SCRATCH, "setup-token-")));
   try {
     const dir = join(base, "config");
@@ -742,14 +742,14 @@ async function claudeSignInOnTerminal(typed: string, before?: (dir: string) => P
       `#!/bin/sh\n[ "$1" = setup-token ] && [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] || exit 2\ntouch "$CLAUDE_CONFIG_DIR/kept"\nprintf '${screen}'\nread code\n[ "$code" = "good#code" ] || exit 1\nprintf '\\r\\r\\n${token}\\r\\r\\n'\n`,
     );
     await chmod(join(bin, "claude"), 0o755);
-    const command = `stty cols 80 rows 24; exec '${process.execPath}' src/main.ts sign-in claude-code --config '${dir}'`;
+    const command = `stty cols 80 rows 24; '${process.execPath}' src/main.ts sign-in claude-code --config '${dir}'${piped ? " | cat" : ""}`;
     const child = spawn("script", ["-q", "-e", "-c", command, "/dev/null"], {
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, DISPAND_CLAUDE_TOKEN: undefined, CLAUDE_CODE_OAUTH_TOKEN: "outer" },
     });
     let shown = "";
     child.stdout.on("data", (d: Buffer) => {
       shown += d.toString();
-      if (!shown.includes("prompted > ") || !typed) return;
+      if (!/prompted > |setup-token`: /.test(shown) || !typed) return;
       child.stdin.write(typed);
       typed = "";
     });
@@ -761,22 +761,35 @@ async function claudeSignInOnTerminal(typed: string, before?: (dir: string) => P
   }
 }
 
-test("on a terminal, sign-in claude-code shows Claude's own sign-in and stores the token it prints, with nothing to copy", async () => {
-  const signedIn = await claudeSignInOnTerminal("good#code\r");
-  expect(signedIn).toMatchObject({ code: 0, stored: SETUP_TOKEN });
-  expect(signedIn.shown).toContain("https://claude.ai/oauth/authorize?code=true");
-  expect(signedIn.shown).toContain("Signed in to Claude Code on this runner. Next, in Dispand, open Harnesses, then Runners, then this runner");
-  // Its own config folder is gone: the store holds the login alone.
-  expect(signedIn.store.sort()).toEqual(["claude-code", join("claude-code", "token.json")]);
-});
+test.skipIf(process.platform !== "linux")(
+  "on a terminal, sign-in claude-code shows Claude's own sign-in and stores the token it prints, with nothing to copy",
+  async () => {
+    const signedIn = await claudeSignInOnTerminal("good#code\r");
+    expect(signedIn).toMatchObject({ code: 0, stored: SETUP_TOKEN });
+    expect(signedIn.shown).toContain("https://claude.ai/oauth/authorize?code=true");
+    expect(signedIn.shown).toContain("Signed in to Claude Code on this runner. Next, in Dispand, open Harnesses, then Runners, then this runner");
+    // Its own config folder is gone: the store holds the login alone.
+    expect(signedIn.store.sort()).toEqual(["claude-code", join("claude-code", "token.json")]);
+  },
+);
 
-test("a sign-in cancelled on the terminal stores nothing and says how to start again", async () => {
+test.skipIf(process.platform !== "linux")(
+  "with its output going to a pipe, sign-in claude-code asks for a token: Claude's screen would carry it there",
+  async () => {
+    const piped = await claudeSignInOnTerminal("sk-ant-oat01-pasted\r", undefined, true);
+    expect(piped).toMatchObject({ code: 0, stored: "sk-ant-oat01-pasted" });
+    expect(piped.shown).toContain("Token from `claude setup-token`: ");
+    expect(piped.shown).not.toContain("https://claude.ai/oauth/authorize");
+  },
+);
+
+test.skipIf(process.platform !== "linux")("a sign-in cancelled on the terminal stores nothing and says how to start again", async () => {
   const cancelled = await claudeSignInOnTerminal("\x04\r");
   expect(cancelled).toMatchObject({ code: 1, stored: undefined, store: [] });
   expect(cancelled.shown).toContain("Not signed in: the sign-in stopped before Claude gave a token. Run `dispand-runner sign-in claude-code` to start again.");
 });
 
-test("a sign-in goes straight on to enrolling with the challenge the pairing carried", async () => {
+test.skipIf(process.platform !== "linux")("a sign-in goes straight on to enrolling with the challenge the pairing carried", async () => {
   const asks: unknown[] = [];
   const servers: { close(): void }[] = [];
   const challenge = "Ab3_".repeat(8);
