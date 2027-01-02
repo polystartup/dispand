@@ -730,6 +730,8 @@ async function claudeSignInOnTerminal(typed: string, before?: (dir: string) => P
       "\\033[2GPaste\\033[8Gcode\\033[13Ghere\\033[18Gif\\033[21Gprompted > ",
     ].join("\\r\\r\\n");
     const token = [
+      "\\033[2GYour\\033[7GOAuth\\033[13Gtoken\\033[19G(valid\\033[26Gfor\\033[30G1\\033[32Gyear):",
+      "",
       `\\033[2G${SETUP_TOKEN.slice(0, 78)}`,
       `\\033[2G${SETUP_TOKEN.slice(78)}`,
       "",

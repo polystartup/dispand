@@ -36,26 +36,32 @@ const CURSOR_FORWARD = /\x1b\[[\d;]*[CG]/g;
 const OTHER_CODES = /\x1b\[[\d;?>=<]*[A-Za-z~]|\x1b[()][\dA-Z]|\x1b[78=>]|[\x00-\x09\x0b-\x1f]/g;
 
 /**
- * The token a `claude setup-token` screen shows, or undefined. Claude Code draws with escape codes, moving the cursor
- * between words, and breaks a line too long for the terminal's width: a token at the end of a line goes on through
- * the next lines made of token characters alone.
+ * The token a `claude setup-token` screen shows, or undefined: read only between the line that introduces it and the one
+ * that follows it, the last time they were drawn. Claude Code draws with escape codes, moving the cursor between words,
+ * and breaks a line too long for the terminal's width: the token goes on through the next lines made of token
+ * characters alone. A screen drawn otherwise gives no token, and the person pastes it instead.
  */
 export function tokenFromScreen(screen: string): string | undefined {
-  const lines = screen
-    .replaceAll(LINKS, "")
-    .replaceAll(CURSOR_FORWARD, " ")
-    .replaceAll(OTHER_CODES, "")
+  const text = screen.replaceAll(LINKS, "").replaceAll(CURSOR_FORWARD, " ").replaceAll(OTHER_CODES, "").replaceAll(/ +/g, " ");
+  const start = text.lastIndexOf("Your OAuth token (valid for");
+  const end = text.indexOf("Store this token securely", start);
+  if (start < 0 || end < 0) return undefined;
+  const lines = text
+    .slice(start, end)
     .split("\n")
-    .map((line) => line.trim());
-  let token: string | undefined;
-  lines.forEach((line, i) => {
-    let found = /sk-ant-oat\d+-[\w-]+$/.exec(line)?.[0];
-    if (!found) return;
-    for (let next = i + 1; next < lines.length && /^[\w-]+$/.test(lines[next]!); next++) found += lines[next];
-    token = found;
-  });
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const at = lines.findIndex((line) => TOKEN_END.test(line));
+  if (at < 0) return undefined;
+  let token = TOKEN_END.exec(lines[at]!)![0];
+  for (const line of lines.slice(at + 1)) {
+    if (!/^[\w-]+$/.test(line)) break;
+    token += line;
+  }
   return token;
 }
+
+const TOKEN_END = /sk-ant-oat\d+-[\w-]+$/;
 
 /**
  * Runs `command` on this terminal through util-linux `script`, which gives it a pseudo-terminal of the terminal's

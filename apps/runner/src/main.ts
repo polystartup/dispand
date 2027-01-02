@@ -348,7 +348,8 @@ async function claudeToken(dir: string, paste: boolean): Promise<string> {
   const env = { ...subscriptionEnv(dir, "claude-code"), CLAUDE_CONFIG_DIR: home };
   let shown: { code: number; token?: string };
   try {
-    if (findOnPath("script")) {
+    // util-linux `script`: BSD `script`, on a Mac, takes no command with -c.
+    if (process.platform === "linux" && findOnPath("script")) {
       const { code, screen } = await onTerminal([cli, "setup-token"], env);
       shown = { code, token: tokenFromScreen(screen) };
       // What follows starts on a line of its own, wherever Claude left the cursor.
