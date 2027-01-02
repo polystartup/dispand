@@ -127,7 +127,7 @@ export async function pluginUses(db: Db | Tx, workspaceId: string, pluginId: str
       .where(and(inArray(agentConsults.consultedId, agentIds), open)))
       add(`agent:${r.to}`, "agent", r, "consults");
 
-  // A skill package that requires a tool.
+  // A skill package that requires a tool: a Private one is named to nobody but its owner, so to none here.
   if (toolIds.length)
     for (const r of await db
       .select({
@@ -139,7 +139,7 @@ export async function pluginUses(db: Db | Tx, workspaceId: string, pluginId: str
       })
       .from(skillPackageTools)
       .innerJoin(skillPackages, eq(skillPackages.id, skillPackageTools.packageId))
-      .where(inArray(skillPackageTools.toolId, toolIds)))
+      .where(and(inArray(skillPackageTools.toolId, toolIds), everyone("skill"))))
       add(`tool:${r.to}`, "skill", r, "requiredTools");
 
   // Triggers: the agent they start, the tool a poll calls, the table and fields a table change watches.

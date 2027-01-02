@@ -143,6 +143,7 @@
     "skill": {
       "created": "Compétence créée",
       "updated": "Compétence modifiée",
+      "accessChanged": "Accès à une compétence modifié",
       "deleted": "Compétence supprimée"
     },
     "trigger": {

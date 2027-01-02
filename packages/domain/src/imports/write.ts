@@ -281,7 +281,7 @@ export class Writer {
   #owner = (kind: Kind, r: { id: string; ownerId: string | null }) => this.#by(kind, r.id, "ownerId", r.ownerId);
   /** A private one's owner: until someone the file names accepts, nobody's, so that nobody else opens it (`openAgent`); any other's, the loader's meanwhile. */
   #privateOwner = (
-    kind: "agents" | "triggers" | "pages" | "ownPages" | "workflows" | "deletedWorkflows",
+    kind: "agents" | "triggers" | "pages" | "ownPages" | "workflows" | "deletedWorkflows" | "skills",
     r: { id: string; ownerId: string | null; access: "private" | "workspace" | "custom" },
   ) => this.#by(kind, r.id, "ownerId", r.ownerId, r.access === "private" ? null : this.#at.into.ownerId);
 
@@ -446,7 +446,7 @@ export class Writer {
       const { id, name, description, pluginId, builtIn, community } = s;
       await tx
         .insert(schema.skillPackages)
-        .values({ id, workspaceId, ownerId: await this.#owner("skills", s), name, description, pluginId, builtIn, community });
+        .values({ id, workspaceId, ownerId: await this.#privateOwner("skills", s), access: s.access, name, description, pluginId, builtIn, community });
       // Each install brings its own.
       if (builtIn) await syncPlatformSkill(tx, workspaceId, ownerId);
       else {

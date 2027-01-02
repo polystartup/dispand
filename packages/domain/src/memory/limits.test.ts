@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, runLimits, runs, triggers } from "../db/schema.ts";
+import { agents, runLimits, runs, triggers, workflows } from "../db/schema.ts";
 import { callPlatformTool } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, jobIdentity, ownerContext, runnerWithClis } from "../runners/test-support.ts";
@@ -67,5 +67,22 @@ test("a run that read a page not everyone may open writes no memory others read,
   expect(await tool("memory_add", { scope: "workspace", ...entry("shared.md") })).toEqual({ ok: false, error: LIMITED });
   expect(await tool("memory_add", { scope: "agent", ...entry("own.md") })).toEqual({ ok: false, error: LIMITED });
   await call(router.pages.delete, { id: page.id }, { context });
+  expect(await tool("memory_add", { scope: "workspace", ...entry("shared.md") })).toEqual({ ok: false, error: LIMITED });
+});
+
+test("a run that read a Private workflow writes no memory others read; deleted, the workflow still holds it", async () => {
+  const context = await ownerContext();
+  const { runnerId } = await runnerWithClis(context);
+  const harness = asCli(await call(router.harnesses.create, { name: "Claude", runnerId, kind: "claude-code", permissionMode: "default" }, { context }));
+  const agent = await call(router.agents.create, { name: "Clerk", harnessId: harness.id, systemPrompt: "", selfLearning: ["agent", "workspace"] }, { context });
+  const job = await jobIdentity(context, agent.id);
+  const tool = (name: string, input: unknown) => callPlatformTool(context, job, name, input);
+  const [workflow] = await context.db
+    .insert(workflows)
+    .values({ id: "wf_payroll", ownerId: context.ownerId, workspaceId: context.workspaceId, name: "Payroll", currentVersion: 1, access: "private" })
+    .returning();
+  await context.db.insert(runLimits).values({ runId: job.runId, itemType: "workflow", itemId: workflow!.id });
+  expect(await tool("memory_add", { scope: "workspace", ...entry("shared.md") })).toEqual({ ok: false, error: LIMITED });
+  await context.db.delete(workflows).where(eq(workflows.id, workflow!.id));
   expect(await tool("memory_add", { scope: "workspace", ...entry("shared.md") })).toEqual({ ok: false, error: LIMITED });
 });

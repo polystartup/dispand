@@ -26,7 +26,7 @@ export const searchResources = readerProcedure
         // A literal substring, including SQL wildcard characters typed by the user.
         const matches = (...columns: SQLWrapper[]) => or(...columns.map((column) => sql`strpos(lower(${column}), lower(${input.query})) > 0`));
         const agentLabel = sql<string>`concat_ws('/', ${plugins.name}, ${agents.name})`;
-        const catalog = (table: typeof plugins | typeof harnesses | typeof skillPackages, ...extra: SQLWrapper[]) =>
+        const catalog = (table: typeof plugins | typeof harnesses, ...extra: SQLWrapper[]) =>
           db
             .select({ id: table.id, name: table.name })
             .from(table)
@@ -113,7 +113,18 @@ export const searchResources = readerProcedure
             .where(and(eq(tools.workspaceId, workspaceId), matches(tools.name), openAccount({ ...triggerReader(context), db })))
             .orderBy(asc(tools.name), asc(tools.id))
             .limit(LIMIT),
-          skills: await catalog(skillPackages, skillPackages.description),
+          skills: await db
+            .select({ id: skillPackages.id, name: skillPackages.name })
+            .from(skillPackages)
+            .where(
+              and(
+                eq(skillPackages.workspaceId, workspaceId),
+                accessible("skill", { db, ownerId: actorId }, "view"),
+                matches(skillPackages.name, skillPackages.description),
+              ),
+            )
+            .orderBy(asc(skillPackages.name), asc(skillPackages.id))
+            .limit(LIMIT),
           people: (await allowed({ ...context, db }, "people"))
             ? (await workspacePeopleRows(db, access, matches(user.name, user.email)).limit(LIMIT)).map(({ userId: id, name }) => ({ id, name }))
             : [],

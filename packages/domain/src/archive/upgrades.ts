@@ -66,8 +66,16 @@ const workflowAccess: Upgrade = (kind, record) => {
   return kind === "workflows" || kind === "deletedWorkflows" ? { ...r, access: "workspace" } : record;
 };
 
+/** Format 8: a skill says who opens it. Every skill of format 7 was the workspace's. */
+const skillAccess: Upgrade = (kind, record) => {
+  const r = record as Record_;
+  if (kind === "manifest") return { ...r, format: 8 };
+  if (r?.more === true) return record;
+  return kind === "skills" ? { ...r, access: "workspace" } : record;
+};
+
 /** The step at `n` reads format `n + 1` as format `n + 2`. */
-export const UPGRADES: Upgrade[] = [githubDefaults, nativeManifests, pageAccess, mergeAsks, customPages, workflowAccess];
+export const UPGRADES: Upgrade[] = [githubDefaults, nativeManifests, pageAccess, mergeAsks, customPages, workflowAccess, skillAccess];
 
 /** A record of format `from` as the current format has it. */
 export const upgraded = (kind: Kind | "manifest", record: unknown, from: number, steps = UPGRADES): unknown =>

@@ -137,7 +137,7 @@ Any other fits a line. They are split rather than moved to files, as what a page
 | `plugins` | `pl1` | See below |
 | `pluginTables` | `pt1` | A table of a plugin's: its name there, the definition it was last merged with, and the plugin's names of its fields |
 | `tools` | `tl1` | Its address without secrets, or its runner's server; its actions as last listed, and which are off or may be polled |
-| `skills` | `sk1` | A package: its files in effect, by file id, the tools it needs, and whether it came from the skill directory (`community`, as on its plugin), whose own list never travels. A plugin's has the plugin's own files too (`upstream`), so that its next update still merges what its owner changed. The built-in one has no files, as each install has its own |
+| `skills` | `sk1` | A package: who opens it (`access`: `workspace`, or `private` to its owner, never a plugin's or the built-in one), its files in effect, by file id, the tools it needs, and whether it came from the skill directory (`community`, as on its plugin), whose own list never travels. A plugin's has the plugin's own files too (`upstream`), so that its next update still merges what its owner changed. The built-in one has no files, as each install has its own |
 | `agents` | `ag1` | Its settings, and what it may use. Stem has `builtIn: "assistant"` |
 | `triggers` | `tr1` | What starts an agent, on or off, with its times, the conditions a row must meet and what each Job must leave behind (`doneWhen`, whose command, `passes`, is written but never restored: no manager of the workspace it is loaded into set it); since when it is on hold, by whom or by its own agent (`heldAt`, `heldById`, `heldByAgent`); what its event list filtered, by event (`webhookFiltered`); and a poll's or a webhook's fields agents may filter on (`filterFields`), checked at use |
 | `items` | `it1` | An item a poll saw, or a webhook's delivery |
@@ -407,6 +407,7 @@ written; a format-2 pin names format 2's list). On loading, a pin whose native f
 name is approved again by a manager.
 Format 4: a page has `ownerId` and `access`. A format-3 `pages` record comes with no owner and `workspace`, and an `ownPages` one `private`, as they were.
 Format 7: a workflow has `access`. A format-6 `workflows` record comes with `workspace`, as every workflow was.
+Format 8: a skill has `access`. A format-7 `skills` record comes `workspace`, as it was.
 
 It trusts nothing in the archive. In order, each only once the one before found nothing:
 

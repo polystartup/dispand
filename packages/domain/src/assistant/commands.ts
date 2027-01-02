@@ -1,4 +1,5 @@
 import { hasLevel } from "../access/items.ts";
+import { accessible } from "../access/check.ts";
 import { pluginNativeKey, workspaceNativeKey } from "../skills/native.ts";
 import { filesOverridden } from "../skills/runner-access.ts";
 import { ORPCError } from "@orpc/server";
@@ -109,7 +110,13 @@ export const assistantCommands = memberProcedure
       .from(skills)
       .innerJoin(skillPackages, eq(skillPackages.id, skills.packageId))
       .leftJoin(plugins, eq(plugins.id, skillPackages.pluginId))
-      .where(eq(skillPackages.workspaceId, context.access.workspaceId))
+      .where(
+        and(
+          eq(skillPackages.workspaceId, context.access.workspaceId),
+          // Only those the person may open: someone's Private skill is theirs alone.
+          accessible("skill", { db: context.db, ownerId: context.actorId }, "view"),
+        ),
+      )
       .orderBy(asc(skillPackages.name), asc(skills.name));
     const keys = new Map<string, string | undefined>();
     for (const skill of installed) {

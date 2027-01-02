@@ -94,6 +94,7 @@ export const STAYS: Record<Holder["key"], MessageKey> = {
   "tools.holder.privateWorkflows": "tools.holder.stays.privateWorkflows",
   "tools.holder.run": "tools.holder.stays.run",
   "tools.holder.privateRuns": "tools.holder.stays.privateRuns",
+  "tools.holder.restricted": "tools.holder.stays.restricted",
 };
 
 export function bad(key: MessageKey, values?: MessageValues): never {

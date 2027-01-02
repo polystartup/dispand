@@ -51,6 +51,7 @@ import { lockTriggers } from "../engine/step-rows.ts";
 import { DATA_OVERHEAD, TEXT } from "@dispand/runner-protocol";
 import { contentDigest } from "@dispand/runner-protocol/digest";
 import { findAssistant } from "../agents/builtin.ts";
+import { accessible } from "../access/check.ts";
 import { componentsOf, type PluginContents } from "./read-plugin.ts";
 import { movesNativePin, nativePin, pinnedFiles, pluginServers, storePluginFiles, updateMovesNativePin } from "./runner-servers.ts";
 import { nativeReview, shownFile } from "./native-code.ts";
@@ -323,7 +324,14 @@ export async function updatePlan(context: UpdateContext & Parameters<typeof tabl
     const pkgs = await context.db
       .select({ id: skillPackages.id, name: skillPackages.name })
       .from(skillPackages)
-      .where(and(inArray(skillPackages.id, gained), eq(skillPackages.workspaceId, context.access.workspaceId)));
+      .where(
+        and(
+          inArray(skillPackages.id, gained),
+          eq(skillPackages.workspaceId, context.access.workspaceId),
+          // Only a skill the reader may open shows its files.
+          accessible("skill", { db: context.db, ownerId: context.actorId }, "view"),
+        ),
+      );
     const stored = await context.db
       .select({ packageId: skillFiles.packageId, path: skillFiles.path, content: skillFiles.content })
       .from(skillFiles)

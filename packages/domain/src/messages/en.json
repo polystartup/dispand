@@ -78,7 +78,8 @@
       "delete": "Stem can't be deleted.",
       "managersOnlyTable": "Stem can't work on a table only managers can open: give it to another agent.",
       "rename": "Stem can't be renamed.",
-      "copy": "Stem can't be copied."
+      "copy": "Stem can't be copied.",
+      "stemSkills": "Giving Stem a skill or taking one off takes the permission Change workspace settings."
     },
     "itemCutShort": "This item took too long and was closed as cut short: nothing was made by this call. Call proposal_apply to see where the proposal stands.",
     "limitedChat": "This conversation used {{name}}, which not everyone in the workspace can open, so it can't be shared.",
@@ -160,8 +161,10 @@
         "privateWorkflows_other": "{{count}} Private workflows you can’t open use this tool: it stays on its runner.",
         "run": "A run of the workflow “{{name}}” still uses this tool: it stays on its runner.",
         "privateRuns_one": "{{count}} run of a Private workflow you can’t open still uses this tool: it stays on its runner.",
-        "privateRuns_other": "{{count}} runs of Private workflows you can’t open still use this tool: it stays on its runner."
-      }
+        "privateRuns_other": "{{count}} runs of Private workflows you can’t open still use this tool: it stays on its runner.",
+        "restricted": "A restricted item requires this tool: it stays on its runner."
+      },
+      "restricted": "A restricted item requires this tool."
     },
     "onRunner": "on a runner",
     "poll": {
@@ -1070,7 +1073,12 @@
       "nameMismatch": "The frontmatter's name in “{{path}}” must be “{{folder}}”, its folder.",
       "noDescription": "The frontmatter of “{{path}}” needs a description.",
       "descriptionLong": "The description in “{{path}}” must be at most {{max}} characters of text."
-    }
+    },
+    "closed": "This agent uses a skill that is private now, so it runs only for the person it is private to.",
+    "privateHere": "This skill is private: only its owner uses it, in a conversation only they can read.",
+    "notForAll": "Some people who can use this agent can't open one of these skills: make the agent private, or open the skill to the workspace.",
+    "notOnStem": "Stem works for everyone in the workspace: a private skill can't go on it. Open the skill to the workspace first.",
+    "onStem": "Stem carries this skill: changing it, or taking it off, takes the permission Change workspace settings."
   },
   "runners": {
     "pairingNotFound": "This code is unknown or has expired. Run the pair command on the machine again for a new one.",
@@ -1484,6 +1492,7 @@
     "notManager": "Only someone who manages access to this item can change it.",
     "namedTwice": "A list names each person or team once.",
     "notOfWorkspace": "A list names only people and teams of this workspace.",
-    "readOnlyViews": "A read-only person can only view."
+    "readOnlyViews": "A read-only person can only view.",
+    "onStem": "Take it off Stem first: a skill Stem carries stays the workspace's."
   }
 }

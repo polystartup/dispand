@@ -80,7 +80,7 @@ test("a skill made or removed leaves a row with its name in the change's transac
   await call(router.skills.delete, { packageId }, { context });
   expect(await rows(context, "skill.created", "skill.deleted")).toEqual([
     ["skill.created", "skill", packageId, context.ownerId, { skillName: "tidy" }],
-    ["skill.deleted", "skill", packageId, context.ownerId, { skillName: "tidy" }],
+    ["skill.deleted", "skill", packageId, context.ownerId, { skillName: "tidy", access: "workspace" }],
   ]);
 });
 

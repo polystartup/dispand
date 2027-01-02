@@ -3,6 +3,7 @@ import { and, asc, eq, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAgentUpdated } from "../agents/audit.ts";
 import { recordAudit } from "../audit/record.ts";
+import { limitSkills } from "../access/limit-writes.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, agentSkills, runs, skillFiles, skillPackages } from "../db/schema.ts";
 import { isSteered } from "../engine/steering.ts";
@@ -16,6 +17,11 @@ import { StorableText } from "../workflows/model.ts";
 import { MAX_DESCRIPTION, MAX_FILES, PackageError, PLATFORM_SKILL, SKILL_NAME, skillMd, type SkillFile, validatePackage } from "./package.ts";
 import { fingerprintOf, store } from "./procedures.ts";
 import { message, sentence } from "../messages/index.ts";
+import { accessible } from "../access/check.ts";
+import type { AccessLevel } from "../db/schema.ts";
+import { sharedWriteHeld } from "../memory/tools.ts";
+import { onStem } from "./stem.ts";
+import { holdsAll } from "../workspace/permissions.ts";
 
 // `skills_write`: an agent proposes a new skill, or a change of one of the workspace's own, as
 // text files, and nothing is saved before a person approves it: the tool is a grant, made only as
@@ -82,6 +88,8 @@ export type SkillShown = {
   steered: boolean;
   /** SKILL.md as it will be saved, from the description and instructions. */
   skillMd: string;
+  /** A new skill that starts Private to the Job's person, as the Job used a restricted item. */
+  startsPrivate?: true;
   /** A change: the skill's files when it was proposed (text null for a file that isn't text), and their fingerprint. */
   before?: { files: { path: string; text: string | null }[]; fingerprint: string };
 };
@@ -97,11 +105,24 @@ const asText = (content: Uint8Array): string | null => {
 };
 
 /** The workspace's own skill of that name the Job may read or change, with its files, or why not. */
-async function ownSkill(db: Db | Tx, job: JobIdentity, rights: Rights, name: string, lock = false): Promise<{ pkg: Pkg; files: SkillFile[] } | string> {
+async function ownSkill(
+  db: Db | Tx,
+  job: JobIdentity,
+  rights: Rights,
+  name: string,
+  { lock = false, level = "view" }: { lock?: boolean; level?: AccessLevel } = {},
+): Promise<{ pkg: Pkg; files: SkillFile[] } | string> {
   const query = db
     .select()
     .from(skillPackages)
-    .where(and(eq(skillPackages.workspaceId, job.workspaceId), eq(skillPackages.name, name)));
+    // Only one its person may open, or change for a change: a Job has their rights, a private one only in their own conversation (`accessible`).
+    .where(
+      and(
+        eq(skillPackages.workspaceId, job.workspaceId),
+        eq(skillPackages.name, name),
+        accessible("skill", { db, ownerId: job.ownerId, job: { runId: job.runId } }, level),
+      ),
+    );
   const [pkg] = lock ? await query.for("update") : await query;
   if (!pkg) return `There is no skill named ${name} here`;
   if (pkg.builtIn || pkg.pluginId !== null || pkg.community)
@@ -119,6 +140,8 @@ async function ownSkill(db: Db | Tx, job: JobIdentity, rights: Rights, name: str
   const files = await db.select({ path: skillFiles.path, content: skillFiles.content }).from(skillFiles).where(eq(skillFiles.packageId, pkg.id));
   // A skill kept from an uninstalled plugin is named after the plugin, its files after the skill: changed whole, they'd be lost.
   if (files.some((f) => !f.path.startsWith(`${pkg.name}/`))) return `${name} keeps a plugin's layout: only a person can change it, in Skills`;
+  // Its files go into the Job's answer or its card: a restricted one limits the Job and its conversation (`limitSkills`).
+  await limitSkills(db, job.runId, [{ packageId: pkg.id }]);
   return { pkg, files };
 }
 
@@ -156,15 +179,51 @@ function packageProblem(files: SkillFile[]): string | null {
   }
 }
 
+/** Whether the Job's agent is its person's private agent. */
+async function theirsAlone(db: Db | Tx, job: JobIdentity): Promise<boolean> {
+  const [agent] = await db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.id, job.agentId), eq(agents.access, "private"), eq(agents.ownerId, job.ownerId)));
+  return !!agent;
+}
+
 /** Why a new skill can't be proposed or saved, or null. */
 async function createProblem(db: Db | Tx, job: JobIdentity, rights: Rights, input: WriteInput): Promise<string | null> {
   if (!input.forMe && !configures(rights)) return "A new skill goes to your own agent: only an agent that configures the workspace leaves it to none";
+  if (await startsPrivate(db, job)) {
+    if (!job.ownerId) return NO_PERSON;
+    // A Private skill goes only on an agent its person alone opens: never on Stem, nor on one others use.
+    if (input.forMe && !(await theirsAlone(db, job))) return configures(rights) ? `${OTHERS} Propose it with forMe false` : OTHERS;
+  }
   if (input.name === PLATFORM_SKILL) return `${input.name} is taken: choose another name`;
   const [taken] = await db
     .select({ id: skillPackages.id })
     .from(skillPackages)
     .where(and(eq(skillPackages.workspaceId, job.workspaceId), eq(skillPackages.name, input.name)));
   return taken ? `There is a skill named ${input.name} already: change it (kind change), or choose another name` : null;
+}
+
+const ON_STEM =
+  "Giving Stem a skill takes the permission Change workspace settings, which whoever approved this doesn't hold: nothing was saved. Propose it with forMe false instead";
+const STEM_CHANGE =
+  "Stem carries this skill: changing it takes the permission Change workspace settings, which whoever approved this doesn't hold. Nothing was saved";
+const OTHERS = "This Job used a restricted item, so a new skill starts private to its person, and your agent works for others too: it goes on no such agent.";
+const NO_PERSON = "This Job used a restricted item and works for nobody, so it writes no skill: a new one would start private to its person";
+const HELD = {
+  managers:
+    "This Job used a table only managers can open, so it changes no skill others read: propose a new skill instead, which starts private to this Job's person",
+  limited: "This Job used a restricted item, so it changes no skill others read: propose a new skill instead, which starts private to this Job's person",
+} as const;
+
+/** Whether a new skill the Job writes starts Private to its person: it used a restricted item, whose text it may carry (`sharedWriteHeld`). */
+const startsPrivate = async (db: Db | Tx, job: JobIdentity) => (await sharedWriteHeld(db, job.runId)) !== null;
+
+/** Why the Job may not change a Workspace skill, as a memory write others read is refused (`sharedWriteHeld`): its own limit on that skill alone holds nothing. */
+async function changeHeld(db: Db | Tx, job: JobIdentity, pkg: Pkg): Promise<string | null> {
+  if (pkg.access !== "workspace") return null;
+  const held = await sharedWriteHeld(db, job.runId, { itemType: "skill", itemId: pkg.id });
+  return held ? HELD[held] : null;
 }
 
 /** `shown` of `skills_write`: what the card shows, or why it can't be proposed. Read from the workspace now. */
@@ -175,10 +234,13 @@ export async function writeShown(app: PlatformApp, job: JobIdentity, input: unkn
     const problem = (await createProblem(app.db, job, rights, given)) ?? packageProblem(filesOf(given, null));
     if (problem) return problem;
     const [me] = await app.db.select({ name: agents.name }).from(agents).where(eq(agents.id, job.agentId));
-    return { holders: given.forMe ? [me!.name] : [], holderIds: given.forMe ? [job.agentId] : [], steered, skillMd: mdOf(given) };
+    const held = (await startsPrivate(app.db, job)) ? { startsPrivate: true as const } : {};
+    return { holders: given.forMe ? [me!.name] : [], holderIds: given.forMe ? [job.agentId] : [], steered, skillMd: mdOf(given), ...held };
   }
-  const found = await ownSkill(app.db, job, rights, given.name);
+  const found = await ownSkill(app.db, job, rights, given.name, { level: "edit" });
   if (typeof found === "string") return found;
+  const held = await changeHeld(app.db, job, found.pkg);
+  if (held) return held;
   const problem = packageProblem(filesOf(given, found.files));
   if (problem) return problem;
   return {
@@ -198,6 +260,16 @@ const CHANGED_SINCE =
 const HELD_SINCE =
   "The agents that hold the skill changed since you proposed this, so the person didn't see who would follow it: nothing was saved. Propose it again";
 const MAX_AGENT_SKILLS = 50;
+const APPROVER = "Whoever approved this can no longer change the skill: nothing was saved. Propose it again";
+
+/** Whether the person may change the skill now (`accessible`). */
+const mayEdit = async (db: Db | Tx, userId: string, packageId: string) =>
+  (
+    await db
+      .select({ id: skillPackages.id })
+      .from(skillPackages)
+      .where(and(eq(skillPackages.id, packageId), accessible("skill", { db, ownerId: userId }, "edit")))
+  ).length > 0;
 
 /** `skills_write`, run as an approved item: saves what the person approved, or refuses with nothing saved. */
 export function writeSkill(
@@ -214,8 +286,14 @@ export function writeSkill(
       const shown = approved.shown as SkillShown | undefined;
       const by = { workspaceId: job.workspaceId, ownerId: job.ownerId, actor: { type: "job" as const, runId: job.runId }, jobId: job.runId };
       if (given.kind === "change") {
-        const found = await ownSkill(tx, job, rights, given.name, true);
+        const found = await ownSkill(tx, job, rights, given.name, { lock: true, level: "edit" });
         if (typeof found === "string") return { ok: false, error: found };
+        const held = await changeHeld(tx, job, found.pkg);
+        if (held) return { ok: false, error: held };
+        // Applied as whoever approved it, who must still be able to change it.
+        if (!(await mayEdit(tx, approved.by, found.pkg.id))) return { ok: false, error: APPROVER };
+        // A skill Stem carries changes as Stem does.
+        if ((await onStem(tx, found.pkg.id)) && !(await holdsAll(tx, job.workspaceId, approved.by, ["settings"]))) return { ok: false, error: STEM_CHANGE };
         if (!shown?.before || fingerprintOf(found.files) !== shown.before.fingerprint) return { ok: false, error: CHANGED_SINCE };
         // Every agent that follows it is one the card named: one given the skill since was never shown to the person.
         if ((await holdersOf(tx, job, found.pkg.id)).holderIds.join() !== shown.holderIds.join()) return { ok: false, error: HELD_SINCE };
@@ -236,10 +314,17 @@ export function writeSkill(
       const files = filesOf(given, null);
       const { skills } = validatePackage(files);
       const packageId = newId("skillpkg");
-      // The person who approved it owns it, as if they had written it.
-      await tx
-        .insert(skillPackages)
-        .values({ id: packageId, ownerId: approved.by, workspaceId: job.workspaceId, name: given.name, description: given.description });
+      // The Job's person owns it, as what a Job makes is theirs; Private to them when the Job used a restricted item.
+      const access = (await startsPrivate(tx, job)) ? ("private" as const) : ("workspace" as const);
+      if (given.forMe && rights.stem && !(await holdsAll(tx, job.workspaceId, approved.by, ["settings"]))) return { ok: false, error: ON_STEM };
+      await tx.insert(skillPackages).values({
+        id: packageId,
+        ownerId: job.ownerId || approved.by,
+        workspaceId: job.workspaceId,
+        name: given.name,
+        description: given.description,
+        access,
+      });
       await store(tx, null, packageId, files, skills);
       await recordAudit(tx, {
         ...by,
@@ -291,6 +376,8 @@ export function readSkillTool(app: PlatformApp, job: JobIdentity, input: unknown
     return {
       ok: true,
       output: {
+        // Its id, so the read is kept as a limit of the Job when the skill is restricted (`limitUsed`).
+        id: pkg.id,
         name: pkg.name,
         description: pkg.description,
         skillMd: mdText,

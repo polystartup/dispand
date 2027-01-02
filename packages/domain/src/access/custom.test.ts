@@ -13,6 +13,7 @@ import {
   pages,
   runners,
   runs,
+  skillPackages,
   teamMembers,
   teams,
   tools,
@@ -223,6 +224,7 @@ async function fixture() {
         account: () =>
           db.insert(tools).values({ ...common, workspaceId, name: id, kind: "http", url: `https://${id}.example.com/mcp`, transport: "streamable-http" }),
         workflow: () => db.insert(workflows).values({ ...common, workspaceId, name: id, currentVersion: 1 }),
+        skill: () => db.insert(skillPackages).values({ ...common, workspaceId, name: id, description: id }),
       };
       await insert[kind]();
       for (const { subject, level } of list)

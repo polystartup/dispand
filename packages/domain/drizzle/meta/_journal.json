@@ -2297,6 +2297,13 @@
       "when": 1798705746956,
       "tag": "0393_own_mailbox",
       "breakpoints": true
+    },
+    {
+      "idx": 328,
+      "version": "7",
+      "when": 1798851306690,
+      "tag": "0394_skill_access",
+      "breakpoints": true
     }
   ]
 }

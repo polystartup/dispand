@@ -19,6 +19,7 @@ const pkg = {
   name: "review",
   description: "Reviews.",
   builtIn: false,
+  access: "workspace" as const,
   plugin: { id: "plugin_1", name: "law-firm" },
   skills: [],
   requiredTools: [],

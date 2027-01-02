@@ -31,6 +31,7 @@ import {
   organizationMembers,
   PAGE_ACCESS,
   WORKFLOW_ACCESS,
+  SKILL_ACCESS,
   PERMISSIONS,
   POLL_ITEM_STATUSES,
   TAKE_STATES,
@@ -464,6 +465,9 @@ const ToolRecord = oneOf("kind", [
 
 /** Each install has its own built-in skill: only that one travels without its files. */
 const filesAsMade = (skill: { builtIn: boolean; files: unknown[] }) => skill.builtIn === (skill.files.length === 0);
+/** A plugin's skill and the built-in one are the workspace's: never Private. */
+const workspaceIfShipped = (skill: { access: string; pluginId: string | null; builtIn: boolean }) =>
+  skill.access !== "private" || (skill.pluginId === null && !skill.builtIn);
 /**
  * The files in effect, and for a plugin's skill the plugin's own (`upstream`), which its next update compares both with. A file
  * its owner left alone is one file of the archive, named in both. The built-in one has none: each install brings its own.
@@ -471,6 +475,8 @@ const filesAsMade = (skill: { builtIn: boolean; files: unknown[] }) => skill.bui
 const SkillRecord = only({
   id: Id("skills"),
   ownerId: Person,
+  /** `private`: its owner's alone; a plugin's or the built-in one is the workspace's. */
+  access: z.enum(SKILL_ACCESS),
   name: z.string().regex(SKILL_NAME),
   description: StorableText(MAX_DESCRIPTION),
   pluginId: Id("plugins").nullable(),
@@ -479,7 +485,12 @@ const SkillRecord = only({
   requiredToolIds: z.array(Id("tools")).max(MAX_REQUIRED_TOOLS),
   files: z.array(PackageFile).max(MAX_FILES),
   upstream: z.array(PackageFile).max(MAX_FILES),
-}).refine(filesAsMade, { path: ["files"] });
+})
+  .refine(filesAsMade, { path: ["files"] })
+  .refine(workspaceIfShipped, {
+    error: "a plugin's or the built-in skill is the workspace's",
+    path: ["access"],
+  });
 
 const configured = {
   name: Stored,

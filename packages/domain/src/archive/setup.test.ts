@@ -119,6 +119,18 @@ test("a workflow of a format-5 archive, a deleted one too, comes the workspace's
   expect(upgraded("workflows", { id: "w1", more: true }, 5)).toEqual({ id: "w1", more: true });
 });
 
+test("a skill says who opens it: one of a format-7 archive is the workspace's, and only a skill of no plugin may be private", async () => {
+  const older = await written();
+  editManifest(older, (m) => Object.assign(m, { format: 7 }));
+  forgeRecord(older, "skills", "sk1", (s) => delete s.access);
+  expect((await readBack(older)).skills.map((s) => s.access)).toEqual(["workspace", "workspace"]);
+  const skills = setup().skills.map((s) => (s.id === "sk1" ? { ...s, pluginId: null, upstream: [], access: "private" as const } : s));
+  expect((await readBack(await written({ skills }))).skills[0]).toMatchObject({ id: "sk1", ownerId: "p1", access: "private" });
+  const plugin = await written();
+  forgeRecord(plugin, "skills", "sk1", (s) => (s.access = "private"));
+  expect(await problems(plugin)).not.toEqual([]);
+});
+
 test("pages of widgets whose owners are gone count for nobody: more than one person may have", async () => {
   const ownPages = Array.from({ length: MAX_PAGES + 1 }, (_, i) => ({
     id: `op${i + 1}`,

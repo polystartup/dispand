@@ -72,6 +72,7 @@ const READERS: Record<string, (at: Reader) => Promise<string[]>> = {
   "pages.access": async (at) => (await call(router.pages.list, undefined, { context: at })).map((p) => p.title).sort(),
   "agents.access": agentsRead,
   "workflows.access": async (at) => (await call(router.workflows.list, undefined, { context: at })).map((w) => w.name).sort(),
+  "skill_packages.access": async (at) => (await call(router.skills.list, undefined, { context: at })).map((s) => s.name).sort(),
   "triggers.access": async (at) => {
     const found: string[] = [];
     for (const agent of await call(router.agents.list, undefined, { context: at }))
@@ -107,6 +108,16 @@ function shaped(given: Setup & History) {
   given.triggers.push(trigger("tr8", { ownerId: "p2", access: "private", agentId: "ag3", name: "Bob's button" }));
   given.triggers.push({ ...given.triggers.find((t) => t.id === "tr2")!, id: "tr9", ownerId: "p2", access: "private", name: "Bob's morning", plugin: null });
   given.workflows.push({ ...given.workflows.find((w) => w.id === "w1")!, id: "w9", ownerId: "p2", access: "private", name: "Bob's flow" });
+  // Bob's private skill.
+  given.skills.push({
+    ...given.skills.find((k) => k.id === "sk1")!,
+    id: "sk9",
+    ownerId: "p2",
+    access: "private",
+    name: "bobs-notes",
+    pluginId: null,
+    upstream: [],
+  });
   const calendar = given.tools.find((t) => t.id === "tl3")!;
   given.tools.push({
     ...calendar,
@@ -175,6 +186,8 @@ test("who reads each kind only some may read is the same after an import as befo
   // Bob's private agent and triggers are his alone, and the tool says each connects their own.
   seesNoneOfBobs(before);
   expect(before["agents.access"]!.bob).toContain("Bob's notes");
+  expect(before["skill_packages.access"]!.bob).toContain("bobs-notes");
+  expect(before["skill_packages.access"]!.owner).not.toContain("bobs-notes");
   expect(before["triggers.access"]!.bob).toEqual(expect.arrayContaining(["Bob's notes: Bob's button", expect.stringMatching(/: Bob's morning$/)]));
   expect(before["tools.sign_in_mode"]!.owner).toContain("Own mail private");
   const file = await exported(first);
@@ -190,6 +203,9 @@ test("who reads each kind only some may read is the same after an import as befo
   const done = await load(beside, file);
   // Until Bob accepts, nobody reads his private things, nothing of them runs, and no account of his is here.
   seesNoneOfBobs({ "agents.access": { owner: await agentsRead(beside) }, "triggers.access": { owner: await READERS["triggers.access"]!(beside) } });
+  expect(await READERS["skill_packages.access"]!(beside)).not.toContain("bobs-notes");
+  const skill = await beside.db.select().from(db.skillPackages).where(eq(db.skillPackages.name, "bobs-notes"));
+  expect(skill.map((k) => [k.access, k.ownerId])).toEqual([["private", null]]);
   const bobs = await beside.db.select().from(db.agents).where(eq(db.agents.name, "Bob's notes"));
   expect(bobs.map((a) => [a.access, a.ownerId])).toEqual([["private", null]]);
   const waiting = await beside.db.select().from(db.triggers).where(inArray(db.triggers.name, BOBS));

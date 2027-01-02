@@ -21,9 +21,13 @@ import {
   tools as toolsTable,
 } from "../db/schema.ts";
 import { type AuditEntry, calledBy, recordAudit } from "../audit/record.ts";
+import { RESTRICTED_ITEM } from "../audit/list.ts";
 import { refuseOwnDelete } from "../plugins/overrides.ts";
 import { newId } from "../ids.ts";
-import { memberProcedure } from "../rpc/context.ts";
+import { holds, memberProcedure } from "../rpc/context.ts";
+import { accessible } from "../access/check.ts";
+import type { AccessLevel } from "../db/schema.ts";
+import { onStem } from "./stem.ts";
 import { StorableText } from "../workflows/model.ts";
 import { MAX_DESCRIPTION, MAX_FILE_BYTES, MAX_FILES, PLATFORM_SKILL, SKILL_NAME, skillMd, type SkillFile, splitSkillMd, validatePackage } from "./package.ts";
 import { message } from "../messages/index.ts";
@@ -156,6 +160,23 @@ async function find(db: Db | Tx, workspaceId: string, packageId: string, lock = 
   return row;
 }
 
+type Context = Parameters<typeof calledBy>[0] & { db: Db; actorId: string; access: { workspaceId: string } };
+
+/** Whether the person asking has `level` on the package, as a condition on its row (`accessible`). */
+const mayOpen = (context: Pick<Context, "actorId"> & { db: Db | Tx }, level: AccessLevel) =>
+  accessible("skill", { db: context.db, ownerId: context.actorId }, level);
+
+/** The package, while the person asking has `level` on it: one they can't open is not found. */
+async function findFor(context: Context, db: Db | Tx, packageId: string, level: AccessLevel, lock = false) {
+  const row = await find(db, context.access.workspaceId, packageId, lock);
+  const [open] = await db
+    .select({ id: skillPackages.id })
+    .from(skillPackages)
+    .where(and(eq(skillPackages.id, packageId), mayOpen({ db, actorId: context.actorId }, level)));
+  if (!open) throw new ORPCError("NOT_FOUND", message("agent.skillNotFound"));
+  return row;
+}
+
 /** A plugin's package is changed file by file and goes with its plugin, the platform skill only with the application. */
 function refuseReadOnly(row: typeof skillPackages.$inferSelect) {
   if (row.builtIn) throw new ORPCError("FORBIDDEN", message("skills.builtIn"));
@@ -200,6 +221,11 @@ async function writeFiles(tx: Tx, by: SavedBy, packageId: string, files: SkillFi
   await store(tx, by, packageId, files, skills);
 }
 
+/** A skill Stem carries is changed, or taken off, as Stem is: by whoever may change the workspace's settings. */
+async function refuseStemChange(tx: Tx, context: Parameters<typeof holds>[0], packageId: string) {
+  if ((await onStem(tx, packageId)) && !(await holds({ ...context, db: tx }, "settings"))) throw new ORPCError("FORBIDDEN", message("skills.onStem"));
+}
+
 /** The plugin's package to change file by file, locked, with its files in effect. */
 async function pluginPackage(tx: Tx, workspaceId: string, packageId: string) {
   const row = await find(tx, workspaceId, packageId, true);
@@ -223,6 +249,7 @@ const setFile = memberProcedure.input(FilePath.extend({ base64: UploadedFile.sha
     const { row, files } = await pluginPackage(tx, context.access.workspaceId, input.packageId);
     refuseChanged(row, input.revision);
     await refuseSkillChange(tx, context, input.packageId);
+    await refuseStemChange(tx, context, input.packageId);
     await writeFiles(tx, calledBy(context), input.packageId, [
       ...files.filter((f) => f.path !== input.path),
       { path: input.path, content: Buffer.from(input.base64, "base64") },
@@ -236,6 +263,7 @@ const removeFile = memberProcedure.input(FilePath).handler(async ({ input, conte
   await context.db.transaction(async (tx) => {
     const { files } = await pluginPackage(tx, context.access.workspaceId, input.packageId);
     await refuseSkillChange(tx, context, input.packageId);
+    await refuseStemChange(tx, context, input.packageId);
     if (!files.some((f) => f.path === input.path)) throw new ORPCError("NOT_FOUND", message("skills.fileNotFound"));
     await writeFiles(
       tx,
@@ -276,7 +304,7 @@ export async function checkFile(tx: Tx, workspaceId: string, packageId: string, 
 
 /** One file's text, for its editor: null for a file that isn't text. The revision is read first, so it is never newer than the text. */
 const readFile = memberProcedure.input(FilePath).handler(async ({ input, context }) => {
-  const revision = revisionOf(await find(context.db, context.access.workspaceId, input.packageId));
+  const revision = revisionOf(await findFor(context, context.db, input.packageId, "view"));
   const [file] = await context.db
     .select({ content: skillFiles.content })
     .from(skillFiles)
@@ -295,8 +323,19 @@ function refuseReservedName(name: string) {
 }
 
 /** Records that a skill package was made or removed, in the change's transaction: who, which package and its name, never its text. */
-const recordSkillLife = (tx: Tx, context: Parameters<typeof calledBy>[0], action: "skill.created" | "skill.deleted", pkg: { id: string; name: string }) =>
-  recordAudit(tx, { ...calledBy(context), action, resource: { type: "skill", id: pkg.id }, details: { skillName: pkg.name } });
+const recordSkillLife = (
+  tx: Tx,
+  context: Parameters<typeof calledBy>[0],
+  action: "skill.created" | "skill.deleted",
+  pkg: { id: string; name: string; access?: "private" | "workspace" },
+) =>
+  recordAudit(tx, {
+    ...calledBy(context),
+    action,
+    resource: { type: "skill", id: pkg.id },
+    // A deletion says who the skill was open to, which decides who reads its name from now on (`audit/list.ts`).
+    details: { skillName: pkg.name, ...(action === "skill.deleted" && pkg.access ? { access: pkg.access } : {}) },
+  });
 
 const create = memberProcedure.input(Fields).handler(async ({ input, context }) => {
   refuseReservedName(input.name);
@@ -328,10 +367,11 @@ const update = memberProcedure.input(Update).handler(async ({ input, context }) 
   const { packageId, revision, ...fields } = input;
   await context.db
     .transaction(async (tx) => {
-      const row = await find(tx, context.access.workspaceId, packageId, true);
+      const row = await findFor(context, tx, packageId, "edit", true);
       refuseReadOnly(row);
       refuseChanged(row, revision);
       await refuseSkillChange(tx, context, packageId);
+      await refuseStemChange(tx, context, packageId);
       refuseReservedName(fields.name);
       await requireTools(tx, row.workspaceId, fields.requiredToolIds, { reader: triggerReader({ ...context, db: tx }), packageId });
       const prefix = `${row.name}/`;
@@ -368,8 +408,18 @@ const remove = memberProcedure.input(PackageId).handler(async ({ input, context 
     // The agents that have it first, as their saves take them before their skills.
     const having = tx.select({ id: agentSkills.agentId }).from(agentSkills).where(eq(agentSkills.packageId, input.packageId));
     await lockAgents(tx, and(eq(agents.workspaceId, context.access.workspaceId), inArray(agents.id, having)), "no key update");
-    const row = await find(tx, context.access.workspaceId, input.packageId, true);
+    // Who may change it, or who oversees private items a private one they can't open.
+    const oversees = await holds({ ...context, db: tx }, "oversee");
+    let overseen = false;
+    const row = await findFor(context, tx, input.packageId, "edit", true).catch(async (err: unknown) => {
+      if (!oversees) throw err;
+      const found = await find(tx, context.access.workspaceId, input.packageId, true);
+      if (found.access !== "private") throw err;
+      overseen = true;
+      return found;
+    });
     await refuseOwnDelete(tx, row.pluginId);
+    await refuseStemChange(tx, context, input.packageId);
     refuseReadOnly(row);
     const reader = { ...triggerReader(context), db: tx };
     await refuseSkillChange(tx, context, input.packageId, openAgent(reader));
@@ -381,7 +431,8 @@ const remove = memberProcedure.input(PackageId).handler(async ({ input, context 
     await tx.delete(skillPackages).where(eq(skillPackages.id, input.packageId));
     await endRunsLostIn(tx, context.access.workspaceId);
     await recordLoss(calledBy(context));
-    await recordSkillLife(tx, context, "skill.deleted", row);
+    // Who removes a private skill they can't open never reads its name, not even in their own row.
+    await recordSkillLife(tx, context, "skill.deleted", overseen ? { ...row, name: RESTRICTED_ITEM } : row);
   });
   await context.engine.narrowWorkspaceSessions(context.access.workspaceId, context.db);
 });
@@ -434,6 +485,7 @@ async function views(db: Db, rows: PackageRow[], reader?: Caller) {
     name: r.name,
     description: r.description,
     builtIn: r.builtIn,
+    access: r.access,
     plugin: pluginRows.find((p) => p.id === r.pluginId) ?? null,
     skills: skillRows.filter((s) => s.packageId === r.id).map((s) => ({ name: s.name, description: s.description })),
     requiredTools: required.filter((t) => t.packageId === r.id).map(({ id, name }) => ({ id, name })),
@@ -441,12 +493,16 @@ async function views(db: Db, rows: PackageRow[], reader?: Caller) {
 }
 
 const list = memberProcedure.handler(async ({ context }) => {
-  const rows = await context.db.select().from(skillPackages).where(eq(skillPackages.workspaceId, context.access.workspaceId)).orderBy(asc(skillPackages.name));
+  const rows = await context.db
+    .select()
+    .from(skillPackages)
+    .where(and(eq(skillPackages.workspaceId, context.access.workspaceId), mayOpen(context, "view")))
+    .orderBy(asc(skillPackages.name));
   return views(context.db, rows, triggerReader(context));
 });
 
 const get = memberProcedure.input(PackageId).handler(async ({ input, context }) => {
-  const row = await find(context.db, context.access.workspaceId, input.packageId);
+  const row = await findFor(context, context.db, input.packageId, "view");
   const [view] = await views(context.db, [row], triggerReader(context));
   // Beside the plugin's own files: what of a plugin's skill is its owner's change.
   const files = await context.db

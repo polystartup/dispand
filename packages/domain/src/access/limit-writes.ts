@@ -1,14 +1,14 @@
 import { and, type Column, eq, inArray, isNotNull, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, conversationReads, pages, runLimits, runs, tools, triggers, workflows } from "../db/schema.ts";
+import { agents, agentSkills, conversationReads, pages, runLimits, runs, skillPackages, tools, triggers, workflows } from "../db/schema.ts";
 import { catalogEntry } from "../tools/catalog.ts";
 import { openAgent, openTrigger } from "../triggers/access.ts";
 import { AGENTS, TRIGGERS } from "../workspace/private-reads.ts";
 import { accessible, type Caller } from "./check.ts";
 import { everyone, KINDS, LIMITED, type LimitedKind, restricted } from "./kinds.ts";
 
-// What a run keeps as its limits (`run_limits`, read by `limits.ts`): each restricted agent, trigger, page and tool account it used, and its workflow.
+// What a run keeps as its limits (`run_limits`, read by `limits.ts`): each restricted agent, trigger, page, tool account and skill it used, and its workflow.
 
 const CHECKED = LIMITED;
 
@@ -19,6 +19,7 @@ const OPEN_TO: Record<LimitedKind, (caller: Caller) => SQL> = {
   page: (caller) => accessible("page", caller, "view"),
   account: (caller) => accessible("account", caller, "view"),
   workflow: (caller) => accessible("workflow", caller, "view"),
+  skill: (caller) => accessible("skill", caller, "view"),
 };
 
 type JobRef = { runId: string; ownerId: string; workspaceId: string };
@@ -84,11 +85,15 @@ export async function limitUsed(db: Db, job: JobRef, used: { input: string[]; an
   });
 }
 
-/** An item's name for whoever may open it: the agent's, the trigger's, the page's title, the account's or the workflow's. */
-const NAMES = { agent: agents.name, trigger: triggers.name, page: pages.title, account: tools.name, workflow: workflows.name } satisfies Record<
-  LimitedKind,
-  Column
->;
+/** An item's name for whoever may open it: the agent's, the trigger's, the page's title, the account's, the workflow's or the skill's. */
+const NAMES = {
+  agent: agents.name,
+  trigger: triggers.name,
+  page: pages.title,
+  account: tools.name,
+  workflow: workflows.name,
+  skill: skillPackages.name,
+} satisfies Record<LimitedKind, Column>;
 
 /**
  * What holds back sharing a conversation with everyone who can open the workspace: the first limit of its runs not
@@ -119,10 +124,16 @@ export async function closedLimit(db: Db | Tx, conversationId: string, ownerId: 
 }
 
 /**
- * A new Job's own agent and trigger, kept as limits of its run when not everyone may open them, in one statement. Its start
+ * A new Job's own agent and trigger, kept as limits of its run when not everyone may open them, in one statement, and its skills (`limitSkills`). Its start
  * was already checked: whoever reads the run then needs access to each, as to anything else it used.
  */
-export async function limitStart(tx: Tx, runId: string, agentId: string, triggerId: string | null, toolId: string | null = null): Promise<void> {
+export async function limitStart(
+  tx: Tx,
+  runId: string,
+  agentId: string,
+  triggerId: string | null,
+  { toolId = null, skills = [] }: { toolId?: string | null; skills?: { packageId: string }[] } = {},
+): Promise<void> {
   const of = (kind: LimitedKind, id: string) => {
     const { table } = KINDS[kind];
     return sql`select ${runId}::text, ${kind}::text, ${table.id} from ${table} where ${and(eq(table.id, id), restricted(kind))}`;
@@ -131,6 +142,7 @@ export async function limitStart(tx: Tx, runId: string, agentId: string, trigger
   // A poll's Job: the account its items were read with.
   const account = toolId ? sql` union all ${of("account", toolId)}` : sql``;
   await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id) ${of("agent", agentId)}${trigger}${account} on conflict do nothing`);
+  await limitSkills(tx, runId, skills);
 }
 
 /**
@@ -153,8 +165,8 @@ export async function limitAccount(db: Db, runId: string, toolIds: string[]): Pr
 
 /**
  * A new run of a workflow not everyone may open: the workflow kept as a limit of the run, and each agent its steps name that not
- * everyone may open (its owner's own, `privateTo`), so only who may open them reads the run, whatever the workflow becomes. Its steps
- * run such an agent only as one of these limits (`session-harness.ts`).
+ * everyone may open (its owner's own, `privateTo`), and each such skill they carry, so only who may open them reads the run, whatever
+ * the workflow becomes. Its steps run such an agent only as one of these limits (`session-harness.ts`).
  */
 export async function limitWorkflowRun(tx: Tx, runId: string, workflowId: string, agentIds: string[]): Promise<void> {
   const { table } = KINDS.workflow;
@@ -167,9 +179,31 @@ export async function limitWorkflowRun(tx: Tx, runId: string, workflowId: string
   const agents = agentIds.length
     ? sql` union all select ${runId}::text, 'agent', ${agentTable.id} from ${agentTable} where ${and(inArray(agentTable.id, agentIds), restricted("agent"))}`
     : sql``;
+  // And the skills not everyone may open that those agents carry, of those its person may open: their sessions get only skills
+  // the run holds (`unheldSkills`), and never one closed to its person (`closedSkills`), which then limits nothing.
+  const [run] = await tx.select({ ownerId: runs.ownerId }).from(runs).where(eq(runs.id, runId));
+  const theirs = accessible("skill", { db: tx, ownerId: run?.ownerId ?? "" }, "view");
+  const skills = agentIds.length
+    ? sql` union all select ${runId}::text, 'skill', ${skillPackages.id} from ${skillPackages} join ${agentSkills} on ${agentSkills.packageId} = ${skillPackages.id}
+        where ${and(inArray(agentSkills.agentId, agentIds), restricted("skill"), sql`(${theirs}) is true`)}`
+    : sql``;
   await tx.execute(
-    sql`insert into ${runLimits} (run_id, item_type, item_id) select ${runId}::text, 'workflow', ${workflowId}::text${agents} on conflict do nothing`,
+    sql`insert into ${runLimits} (run_id, item_type, item_id) select ${runId}::text, 'workflow', ${workflowId}::text${agents}${skills} on conflict do nothing`,
   );
+}
+
+/**
+ * The skills a run is given (its snapshot's, or one its person invoked), kept as limits of the run and of its conversation
+ * when not everyone may open them, in one statement, in the transaction that gives them: whoever reads the run then needs
+ * access to each, and its conversation is shared only with people who may open them all (`closedLimit`).
+ */
+export async function limitSkills(tx: Db | Tx, runId: string, skills: { packageId: string }[]): Promise<void> {
+  if (!skills.length) return;
+  const ids = sql`(select jsonb_array_elements_text(${JSON.stringify([...new Set(skills.map((s) => s.packageId))])}::jsonb))`;
+  await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id)
+    select holder.id, 'skill', ${skillPackages.id} from ${skillPackages} cross join ${withConversation(sql`(select ${runId}::text)`)} as holder(id)
+    where ${and(sql`${skillPackages.id} in ${ids}`, restricted("skill"))}
+    on conflict do nothing`);
 }
 
 /** A run and the first run of its conversation, whose limits every run of the conversation takes too (`limits.ts`). */

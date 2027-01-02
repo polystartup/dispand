@@ -1,7 +1,7 @@
 import type { ChatSelection } from "../harnesses/model.ts";
 import { checkChatSelection } from "./chat-selection.ts";
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lte, notExists, or, type SQL, sql } from "drizzle-orm";
-import { invokedSnapshot } from "../assistant/invoke.ts";
+import { invokedAccess, invokedSnapshot } from "../assistant/invoke.ts";
 import { recordAudit } from "../audit/record.ts";
 import { takeChatFiles } from "../data/files.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -88,6 +88,7 @@ async function selectSkill(
     skillId,
     moved ?? (chat.runnerId === CLOUD_SOURCE ? null : (chat.runnerId ?? undefined)),
   );
+  await invokedAccess(tx, runId, selected.packageId);
   const adds = selected.snapshot.tools.some((t) => !run.snapshot!.tools.some((old) => old.toolId === t.toolId));
   const refresh = !run.snapshot.skills.some((s) => s.packageId === selected.packageId) || adds;
   // shortcut: Codex's `thread/resume` takes no dynamic tools, which a sandboxed session's are, so the thread this

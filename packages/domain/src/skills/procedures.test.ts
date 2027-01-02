@@ -28,6 +28,7 @@ test("create writes SKILL.md with name and description", async () => {
       plugin: null,
       skills: [{ name: "hello-check", description: "Answers HELLO-CHECK." }],
       requiredTools: [],
+      access: "workspace",
     },
   ]);
   const [stored] = await context.db.select().from(skillFiles).where(eq(skillFiles.path, "hello-check/scripts/run.sh"));
