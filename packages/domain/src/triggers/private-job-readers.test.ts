@@ -7,6 +7,7 @@ import { router } from "../rpc/router.ts";
 import { type Ids, readBy, readByJob, READERS, telling } from "../rpc/test-support.ts";
 import { launchedStep } from "../runners/test-support.ts";
 import { buildPage } from "../pages/build.ts";
+import { startedBy } from "../pages/versions.ts";
 import type { TriggerConfig } from "./model.ts";
 import { kit, MINUTE, privateMail } from "./test-support-private.ts";
 
@@ -158,6 +159,11 @@ test("private trigger's Jobs › a page's versions say only that one may start, 
   await s.make(s.sam, s.CONFIGS.table, { access: "workspace" });
   const { versions } = await call(router.pages.versions, { id: s.pageId }, { context: s.sam });
   expect(versions[0]!.page.shown).toEqual({ starts: [{ agentId: s.agent.id, tableIds: [s.table.id] }], privateStarts: true });
+  // A Job's own card names it only once the Job reaches its agent: Custom, a Job of another agent's counts it as private.
+  await s.db.update(agents).set({ access: "custom" }).where(eq(agents.id, s.agent.id));
+  await s.db.insert(runs).values({ id: "run_other", workspaceId: s.owner.workspaceId, ownerId: "sam", source: "agent", version: 1, status: "running" });
+  const job = { db: s.db, ownerId: "sam", job: { runId: "run_other" } };
+  expect(await startedBy(s.db, s.owner.workspaceId, [{ addRows: [s.table.id] }], job)).toEqual([{ starts: [], privateStarts: true }]);
 
   const reasons = async (context: typeof s.owner) => {
     const { elements, ...rest } = await call(router.plugins.uninstallPreview, { id: s.pluginId }, { context });

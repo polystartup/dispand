@@ -64,10 +64,14 @@ export async function missingTable(db: Db, workspaceId: string, powers: Powers):
   return named.find((id) => !known.some((table) => table.id === id));
 }
 
-/** The agents whose triggers, turned on now, wait for a change of rows that powers can make: what each of `given` starts (`PageShown`). */
-export async function startedBy(db: Db, workspaceId: string, given: Powers[]): Promise<PageShown[]> {
+/**
+ * The agents whose triggers, turned on now, wait for a change of rows that powers can make: what each of `given` starts (`PageShown`).
+ * `reader`: a Job reading its own card, which names only triggers whose agent it reaches; the others count as private starts.
+ */
+export async function startedBy(db: Db, workspaceId: string, given: Powers[], reader?: Caller): Promise<PageShown[]> {
+  const open = reader ? and(everyone("trigger"), accessible("agent", reader, "view"))! : everyone("trigger");
   const waiting = await db
-    .select({ agentId: triggers.agentId, config: triggers.config, table: tableMark, open: sql<boolean>`${everyone("trigger")}` })
+    .select({ agentId: triggers.agentId, config: triggers.config, table: tableMark, open: sql<boolean>`coalesce(${open}, false)` })
     .from(triggers)
     .innerJoin(agents, eq(agents.id, triggers.agentId))
     .leftJoin(tables, eq(tables.id, sql`${triggers.config}->>'tableId'`))

@@ -91,7 +91,7 @@ People who may oversee private items see other people's private skills under the
 
 An agent can propose a new skill, or a change of a skill of the workspace's own, when you correct how it does a kind of work or walk it through a task ("make that a skill"). Nothing is saved until you approve it.
 
-- An agent that can't configure the workspace proposes only a new skill for itself, or a change of a skill it holds. Stem and agents with **Configure** may propose a change of any skill the workspace made, and a new skill for another agent.
+- An agent that can't configure the workspace proposes only a new skill for itself, or a change of a skill it holds. Stem and agents with **Configure** may propose a change of any skill the workspace made, and a new skill for another agent. A private skill only as [an agent reaches it](../workspace/who-has-access.md#what-an-agent-reaches); Stem, in your own chat with it, reaches all you can open.
 - When the conversation used something not everyone may open, a new skill starts private to its person, and goes only on an agent they alone open; such a conversation changes no skill others read.
 - A change of a skill Stem carries saves only if whoever approves it holds **Change workspace settings**.
 - Built-in, plugin and community skills are never changed this way, nor a skill kept from a plugin you uninstalled: change those in **Skills**.

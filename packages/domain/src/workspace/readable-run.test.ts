@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { eq } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, messages, questions, runLimits, runs } from "../db/schema.ts";
+import { agentConsults, agents, messages, questions, runLimits, runs } from "../db/schema.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
@@ -193,6 +193,9 @@ test("a run that used a restricted item is read only by who may open it, but for
   await db.update(agents).set({ access: "private", ownerId: "ana" }).where(eq(agents.id, s.expert.id));
   const source = "agent" as const;
   const agentId = s.clerk.id;
+  // The Jobs below are Clerk's, which names Expert to consult: how an agent gets a restricted one.
+  await db.update(agents).set({ consultMode: "whitelist" }).where(eq(agents.id, agentId));
+  await db.insert(agentConsults).values({ agentId, consultedId: s.expert.id });
   const row = (id: string, ownerId: string, conversation?: "shared" | "private") => ({
     ...{ id, ownerId, agentId, source, workspaceId, version: 1, status: "running" as const },
     ...(conversation ? { conversationId: id, sharedAt: conversation === "shared" ? new Date() : null } : {}),

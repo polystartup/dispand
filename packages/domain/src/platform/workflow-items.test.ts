@@ -1,7 +1,8 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { audit, workflowVersions } from "../db/schema.ts";
+import { CANT_OPEN } from "../access/cant-open.ts";
+import { audit, workflows, workflowVersions } from "../db/schema.ts";
 import { markSteered } from "../engine/steering.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, runnerWithClis } from "../runners/test-support.ts";
@@ -262,6 +263,15 @@ test("a steered Job's direct save asks; reading a workflow stays free", async ()
   expect(await s.tool("workflows_save", { name: "Digest", def: withAgent(s.agent.id) })).toEqual({ ok: false, error: STEERED_NEEDS_PROPOSAL });
   const { id } = await call(router.workflows.create, { name: "Mine" }, { context: s.context });
   expect(await s.tool("workflows_get", { id })).toMatchObject({ ok: true, output: { id } });
+});
+
+test("a workflow its Job doesn't reach reads as none, in words that say where to turn", async () => {
+  const s = await setup();
+  const { id } = await call(router.workflows.create, { name: "Mine" }, { context: s.context });
+  // Custom, its person's own: they open it, an agent that neither made it nor started from it doesn't reach it.
+  await s.context.db.update(workflows).set({ access: "custom" }).where(eq(workflows.id, id));
+  expect(await s.tool("workflows_get", { id })).toEqual({ ok: false, error: CANT_OPEN });
+  expect(await s.tool("workflows_get", { id: "wf_none" })).toEqual({ ok: false, error: CANT_OPEN });
 });
 
 test("every trigger field type, step type and data action is classified, and an unknown one shows unclassified", () => {

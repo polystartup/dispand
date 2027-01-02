@@ -65,10 +65,11 @@ export async function invokedSnapshot(
 export async function invokedAccess(tx: Tx, runId: string, packageId: string): Promise<void> {
   const [run] = await tx.select({ ownerId: runs.ownerId, conversationId: runs.conversationId }).from(runs).where(eq(runs.id, runId));
   const job = { runId: run?.conversationId ?? runId };
+  // Kept first: what its person invokes is named to the conversation (`REACH`), and a refusal undoes it with the transaction.
+  await limitSkills(tx, runId, [{ packageId }]);
   const [open] = await tx
     .select({ id: skillPackages.id })
     .from(skillPackages)
     .where(and(eq(skillPackages.id, packageId), accessible("skill", { db: tx, ownerId: run?.ownerId ?? "", job }, "view")));
   if (!open) throw new ORPCError("FORBIDDEN", message("skills.privateHere"));
-  await limitSkills(tx, runId, [{ packageId }]);
 }

@@ -1,13 +1,18 @@
-import { and, type Column, eq, exists, inArray, isNotNull, isNull, ne, not, or, type SQL, sql } from "drizzle-orm";
+import { and, type Column, eq, exists, inArray, isNotNull, isNull, ne, not, notExists, or, type SQL, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
 import {
   ACCESS_LEVELS,
   accessGrants,
   type AccessKind,
+  agentConsults,
   agents,
+  agentSkills,
+  audit,
   type AccessLevel,
   organizationMembers,
+  proposals,
+  runLimits,
   runs,
   teamMembers,
   teams,
@@ -17,7 +22,7 @@ import {
 } from "../db/schema.ts";
 import { privatePerson } from "../workspace/private-person.ts";
 import { canRead, hasRole } from "../workspace/authorize.ts";
-import { type CheckedKind, KINDS, READ_ONLY_VIEWS } from "./kinds.ts";
+import { type CheckedKind, everyone, KINDS, READ_ONLY_VIEWS } from "./kinds.ts";
 
 // Who has access to an item: the one check that lists, counts, searches and every use of an item go through, for people
 // and their Jobs alike. An item is `workspace` (everyone who can open the workspace gets what that kind gives), `private`
@@ -35,22 +40,37 @@ const above = (level: AccessLevel, than: AccessLevel) => ACCESS_LEVELS.indexOf(l
  * Whether `caller` has `level` on an item of `kind`, as a condition on its row: the `WHERE` clause of every list, count and
  * search of the kind. Read-only people never get more than View, and nothing of a Custom agent or trigger (`READ_ONLY_VIEWS`). A Job reads its person's private items only as their
  * own conversation they haven't shared (`privatePerson`), and an item it applies there counts as whoever approved it. Stem's Job with
- * nobody chatting with it reads nothing Private or Custom (`stemAlone`).
+ * nobody chatting with it reads nothing Private or Custom (`stemAlone`); any other agent's Job, of the kinds `REACH` holds, only what it reaches.
  */
 export function accessible(kind: CheckedKind, caller: Caller, level: AccessLevel): SQL {
   const { table, workspaceId, gives } = KINDS[kind];
   const { db } = caller;
   const person = caller.job ? sql`(select ${runs.ownerId} from ${runs} where ${runs.id} = ${caller.job.runId})` : caller.ownerId;
   const owns = ownsNow(db, table.ownerId, person, workspaceId);
+  // A fixed map read by the typed kind, never by input (a Semgrep false positive).
+  // nosemgrep
+  const reach = REACH[kind];
+  // Stem in its person's own chat reads what they may; with nobody chatting with it, nothing (`stemAlone`).
+  // Never null where it reaches nothing (`not` of the check stays the rule's); a Job whose run is gone reads as its person does, null.
+  const reached =
+    caller.job && reach
+      ? sql`(coalesce(${or(everyone(kind), stemChatting(db, caller.job.runId), reach(db, table.id, caller.job.runId))}, false) or ${notExists(
+          db
+            .select({ one: sql`1` })
+            .from(runs)
+            .where(eq(runs.id, caller.job.runId)),
+        )})`
+      : undefined;
   return and(
     above(level, "view") ? or(hasRole(db, person, workspaceId), not(canRead(db, person, workspaceId))) : undefined,
     or(
       and(eq(table.access, "workspace"), above(level, gives) ? owns : undefined),
-      and(eq(table.access, "private"), privateOwner(table.ownerId, caller), caller.job ? not(stemAlone(db, caller.job.runId)) : undefined),
+      and(eq(table.access, "private"), privateOwner(table.ownerId, caller), caller.job ? not(stemAlone(db, caller.job.runId)) : undefined, reached),
       and(
         sql`${table.access} = 'custom'`,
         // Runners and harnesses are where work runs, not what it reads.
         caller.job && !MACHINES.includes(kind) ? not(stemAlone(db, caller.job.runId)) : undefined,
+        reached,
         or(eq(table.ownerId, person), custom(db, table.ownerId, person, { kind, id: table.id, workspaceId }, level)),
         // A Read-only person uses no agent or trigger: a team or everyone on its list never lets them in.
         READ_ONLY_VIEWS.includes(kind) ? undefined : or(hasRole(db, person, workspaceId), not(canRead(db, person, workspaceId))),
@@ -72,8 +92,7 @@ function privateOwner(ownerId: Column, { db, ownerId: asker, job, approvedBy }: 
  */
 function stemAlone(db: Db | Tx, runId: string): SQL {
   const job = alias(runs, "stem_job");
-  // A chat's Job, its own conversation: a Private schedule's is its own conversation too, with nobody in it.
-  const chatting = sql`coalesce(${job.conversationId} = ${job.id} and ${job.def}->'trigger'->'field'->>'type' = 'chat', false)`;
+  const chatting = chattingIn(job);
   return exists(
     db
       .select({ one: sql`1` })
@@ -82,6 +101,148 @@ function stemAlone(db: Db | Tx, runId: string): SQL {
       .where(and(eq(job.id, runId), eq(agents.builtIn, "assistant"), not(chatting))),
   );
 }
+
+/** Whether the Job is Stem's in a person's own chat with it: the one agent that reads all they may there (`stemAlone` for the rest of Stem's). */
+function stemChatting(db: Db | Tx, runId: string): SQL {
+  const job = alias(runs, "stem_chat");
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(job)
+      .innerJoin(agents, eq(agents.id, job.agentId))
+      .where(and(eq(job.id, runId), eq(agents.builtIn, "assistant"), chattingIn(job))),
+  );
+}
+
+/** A chat's Job, its own conversation: a Private schedule's is its own conversation too, with nobody in it. */
+const chattingIn = (job: { id: Column; conversationId: Column; def: Column }) =>
+  sql`coalesce(${job.conversationId} = ${job.id} and ${job.def}->'trigger'->'field'->>'type' = 'chat', false)`;
+
+/** The runs of the Job's conversation, the Job's own among them, as `alias`: a run of the workspace's is in none but its own. */
+function ofConversation(db: Db | Tx, name: string, runId: string) {
+  const run = alias(runs, name);
+  const conversation = db.select({ id: runs.conversationId }).from(runs).where(eq(runs.id, runId));
+  return { run, in: or(eq(run.id, runId), eq(run.conversationId, conversation))! };
+}
+
+/** Whether the Job's conversation made `id`: an item of one of its Jobs' proposals created it, not a change of one there was. */
+function madeHere(db: Db | Tx, id: Column, runId: string): SQL {
+  const { run, in: here } = ofConversation(db, "made_run", runId);
+  const created = sql`exists (select 1 from jsonb_array_elements(${proposals.items}) i where i ->> 'createdId' = ${id} and i -> 'input' -> 'changes' is null)`;
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(proposals)
+      .innerJoin(run, eq(run.id, proposals.runId))
+      .where(and(here, created)),
+  );
+}
+
+/**
+ * Whether the Job's conversation made the workflow `id`: its save, as its Audit row has it, used an item with no workflow id, a new one. A
+ * workflow's save records what it made nowhere else.
+ */
+function madeWorkflowHere(db: Db | Tx, id: Column, runId: string): SQL {
+  const { run, in: here } = ofConversation(db, "made_workflow_run", runId);
+  const saved = db
+    .select({ one: sql`1` })
+    .from(audit)
+    .innerJoin(run, eq(run.id, audit.jobId))
+    .innerJoin(proposals, eq(proposals.id, sql`${audit.details}->>'proposalId'`))
+    .where(
+      and(
+        here,
+        eq(audit.action, "platform.call"),
+        eq(audit.result, "ok"),
+        eq(audit.resourceType, "workflow"),
+        eq(audit.resourceId, id),
+        sql`${audit.details}->>'tool' = 'workflows_save'`,
+        // The item it names, as a new one: no item, or one out of range, made nothing.
+        sql`${audit.details}->>'item' ~ '^[0-9]{1,6}$'`,
+        sql`jsonb_typeof(${proposals.items} -> ((${audit.details}->>'item')::int)) = 'object'`,
+        sql`not (${proposals.items} -> ((${audit.details}->>'item')::int) -> 'input' ? 'id')`,
+      ),
+    );
+  return exists(saved);
+}
+
+/** Whether a run of the Job's conversation holds the skill as a limit: one its person invoked there, or one a Job of it read or was given. */
+function heldHere(db: Db | Tx, id: Column, runId: string): SQL {
+  const { run, in: here } = ofConversation(db, "held_run", runId);
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(runLimits)
+      .innerJoin(run, eq(run.id, runLimits.runId))
+      .where(and(here, eq(runLimits.itemType, "skill"), eq(runLimits.itemId, id))),
+  );
+}
+
+/** Whether the Job's conversation made the skill: its write records what it made only in its Audit row. */
+function madeSkillHere(db: Db | Tx, id: Column, runId: string): SQL {
+  const { run, in: here } = ofConversation(db, "made_skill_run", runId);
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(audit)
+      .innerJoin(run, eq(run.id, audit.jobId))
+      .where(and(here, eq(audit.action, "skill.created"), eq(audit.resourceType, "skill"), eq(audit.resourceId, id))),
+  );
+}
+
+/** Whether a run of the Job's conversation started from the item: `started` of its run. */
+function startedHere(db: Db | Tx, runId: string, started: (run: { cause: Column; workflowId: Column }) => SQL): SQL {
+  const { run, in: here } = ofConversation(db, "started_run", runId);
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(run)
+      .where(and(here, started(run))),
+  );
+}
+
+/** The Job's agent, read when used. */
+const agentOf = (db: Db | Tx, runId: string) => db.select({ id: runs.agentId }).from(runs).where(eq(runs.id, runId));
+
+/**
+ * What a Job of any agent but Stem reaches of a restricted item of the kind (one everyone may open it reaches as any), its person's right aside: no list or search of the workspace
+ * gives it one it wasn't meant to get. A kind absent here is read as its person's right alone. An agent: its own, one it names on its
+ * consult list, or one its conversation made. A page or a workflow: one its conversation made, or started from (a page's code or its
+ * requests, a workflow's steps). A skill: one its agent carries, one its conversation holds (its person invoked it, or a Job of it read
+ * it), or one its conversation made.
+ */
+const REACH: Partial<Record<CheckedKind, (db: Db | Tx, id: Column, runId: string) => SQL>> = {
+  agent: (db, id, runId) => {
+    const asker = alias(agents, "reach_asker");
+    const named = db
+      .select({ one: sql`1` })
+      .from(agentConsults)
+      .innerJoin(asker, eq(asker.id, agentConsults.agentId))
+      .where(and(eq(agentConsults.agentId, agentOf(db, runId)), eq(agentConsults.consultedId, id), eq(asker.consultMode, "whitelist")));
+    return or(eq(id, agentOf(db, runId)), exists(named), madeHere(db, id, runId))!;
+  },
+  page: (db, id, runId) =>
+    or(
+      madeHere(db, id, runId),
+      startedHere(db, runId, (run) => sql`${run.cause}->>'kind' = 'page' and ${run.cause}->>'pageId' = ${id}`),
+    )!,
+  workflow: (db, id, runId) =>
+    or(
+      madeWorkflowHere(db, id, runId),
+      startedHere(db, runId, (run) => eq(run.workflowId, id)),
+    )!,
+  skill: (db, id, runId) =>
+    or(
+      exists(
+        db
+          .select({ one: sql`1` })
+          .from(agentSkills)
+          .where(and(eq(agentSkills.agentId, agentOf(db, runId)), eq(agentSkills.packageId, id))),
+      ),
+      heldHere(db, id, runId),
+      madeSkillHere(db, id, runId),
+    )!,
+};
 
 /** Whether `person` is the organization's owner of the workspace. */
 const isOrganizationOwner = (db: Db | Tx, person: string | Column | SQL, workspaceId: Column | SQL | string) =>
