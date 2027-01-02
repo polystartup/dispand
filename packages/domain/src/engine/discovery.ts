@@ -240,7 +240,7 @@ const inConversation = and(isNull(questions.answerBy), ofConversation)!;
 /**
  * A question that must move on by `now` (`Engine.sweepEscalations`): a routed one whose hop lapsed, or any whose
  * addressee is gone (a consult's goes to its agent, never a person). A checkpoint's Approval moves on wherever it was
- * asked (`readdress`): the workspace's Jobs wait on it. An item with no run is never routed.
+ * asked (`readdress`): the workspace's Jobs wait on it. A conversation's ends with its person instead (`leftRoot`). An item with no run is never routed.
  */
 export const lapsedEscalation = (db: Db | Tx, now: Date, limits: SQL = closedToAddressee(db)) =>
   and(
@@ -262,6 +262,20 @@ export const leftConversation = (db: Db | Tx) =>
       .where(
         and(eq(conversation.id, runs.conversationId), notHeld(conversation.workspaceId), not(hasRole(db, conversation.ownerId, conversation.workspaceId))),
       ),
+  );
+/**
+ * A root paused at a checkpoint, set off in a conversation whose person may no longer open its workspace: a conversation ends when
+ * its person leaves, and its open Approvals with it (`Engine.endLeft`). Nobody else is asked about it.
+ */
+export const leftRoot = (db: Db | Tx) =>
+  and(
+    eq(roots.state, "paused"),
+    exists(
+      db
+        .select({ id: runs.id })
+        .from(runs)
+        .where(and(eq(runs.id, roots.runId), leftConversation(db))),
+    ),
   );
 /**
  * A run of a Private workflow whose person may no longer open its workspace (`Engine.endLeft`): it stops, as their conversations do. A
@@ -393,7 +407,7 @@ export function escalationScopes(db: Db, now: Date, limits = true): Promise<Scop
   );
 }
 
-/** Workspaces with a conversation of someone who left that goes on, or that a question still waits in, or a run of their Private workflow (`Engine.endLeft`). */
+/** Workspaces with a conversation of someone who left that goes on, or that a question or a checkpoint still waits in, or a run of their Private workflow (`Engine.endLeft`). */
 export function leftScopes(db: Db): Promise<Scope[]> {
   return listed(
     () => ofRuns(db).where(and(activeRun, leftConversation(db))),
@@ -406,6 +420,7 @@ export function leftScopes(db: Db): Promise<Scope[]> {
         .innerJoin(questions, eq(questions.runId, runs.id))
         .where(and(asksInRun, leftConversation(db))),
     () => ofRuns(db).where(and(activeRun, leftPrivateRun(db))),
+    () => db.selectDistinct(scope).from(roots).innerJoin(workspaces, eq(workspaces.id, roots.workspaceId)).where(leftRoot(db)),
   );
 }
 

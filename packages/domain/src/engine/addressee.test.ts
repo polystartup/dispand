@@ -83,7 +83,7 @@ test("what a Job of Stem's asks outside a conversation moves on as any agent's o
   expect(await db.select({ addresseeId: questions.addresseeId }).from(questions).where(eq(questions.id, "q_job"))).toEqual([{ addresseeId: context.ownerId }]);
 });
 
-test("an archived person's conversation with any agent stays theirs; its checkpoint's Approval moves on", async () => {
+test("an archived person's conversation with any agent stays theirs, and its checkpoint's Approval with it: nobody else is asked it", async () => {
   const context = await ownerContext();
   const { db, organizationId, workspaceId } = context;
   const { agentId } = await jobIdentity(context);
@@ -116,15 +116,13 @@ test("an archived person's conversation with any agent stays theirs; its checkpo
   await db.update(user).set({ archivedAt: new Date() }).where(eq(user.id, "user_bo"));
   expect(await addresseeOf(db, "bos-chat")).toBe("user_bo");
   expect(await addresseeOf(db, "consulted")).toBe("user_bo");
-  expect(await addresseeOf(db, "bos-chat", { checkpoint: true })).toBe(context.ownerId);
-  // Only the Approval moves, once.
-  expect(await context.engine.sweepEscalations(new Date())).toBe(1);
+  // A conversation ends when its person leaves, and its open Approvals with it: none of them moves.
   expect(await context.engine.sweepEscalations(new Date())).toBe(0);
   const addressees = await db.select({ id: questions.id, addresseeId: questions.addresseeId }).from(questions);
   expect(Object.fromEntries(addressees.map((q) => [q.id, q.addresseeId]))).toEqual({
     q_chat: "user_bo",
     q_consulted: "user_bo",
-    q_checkpoint: context.ownerId,
+    q_checkpoint: "user_bo",
   });
 });
 

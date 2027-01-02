@@ -9,7 +9,7 @@ import { authorize, manages } from "../workspace/authorize.ts";
  * Who a run's question goes to: the run's person; for a run with none (an agent's unattended
  * Job), the agent's creator while they may still open the run's workspace, else the
  * organization's owner. Read when the question is made. A run in a conversation asks its
- * conversation's person alone, but for a checkpoint's Approval (`checkpoint`), which moves on. A managers' record outside a
+ * conversation's person alone, but for a checkpoint's Approval (`checkpoint`), which moves on while that person is still in the workspace (`leftRoot`). A managers' record outside a
  * conversation (`runs.managers_only`) asks only who manages the workspace; not so a `consult`, whose Job works for this person.
  * A Question only its person or a manager may decide (`decides`: a check's end of tries) goes past its person to its agent's creator
  * only while they manage the workspace. Nobody is asked who can't open every restricted item the run used (`run_limits`), but a conversation's person on its own questions.

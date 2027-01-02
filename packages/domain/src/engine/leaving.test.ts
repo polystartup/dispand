@@ -358,23 +358,69 @@ test("a checkpoint with no Job left ends: what it held is closed, and nobody is 
 test.each([
   ["archived", (s) => s.archive()],
   ["removed from the workspace", (s) => s.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, s.bo.ownerId))],
-] satisfies [string, (s: Awaited<ReturnType<typeof setup>>) => Promise<unknown>][])(
-  "a checkpoint asked of someone %s in their chat, with no deadline, is asked of the owner; the chat ends",
+  [
+    "gone, with the conversation open to the workspace",
+    async (s) => (await s.db.update(runs).set({ sharedAt: new Date() }).where(eq(runs.id, s.runId)), s.archive()),
+  ],
+] satisfies [string, (s: Awaited<ReturnType<typeof pausedChat>>) => Promise<unknown>][])(
+  "a conversation ends when its person leaves, and its open Approvals with it: its checkpoint, %s, goes to nobody else, and what its chain held stops",
   async (_, leave) => {
     const s = await pausedChat("with a Job left");
     await leave(s);
+    // Until the pass ends it, nobody else is given it, and nobody else's answer counts.
+    await s.engine.sweepEscalations(new Date());
+    expect(await s.pendingOf(s.rootId)).toMatchObject([{ id: s.approvalId, addresseeId: s.bo.ownerId }]);
+    await expect(s.engine.answer(s.approvalId, { kind: "permission", decision: "allow" }, { type: "user", userId: s.context.ownerId })).rejects.toThrow();
+    expect(await call(router.questions.list, { status: "pending" }, { context: s.context })).toEqual([]);
+
     await s.scheduler.tick();
     expect(await s.run(s.runId)).toMatchObject({ status: "failed" });
-    expect(await s.pendingOf(s.rootId)).toMatchObject([{ id: s.approvalId, addresseeId: s.context.ownerId, answerBy: null }]);
-    expect(await s.db.select({ state: roots.state }).from(roots).where(eq(roots.id, s.rootId))).toEqual([{ state: "paused" }]);
+    expect(await s.question(s.approvalId)).toMatchObject({ status: "expired", addresseeId: s.bo.ownerId });
+    expect(await s.db.select({ state: roots.state }).from(roots).where(eq(roots.id, s.rootId))).toEqual([{ state: "stopped" }]);
+    expect(await s.run(s.job!)).toMatchObject({ status: "failed" });
+    expect(await s.db.select({ status: eventFires.status, message: eventFires.message }).from(eventFires)).toEqual([
+      { status: "stopped", message: ROOT_STOPPED },
+    ]);
+    const ended = await s.db.select().from(audit).where(eq(audit.action, "checkpoint.answered"));
+    expect(ended).toMatchObject([{ actor: { type: "scheduler" }, resourceId: s.rootId, details: { decision: "withdrawn", jobs: 1 } }]);
+    // Nothing asks it again.
+    await s.scheduler.tick();
+    expect(await s.pendingOf(s.rootId)).toEqual([]);
   },
 );
 
-test("a checkpoint asked in the Stem chat of someone archived moves on too", async () => {
+test("a conversation's checkpoint waiting on someone else still goes with its person: their answer is refused too", async () => {
+  const s = await pausedChat("with a Job left");
+  await s.db.update(questions).set({ ownerId: s.context.ownerId, addresseeId: s.context.ownerId }).where(eq(questions.id, s.approvalId));
+  await s.archive();
+  await expect(s.engine.answer(s.approvalId, { kind: "permission", decision: "allow" }, { type: "user", userId: s.context.ownerId })).rejects.toThrow();
+  expect(await s.db.select({ state: roots.state }).from(roots).where(eq(roots.id, s.rootId))).toEqual([{ state: "paused" }]);
+  await s.scheduler.tick();
+  expect(await s.question(s.approvalId)).toMatchObject({ status: "expired" });
+  expect(await s.db.select({ state: roots.state }).from(roots).where(eq(roots.id, s.rootId))).toEqual([{ state: "stopped" }]);
+});
+
+test("a conversation with Stem ends with its person too, and its checkpoint with it", async () => {
   const s = await pausedChat("with a Job left");
   const stem = await stemOf(s.bo, s.harness.id);
   await s.db.update(runs).set({ agentId: stem.agentId }).where(eq(runs.id, s.runId));
   await s.archive();
   await s.scheduler.tick();
-  expect(await s.pendingOf(s.rootId)).toMatchObject([{ id: s.approvalId, addresseeId: s.context.ownerId }]);
+  expect(await s.question(s.approvalId)).toMatchObject({ status: "expired", addresseeId: s.bo.ownerId });
+  expect(await s.db.select({ state: roots.state }).from(roots).where(eq(roots.id, s.rootId))).toEqual([{ state: "stopped" }]);
+});
+
+test("a Job that is no conversation keeps its hand-over: its person gone, its checkpoint is asked of whoever its questions go to now", async () => {
+  const s = await setup();
+  const { runId } = await s.start(s.button.id, s.bo.ownerId);
+  const rootId = await s.db.transaction((tx) => newRoot(tx, s.bo.ownerId, s.workspaceId, "user", runId));
+  await s.db.update(runs).set({ rootId }).where(eq(runs.id, runId));
+  const { approvalId } = await s.pausedBy(runId);
+  expect(await s.question(approvalId)).toMatchObject({ addresseeId: s.bo.ownerId });
+  await s.archive();
+  await s.scheduler.tick();
+  expect(await s.run(runId)).toMatchObject({ status: "running" });
+  expect(await s.pendingOf(rootId)).toMatchObject([{ id: approvalId, addresseeId: s.context.ownerId }]);
+  await s.engine.answer(approvalId, { kind: "permission", decision: "allow" }, { type: "user", userId: s.context.ownerId });
+  expect(await s.db.select({ state: roots.state }).from(roots).where(eq(roots.id, rootId))).toEqual([{ state: "going" }]);
 });

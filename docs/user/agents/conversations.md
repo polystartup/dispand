@@ -51,4 +51,4 @@ A conversation also lives on a machine when its agent works through Claude Code 
 
 ## When someone leaves
 
-If the person who started a conversation has left the workspace, it can't go on: the message box says so. Retention rules also apply: see [Data retention](../workspace/retention.md).
+If the person who started a conversation has left the workspace, it can't go on: the message box says so. A conversation ends when its person leaves, and its open Approvals with it: nobody else is asked them, and what they held stops. Retention rules also apply: see [Data retention](../workspace/retention.md).
