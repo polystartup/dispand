@@ -165,6 +165,14 @@ test("Stem's page is an agent's, escalation and the prefer switch included, with
   });
 });
 
+test("Stem's page for one who can't change workspace settings reads its settings and says who changes them", async () => {
+  mount({ ...agent, consultMode: "auto", escalateMode: "auto", preferAgents: true, escalations: [], edits: false } as unknown as Agent);
+  expect(
+    await screen.findByText("You can use Stem and read its settings. Changing them takes Change workspace settings: ask someone who holds it."),
+  ).toBeTruthy();
+  expect(screen.getByLabelText("System prompt").matches(":disabled")).toBe(true);
+});
+
 test("an ordinary agent's page keeps its name, description, rights, escalation and native plugins", async () => {
   mount({ ...agent, builtIn: undefined, consultMode: "auto", escalateMode: "auto", escalations: [] } as unknown as Agent);
   expect(await screen.findByLabelText("Name")).toBeTruthy();

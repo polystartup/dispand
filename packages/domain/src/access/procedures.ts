@@ -3,6 +3,7 @@ import { ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, isNotNull, not, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { agentAccessChanged, countAgentAccess, mayBePrivate } from "../agents/access.ts";
+import { stemChange } from "../agents/builtin.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { ownershipChanges } from "../runners/grants.ts";
 import type { AuditAction, AuditResource } from "../audit/model.ts";
@@ -565,6 +566,9 @@ async function triggerListChanged(tx: Tx, context: Context, item: Item, grants: 
   const [row] = await tx.select().from(triggers).where(eq(triggers.id, item.id));
   if (!row) throw new ORPCError("NOT_FOUND", message("access.notFound"));
   await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: triggerTables(row.config, row.doneWhen) });
+  // Stem's, open to others, runs for them: its list is changed as its setting is (`refuseStemTrigger`).
+  const stem = await stemChange(tx, workspaceId, context.actorId, row.agentId);
+  if (stem) throw new ORPCError("FORBIDDEN", message(stem.key, stem.values));
   if (row.ownerId !== personOfCall(context) && (await usesPrivate(tx, row.agentId, row.config)))
     throw new ORPCError("FORBIDDEN", message("triggers.ownAccess"));
   if (versionOf("custom", null, await grantsOf(tx, workspaceId, item)) === versionOf("custom", null, grants)) return;

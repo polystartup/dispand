@@ -312,7 +312,7 @@ export function AgentEditor({ agent, defaultHarnessId, onUnsaved }: EditorProps)
           void form.handleSubmit();
         }}
       >
-        <ViewOnly locked={locked} why={t("editor.viewOnly")} className="space-y-5">
+        <ViewOnly locked={locked} why={t(assistant ? "editor.viewOnlyStem" : "editor.viewOnly")} className="space-y-5">
           {assistant && <p className="text-[13px] text-muted">{t("editor.builtIn", { assistant: agent.name })}</p>}
           <form.Field name="name">
             {(field) => (

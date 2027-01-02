@@ -3,6 +3,7 @@ import { accessible } from "../access/check.ts";
 import { hasLevel, withLevel } from "../access/items.ts";
 import { opensFrom } from "../access/settings.ts";
 import { ORPCError } from "@orpc/server";
+import { findAssistant, stemChange } from "../agents/builtin.ts";
 import { retireAccessHeld } from "../spending/items.ts";
 import { and, asc, count, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -474,6 +475,17 @@ async function holdView(
   return { heldAt: row.heldAt, heldBy: by, waiting: waiting.n, oldestWaiting: waiting.oldest };
 }
 
+/** Of `edits`, those left once Stem's triggers not their owner's alone are taken out for a caller `refuseStemTrigger` refuses: one check in all. */
+async function stemEdits(context: Caller, rows: Row[], edits: Set<string>): Promise<Set<string>> {
+  const shared = rows.filter((r) => edits.has(r.id) && !ownersAlone(r));
+  if (!shared.length) return edits;
+  const stem = await findAssistant(context.db, context.access.workspaceId);
+  const onStem = shared.filter((r) => r.agentId === stem?.agentId);
+  if (onStem.length && (await stemChange(context.db, context.access.workspaceId, context.actorId, onStem[0]!.agentId)))
+    for (const r of onStem) edits.delete(r.id);
+  return edits;
+}
+
 /**
  * `viewReads`, and what `view` reads once an agent or an owner, for all of `rows`: their views cost a few statements more
  * than one's. Read for this call only, never kept.
@@ -487,13 +499,17 @@ async function readsFor(context: Caller, rows: Row[]) {
   };
   return {
     ...reads,
-    // Which of them the caller may change, read for all at once.
-    edits: await withLevel(
-      triggerReader(context),
-      context.access.workspaceId,
-      "trigger",
-      rows.map((r) => r.id),
-      "edit",
+    // Which of them the caller may change, read for all at once, Stem's as `refuseStemTrigger` has it.
+    edits: await stemEdits(
+      context,
+      rows,
+      await withLevel(
+        triggerReader(context),
+        context.access.workspaceId,
+        "trigger",
+        rows.map((r) => r.id),
+        "edit",
+      ),
     ),
     // A schedule's fires' Jobs the caller can open: the Jobs of every schedule shown, each looked up by its own fires' runs.
     scheduleOpen: await opens(context, [...reads.fires.values()].flat()),
@@ -776,6 +792,16 @@ export async function holdTrigger(
   return find(caller, id, need);
 }
 
+/**
+ * Stem's trigger not its owner's alone (its chat, its review) runs it for others: making one, changing or deleting one, or opening a Private
+ * one to others takes Change workspace settings (`stemChange`). `accesses`: who opens it before the write and after.
+ */
+async function refuseStemTrigger(tx: Tx, context: InitialContext & Admitted, agentId: string, ...accesses: Row["access"][]) {
+  if (accesses.every((access) => ownersAlone({ access }))) return;
+  const refused = await stemChange(tx, context.access.workspaceId, context.approvedBy ?? context.actorId, agentId);
+  if (refused) throw new ORPCError("FORBIDDEN", message(refused.key, refused.values));
+}
+
 /** Who may open it: only its owner says otherwise, in their own name (`privateUseAfter`). */
 // Custom takes a list, which `access.set` alone writes.
 const Access = z
@@ -822,6 +848,7 @@ const create = memberProcedure
       const { ownerId, workspaceKey } = await ownershipAfter(tx, context, null, { workspaceKey: input.workspaceKey });
       const person = personOfCall(context);
       const use = await privateUseAfter(tx, null, { agentId, config, ownerId, person, asked: input.access, shown: context.approvedAccounts ?? input.accounts });
+      await refuseStemTrigger(tx, context, agentId, use.access);
       const decider = input.doneWhen?.passes?.decider;
       if (decider) await checkDecider(tx, { id: null, agentId, workspaceId: context.access.workspaceId, access: use.access }, decider);
       const [created] = await tx
@@ -1037,6 +1064,7 @@ export async function updateIn(
     managed,
   });
   const { access } = use;
+  await refuseStemTrigger(tx, context, previous.agentId, previous.access, access);
   // A decider named anew is checked, and a trigger made private keeps none (cleared first); one cleared or changed decides nothing open any more (`takeBackDecisions`).
   const decider = doneWhen?.passes?.decider;
   const decided = previous.doneWhen?.passes?.decider;
@@ -1175,6 +1203,8 @@ const allowAccount = memberProcedure
       await refuseChange(tx, context, { agentIds: [previous.agentId], tableIds: triggerTables(previous.config, previous.doneWhen) });
       if (previous.ownerId !== context.actorId || !(await usesPrivate(tx, previous.agentId, previous.config)))
         throw new ORPCError("FORBIDDEN", message("triggers.ownAccount"));
+      // Stem's, open to others, runs for them: which account it uses is changed as its settings are.
+      await refuseStemTrigger(tx, context, previous.agentId, previous.access);
       const use = await openedNow(tx, previous.agentId, previous.config, context.actorId, input.accounts);
       // As in `update`: a poll that didn't read their account does from the present.
       const polled = await privatePolled(tx, previous.config);
@@ -1383,6 +1413,7 @@ const remove = memberProcedure
     const settle = await context.db.transaction(async (tx) => {
       // Its owner's, or a manager's, who may delete one they can't read.
       const row = await holdTrigger(tx, context, input.id, { toDelete: true });
+      await refuseStemTrigger(tx, context, row.agentId, row.access);
       await refuseOwnDelete(tx, row.pluginId);
       await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: triggerTables(row.config, row.doneWhen) });
       refuseDropOnPersonsHold(context, row);
@@ -1475,6 +1506,7 @@ const replaceUrl = memberProcedure
     const now = (context.now ?? (() => new Date()))();
     const secret = await context.db.transaction(async (tx) => {
       const row = await holdTrigger(tx, context, input.id);
+      await refuseStemTrigger(tx, context, row.agentId, row.access);
       await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: triggerTables(row.config, row.doneWhen) });
       if (row.kind !== "webhook") throw new ORPCError("BAD_REQUEST", message("triggers.notWebhook"));
       const made = await replaceWebhookSecret(tx, row.id, now);
@@ -1494,6 +1526,7 @@ const setSignature = memberProcedure
   .handler(async ({ input, context }) => {
     await context.db.transaction(async (tx) => {
       const row = await holdTrigger(tx, context, input.id);
+      await refuseStemTrigger(tx, context, row.agentId, row.access);
       await refuseChange(tx, context, { agentIds: [row.agentId], tableIds: triggerTables(row.config, row.doneWhen) });
       if (row.kind !== "webhook") throw new ORPCError("BAD_REQUEST", message("triggers.notWebhook"));
       if (input.preset === "standard" && !standardKey(input.secret)) throw new ORPCError("BAD_REQUEST", message("triggers.notStandardSecret"));

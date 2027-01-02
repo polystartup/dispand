@@ -16,6 +16,7 @@ import { SpendingLimits } from "../settings/AgentSpending.tsx";
 import { StemMarks } from "../settings/StemMarks.tsx";
 import { Textarea } from "@/components/ui/textarea";
 import { type api, orpc } from "../../lib/api.ts";
+import { useCan } from "../../lib/can.ts";
 import { refusal } from "../../lib/refusal.ts";
 import { useScheduleTimezone } from "../../lib/timezone.ts";
 import { FormField, focusOnMount } from "../settings/parts.tsx";
@@ -232,6 +233,13 @@ function PluginPart({
   );
 }
 
+/** On Stem, for someone without Change workspace settings: a trigger they make or keep is theirs alone (`refuseStemTrigger`). */
+function useOwnOnStem(agentId: string): boolean {
+  const agent = useQuery(orpc.agents.get.queryOptions({ input: { id: agentId } }));
+  const settings = useCan("settings");
+  return agent.data?.builtIn === "assistant" && !settings;
+}
+
 /** Creates or edits one of an agent's triggers. A trigger keeps its kind: manual (chat or button), schedule or table change. Mount it only while open. */
 export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Props) {
   const { t } = useTranslation("agents");
@@ -313,6 +321,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
   const polls = starts === "poll" && poll.toolId ? poll.toolId : undefined;
   const { used, polled, opened } = usePrivateTools(agentId, polls, starts === "chat");
   const [picksAccess, setAccess] = useState<Access | null>(null);
+  const ownOnStem = useOwnOnStem(agentId);
   const asksAccess = used.length > 0 || (opened && ownersAlone({ access: trigger?.access ?? "" }));
   const was = trigger?.config;
   const wasChat = was?.kind === "manual" && was.placement === "chat";
@@ -320,12 +329,14 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
   const startsUsing = used.length > 0 && isYours(trigger) && (!was || wasChat || polled(polls) !== polled(was.kind === "poll" ? was.toolId : undefined));
   const { used: usedBefore } = usePrivateTools(agentId, was?.kind === "poll" ? was.toolId : undefined, wasChat);
   // A Custom one's list is its dialog's: the form, shown only as it starts using an account, offers Private or Workspace.
-  const access = picksAccess ?? (!startsUsing && trigger && openToAll({ access: trigger.access ?? "" }) ? "workspace" : "private");
+  const access = ownOnStem ? "private" : (picksAccess ?? (!startsUsing && trigger && openToAll({ access: trigger.access ?? "" }) ? "workspace" : "private"));
   // What the form shows: sent when picked, or when the save would choose it.
   // Chosen in the form as it is made, or as its owner has it start using one; else in its dialog (`TriggerItemAccess`).
   // A chat's stays in the form: its dialog has no setting to offer it (`access.get`).
   const inForm = !trigger || startsUsing || wasChat || starts === "chat";
-  const savesAccess = asksAccess && inForm && (picksAccess !== null || startsUsing);
+  // On Stem, without the permission, nothing to pick: it is theirs alone.
+  const picks = inForm && !ownOnStem;
+  const savesAccess = (asksAccess && inForm && (picksAccess !== null || startsUsing)) || (ownOnStem && !trigger);
   const [problem, setProblem] = useState<string | null>(null);
   const busy = create.isPending || update.isPending;
   const error = problem ?? create.error?.message ?? update.error?.message;
@@ -424,7 +435,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
           }}
         >
           {/* View alone: it is read and pressed, never changed (`edits`, the server's check). */}
-          <ViewOnly locked={trigger?.edits === false} why={t("sheet.viewOnly")} className="grid gap-5">
+          <ViewOnly locked={trigger?.edits === false} why={t(ownOnStem ? "sheet.viewOnlyStem" : "sheet.viewOnly")} className="grid gap-5">
             <FormField label={t("sheet.name")} htmlFor="trigger-name">
               <Input id="trigger-name" value={name} maxLength={100} onChange={(e) => setName(e.target.value)} />
             </FormField>
@@ -517,8 +528,9 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
             )}
             {trigger && !inForm && <TriggerItemAccess trigger={trigger} used={used} />}
             {asksAccess && (inForm || used.length > 0) && (
-              <TriggerAccess used={used} usedBefore={usedBefore} saves={savesAccess} choose={inForm} trigger={trigger} value={access} onChange={setAccess} />
+              <TriggerAccess used={used} usedBefore={usedBefore} saves={savesAccess} choose={picks} trigger={trigger} value={access} onChange={setAccess} />
             )}
+            {ownOnStem && (!trigger || ownersAlone({ access: trigger.access ?? "" })) && <p className="text-[13px] text-muted">{t("sheet.stemOwn")}</p>}
             {starts !== "chat" && starts !== "button" && <Recipient trigger={trigger} takeOver={takingOver} onTakeOver={takeItOver} />}
             <Drops trigger={trigger} opening={inForm && asksAccess && openToAll({ access })} takeOver={takingOver} />
             {!trigger && starts !== "chat" && starts !== "button" && (

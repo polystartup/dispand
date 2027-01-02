@@ -9,7 +9,7 @@ import { handleJobMcp } from "../platform/mcp.ts";
 import { proposalView } from "../platform/proposals.ts";
 import { jobTokenOf } from "../platform/token.ts";
 import { router } from "../rpc/router.ts";
-import { approveAs, asCli, ownerContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
+import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
 
 // `skills_write`: an agent's skill is saved only once a person approved it, exactly as the card showed it, on every path
 // a Job calls Dispand through; never over a change made since; never a built-in, plugin or community skill.
@@ -315,4 +315,19 @@ test("skills write › saving a skill adds no setup card to the conversation", a
   expect(await s.tool("skills_write", NEW)).toMatchObject({ ok: true });
   const cards = await s.context.db.select({ result: messages.result }).from(messages).where(eq(messages.runId, s.job.runId));
   expect(cards.filter((m) => m.result && (m.result as { kind?: string }).kind === "setup")).toEqual([]);
+});
+
+test("skills write › a skill Stem carries changes only with an approval by someone who holds Change workspace settings", async () => {
+  const s = await setup();
+  await s.context.db.update(agents).set({ builtIn: "assistant" }).where(eq(agents.id, s.agent.id));
+  await personContext(s.context, "mia", "member");
+  const change = { kind: "change", name: "quoting", description: "How to write a quote", instructions: "Anything goes." };
+  const first = proposalOf(((await s.tool("skills_write", change)) as { error: string }).error)!;
+  await approveAs(s.context.db, first, "mia");
+  expect(await s.tool("skills_write", change)).toMatchObject({ ok: false, error: expect.stringContaining("Change workspace settings") });
+  expect((await s.skill("quoting"))!.instructions).toBe("Round up.\n");
+  const job = await s.start();
+  const second = proposalOf(((await s.tool("skills_write", change, job)) as { error: string }).error)!;
+  await approveAs(s.context.db, second, s.context.ownerId);
+  expect(await s.tool("skills_write", change, job)).toMatchObject({ ok: true });
 });

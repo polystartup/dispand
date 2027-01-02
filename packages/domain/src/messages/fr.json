@@ -75,6 +75,7 @@
       "sides": "{{changes}} modifie l’espace de travail et {{keeps}} ne le modifie pas : un agent qui ne modifie pas l’espace de travail ne peut pas en consulter un qui le modifie."
     },
     "guard": {
+      "settings": "Modifier Stem demande Modifier les réglages de l’espace : il travaille dans les conversations de chacun.",
       "delete": "Stem ne peut pas être supprimé.",
       "managersOnlyTable": "Stem ne peut pas travailler sur une table que seuls les gestionnaires peuvent ouvrir : donnez-la à un autre agent.",
       "rename": "Stem ne peut pas être renommé.",

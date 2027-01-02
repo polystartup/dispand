@@ -6,6 +6,7 @@ import { agents, agentSkills, spendingLimits, triggers } from "../db/schema.ts";
 import { newId } from "../ids.ts";
 import { errorKind } from "../log.ts";
 import { type Message, say } from "../messages/index.ts";
+import { can } from "../workspace/permissions.ts";
 import { DEFAULT_STEM_BUDGET, limitsOf } from "../spending/limits.ts";
 import { emitLog, inSpan, tracer } from "../telemetry/index.ts";
 import type { TriggerConfig } from "../triggers/model.ts";
@@ -42,6 +43,16 @@ export async function assistantGuard(db: Db | Tx, workspaceId: string, agentId: 
   if (agent?.builtIn !== "assistant") return null;
   if (change === "delete") return say("agent.guard.delete");
   return change.name === agent.name ? null : say("agent.guard.rename");
+}
+
+/**
+ * Why `actorId` may not change this agent's settings, or null when they may: Stem's instructions, tools, model and skills run in
+ * everyone's chats with each person's rights, so changing them takes Change workspace settings.
+ */
+export async function stemChange(db: Db | Tx, workspaceId: string, actorId: string, agentId: string): Promise<Message | null> {
+  const [agent] = await db.select({ builtIn: agents.builtIn }).from(agents).where(eq(agents.id, agentId));
+  if (agent?.builtIn !== "assistant") return null;
+  return (await can(db, workspaceId, actorId, "settings")) ? null : say("agent.guard.settings");
 }
 
 /** The workspace's Stem, with the chat `/assistant` opens (null while it has none that is on). */

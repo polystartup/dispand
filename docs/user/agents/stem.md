@@ -14,7 +14,7 @@ Every workspace has one built-in agent called Stem. It knows how Dispand works, 
 - **Guides you through setup steps** it can't do for you, such as signing in to a tool.
 - **Reviews the workspace** every week, when you turn that on.
 
-Stem is an agent like the others. Its page has the same tabs (**Settings**, **Triggers**, **Jobs**, **Memory**), and you can change its system prompt, harness, model, skills and tables. Two things are fixed: Stem can't be deleted and it can't be renamed.
+Stem is an agent like the others. Its page has the same tabs (**Settings**, **Triggers**, **Jobs**, **Memory**), and someone who holds **Change workspace settings** can change its system prompt, harness, model, tools, skills and tables, the text of the skills it carries included, make, change or delete its triggers that aren't Private (its chat among them), or open a Private one to others, and answer **Always** when it asks. Everyone else reads its settings, and its triggers that aren't Private, marked view only: it works in everyone's chats. A trigger they make on Stem is Private, theirs alone. Two things are fixed: Stem can't be deleted and it can't be renamed.
 
 Stem starts with these settings:
 

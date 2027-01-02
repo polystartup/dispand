@@ -75,6 +75,7 @@
       "sides": "{{changes}} changes the workspace and {{keeps}} doesn't: an agent that doesn't change the workspace can't consult one that does."
     },
     "guard": {
+      "settings": "Changing Stem takes Change workspace settings: it runs in everyone's chats.",
       "delete": "Stem can't be deleted.",
       "managersOnlyTable": "Stem can't work on a table only managers can open: give it to another agent.",
       "rename": "Stem can't be renamed.",

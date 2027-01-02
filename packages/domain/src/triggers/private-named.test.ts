@@ -100,6 +100,13 @@ test("opening a trigger, or allowing it again, carries over nothing it was for b
   }
 });
 
+test("on Stem, a trigger open to others has its accounts allowed only with Change workspace settings", async () => {
+  const s = await setup();
+  await call(router.triggers.update, { id: s.id, access: "workspace" }, { context: s.pat });
+  await s.db.update(agents).set({ builtIn: "assistant" }).where(eq(agents.id, s.agent.id));
+  await expect(s.allowAccount(s.pat, s.id, [s.mail])).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "agent.guard.settings" } });
+});
+
 test("an opening that names no account is for none, from a page and from a card, whatever it was for before; a save that sets no access keeps it", async () => {
   const s = await setup();
   await call(router.triggers.update, { id: s.id, access: "workspace" }, { context: s.pat });
