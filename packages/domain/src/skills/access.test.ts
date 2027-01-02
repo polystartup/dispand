@@ -167,6 +167,29 @@ test("skills access › its owner invokes a Private skill only in a conversation
   });
 });
 
+test("skills access › a Job reads its person's Private skill only in their own conversation, which it then limits", async () => {
+  const s = await setup();
+  // The owner's own: the runner the Job runs on is theirs, and may hold it.
+  const id = await s.skill(s.owner, "ledger");
+  await s.setAccess(s.owner, id, "private");
+  const jobIn = async (share: boolean): Promise<JobIdentity> => {
+    const { runId } = await call(router.jobs.start, { triggerId: s.stem.triggerId }, { context: s.owner });
+    if (share) await call(router.runs.share, { runId, version: 0 }, { context: s.owner });
+    return { runId, ownerId: s.owner.ownerId, workspaceId: s.owner.workspaceId, agentId: s.stem.agentId };
+  };
+  const shared = await jobIn(true);
+  expect(await callPlatformTool(s.owner, shared, "skills_read", { name: "ledger" })).toMatchObject({
+    ok: false,
+    error: expect.stringContaining("no skill named"),
+  });
+  const own = await jobIn(false);
+  expect(await callPlatformTool(s.owner, own, "skills_read", { name: "ledger" })).toMatchObject({ ok: true });
+  expect(await s.owner.db.select({ type: runLimits.itemType, id: runLimits.itemId }).from(runLimits).where(eq(runLimits.runId, own.runId))).toContainEqual({
+    type: "skill",
+    id,
+  });
+});
+
 test("skills access › a purged person's Private skills go with them, their names with them from the Audit; a Workspace one stays with no owner", async () => {
   const s = await setup();
   const kept = await s.skill(s.pat, "notes");

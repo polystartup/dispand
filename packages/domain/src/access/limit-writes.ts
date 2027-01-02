@@ -197,7 +197,7 @@ export async function limitWorkflowRun(tx: Tx, runId: string, workflowId: string
  * when not everyone may open them, in one statement, in the transaction that gives them: whoever reads the run then needs
  * access to each, and its conversation is shared only with people who may open them all (`closedLimit`).
  */
-export async function limitSkills(tx: Tx, runId: string, skills: { packageId: string }[]): Promise<void> {
+export async function limitSkills(tx: Db | Tx, runId: string, skills: { packageId: string }[]): Promise<void> {
   if (!skills.length) return;
   const ids = sql`(select jsonb_array_elements_text(${JSON.stringify([...new Set(skills.map((s) => s.packageId))])}::jsonb))`;
   await tx.execute(sql`insert into ${runLimits} (run_id, item_type, item_id)

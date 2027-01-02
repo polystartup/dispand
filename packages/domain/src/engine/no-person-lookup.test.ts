@@ -171,11 +171,11 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
-  // Which skill a Job proposes to change: one its person may open, or change (`accessible`): the Job has their rights.
+  // Which skill a Job reads or proposes to change: one its person may open, or change, a private one only in their own conversation (`accessible`).
   [
     "skills/proposed.ts",
     "ownSkill",
-    'const query = db .select() .from(skillPackages) .where(and(eq(skillPackages.workspaceId, job.workspaceId), eq(skillPackages.name, name), accessible("skill", { db, ownerId: job.ownerId }, level)));',
+    'const query = db .select() .from(skillPackages) .where( and( eq(skillPackages.workspaceId, job.workspaceId), eq(skillPackages.name, name), accessible("skill", { db, ownerId: job.ownerId, job: { runId: job.runId } }, level), ), );',
     1,
     "identity",
   ],

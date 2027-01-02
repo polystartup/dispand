@@ -3,6 +3,7 @@ import { and, asc, eq, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAgentUpdated } from "../agents/audit.ts";
 import { recordAudit } from "../audit/record.ts";
+import { limitSkills } from "../access/limit-writes.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, agentSkills, runs, skillFiles, skillPackages } from "../db/schema.ts";
 import { isSteered } from "../engine/steering.ts";
@@ -114,8 +115,14 @@ async function ownSkill(
   const query = db
     .select()
     .from(skillPackages)
-    // Only one its person may open, or change for a change: a Job has their rights (`accessible`).
-    .where(and(eq(skillPackages.workspaceId, job.workspaceId), eq(skillPackages.name, name), accessible("skill", { db, ownerId: job.ownerId }, level)));
+    // Only one its person may open, or change for a change: a Job has their rights, a private one only in their own conversation (`accessible`).
+    .where(
+      and(
+        eq(skillPackages.workspaceId, job.workspaceId),
+        eq(skillPackages.name, name),
+        accessible("skill", { db, ownerId: job.ownerId, job: { runId: job.runId } }, level),
+      ),
+    );
   const [pkg] = lock ? await query.for("update") : await query;
   if (!pkg) return `There is no skill named ${name} here`;
   if (pkg.builtIn || pkg.pluginId !== null || pkg.community)
@@ -133,6 +140,8 @@ async function ownSkill(
   const files = await db.select({ path: skillFiles.path, content: skillFiles.content }).from(skillFiles).where(eq(skillFiles.packageId, pkg.id));
   // A skill kept from an uninstalled plugin is named after the plugin, its files after the skill: changed whole, they'd be lost.
   if (files.some((f) => !f.path.startsWith(`${pkg.name}/`))) return `${name} keeps a plugin's layout: only a person can change it, in Skills`;
+  // Its files go into the Job's answer or its card: a restricted one limits the Job and its conversation (`limitSkills`).
+  await limitSkills(db, job.runId, [{ packageId: pkg.id }]);
   return { pkg, files };
 }
 
