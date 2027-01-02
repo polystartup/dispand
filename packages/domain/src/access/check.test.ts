@@ -156,6 +156,8 @@ test("access check › a Job has what its person has, read when used", async () 
     agentName: "Writer",
     status: "running" as const,
     def: { nodes: [] } as never,
+    // Its own agent's Job, which reaches it (`REACH`).
+    agentId: id,
   };
   await s.db.insert(runs).values({ id: "run_1", ownerId: "sam", ...values });
   const job = { ownerId: "sam", job: { runId: "run_1" } };

@@ -20,6 +20,7 @@ import { MAX_DESCRIPTION, MAX_FILES, PackageError, PLATFORM_SKILL, SKILL_NAME, s
 import { fingerprintOf, store } from "./procedures.ts";
 import { message, sentence } from "../messages/index.ts";
 import { accessible } from "../access/check.ts";
+import { notThereFor } from "../access/cant-open.ts";
 import type { AccessLevel } from "../db/schema.ts";
 import { sharedWriteHeld } from "../memory/tools.ts";
 import { onStem } from "./stem.ts";
@@ -126,7 +127,8 @@ async function ownSkill(
       ),
     );
   const [pkg] = lock ? await query.for("update") : await query;
-  if (!pkg) return `There is no skill named ${name} here`;
+  // One its agent doesn't reach (`REACH`) is told where to turn, as of an agent, page or workflow.
+  if (!pkg) return notThereFor(db, job, `There is no skill named ${name} here`);
   if (pkg.builtIn || pkg.pluginId !== null || pkg.community)
     return `${name} is a built-in, plugin or community skill: only the workspace's own skills are changed this way. Propose a new skill instead`;
   if (!configures(rights)) {

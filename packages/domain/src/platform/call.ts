@@ -1,6 +1,7 @@
 import { call, ORPCError } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { limitUsed } from "../access/limit-writes.ts";
+import { notThereFor } from "../access/cant-open.ts";
 import { idsIn } from "./tool-items.ts";
 import { AuditId } from "../audit/model.ts";
 import { recordAudit, recordAuditAfter, type AuditEntry } from "../audit/record.ts";
@@ -130,6 +131,9 @@ const asksApproval = (proposalId: string) =>
   `Nothing is saved yet: this waits for its person's approval. Ask for it: call request_approval (in Claude Code it is mcp__dispand__request_approval, not a tool of the job server) with a message saying why, and proposal: "${proposalId}"; the person sees this exact call. Once approved, make this same call again, exactly as you did: it runs once.`;
 const ITEM_USED = "This item was made already";
 const NOT_FOUND = "Not found";
+/** The kinds a Job reaches only as `REACH` says: one that isn't there for it is told where to turn (`notThereFor`). */
+const NOT_REACHED = new Set(["agent.notFound", "pages.notFound", "workflows.notFound"]);
+const keyOf = (data: unknown) => (data as { key?: string } | undefined)?.key;
 /** A call whose limits couldn't be kept (`limitUsed`): it ran, its Audit row says so, and only its answer isn't given. */
 const LIMITS_NOT_KEPT = "This call ran, and anything it changed is done, but its answer couldn't be given: check what it did before trying again.";
 const traces = tracer("platform");
@@ -420,8 +424,9 @@ async function attempt(app: PlatformApp, job: JobIdentity, tool: PlatformTool, i
     // A manager's procedure, called with no item of a proposal a current manager approved.
     if (err instanceof ORPCError && (err.data as { key?: string } | undefined)?.key === "workspace.managerOnly")
       return refuse("needs-proposal", NEEDS_PROPOSAL);
-    if (err instanceof ORPCError)
-      return refuse(err.code === "NOT_FOUND" ? "not-found" : (err.code as string).toLowerCase(), err.code === "NOT_FOUND" ? NOT_FOUND : err.message);
+    if (err instanceof ORPCError && err.code === "NOT_FOUND")
+      return refuse("not-found", NOT_REACHED.has(keyOf(err.data) ?? "") ? await notThereFor(app.db, job, NOT_FOUND) : NOT_FOUND);
+    if (err instanceof ORPCError) return refuse((err.code as string).toLowerCase(), err.message);
     seen.failed = true;
     logError("platform tool failed", err, { ref: `${job.runId}:${tool.name}` });
     return { ok: false, error: "The tool failed" };

@@ -38,11 +38,19 @@ async function setup() {
   return { ...s, engine, pat, sam, mia, id, fields, chat };
 }
 
-test("private agent told › a session may ask it only in its owner's own private conversation", async () => {
+test("private agent told › a session asks it only by name, in its owner's own private conversation", async () => {
   const s = await setup();
+  // On Auto, an agent consults only agents everyone may open: none private.
   await call(router.agents.update, { ...s.clerk, id: s.agent.id, consultMode: "auto" }, { context: s.owner });
-  const asks = async (by: typeof s.pat) => (await s.chat(by, s.agent.id)).start.askTargets?.map((t) => t.name) ?? [];
-  expect([await asks(s.pat), await asks(s.sam)]).toEqual([[WORD], []]);
+  const asks = async (by: typeof s.pat, agentId: string) => (await s.chat(by, agentId)).start.askTargets?.map((t) => t.name) ?? [];
+  expect([await asks(s.pat, s.agent.id), await asks(s.sam, s.agent.id)]).toEqual([[], []]);
+  // Named on her own private agent's list, in her own conversation with it.
+  const helper = await call(
+    router.agents.create,
+    { ...s.fields, name: "Helper", access: "private", consultMode: "whitelist", consults: [{ agentId: s.id }] },
+    { context: s.pat },
+  );
+  expect(await asks(s.pat, helper.id)).toEqual([WORD]);
 });
 
 test("private agent told › a checkpoint's Approval names it to nobody", async () => {

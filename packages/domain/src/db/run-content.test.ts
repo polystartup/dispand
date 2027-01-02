@@ -50,7 +50,7 @@ const IMPORT = "an import, which writes what is private for its person or holds 
 const LISTED: [string, string][] = [
   [
     "packages/domain/src/access/check.ts",
-    "a condition on the asking Job's own run: whether it is a chat (its trigger's type); reads no words, and returns nothing of it",
+    "a condition on the asking Job's own conversation: whether its run is a chat (its trigger's type), and its conversation's proposals and runs by their ids and kinds; reads no words, and returns nothing of them",
   ],
   ["packages/domain/src/agents/action-counts.ts", COUNTS],
   ["packages/domain/src/agents/record.ts", RULE],

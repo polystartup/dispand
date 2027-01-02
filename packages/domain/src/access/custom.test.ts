@@ -179,7 +179,10 @@ async function fixture() {
     }
   });
   const base = await harnessIn(db, workspaceId, owner.ownerId);
-  await db.insert(agents).values({ id: "agent_base", workspaceId, ownerId: owner.ownerId, name: "base", harnessId: base.harnessId, systemPrompt: "" });
+  // Stem: the Jobs below are its chats, which read what their person may, as the rule compared here has it.
+  await db
+    .insert(agents)
+    .values({ id: "agent_base", workspaceId, ownerId: owner.ownerId, name: "base", harnessId: base.harnessId, systemPrompt: "", builtIn: "assistant" });
 
   type Subject = { userId?: string; teamId?: string; everyone?: boolean; workspaceId?: string };
   const lists: { subject: Subject; level: AccessLevel }[][] = [[]];
@@ -238,7 +241,8 @@ async function fixture() {
   }
 
   // Each person's own unshared conversation, and a shared one: what a Job reads as their person differs.
-  const run = { workspaceId, source: "agent" as const, version: 1, agentName: "Writer", status: "running" as const };
+  const chat = { trigger: { type: "manual", field: { id: "tr_chat", key: "trigger", label: "Chat", type: "chat" } }, steps: [], edges: [] } as never;
+  const run = { workspaceId, source: "agent" as const, version: 1, agentName: "Writer", status: "running" as const, agentId: "agent_base", def: chat };
   for (const ownerId of people) {
     await db.insert(runs).values({ ...run, id: `own_${ownerId}`, ownerId, conversationId: `own_${ownerId}` });
     await db.insert(runs).values({ ...run, id: `shared_${ownerId}`, ownerId, conversationId: `shared_${ownerId}`, sharedAt: new Date() });

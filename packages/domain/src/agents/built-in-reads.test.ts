@@ -20,6 +20,12 @@ const LISTED: [string, string, number, string][] = [
     1,
     "with nobody chatting with it, it reads nothing Custom: it works in everyone's workspace, so it reads what everyone may",
   ],
+  [
+    "packages/domain/src/access/check.ts",
+    "stemChatting",
+    1,
+    "in its person's own chat it reads all they may: any other agent's Job reaches a restricted item only as its conversation reached it",
+  ],
   ["apps/web/src/components/agents/AgentTemplate.tsx", "Duplicate", 1, "never duplicated: it has no such action"],
   [
     "apps/web/src/components/agents/TriggerSheet.tsx",
@@ -42,6 +48,12 @@ const LISTED: [string, string, number, string][] = [
     "Stem stays the workspace's: it is offered no Private, nor is a skill it carries, as it works for everyone; and a skill's own",
   ],
   ["packages/domain/src/agents/access.ts", "mayBePrivate", 1, "Stem stays the workspace's: it is never made Private"],
+  [
+    "packages/domain/src/agents/consults.ts",
+    "consultRights",
+    1,
+    "on Auto, it may consult every agent its person's chat may open: any other agent gets a restricted one only by name",
+  ],
   ["packages/domain/src/agents/builtin.ts", "assistantGuard", 2, "neither deleted nor renamed"],
   ["packages/domain/src/agents/builtin.ts", "findAssistant", 1, "the one `/assistant` opens"],
   [

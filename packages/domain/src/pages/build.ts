@@ -3,6 +3,7 @@ import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { ID } from "@dispand/runner-protocol";
 import { accessible } from "../access/check.ts";
+import { notThereFor } from "../access/cant-open.ts";
 import { everyone } from "../access/kinds.ts";
 import type { Db, Tx } from "../db/client.ts";
 import {
@@ -86,7 +87,7 @@ export function readPageTool(app: PlatformApp, job: JobIdentity, input: unknown)
       .select()
       .from(l)
       .where(eq(l.id, (input as z.infer<typeof ReadPageInput>).id));
-    if (!page) return { ok: false, error: NO_PAGE };
+    if (!page) return { ok: false, error: await notThereFor(app.db, job, NO_PAGE) };
     // Its code may say what a table holds: one the Job may not open isn't there for it.
     const hidden = await hiddenTables(app.db, { type: "job", runId: job.runId, workspaceId: job.workspaceId }, tableIdsOf(page.powers));
     // The addresses it invites are managers' to see: a Job is told only that there are some, with their roles.
@@ -134,7 +135,7 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
   const l = latest(app.db, job, "edit");
   if (changes) {
     const [now] = await app.db.select({ version: l.version }).from(l).where(eq(l.id, changes.pageId));
-    if (!now) return NO_PAGE;
+    if (!now) return notThereFor(app.db, job, NO_PAGE);
     if (now.version !== changes.version) return CHANGED_SINCE;
   }
   const missing = await missingTable(app.db, job.workspaceId, powers);
@@ -166,7 +167,7 @@ export async function pageShown(app: PlatformApp, job: JobIdentity, input: unkno
   }
   const plugins = powers.installPlugins && (await shownPlugins(app, job, powers.installPlugins.plugins));
   if (typeof plugins === "string") return plugins;
-  const [started] = await startedBy(app.db, job.workspaceId, [powers]);
+  const [started] = await startedBy(app.db, job.workspaceId, [powers], jobReader(app.db, job));
   const shown = { ...started!, ...(plugins ? { plugins } : {}) };
   return shown.starts.length || shown.privateStarts || shown.plugins ? shown : undefined;
 }

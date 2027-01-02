@@ -42,6 +42,17 @@ Agents and triggers take the same three settings. On **Custom**, **Can use** ope
 - **Duplicate** and **Make a private copy** start the copy **Private** to you, without the list.
 - [Audit](audit.md) and Spending record a Custom one as "A restricted agent" or "A restricted trigger", without its name.
 
+## What an agent reaches
+
+An agent works with what everyone in the workspace can open. A Private or Custom agent, page or workflow, or a Private skill, reaches it only by name, even one its person can open:
+
+- its own agent, and an agent it names to consult (on **Auto**, it consults only agents everyone can open);
+- an agent, page or workflow it made in the same conversation;
+- the page or workflow it started from: a page's code or its request for a change, a workflow's step;
+- a skill its agent carries, one you invoked in the conversation, one it read there, or one it made there.
+
+Anything else stays out of its lists and searches, and asked for one, it answers "I can't open that from here. Ask Stem." To let it reach one, name the agent on its consult list, or open the item to everyone in the workspace. [Stem](../agents/stem.md), in your own chat with it, reaches all you can open.
+
 ## Who can change it
 
 Only a page's owner changes who has access to it. On an agent or a trigger, whoever can manage its access does. They see **Change** in the page's header, next to the owner. Everyone else sees the setting without **Change**.

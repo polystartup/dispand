@@ -1,7 +1,7 @@
 import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
-import { agents, audit, harnesses, runners, spendingCalls, stepRuns, workspaceMembers } from "../db/schema.ts";
+import { accessGrants, agentConsults, agents, audit, harnesses, runners, spendingCalls, stepRuns, workspaceMembers } from "../db/schema.ts";
 import { buildPage } from "../pages/build.ts";
 import { router } from "../rpc/router.ts";
 import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
@@ -229,6 +229,38 @@ test("spending proposals › a trigger deletion names its budget, held work and 
     .where(eq(stepRuns.runId, s.builder.runId));
   const again = await s.approved(s.stem, [{ tool: "agents_delete", input: { id: s.agentId } }]);
   expect((await proposalView(s.owner.db, "mia", again))!.items).toMatchObject([{ tool: "agents_delete", shown: { pausedJobs: 1 } }]);
+  // Of one another agent's Job doesn't reach, nothing is counted: its card, which the Job reads too, says none.
+  await s.owner.db.update(agents).set({ access: "custom" }).where(eq(agents.id, s.agentId));
+  // The runner's owner on its list, as its answers go to their runner.
+  await s.owner.db
+    .insert(accessGrants)
+    .values({ id: "grant_runner", workspaceId: s.owner.workspaceId, itemType: "agent", itemId: s.agentId, userId: s.owner.ownerId, level: "view" });
+  const other = await call(router.agents.create, { name: "Other", harnessId: s.harness.id, systemPrompt: "", bundles: ["configure"] }, { context: s.mia });
+  const press = await call(
+    router.triggers.create,
+    { agentId: other.id, name: "Press", instructions: "Work.", config: { kind: "manual", placement: "button" } },
+    { context: s.mia },
+  );
+  const job = {
+    runId: (await call(router.jobs.start, { triggerId: press.id }, { context: s.mia })).runId,
+    ownerId: "mia",
+    workspaceId: s.owner.workspaceId,
+    agentId: other.id,
+  };
+  const unreached = await s.tool(job, "propose", {
+    outcome: "Tidy",
+    difference: "One agent fewer.",
+    items: [{ tool: "agents_delete", input: { id: s.agentId } }],
+  });
+  expect(unreached).toMatchObject({ ok: true });
+  const stored = await proposalView(s.owner.db, "mia", (unreached as { output: { proposalId: string } }).output.proposalId);
+  expect(stored!.items).toMatchObject([{ tool: "agents_delete" }]);
+  expect(stored!.items[0]).not.toHaveProperty("shown.pausedJobs");
+  // Named on its list, it is reached, and counted.
+  await s.owner.db.update(agents).set({ consultMode: "whitelist" }).where(eq(agents.id, other.id));
+  await s.owner.db.insert(agentConsults).values({ agentId: other.id, consultedId: s.agentId });
+  const named = await s.approved(job, [{ tool: "agents_delete", input: { id: s.agentId } }]);
+  expect((await proposalView(s.owner.db, "mia", named))!.items).toMatchObject([{ tool: "agents_delete", shown: { pausedJobs: 1 } }]);
 });
 
 test("spending proposals › a price applies only to the endpoint it was approved for", async () => {

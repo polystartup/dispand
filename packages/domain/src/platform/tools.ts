@@ -1,3 +1,5 @@
+import { notThereFor } from "../access/cant-open.ts";
+import { accessible } from "../access/check.ts";
 import { everyone, isRestricted, openToAll } from "../access/kinds.ts";
 import { isProcedure, ORPCError } from "@orpc/server";
 import { LEAVE_NOTE_DESCRIPTION, LeaveNoteInput, leaveNote, leaveNoteDetails } from "../notes/notes.ts";
@@ -326,6 +328,12 @@ async function pausedJobsOf(db: Db, workspaceId: string, agentId: string, readab
 async function deletedAgentHolds(app: PlatformApp, job: JobIdentity, input: unknown): Promise<unknown> {
   const agentId = (input as { id: string }).id;
   if (agentId === job.agentId) return "An agent can't delete itself: the owner deletes it on its page";
+  // Counted only of one the Job reaches: its card, which the Job reads too, says nothing of another.
+  const [reached] = await app.db
+    .select({ id: agents.id })
+    .from(agents)
+    .where(and(eq(agents.id, agentId), eq(agents.workspaceId, job.workspaceId), openAgent(jobReader(app.db, job))));
+  if (!reached) return undefined;
   // The person the proposal goes to.
   const person = job.ownerId;
   const paused = await pausedJobsOf(app.db, job.workspaceId, agentId, readableRun({ db: app.db, ownerId: person }));
@@ -537,15 +545,17 @@ async function wholeWorkspace(db: Db, workspaceId: string, input: unknown): Prom
   return [job ? WHOLE_WORKSPACE : null];
 }
 
-/** A workflow's save touches the tables its data steps name, and those its current version names. */
-async function workflowTables(db: Db, workspaceId: string, input: unknown): Promise<(string | null)[]> {
+/** A workflow's save touches the tables its data steps name, and those its current version names, of one the Job may open. */
+async function workflowTables(db: Db, workspaceId: string, input: unknown, reader?: TriggerReader): Promise<(string | null)[]> {
   const { id, def } = input as { id?: string; def: WorkflowDef };
   const [current] = id
     ? await db
         .select({ def: workflowVersions.def })
         .from(workflowsTable)
         .innerJoin(workflowVersions, and(eq(workflowVersions.workflowId, workflowsTable.id), eq(workflowVersions.version, workflowsTable.currentVersion)))
-        .where(and(eq(workflowsTable.id, id), eq(workflowsTable.workspaceId, workspaceId)))
+        .where(
+          and(eq(workflowsTable.id, id), eq(workflowsTable.workspaceId, workspaceId), reader ? accessible("workflow", reader, "view") : everyone("workflow")),
+        )
     : [];
   return [...tableIdsOf(def), ...(current ? tableIdsOf(current.def) : [])];
 }
@@ -564,7 +574,7 @@ async function definitionChecked(app: PlatformApp, job: JobIdentity, input: unkn
     .from(workflowsTable)
     .where(and(eq(workflowsTable.id, id), eq(workflowsTable.workspaceId, job.workspaceId), opensWorkflow(jobReader(app.db, job))));
   // One the Job may not open is none, its name, version and schedule told to nobody: its save would refuse it the same (`workflows.find`).
-  if (!current) return sentence({ key: "workflows.notFound" });
+  if (!current) return notThereFor(app.db, job, sentence({ key: "workflows.notFound" }));
   const runsOn = await runsOnShown(app, job, input, "workflow");
   if (typeof runsOn === "string") return runsOn;
   return { ...(runsOn as object | undefined), current };

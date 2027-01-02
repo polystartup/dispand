@@ -69,8 +69,8 @@ export async function setConsults(tx: Tx, workspaceId: string, agentId: string, 
 }
 
 /**
- * The agents `agentId` may consult now, as its mode says: those listed (whitelist), every agent
- * `pairProblem` allows it (auto), or none (disabled). By name, at most `MAX_CONSULTS`; with `only`, that agent if it may.
+ * The agents `agentId` may consult now, as its mode says: those listed (whitelist), every agent everyone may open that
+ * `pairProblem` allows it (auto; Stem's, every one `open` lets through), or none (disabled). By name, at most `MAX_CONSULTS`; with `only`, that agent if it may.
  * `sameSide`: on its own side of `configure` only (a Job whose session can't run steered: `takesSteering`).
  * `open`: which of them its Job may see, its person's private ones in their own conversation alone (`openAgent`).
  * `shortcut: name order is arbitrary above 50; rank by use when a workspace hits it.`
@@ -95,9 +95,13 @@ export async function consultRights(
     // One agent's right is checked whatever the cap: an agent created or renamed elsewhere never takes it back.
     only === undefined ? undefined : eq(agents.id, only),
   );
+  // Named on its list; else, on Auto, one everyone may open: an agent gets a restricted one only by name, but Stem in its person's own chat.
+  const stem = asker.builtIn === "assistant";
   const listed =
     asker.consultMode === "whitelist"
       ? inArray(agents.id, db.select({ id: agentConsults.consultedId }).from(agentConsults).where(eq(agentConsults.agentId, agentId)))
-      : undefined;
+      : stem
+        ? undefined
+        : everyone("agent");
   return db.select(target).from(agents).where(and(allowed, listed)).orderBy(asc(agents.name), asc(agents.id)).limit(MAX_CONSULTS);
 }
