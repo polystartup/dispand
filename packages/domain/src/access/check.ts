@@ -5,6 +5,7 @@ import {
   ACCESS_LEVELS,
   accessGrants,
   type AccessKind,
+  agents,
   type AccessLevel,
   organizationMembers,
   runs,
@@ -26,12 +27,15 @@ import { type CheckedKind, KINDS, READ_ONLY_VIEWS } from "./kinds.ts";
 /** Who asks: a person, or a Job working for one (`runs.owner_id`, read when used), with whoever approved the item it applies, if any. */
 export type Caller = { db: Db | Tx; ownerId: string | Column; job?: { runId: string } | undefined; approvedBy?: string | undefined };
 
+const MACHINES: readonly CheckedKind[] = ["runner", "harness"];
+
 const above = (level: AccessLevel, than: AccessLevel) => ACCESS_LEVELS.indexOf(level) > ACCESS_LEVELS.indexOf(than);
 
 /**
  * Whether `caller` has `level` on an item of `kind`, as a condition on its row: the `WHERE` clause of every list, count and
  * search of the kind. Read-only people never get more than View, and nothing of a Custom agent or trigger (`READ_ONLY_VIEWS`). A Job reads its person's private items only as their
- * own conversation they haven't shared (`privatePerson`), and an item it applies there counts as whoever approved it.
+ * own conversation they haven't shared (`privatePerson`), and an item it applies there counts as whoever approved it. Stem's Job with
+ * nobody chatting with it reads nothing Private or Custom (`stemAlone`).
  */
 export function accessible(kind: CheckedKind, caller: Caller, level: AccessLevel): SQL {
   const { table, workspaceId, gives } = KINDS[kind];
@@ -42,9 +46,11 @@ export function accessible(kind: CheckedKind, caller: Caller, level: AccessLevel
     above(level, "view") ? or(hasRole(db, person, workspaceId), not(canRead(db, person, workspaceId))) : undefined,
     or(
       and(eq(table.access, "workspace"), above(level, gives) ? owns : undefined),
-      and(eq(table.access, "private"), privateOwner(table.ownerId, caller)),
+      and(eq(table.access, "private"), privateOwner(table.ownerId, caller), caller.job ? not(stemAlone(db, caller.job.runId)) : undefined),
       and(
         sql`${table.access} = 'custom'`,
+        // Runners and harnesses are where work runs, not what it reads.
+        caller.job && !MACHINES.includes(kind) ? not(stemAlone(db, caller.job.runId)) : undefined,
         or(eq(table.ownerId, person), custom(db, table.ownerId, person, { kind, id: table.id, workspaceId }, level)),
         // A Read-only person uses no agent or trigger: a team or everyone on its list never lets them in.
         READ_ONLY_VIEWS.includes(kind) ? undefined : or(hasRole(db, person, workspaceId), not(canRead(db, person, workspaceId))),
@@ -57,6 +63,24 @@ export function accessible(kind: CheckedKind, caller: Caller, level: AccessLevel
 function privateOwner(ownerId: Column, { db, ownerId: asker, job, approvedBy }: Caller): SQL {
   const theirs = job ? sql`${ownerId} = (${privatePerson(db, job.runId)})` : sql`${ownerId} = ${asker}`;
   return and(theirs, job && approvedBy !== undefined ? eq(ownerId, approvedBy) : undefined)!;
+}
+
+/**
+ * Whether the Job is Stem's with nobody chatting with it: its scheduled review, any trigger's but its chat, a consult of it, a workflow step
+ * that runs it. It works
+ * in everyone's workspace, so what it reads there is what everyone may read; in a person's own chat with it, it reads what they may.
+ */
+function stemAlone(db: Db | Tx, runId: string): SQL {
+  const job = alias(runs, "stem_job");
+  // A chat's Job, its own conversation: a Private schedule's is its own conversation too, with nobody in it.
+  const chatting = sql`coalesce(${job.conversationId} = ${job.id} and ${job.def}->'trigger'->'field'->>'type' = 'chat', false)`;
+  return exists(
+    db
+      .select({ one: sql`1` })
+      .from(job)
+      .innerJoin(agents, eq(agents.id, job.agentId))
+      .where(and(eq(job.id, runId), eq(agents.builtIn, "assistant"), not(chatting))),
+  );
 }
 
 /** Whether `person` is the organization's owner of the workspace. */

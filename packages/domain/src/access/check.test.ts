@@ -1,6 +1,19 @@
 import { and, eq, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { accessGrants, ACCESS_LEVELS, agents, harnesses, runLimits, runners, runs, teamMembers, teams, user, workspaceMembers } from "../db/schema.ts";
+import {
+  accessGrants,
+  ACCESS_LEVELS,
+  agents,
+  harnesses,
+  runLimits,
+  runners,
+  runs,
+  skillPackages,
+  teamMembers,
+  teams,
+  user,
+  workspaceMembers,
+} from "../db/schema.ts";
 import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
 import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 import { accessible, type Caller } from "./check.ts";
@@ -149,6 +162,46 @@ test("access check › a Job has what its person has, read when used", async () 
   expect(await s.levels(id, job)).toEqual(["view"]);
   await s.db.update(runs).set({ ownerId: "rae" }).where(eq(runs.id, "run_1"));
   expect(await s.levels(id, job)).toEqual([]);
+});
+
+test("access check › Stem's Job with nobody chatting with it reads nothing Custom or Private; in its person's own chat it reads what they may", async () => {
+  const s = await setup();
+  const listed = await s.agent("pat", "custom");
+  await s.grant(listed, { userId: "sam" }, "view");
+  const own = await s.agent("sam", "private");
+  const stem = await s.agent("pat", "workspace");
+  await s.db.update(agents).set({ builtIn: "assistant" }).where(eq(agents.id, stem));
+  const values = { workspaceId: s.workspaceId, ownerId: "sam", source: "agent" as const, version: 1, agentId: stem, status: "running" as const };
+  const chat = { trigger: { type: "manual", field: { id: "tr_chat", key: "trigger", label: "Chat", type: "chat" } }, steps: [], edges: [] } as never;
+  const schedule = { trigger: { type: "manual", field: { id: "tr_week", key: "trigger", label: "Weekly", type: "button" } }, steps: [], edges: [] } as never;
+  await s.db.insert(runs).values([
+    { id: "stem_chat", conversationId: "stem_chat", def: chat, ...values },
+    { id: "stem_review", conversationId: null, def: schedule, ...values },
+    { id: "stem_consulted", conversationId: "stem_chat", def: chat, ...values },
+    // A Private schedule's Job is its own conversation, with nobody in it.
+    { id: "stem_own_schedule", conversationId: "stem_own_schedule", def: schedule, ...values },
+  ]);
+  const as = (runId: string) => ({ ownerId: "sam", job: { runId } });
+  expect(await s.levels(listed, as("stem_chat"))).toEqual(["view"]);
+  expect(await s.levels(own, as("stem_chat"))).toEqual(ALL);
+  for (const runId of ["stem_review", "stem_consulted", "stem_own_schedule"]) {
+    expect(await s.levels(listed, as(runId))).toEqual([]);
+    expect(await s.levels(own, as(runId))).toEqual([]);
+  }
+  // A Private skill of theirs too, as any kind.
+  await s.db.insert(skillPackages).values({ id: "skill_own", workspaceId: s.workspaceId, ownerId: "sam", name: "own", description: "own", access: "private" });
+  const opens = async (runId: string) =>
+    (
+      await s.db
+        .select({ id: skillPackages.id })
+        .from(skillPackages)
+        .where(and(eq(skillPackages.id, "skill_own"), accessible("skill", { db: s.db, ...as(runId) }, "view")))
+    ).length;
+  expect(await opens("stem_chat")).toBe(1);
+  expect(await opens("stem_review")).toBe(0);
+  // Another agent's Job is not Stem's: it keeps what its person has.
+  await s.db.update(runs).set({ agentId: listed }).where(eq(runs.id, "stem_review"));
+  expect(await s.levels(listed, as("stem_review"))).toEqual(["view"]);
 });
 
 test("access check › everyone sees a Workspace agent and a Custom one that lists everyone; the rest is restricted", async () => {

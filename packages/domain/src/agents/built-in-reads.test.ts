@@ -14,6 +14,12 @@ const DIRS = ["packages/domain/src", "apps/web/src"];
 
 /** [file, the declaration it is in, how many reads there, why]. */
 const LISTED: [string, string, number, string][] = [
+  [
+    "packages/domain/src/access/check.ts",
+    "stemAlone",
+    1,
+    "with nobody chatting with it, it reads nothing Custom: it works in everyone's workspace, so it reads what everyone may",
+  ],
   ["apps/web/src/components/agents/AgentTemplate.tsx", "Duplicate", 1, "never duplicated: it has no such action"],
   [
     "apps/web/src/components/agents/TriggerSheet.tsx",
