@@ -462,14 +462,12 @@ test("settings saved from the setup card wake its conversation once, only when t
 });
 
 test("a person's own mailbox is theirs to connect on the card, a member's too, and connecting it there wakes the conversation once; another person's conversation is refused", async () => {
+  const APP_CODE = "app-pass"; // invented
+  const settings = { address: "ada@fastmail.com", password: APP_CODE };
   const w = await world();
   w.context.tools = { ...w.context.tools, listActions: async () => [{ name: "search_messages", description: "Search", inputSchema: { type: "object" } }] };
   const wakeChat = vi.spyOn(w.context.engine, "wakeChat").mockResolvedValue(true);
-  const made = await call(
-    router.tools.installFromCatalog,
-    { catalogId: "imap", settings: { address: "ada@fastmail.com", password: "p" }, signInMode: "private" },
-    { context: w.context },
-  );
+  const made = await call(router.tools.installFromCatalog, { catalogId: "imap", settings, signInMode: "private" }, { context: w.context });
   if (!("tool" in made)) throw new Error("no tool");
   const mail = made.tool;
   await w.apply([{ tool: "agents_create", input: { name: "Clerk", harnessId: w.harness.id, systemPrompt: "Read mail.", toolIds: [mail.id] } }]);
@@ -481,7 +479,6 @@ test("a person's own mailbox is theirs to connect on the card, a member's too, a
   expect(nextStep(card, false)).toEqual({ detected: step });
   expect(await inInbox(w.context, w.job.runId)).toBe(true);
 
-  const settings = { address: "ada@fastmail.com", password: "p" };
   const manager = await personContext(w.context, "user_bob", "manager");
   await expect(call(router.tools.connectMailbox, { id: mail.id, settings, runId: w.job.runId }, { context: manager })).rejects.toMatchObject({
     code: "NOT_FOUND",
