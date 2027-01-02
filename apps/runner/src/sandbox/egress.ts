@@ -652,7 +652,8 @@ export async function openEgress(o: EgressOptions): Promise<Egress> {
 
   const proxy = `http://${address}:${PROXY_PORT}`;
   const baseUrl = (provider: Provider) => (!o.relay && o.keys[provider] ? `${proxy}/${provider}` : undefined);
-  const env: Record<string, string> = o.relay ? {} : { HTTPS_PROXY: proxy, https_proxy: proxy, NO_PROXY: address, no_proxy: address };
+  // Yarn 2 and later read their own variable, not HTTPS_PROXY.
+  const env: Record<string, string> = o.relay ? {} : { HTTPS_PROXY: proxy, https_proxy: proxy, YARN_HTTPS_PROXY: proxy, NO_PROXY: address, no_proxy: address };
   // Playwright MCP (the Browser) then gives Chromium the proxy itself, loopback names included (`<-loopback>`):
   // from the environment alone, Chromium would open `localhost` in its own worker, with no route to the session.
   // Each screenshot also leaves a file in its scratch folder, a watched browser's one a second (`browser-watch.ts`):

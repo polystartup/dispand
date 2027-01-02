@@ -1,9 +1,9 @@
-import { mkdir, mkdtemp, readdir, realpath, rm, stat, symlink } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rm, stat, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test } from "vitest";
 import type { RunnerConfig } from "./config.ts";
-import { resolveWorkdir, WorkdirRefused } from "./workdir.ts";
+import { CACHE_DIR, resolveWorkdir, WorkdirRefused } from "./workdir.ts";
 
 const made: string[] = [];
 afterEach(async () => {
@@ -34,6 +34,21 @@ test("per-run dir is created fresh under the first root", async () => {
   // Only the folder plan mode writes to (see claude.ts).
   expect(await readdir(dir)).toEqual([".dispand"]);
   expect((await stat(join(dir, ".dispand", "plans"))).isDirectory()).toBe(true);
+  // The package managers' cache, which git leaves out.
+  expect(await readFile(join(dir, CACHE_DIR, ".gitignore"), "utf8")).toBe("*\n");
+});
+
+test("a resumed folder without the cache gets it; one whose cache is a link keeps it, nothing written through it", async () => {
+  const { base, config } = await setup();
+  const dir = await resolveWorkdir(config, perRun("run_c"));
+  await rm(join(dir, CACHE_DIR), { recursive: true });
+  await resolveWorkdir(config, perRun("run_c"), [], true);
+  expect(await readFile(join(dir, CACHE_DIR, ".gitignore"), "utf8")).toBe("*\n");
+  await rm(join(dir, CACHE_DIR), { recursive: true });
+  await symlink(join(base, "x"), join(dir, CACHE_DIR));
+  await resolveWorkdir(config, perRun("run_c"), [], true);
+  expect((await lstat(join(dir, CACHE_DIR))).isSymbolicLink()).toBe(true);
+  expect(await readdir(join(base, "x"))).toEqual([]);
 });
 
 test("a per-run dir that already exists is refused: every session starts in a new folder", async () => {

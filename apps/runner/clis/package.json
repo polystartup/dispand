@@ -1,8 +1,9 @@
 {
   "name": "@dispand/runner-clis",
   "private": true,
-  "description": "The Codex version both runner images install (apps/runner/Dockerfile, apps/runner/worker/Dockerfile). Claude Code is installed at the runner's first start instead (claude-code/).",
+  "description": "The Codex and Corepack versions both runner images install (apps/runner/Dockerfile, apps/runner/worker/Dockerfile): Corepack gives the worker pnpm and Yarn. Claude Code is installed at the runner's first start instead (claude-code/).",
   "dependencies": {
-    "@openai/codex": "0.180.0"
+    "@openai/codex": "0.180.0",
+    "corepack": "0.37.0"
   }
 }

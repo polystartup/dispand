@@ -14,14 +14,21 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 # Codex, the same version as the supervisor: one lockfile for both images. Claude Code is the
 # supervisor's install, bound read-only at /opt/claude-code (src/sandbox/worker.ts).
+# Corepack, from the same lockfile, gives pnpm and Yarn at the version a project's packageManager names. It downloads
+# them to COREPACK_HOME, the run folder's cache (src/workdir.ts), through the worker's proxy: `--use-env-proxy` for its
+# own fetch alone, never for what the package manager then runs.
 COPY apps/runner/clis/package.json apps/runner/clis/package-lock.json /opt/dispand-clis/
 RUN cd /opt/dispand-clis \
  && npm ci --omit=dev --ignore-scripts --no-audit --no-fund \
  && ln -s /opt/dispand-clis/node_modules/.bin/codex /usr/local/bin/ \
+ && for pm in pnpm pnpx yarn yarnpkg; do \
+      printf '#!/bin/sh\nexec node --use-env-proxy /opt/dispand-clis/node_modules/corepack/dist/%s.js "$@"\n' "$pm" > /usr/local/bin/$pm \
+      && chmod 755 /usr/local/bin/$pm; \
+    done \
  && mkdir /opt/claude-code \
  && ln -s /opt/claude-code/node_modules/.bin/claude /usr/local/bin/claude \
  && npm cache clean --force
-# Its third-party notices: Codex.
+# Its third-party notices: Codex and Corepack.
 RUN --mount=type=bind,source=scripts/third-party-notices.ts,target=/tmp/notices.ts \
     --mount=type=bind,source=LICENSE,target=/tmp/LICENSE \
     --mount=type=bind,source=NOTICE,target=/tmp/NOTICE \

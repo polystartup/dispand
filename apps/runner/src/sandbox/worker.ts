@@ -290,6 +290,8 @@ type WorkerOptions = {
   git?: { server: string; token: () => string | undefined };
   /** The session's outside access once its Job holds private code (`Narrowing`): every worker of the session shares it. */
   narrowing?: Narrowing;
+  /** A session's: the run folder's cache (`CACHE_DIR`), where `npx` and Corepack keep and run what they download. */
+  cache?: string;
 };
 
 export class Sandbox {
@@ -407,7 +409,7 @@ export class Sandbox {
       );
       // The worker's own: paths, no secret, so on the command line.
       // A command worker's Node `fetch` takes its proxy from HTTPS_PROXY too, as curl and git do.
-      const route = { ...NO_PROXY_ENV, ...(isCommandWorker ? { ...egress?.env, NODE_USE_ENV_PROXY: "1" } : egress?.env) };
+      const route = { ...NO_PROXY_ENV, ...cacheEnv(o.cache), ...(isCommandWorker ? { ...egress?.env, NODE_USE_ENV_PROXY: "1" } : egress?.env) };
       const own = { HOME: "/tmp", CLAUDE_CONFIG_DIR: claudeConfigDir, CODEX_HOME: codexHome, ...route, ...commandWorker?.env, ...this.options.extraEnv };
       const flags = [
         "run",
@@ -769,6 +771,10 @@ export function workerEnv(env: NodeJS.ProcessEnv, inherited: NodeJS.ProcessEnv =
   }
   return out;
 }
+
+/** `/tmp` is noexec: what npx and Corepack download and run goes to the run folder's cache instead, with no prompt first. */
+const cacheEnv = (cache: string | undefined) =>
+  cache ? { npm_config_cache: `${cache}/npm`, COREPACK_HOME: `${cache}/corepack`, COREPACK_ENABLE_DOWNLOAD_PROMPT: "0" } : {};
 
 /**
  * Every proxy variable `docker run` would otherwise fill from the Docker client's own configuration, set empty: a worker's

@@ -1,5 +1,5 @@
 import { lstatSync } from "node:fs";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { SessionStart } from "@dispand/runner-protocol";
 import { isConfigPath, realOf } from "./boundary.ts";
@@ -8,6 +8,11 @@ import { overlapping, type RunnerConfig } from "./config.ts";
 /** Where plan mode writes its plans, relative to the run folder: inside it, not under `.claude`, so the boundary allows it. */
 export const PLANS_ROOT = ".dispand";
 export const PLANS_DIR = `${PLANS_ROOT}/plans`;
+/**
+ * Where a session's package managers keep what they download, relative to the run folder: not its noexec `/tmp`, which
+ * `npx` and Corepack run what they fetch from, and gone with the run folder. Its `.gitignore` keeps it out of git.
+ */
+export const CACHE_DIR = `${PLANS_ROOT}/cache`;
 
 /** The server asked for a folder the runner won't give a session. */
 export class WorkdirRefused extends Error {
@@ -43,6 +48,7 @@ export async function resolveWorkdir(config: RunnerConfig, cwd: SessionStart["cw
     exact();
     // Made by an older runner without it, or removed: only where nothing (not even a link) is.
     if (!lstatOrNull(join(dir, PLANS_ROOT))) await mkdir(join(dir, PLANS_DIR), { recursive: true });
+    await makeCache(dir);
     return dir;
   }
   // Only the runner's user can see into the folders.
@@ -54,7 +60,15 @@ export async function resolveWorkdir(config: RunnerConfig, cwd: SessionStart["cw
   // `runs` may have been swapped for a symlink in between: check where the folder really is.
   exact();
   await mkdir(join(dir, PLANS_DIR), { recursive: true });
+  await makeCache(dir);
   return dir;
+}
+
+/** The run folder's cache, where nothing is yet: in a real `.dispand`, made here with its `.gitignore`, never through a link. */
+async function makeCache(dir: string) {
+  if (!lstatOrNull(join(dir, PLANS_ROOT))?.isDirectory() || lstatOrNull(join(dir, CACHE_DIR))) return;
+  await mkdir(join(dir, CACHE_DIR));
+  await writeFile(join(dir, CACHE_DIR, ".gitignore"), "*\n", { flag: "wx" });
 }
 
 function lstatOrNull(path: string) {
