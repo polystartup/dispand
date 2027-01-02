@@ -213,7 +213,7 @@ async function keepPaired(dir: string, paired: Paired, ownImage: () => Promise<s
   if (paired.enrollmentChallenge) {
     writeDurable(join(dir, ENROLLMENT_CHALLENGE), paired.enrollmentChallenge, 0o600);
     log(
-      "Your subscription enrolls once you sign in here: dispand-runner sign-in codex (or claude-code), then dispand-runner enroll codex (or claude-code), within 10 minutes.",
+      "Your subscription enrolls once you sign in here, within 10 minutes: dispand-runner sign-in codex (or claude-code) enrolls it as soon as you are signed in.",
     );
   }
 }

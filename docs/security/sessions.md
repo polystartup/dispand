@@ -205,7 +205,8 @@
   to another credential. What
   keeps it so: the person signs the CLI in on the supervisor, over SSH or the console, into a
   store only the supervisor reads (`dispand-runner sign-in`: Codex's own login, or a Claude
-  `setup-token` token read from stdin or the environment, never argv); Dispand's web service never relays
+  `setup-token` token, from the supervisor's own `claude setup-token` on that terminal, read off its screen in
+  memory with a config folder removed once it ends, or read from stdin or the environment, never argv); Dispand's web service never relays
   a sign-in link, code or token. Enrollment needs proof from both sides: the person starts it in
   Dispand and confirms its one-time challenge on that runner (`dispand-runner enroll`), binding
   person, workspace, runner and provider identity (for Claude Code, a digest of the sign-in's own

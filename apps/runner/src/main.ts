@@ -6,7 +6,7 @@ import { discoverModels } from "./models.ts";
 import { startUpdates } from "./updates.ts";
 import { execFile, spawn } from "node:child_process";
 import { homedir } from "node:os";
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { accessSync, constants, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { delimiter, join, resolve } from "node:path";
 import { parseArgs, promisify } from "node:util";
 import pkg from "../package.json" with { type: "json" };
@@ -22,7 +22,7 @@ import { Connection } from "./connection.ts";
 import { atLeast, ID, INPUT_GAP, MIN_CLAUDE, type PluginServer } from "@dispand/runner-protocol";
 import { protocolString } from "./sanitize.ts";
 import { removed, Sessions, withCleanup } from "./sessions.ts";
-import { claudeTokenProblem, typedLine } from "./sign-in.ts";
+import { claudeTokenProblem, onTerminal, tokenFromScreen, typedLine } from "./sign-in.ts";
 import { codexRequired, codexStatus } from "./codex/version.ts";
 import { NativePlugins } from "./plugins.ts";
 import { prepareSkillshare } from "./skillshare.ts";
@@ -45,7 +45,9 @@ import {
   CODEX_STORE_CONFIG,
   markCodexSignIn,
   readEnrollment,
+  signedInHere,
   subscriptionEnv,
+  subscriptionsDir,
   subscriptionLogins,
   Subscriptions,
   writeClaudeLogin,
@@ -69,8 +71,10 @@ const USAGE = `Usage:
   dispand-runner run [--config <dir>]
   dispand-runner sign-in [--config <dir>] codex [-- <the CLI's login flags>]
     (Codex's own login, into the runner's supervisor-only store: run it on the machine, over SSH or its console)
-  [DISPAND_CLAUDE_TOKEN=<token>] dispand-runner sign-in [--config <dir>] claude-code
-    (stores the token \`claude setup-token\` printed in the supervisor-only store; without the variable, read from stdin)
+  [DISPAND_CLAUDE_TOKEN=<token>] dispand-runner sign-in [--config <dir>] [--paste] claude-code
+    (with stdin and stdout on a terminal, runs Claude's own sign-in, \`claude setup-token\`, and stores the token it prints in the
+    supervisor-only store; with the variable, piped stdin or --paste, takes a token from \`claude setup-token\` instead.
+    Both sign-ins then enroll with the challenge the pairing's approval carried, if any)
   [DISPAND_ENROLLMENT_CHALLENGE=<challenge>] dispand-runner enroll [--config <dir>] codex|claude-code
     (confirms Dispand's enrollment challenge on the running runner; without the variable, the one the
     pairing's approval carried, else read from stdin)
@@ -285,44 +289,103 @@ async function modelKey(args: string[]) {
   console.log(`${key ? "Set" : "Removed"} this runner's ${provider} key; restart the runner to use it.`);
 }
 
+/** Where a person gets an enrollment challenge, in Dispand. */
+const ENROLL_WHERE = "in Dispand, open Harnesses, then Runners, then this runner, and choose Enroll my subscription";
+const CLI_NAME = { codex: "Codex", "claude-code": "Claude Code" } as const;
+
 /**
  * `sign-in <harness>`: into the supervisor's store for personal subscriptions (never the CLI's
  * default home, which other sessions use). Codex: its own login flow, whose link and code go from
  * the CLI straight to this terminal. Claude Code: a `claude setup-token` token, never on argv.
  */
 async function signIn(args: string[]) {
-  const { values, positionals } = parseArgs({ args, options: { config: { type: "string" } }, allowPositionals: true });
+  const { values, positionals } = parseArgs({ args, options: { config: { type: "string" }, paste: { type: "boolean" } }, allowPositionals: true });
   const [named, ...flags] = positionals;
   const harness = named === "claude" ? "claude-code" : named;
   if (harness !== "codex" && harness !== "claude-code") fail(USAGE);
   const dir = values.config ? resolve(values.config) : configDir();
-  // Claude Code: a long-lived token from `claude setup-token`, from the environment or stdin (never argv), kept by the supervisor only.
   if (harness === "claude-code") {
     if (flags.length) fail(USAGE);
-    const token = await secretInput("DISPAND_CLAUDE_TOKEN", "Token from `claude setup-token`: ");
+    const token = await claudeToken(dir, values.paste === true);
     const problem = claudeTokenProblem(token);
-    if (problem) fail(problem);
+    if (problem) fail(`Not signed in: ${problem}.`);
     writeClaudeLogin(dir, token);
-    await tellRunner(dir, harness);
-    console.log("Signed in. Start enrollment in Dispand, then confirm it here with `dispand-runner enroll claude-code`.");
-    return;
+    return signedIn(dir, harness);
   }
+  if (values.paste) fail(USAGE);
   const env = subscriptionEnv(dir, harness);
-  mkdirSync((harness === "codex" ? env.CODEX_HOME : env.CLAUDE_CONFIG_DIR)!, { recursive: true, mode: 0o700 });
-  if (harness === "codex") writeDurable(join(env.CODEX_HOME!, "config.toml"), CODEX_STORE_CONFIG, 0o600);
-  const cli = findOnPath(harness === "codex" ? "codex" : "claude");
-  if (!cli) fail(`no ${harness === "codex" ? "codex" : "claude"} on PATH`);
-  const argv = harness === "codex" ? ["login", ...flags] : ["auth", "login", ...flags];
+  mkdirSync(env.CODEX_HOME!, { recursive: true, mode: 0o700 });
+  writeDurable(join(env.CODEX_HOME!, "config.toml"), CODEX_STORE_CONFIG, 0o600);
+  const cli = findOnPath("codex");
+  if (!cli) fail("Not signed in: there is no codex on this runner's PATH.");
   const code = await new Promise<number>((done) =>
-    spawn(cli, argv, { env, stdio: "inherit" })
+    spawn(cli, ["login", ...flags], { env, stdio: "inherit" })
       .once("exit", (c) => done(c ?? 1))
       .once("error", () => done(1)),
   );
-  if (code !== 0) fail("the sign-in didn't complete");
+  if (code !== 0) fail("Not signed in: Codex's sign-in didn't complete. Run `dispand-runner sign-in codex` to start again.");
   // Marked once signed in, which a renewal never does: the runner's kept Codex identity stops here (`Subscriptions.keepOver`).
-  if (harness === "codex") markCodexSignIn(dir);
+  markCodexSignIn(dir);
+  await signedIn(dir, harness);
+}
+
+/**
+ * Claude Code's long-lived token. Given (DISPAND_CLAUDE_TOKEN, piped stdin or --paste): read as it is, never from argv.
+ * Else, with stdin and stdout on a terminal: from the runner's own `claude setup-token`, whose screens show here and whose output this
+ * process reads in memory, so the person copies nothing.
+ */
+async function claudeToken(dir: string, paste: boolean): Promise<string> {
+  // Both ends on a terminal: Claude's screen shows the token, which must not go to a file or a pipe.
+  if (paste || process.env.DISPAND_CLAUDE_TOKEN !== undefined || !process.stdin.isTTY || !process.stdout.isTTY)
+    return secretInput("DISPAND_CLAUDE_TOKEN", "Token from `claude setup-token`: ");
+  const cli = findOnPath("claude");
+  if (!cli)
+    fail(
+      "Not signed in: Claude Code isn't installed on this runner yet (the runner installs it when it starts). Start the runner and run this again, or paste a token from `claude setup-token` with `dispand-runner sign-in claude-code --paste`.",
+    );
+  // A config folder of its own, removed once it ends: `setup-token` only prints the token, and nothing it keeps stays.
+  mkdirSync(subscriptionsDir(dir), { recursive: true, mode: 0o700 });
+  const home = mkdtempSync(join(subscriptionsDir(dir), "setup-token-"));
+  const env = { ...subscriptionEnv(dir, "claude-code"), CLAUDE_CONFIG_DIR: home };
+  let shown: { code: number; token?: string };
+  try {
+    // util-linux `script`: BSD `script`, on a Mac, takes no command with -c.
+    const script = process.platform === "linux" ? findOnPath("script") : undefined;
+    if (script) {
+      const { code, screen } = await onTerminal(script, [cli, "setup-token"], env);
+      shown = { code, token: tokenFromScreen(screen) };
+      // What follows starts on a line of its own, wherever Claude left the cursor.
+      process.stdout.write("\n");
+    } else {
+      // shortcut: without util-linux `script` nothing can read its screen, and the person pastes the token it prints.
+      shown = await new Promise((done) =>
+        spawn(cli, ["setup-token"], { env, stdio: "inherit" })
+          .once("exit", (code) => done({ code: code ?? 1 }))
+          .once("error", () => done({ code: 1 })),
+      );
+    }
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+  if (shown.token) return shown.token;
+  if (shown.code !== 0) fail("Not signed in: the sign-in stopped before Claude gave a token. Run `dispand-runner sign-in claude-code` to start again.");
+  return typedLine("Paste the token it printed (it starts with sk-ant-oat): ");
+}
+
+/**
+ * The end of a sign-in: tells the running runner, so Dispand's card moves on; then enrolls at once with the
+ * challenge the pairing's approval carried, if any, else says how to enroll.
+ */
+async function signedIn(dir: string, harness: "codex" | "claude-code") {
   await tellRunner(dir, harness);
-  console.log("Signed in. Start enrollment in Dispand, then confirm it here with `dispand-runner enroll codex`.");
+  const stored = existsSync(join(dir, ENROLLMENT_CHALLENGE));
+  if (!stored) {
+    console.log(`Signed in to ${CLI_NAME[harness]} on this runner. Next, ${ENROLL_WHERE}, then run \`dispand-runner enroll ${harness}\` here.`);
+    return;
+  }
+  console.log(`Signed in to ${CLI_NAME[harness]} on this runner. Enrolling it with the challenge from the pairing…`);
+  const problem = await confirmEnrollment(dir, harness, readFileSync(join(dir, ENROLLMENT_CHALLENGE), "utf8").trim());
+  if (problem) fail(`Signed in, not enrolled: ${problem}`);
 }
 
 /** Asks the running runner to tell Dispand of the new sign-in now, so its card moves on; not running, it tells at its start. */
@@ -336,24 +399,37 @@ async function enroll(args: string[]) {
   const [harness, ...extra] = positionals;
   if ((harness !== "codex" && harness !== "claude-code") || extra.length) fail(USAGE);
   const dir = values.config ? resolve(values.config) : configDir();
-  // The one the pairing's approval carried, if any; else typed.
+  // The one the pairing's approval carried, if any; else typed, once signed in (the running runner checks that too).
   const stored = join(dir, ENROLLMENT_CHALLENGE);
+  const given = process.env.DISPAND_ENROLLMENT_CHALLENGE !== undefined || existsSync(stored);
+  const notSignedIn = `Not enrolled: ${CLI_NAME[harness]} isn't signed in on this runner yet. Run \`dispand-runner sign-in ${harness}\` first.`;
+  if (!given && !signedInHere(dir, harness)) fail(notSignedIn);
   const challenge =
     process.env.DISPAND_ENROLLMENT_CHALLENGE === undefined && existsSync(stored)
       ? readFileSync(stored, "utf8").trim()
       : await secretInput("DISPAND_ENROLLMENT_CHALLENGE", "Enrollment challenge: ");
-  if (!challenge) fail(USAGE);
+  if (!challenge && !signedInHere(dir, harness)) fail(notSignedIn);
+  if (!challenge) fail(`Not enrolled: no challenge. To get one, ${ENROLL_WHERE}, then run this again and paste it.`);
+  const problem = await confirmEnrollment(dir, harness, challenge);
+  if (problem) fail(`Not enrolled: ${problem}`);
+}
+
+/** Has the running runner confirm `challenge` with Dispand: prints the enrollment, or returns why there is none and what to do. */
+async function confirmEnrollment(dir: string, harness: "codex" | "claude-code", challenge: string): Promise<string | undefined> {
   let answer: Awaited<ReturnType<typeof askControl>>;
   try {
     answer = await askControl(controlSocket(dir), { harness, challenge });
   } catch {
-    fail("can't reach the running runner: start it (`dispand-runner run`) and try again");
+    return `can't reach the running runner: start it (\`dispand-runner run\`), then run \`dispand-runner enroll ${harness}\``;
   }
   // Spent once Dispand answered it, bound or refused (expired, another person's): the next try asks for a fresh
   // one. Kept when it never reached Dispand (not signed in yet, not connected), to try again.
-  if (answer.ok || answer.spent) rmSync(stored, { force: true });
-  if (!answer.ok) fail(answer.message);
-  console.log(answer.message);
+  if (answer.ok || answer.spent) rmSync(join(dir, ENROLLMENT_CHALLENGE), { force: true });
+  if (answer.ok) {
+    console.log(answer.message);
+    return undefined;
+  }
+  return answer.spent ? `${answer.message}. For a new challenge, ${ENROLL_WHERE}, then run \`dispand-runner enroll ${harness}\`` : answer.message;
 }
 
 /** A wait before any session: Node as PID 1 has no default SIGTERM, and `docker stop` must end it. */

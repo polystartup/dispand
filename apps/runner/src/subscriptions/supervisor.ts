@@ -5,7 +5,7 @@
 // setup-token` kept here (`dispand-runner sign-in claude-code`), and the requests below return none.
 import { spawn } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -53,6 +53,11 @@ export function subscriptionLogins(configDir: string): string[] {
 
 const loginFile = (configDir: string, harness: Harness) =>
   harness === "codex" ? join(subscriptionsDir(configDir), "codex", "auth.json") : claudeLoginPath(configDir);
+
+/** Whether `harness` has a login in the supervisor's store, whether or not it still serves. */
+export function signedInHere(configDir: string, harness: Harness): boolean {
+  return existsSync(loginFile(configDir, harness));
+}
 
 export type ClaudeLogin = { token: string; login: string };
 

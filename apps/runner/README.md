@@ -363,10 +363,15 @@ tool's page.
   it, such as `--device-auth` over SSH). Run it on the machine, over SSH or its console
   (`docker exec -it dispand-runner dispand-runner sign-in codex` in the image): the link and code
   go from the CLI to your terminal, never through Dispand.
-- `DISPAND_CLAUDE_TOKEN=<token> node main.mjs sign-in [--config <dir>] claude-code` (`claude`
-  works too; without the variable, the token is read from stdin, never on the command line):
-  stores a long-lived token from `claude setup-token` (run that anywhere you can sign in to your
-  Claude subscription) as the supervisor's Claude Code sign-in. Each run is a new sign-in.
+- `node main.mjs sign-in [--config <dir>] [--paste] claude-code` (`claude` works too): on a
+  terminal, runs the supervisor's own `claude setup-token` there, through util-linux `script` for
+  a pseudo-terminal of the terminal's size, and keeps the long-lived token it prints as the
+  supervisor's Claude Code sign-in. Its screen is read in memory only (the typescript goes to
+  `/dev/null`), with a config folder of its own removed once it ends. With `DISPAND_CLAUDE_TOKEN`,
+  piped stdin or `--paste`, it stores a token from `claude setup-token` made elsewhere instead,
+  never on the command line. Each run is a new sign-in.
+- After either sign-in, the command enrolls at once with the challenge the pairing's approval
+  carried, if any; else it says where to start enrollment in Dispand.
 - Both logins live in `<config dir>/subscriptions/<harness>`, apart from the pairing config, the
   model keys and the CLIs' default homes; no worker mounts them and no session may touch them. In
   the image under gVisor, the running runner reports each to Dispand (`clis.subscriptions`), read

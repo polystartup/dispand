@@ -21,7 +21,7 @@
     "apps/runner": {
       "entry": ["src/main.ts", "src/fixtures/{echo-mcp,fake-codex}.ts", "test/sandbox/{egress,model}-double.mjs"],
       "project": ["**/*.{js,mjs,cjs,jsx,ts,tsx,mts,cts}", "!src/codex/protocol/**"],
-      "ignoreBinaries": ["codex"]
+      "ignoreBinaries": ["codex", "script"]
     },
     "apps/cli": {
       "entry": ["src/bin.ts", "src/main.ts", "src/try/server.ts", "test/*.mjs"]

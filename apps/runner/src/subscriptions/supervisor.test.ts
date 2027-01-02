@@ -13,6 +13,7 @@ import {
   readClaudeLogin,
   readEnrollment,
   RENEWAL_ATTEMPTS,
+  signedInHere,
   subscriptionLogins,
   subscriptionsDir,
   Subscriptions,
@@ -377,7 +378,9 @@ test("the subscription logins are never among a worker's mounts", async () => {
 
 test("Claude Code's sign-in is reported as a digest of the sign-in, never its token, and enrolls as such", async () => {
   const { subs, configDir } = await setup();
+  expect(signedInHere(configDir, "claude-code")).toBe(false);
   writeClaudeLogin(configDir, "sk-ant-oat01-SENTINEL-claude");
+  expect(signedInHere(configDir, "claude-code")).toBe(true);
   const login = readClaudeLogin(configDir)!;
   const status = await subs.status();
   expect(status).toContainEqual({ harness: "claude-code", identity: claudeIdentity(login), signInNeeded: false });
