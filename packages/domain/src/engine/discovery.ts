@@ -290,14 +290,13 @@ const erasedChat = (db: Db | Tx) =>
  */
 export const endedAll = (db: Db | Tx, personId: SQLWrapper) => {
   const conversation = alias(runs, "conversation");
+  const theirs = eq(conversation.ownerId, personId);
+  const inTheirs = () => db.select({ id: runs.id }).from(runs).innerJoin(conversation, eq(conversation.id, runs.conversationId));
+  // What `Engine.endLeft` ends: a run going, a step at work, a question waiting.
   return and(
-    notExists(
-      db
-        .select({ id: runs.id })
-        .from(runs)
-        .innerJoin(conversation, eq(conversation.id, runs.conversationId))
-        .where(and(activeRun, eq(conversation.ownerId, personId))),
-    ),
+    notExists(inTheirs().where(and(activeRun, theirs))),
+    notExists(inTheirs().innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).where(and(activeStep, theirs))),
+    notExists(inTheirs().innerJoin(questions, eq(questions.runId, runs.id)).where(and(asksInRun, theirs))),
     notExists(
       db
         .select({ id: roots.id })
