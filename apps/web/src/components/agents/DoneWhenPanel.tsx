@@ -64,11 +64,14 @@ function passesIncomplete(p: Passes | undefined): boolean {
  * starts the Job (a Table change of rows that aren't deleted), else null: only then can the row be checked.
  */
 export function DoneWhenPanel({
+  agentId,
   value,
   rowTableId,
   problem,
   onChange,
 }: {
+  /** The trigger's agent: never its own decider. */
+  agentId: string;
   value: DoneWhen | null;
   rowTableId: string | null;
   /** Why the saved check can't be read now, as the server stored it: Jobs aren't checked meanwhile. */
@@ -119,7 +122,7 @@ export function DoneWhenPanel({
             </div>
           </fieldset>
         )}
-        <PassesFields value={value?.passes} onChange={(passes) => onChange({ ...value, passes })} />
+        <PassesFields agentId={agentId} value={value?.passes} onChange={(passes) => onChange({ ...value, passes })} />
       </div>
       {problem && (
         <p role="alert" className="mt-2 text-[13px] text-danger">
@@ -139,7 +142,7 @@ const PASSES_FIELDS = [
 const BRANCH_FIELD = ["branch", "main"] as const;
 
 /** The command part: kept as typed until a command, repository and branch are all set (`doneWhenOf`). */
-function PassesFields({ value, onChange }: { value: Passes | undefined; onChange: (value: Passes | undefined) => void }) {
+function PassesFields({ agentId, value, onChange }: { agentId: string; value: Passes | undefined; onChange: (value: Passes | undefined) => void }) {
   const { t } = useTranslation("agents");
   const p = value ?? { command: "", repository: "", branch: "" };
   const set = (patch: Partial<Passes>) => onChange({ ...p, ...patch });
@@ -204,6 +207,14 @@ function PassesFields({ value, onChange }: { value: Passes | undefined; onChange
             onChange={(e) => set({ tries: e.target.value === "" ? undefined : Number(e.target.value) })}
           />
         </FormField>
+        <DeciderField
+          agentId={agentId}
+          value={p.decider}
+          onChange={(decider) => {
+            const { decider: _decider, ...rest } = p;
+            onChange(decider ? { ...rest, decider } : rest);
+          }}
+        />
         <label className="flex items-center gap-2 text-[14px]">
           <Switch
             checked={p.github !== undefined}
@@ -234,5 +245,39 @@ function PassesFields({ value, onChange }: { value: Passes | undefined; onChange
         ) : null}
       </div>
     </fieldset>
+  );
+}
+
+/**
+ * "When tries run out": its person is asked, or first an agent the trigger's agent may consult, which can only send the Job
+ * back with guidance. Never the trigger's own agent nor a private one; one set that isn't offered now shows as it is, to clear.
+ */
+function DeciderField({ agentId, value, onChange }: { agentId: string; value: string | undefined; onChange: (value: string | undefined) => void }) {
+  const { t } = useTranslation("agents");
+  const agents = useQuery(orpc.agents.list.queryOptions());
+  const own = useQuery(orpc.agents.get.queryOptions({ input: { id: agentId } }));
+  const mayConsult = (id: string) =>
+    own.data?.consultMode === "auto" || (own.data?.consultMode === "whitelist" && own.data.consults.some((c) => c.agentId === id && !c.inactive));
+  const offered = (agents.data ?? []).filter((a) => a.id !== agentId && a.access !== "private" && mayConsult(a.id));
+  const picked = (agents.data ?? []).find((a) => a.id === value);
+  const hint = value
+    ? t("doneWhen.passes.deciderHint", { name: picked?.name ?? t("doneWhen.passes.deciderGone") })
+    : own.data?.consultMode === "disabled" || (own.data && offered.length === 0)
+      ? t("doneWhen.passes.deciderNone")
+      : undefined;
+  return (
+    <FormField label={t("doneWhen.passes.decider")} htmlFor="trigger-done-decider" hint={hint}>
+      <select id="trigger-done-decider" className={selectClass} value={value ?? ""} onChange={(e) => onChange(e.target.value || undefined)}>
+        <option value="">{t("doneWhen.passes.askPerson")}</option>
+        {value && !offered.some((a) => a.id === value) && (
+          <option value={value}>{t("doneWhen.passes.letAgent", { name: picked?.name ?? t("doneWhen.passes.deciderGone") })}</option>
+        )}
+        {offered.map((a) => (
+          <option key={a.id} value={a.id}>
+            {t("doneWhen.passes.letAgent", { name: a.name })}
+          </option>
+        ))}
+      </select>
+    </FormField>
   );
 }

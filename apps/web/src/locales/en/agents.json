@@ -658,8 +658,24 @@
       "triesHint": "From 1 to 6. Each failed check sends the agent back to fix it, until its tries are used up; then you decide.",
       "github": "Then wait for GitHub's checks",
       "githubHint": "After the command passes, Dispand waits for the checks GitHub runs on the commit the Job pushed, including the checks the branch protection requires. A check that fails sends the agent back like a failed command; if they haven't finished in time, you decide.",
-      "githubMinutes": "Wait at most, in minutes"
+      "githubMinutes": "Wait at most, in minutes",
+      "decider": "When tries run out",
+      "askPerson": "Ask the person the Job runs for",
+      "letAgent": "Let {{name}} send it back first",
+      "deciderGone": "an agent you can't pick now",
+      "deciderHint": "{{name}} can only send the Job back with guidance, up to the limits above. Accepting or failing it stays with the person.",
+      "deciderNone": "To let an agent send a Job back, allow this agent to consult it: May consult, on this agent's page."
     }
+  },
+  "deciders": {
+    "decideFor_one": "Agents decide for {{count}} trigger: when its tries run out, an agent may send the Job back first.",
+    "decideFor_other": "Agents decide for {{count}} triggers: when their tries run out, an agent may send the Job back first.",
+    "takeBackAll": "Take back all",
+    "decidesFor": "Decides for",
+    "decidesForHint": "When these triggers' tries run out, this agent may send the Job back with guidance before its person is asked.",
+    "trigger": "{{trigger}}, of {{agent}}",
+    "remove": "Remove",
+    "removeLabel": "Stop deciding for {{trigger}}"
   },
   "escalations": {
     "title": "May escalate",

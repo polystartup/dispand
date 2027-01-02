@@ -658,8 +658,24 @@
       "triesHint": "De 1 à 6. Chaque vérification qui échoue renvoie l’agent corriger, jusqu’à épuiser ses essais ; ensuite, vous décidez.",
       "github": "Puis attendre les vérifications de GitHub",
       "githubHint": "Une fois la commande réussie, Dispand attend les vérifications que GitHub lance sur le commit poussé par le Job, y compris celles qu'exige la protection de la branche. Une vérification en échec renvoie l'agent corriger, comme une commande en échec ; si elles ne sont pas finies à temps, vous décidez.",
-      "githubMinutes": "Attendre au plus, en minutes"
+      "githubMinutes": "Attendre au plus, en minutes",
+      "decider": "Quand les essais sont épuisés",
+      "askPerson": "Demander à la personne pour qui le Job tourne",
+      "letAgent": "Laisser {{name}} le renvoyer d’abord",
+      "deciderGone": "un agent que vous ne pouvez plus choisir",
+      "deciderHint": "{{name}} peut seulement renvoyer le Job avec des consignes, dans les limites ci-dessus. L’accepter ou le marquer en échec reste à la personne.",
+      "deciderNone": "Pour laisser un agent renvoyer un Job, autorisez cet agent à le consulter : Peut consulter, sur la page de cet agent."
     }
+  },
+  "deciders": {
+    "decideFor_one": "Des agents décident pour {{count}} déclencheur : quand ses essais sont épuisés, un agent peut d’abord renvoyer le Job.",
+    "decideFor_other": "Des agents décident pour {{count}} déclencheurs : quand leurs essais sont épuisés, un agent peut d’abord renvoyer le Job.",
+    "takeBackAll": "Tout reprendre",
+    "decidesFor": "Décide pour",
+    "decidesForHint": "Quand les essais de ces déclencheurs sont épuisés, cet agent peut renvoyer le Job avec des consignes avant qu’on demande à sa personne.",
+    "trigger": "{{trigger}}, de {{agent}}",
+    "remove": "Retirer",
+    "removeLabel": "Ne plus décider pour {{trigger}}"
   },
   "escalations": {
     "title": "Peut solliciter",

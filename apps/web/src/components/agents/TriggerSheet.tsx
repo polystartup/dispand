@@ -503,7 +503,7 @@ export function TriggerSheet({ agentId, trigger: given, tableId, onClose }: Prop
           ) : (
             trigger && <Enabled enabled={enabled} onChange={setEnabled} />
           )}
-          {starts !== "chat" && <DoneWhenPanel value={doneWhen} rowTableId={rowTableId} problem={trigger?.doneWhenProblem} onChange={setDoneWhen} />}
+          {starts !== "chat" && <DoneWhenPanel {...{ agentId, rowTableId }} value={doneWhen} problem={trigger?.doneWhenProblem} onChange={setDoneWhen} />}
           {error && (
             // A refusal takes the focus; a problem of the form leaves it on its field.
             <p ref={problem ? undefined : focusOnMount} tabIndex={-1} role="alert" className="text-[13px] text-danger">

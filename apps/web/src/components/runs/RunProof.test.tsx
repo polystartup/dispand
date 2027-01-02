@@ -171,3 +171,35 @@ test("GitHub's checks on the commit: waited for, passed and checked by GitHub, f
   expect(imported!.textContent).toContain("From an imported workspace");
   expect(imported!.textContent).not.toContain("Checked by GitHub");
 });
+
+test("an agent's send-back under its check: who and when, its guidance as its own words, and what it did; none kept, no quote", async () => {
+  const { createMemoryHistory, createRootRoute, createRouter, RouterProvider } = await import("@tanstack/react-router");
+  const sha = "0123456789abcdef0123456789abcdef01234567";
+  const sent = { agentId: "agt_r", runId: "run_r", name: "Reviewer", at, sha, exitCode: 1 };
+  const check = { kind: "check" as const, requestId: "req_1", runnerId: "rn_1", repository: "https://github.com/a/b", branch: "main", startedAt: at };
+  const proof = [
+    {
+      ...check,
+      sha,
+      passed: false,
+      exitCode: 1,
+      at,
+      sentBack: [
+        { ...sent, guidance: "Fix the login test, not the assertion." },
+        { ...sent, guidance: "" },
+      ],
+    },
+  ];
+  const root = createRootRoute({ component: () => <RunProof proof={proof} /> });
+  const router = createRouter({ routeTree: root, history: createMemoryHistory({ initialEntries: ["/"] }) });
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RouterProvider router={router as never} />
+    </QueryClientProvider>,
+  );
+  expect((await screen.findAllByText(/^Sent back by the agent Reviewer, /)).length).toBe(2);
+  expect(screen.getByText("Fix the login test, not the assertion.")).toBeTruthy();
+  // Its words are said to be its own once: the blanked one has none to quote.
+  expect(screen.getAllByText(/Reviewer's own words\. Dispand didn't check this\./).length).toBe(1);
+  expect(screen.getAllByRole("link", { name: "See what Reviewer did" })[0]!.getAttribute("href")).toBe("/settings/workflows/runs/run_r");
+});

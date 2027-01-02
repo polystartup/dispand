@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
 import { useFormat } from "../../lib/format.ts";
@@ -75,6 +76,24 @@ export function RunProof({ proof, correcting }: { proof: Proof[] | undefined; co
             {p.kind === "check" && p.early && <p className="text-[13px] text-muted">{t("proof.early")}</p>}
             {p === fixing && correcting && <p className="text-[13px] font-medium">{t("proof.correcting", { n: correcting.try, of: correcting.of })}</p>}
             {p.kind === "check" && p.decided && <p className="text-[13px] font-medium">{decidedLine(p)}</p>}
+            {/* An agent the trigger names sent it back: its guidance is its own words, never the person's, nor proof. */}
+            {p.kind === "check" &&
+              p.sentBack?.map((b, j) => (
+                <div key={`s${j}`} className="mt-1">
+                  <p className="text-[13px] font-medium">{t("proof.sentBack", { name: b.name, when: format.dateTimeSeconds(new Date(b.at)) })}</p>
+                  {b.guidance && (
+                    <blockquote className="mt-1 whitespace-pre-wrap break-words border-l-2 border-[var(--line)] pl-2 text-[13px] text-muted">
+                      {b.guidance}
+                    </blockquote>
+                  )}
+                  <p className="text-[12px] text-faint">
+                    {b.guidance && `${t("proof.sentBackWords", { name: b.name })} `}
+                    <Link to="/settings/workflows/runs/$runId" params={{ runId: b.runId }} className="underline">
+                      {t("proof.sentBackSee", { name: b.name })}
+                    </Link>
+                  </p>
+                </div>
+              ))}
             {p.kind === "check" && p.output && (
               <details className="mt-1">
                 <summary className="cursor-pointer text-[13px] text-muted">
