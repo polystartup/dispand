@@ -742,7 +742,9 @@ async function claudeSignInOnTerminal(typed: string, before?: (dir: string) => P
       `#!/bin/sh\n[ "$1" = setup-token ] && [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ] || exit 2\ntouch "$CLAUDE_CONFIG_DIR/kept"\nprintf '${screen}'\nread code\n[ "$code" = "good#code" ] || exit 1\nprintf '\\r\\r\\n${token}\\r\\r\\n'\n`,
     );
     await chmod(join(bin, "claude"), 0o755);
-    const command = `stty cols 80 rows 24; '${process.execPath}' src/main.ts sign-in claude-code --config '${dir}'${piped ? " | cat" : ""}`;
+    const signIn = `'${process.execPath}' src/main.ts sign-in claude-code --config '${dir}'`;
+    // Piped: the runner's own exit status, not cat's.
+    const command = `stty cols 80 rows 24; ${piped ? `{ ${signIn}; echo $? > '${base}/exit'; } | cat; exit "$(cat '${base}/exit')"` : signIn}`;
     const child = spawn("script", ["-q", "-e", "-c", command, "/dev/null"], {
       env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, DISPAND_CLAUDE_TOKEN: undefined, CLAUDE_CODE_OAUTH_TOKEN: "outer" },
     });

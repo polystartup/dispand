@@ -72,7 +72,7 @@ const USAGE = `Usage:
   dispand-runner sign-in [--config <dir>] codex [-- <the CLI's login flags>]
     (Codex's own login, into the runner's supervisor-only store: run it on the machine, over SSH or its console)
   [DISPAND_CLAUDE_TOKEN=<token>] dispand-runner sign-in [--config <dir>] [--paste] claude-code
-    (on a terminal, runs Claude's own sign-in, \`claude setup-token\`, and stores the token it prints in the
+    (with stdin and stdout on a terminal, runs Claude's own sign-in, \`claude setup-token\`, and stores the token it prints in the
     supervisor-only store; with the variable, piped stdin or --paste, takes a token from \`claude setup-token\` instead.
     Both sign-ins then enroll with the challenge the pairing's approval carried, if any)
   [DISPAND_ENROLLMENT_CHALLENGE=<challenge>] dispand-runner enroll [--config <dir>] codex|claude-code
