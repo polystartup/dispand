@@ -66,7 +66,7 @@ test("custom workflow › who oversees sees that it is there, whose and since wh
   const created = await call(router.workflows.create, { name: "Bo's plan" }, { context: bo });
   await listed(bo, created.id, [{ subject: { userId: "cleo" }, level: "view" }]);
   const closed = await call(router.workflows.closed, undefined, { context: owner });
-  expect(closed).toEqual([{ id: created.id, owner: { name: expect.any(String) }, createdAt: expect.any(Date), running: false }]);
+  expect(closed).toEqual([{ id: created.id, owner: { name: expect.any(String) }, createdAt: expect.any(Date), running: false, restricted: true }]);
   expect(JSON.stringify(closed)).not.toContain("Bo's plan");
   await call(router.workflows.delete, { id: created.id }, { context: owner });
   expect(await call(router.workflows.list, undefined, { context: bo })).toEqual([]);

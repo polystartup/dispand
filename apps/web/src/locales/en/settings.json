@@ -714,6 +714,8 @@
     "listAgents_other": "{{count}} agents on a list",
     "listTriggers_one": "{{count}} trigger on a list",
     "listTriggers_other": "{{count}} triggers on a list",
+    "listWorkflows_one": "{{count}} workflow on a list",
+    "listWorkflows_other": "{{count}} workflows on a list",
     "listPages_one": "{{count}} page on a list",
     "listPages_other": "{{count}} pages on a list",
     "including": "Including {{items}}.",

@@ -11,9 +11,13 @@ vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiMo
 const { fake } = await import("../test/fake-api.ts");
 // The graph and its side panel aren't what's under test.
 // Its "Pick a step" and "Add a step" stand in for a click on a step and for the "+" menu's pick.
+// "Canvas to read" and "Settings to read" say the page made them only to read (`ReadOnlyCanvas`).
+const { ReadOnlyCanvas } = await import("../components/workflow/AddStepMenu.tsx");
+const { useContext } = await import("react");
 vi.mock("../components/workflow/Canvas.tsx", () => ({
   Canvas: ({ onSelect, onAdd }: { onSelect: (id: string) => void; onAdd: (at: unknown, type: string) => void }) => (
     <>
+      {useContext(ReadOnlyCanvas) && <p>Canvas to read</p>}
       <button onClick={() => onSelect("start")}>Pick a step</button>
       <button onClick={() => onAdd({ after: "start" }, "agent")}>Add a step</button>
     </>
@@ -39,6 +43,7 @@ vi.mock("../components/workflow/StepPanel.tsx", () => ({
           <li key={a.id}>{a.name}</li>
         ))}
       </ul>
+      {useContext(ReadOnlyCanvas) && <p>Settings to read</p>}
       {ownership && <button onClick={() => ownership.apply({ takeOver: true })}>Make it mine</button>}
       {ownership && <button onClick={() => onPause(false)}>Pause</button>}
       <button onClick={() => onChange(manual("Run now"))}>Change the steps</button>
@@ -564,4 +569,35 @@ test("a Private workflow's steps may run its owner's private agents, as the serv
   await user.click(await screen.findByRole("button", { name: "Pick a step" }));
   await vi.waitFor(async () => expect(await offered()).toEqual(["Writer"]));
   expect(screen.getByRole("status").textContent).toBe("Saved · 1 issue to fix before it can run");
+});
+
+test("one who can only view a workflow reads it: its steps, name and settings stay as they are, nothing is saved, and it can't be deleted", async () => {
+  const user = userEvent.setup();
+  fake.workflows.update.mockClear();
+  fake.workflows.get.mockResolvedValue({
+    id: "wf_1",
+    name: "Invoices",
+    version: 1,
+    def: manual("Run"),
+    updatedAt: new Date(),
+    archived: false,
+    access: "custom" as const,
+    schedule: null,
+    fires: [],
+    edits: false,
+  });
+  show();
+  const name = await screen.findByRole("textbox", { name: "Workflow name" });
+  expect((name as HTMLInputElement).readOnly).toBe(true);
+  expect(screen.getByRole("status").textContent).toBe("View only");
+  expect(screen.getByText("You can run this workflow and read its steps. To change them, ask its owner for Can edit.")).toBeTruthy();
+  expect(screen.getByText("Canvas to read")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Workflow menu" })).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Pick a step" }));
+  expect(screen.getByText("Settings to read")).toBeTruthy();
+  // An edit that came through anyway is never sent.
+  await user.click(screen.getByRole("button", { name: "Change the steps" }));
+  await new Promise((resolve) => setTimeout(resolve, 1000));
+  expect(fake.workflows.update).not.toHaveBeenCalled();
+  expect(screen.getByRole("status").textContent).toBe("View only");
 });

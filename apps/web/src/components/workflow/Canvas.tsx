@@ -20,6 +20,7 @@ import {
   type KeyboardEvent,
   type RefObject,
   useCallback,
+  useContext,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -47,7 +48,7 @@ import {
 } from "@dispand/domain/workflows/model";
 import { useText } from "@/lib/message";
 import { cn } from "@/lib/utils";
-import { AddStepMenu } from "./AddStepMenu.tsx";
+import { AddStepMenu, ReadOnlyCanvas } from "./AddStepMenu.tsx";
 import { decelerate, INSERT, useInsertMotion } from "./insert-motion.ts";
 import { CARD, GROUP, layoutWorkflow } from "./layout.ts";
 import { describeCondition } from "./panels/ConditionPanel.tsx";
@@ -224,6 +225,7 @@ function Group({ data }: NodeProps<Node<GroupData>>) {
 /** A link, with a "+" at its middle to add a step on it and, once selected, a "×" to remove it. */
 function Link({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, selected, data, markerEnd, style }: EdgeProps<Edge<LinkData>>) {
   const { t } = useTranslation("workflows");
+  const readOnly = useContext(ReadOnlyCanvas);
   const [path, labelX, labelY] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
   return (
     <>
@@ -242,7 +244,7 @@ function Link({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPo
             {!data.leftover && (
               <AddStepMenu onPick={data.onAdd} label={t("canvas.addBetween", { from: data.fromName, to: data.toName })} inLoop={data.inLoop} />
             )}
-            {selected && (
+            {selected && !readOnly && (
               <button
                 type="button"
                 onClick={data.onRemove}
@@ -367,7 +369,7 @@ function useFitOnShape(
  * What a click on a step or a link selects, and `keyboard`: Enter and Space on a focused one do the
  * same, which React Flow leaves out, and screen readers are told so.
  */
-function useSelection(onSelect: (nodeId: string) => void) {
+function useSelection(onSelect: (nodeId: string) => void, readOnly: boolean) {
   const { t } = useTranslation("workflows");
   const [selectedEdge, setSelectedEdge] = useState<string | null>(null);
   const selectNode = (id: string) => {
@@ -386,7 +388,9 @@ function useSelection(onSelect: (nodeId: string) => void) {
     else return;
     e.preventDefault();
   };
-  return { selectedEdge, setSelectedEdge, selectNode, keyboard: { ariaLabelConfig, onKeyDown, deleteKeyCode: DELETE_KEYS } };
+  // Only to read: no link is made, and no key removes one (its "×" is gone too): React Flow then calls neither.
+  const edits = readOnly ? { deleteKeyCode: null, nodesConnectable: false } : { deleteKeyCode: DELETE_KEYS };
+  return { selectedEdge, setSelectedEdge, selectNode, keyboard: { ariaLabelConfig, onKeyDown, ...edits } };
 }
 
 /**
@@ -415,7 +419,7 @@ export function Canvas({
   const { t } = useTranslation("workflows");
   const describeSchedule = useDescribeSchedule();
   const touch = useCoarse();
-  const { selectedEdge, setSelectedEdge, selectNode, keyboard } = useSelection(onSelect);
+  const { selectedEdge, setSelectedEdge, selectNode, keyboard } = useSelection(onSelect, useContext(ReadOnlyCanvas));
   const text = useText();
   const [refusal, setRefusal] = useState<string | null>(null);
   useEffect(() => {

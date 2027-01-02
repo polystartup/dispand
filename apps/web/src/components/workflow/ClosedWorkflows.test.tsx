@@ -66,6 +66,19 @@ test("whoever oversees private items reads that another person's private workflo
   await waitFor(() => expect(document.activeElement).toBe(screen.getByText("Private workflow, someone's").closest("[tabindex='-1']")));
 });
 
+test("one on a list they aren't on reads as restricted, with when it was made, and is deleted the same way", async () => {
+  fake.workflows.closed.mockResolvedValue([
+    { id: "wf_7", owner: { name: "Ann" }, createdAt: new Date("2026-12-01T09:00:00Z"), running: false, restricted: true },
+  ]);
+  const user = show();
+  expect(await screen.findByText("Restricted workflow, Ann's")).toBeTruthy();
+  expect(screen.getByText(/^Made /)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Delete Ann's restricted workflow" }));
+  const dialog = await screen.findByRole("dialog", { name: "Delete Ann's restricted workflow?" });
+  await user.click(within(dialog).getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(fake.workflows.delete.mock.calls[0]?.[0]).toEqual({ id: "wf_7" }));
+});
+
 test("refusals are said as the server says them: a stop, and a delete while a run is going, which keeps the workflow", async () => {
   fake.workflows.stopClosed.mockRejectedValue(new Error("This workflow doesn't exist"));
   fake.workflows.delete.mockRejectedValue(new Error("Stop its runs first"));

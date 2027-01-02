@@ -5,10 +5,22 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { orpc } from "../../lib/api.ts";
 import { useCan } from "../../lib/can.ts";
+import { useFormat } from "../../lib/format.ts";
 import { DeleteClosed } from "../settings/DeleteClosed.tsx";
 import { List } from "../settings/parts.tsx";
 
-/** To whoever oversees private items, other people's Private workflows: that each is there, whose, whether a run of it is going, stopping those runs and its deletion. Never its name or its steps. */
+const PRIVATE = { row: "closed.row", stop: "closed.stopNamed", del: "closed.deleteNamed", title: "closed.deleteTitle" } as const;
+const RESTRICTED = {
+  row: "closed.rowRestricted",
+  stop: "closed.stopNamedRestricted",
+  del: "closed.deleteNamedRestricted",
+  title: "closed.deleteTitleRestricted",
+} as const;
+
+/**
+ * To whoever oversees private items, other people's Private workflows and Custom ones they aren't on the list of: that each is there, whose, when
+ * it was made, whether a run of it is going, stopping those runs and its deletion. Never its name or its steps.
+ */
 export function ClosedWorkflows() {
   const { t } = useTranslation("workflows");
   // Followed while one is there, so a run started or ended since shows with or without its Stop.
@@ -23,7 +35,10 @@ export function ClosedWorkflows() {
   // Refused, for a run started since, it reads again too: its Stop its runs shows.
   const remove = useMutation(orpc.workflows.delete.mutationOptions({ onSettled: () => closed.refetch() }));
   const stop = useMutation(orpc.workflows.stopClosed.mutationOptions({ onSettled: () => closed.refetch() }));
-  const personOf = (r: (typeof rows)[number]) => r.owner?.name ?? t("closed.someone");
+  const format = useFormat();
+  const named = (r: (typeof rows)[number]) => ({ person: r.owner?.name ?? t("closed.someone") });
+  // A Private one's words, or a list's.
+  const words = (r: (typeof rows)[number]) => (r.restricted ? RESTRICTED : PRIVATE);
   // Closed, the confirmation forgets a failed delete: the next one starts clean.
   const close = () => {
     remove.reset();
@@ -44,21 +59,16 @@ export function ClosedWorkflows() {
                 <Workflow size={24} className="text-faint" aria-hidden />
               </span>
               <span className="min-w-0 flex-1">
-                <span className="block">{t("closed.row", { person: personOf(r) })}</span>
+                <span className="block">{t(words(r).row, named(r))}</span>
+                <span className="block text-[13px] text-muted">{t("closed.made", { date: format.date(r.createdAt) })}</span>
                 {r.running && <span className="block text-[13px] text-muted">{t("closed.running")}</span>}
               </span>
               {r.running && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={stop.isPending}
-                  aria-label={t("closed.stopNamed", { person: personOf(r) })}
-                  onClick={() => stop.mutate({ id: r.id })}
-                >
+                <Button variant="outline" size="sm" disabled={stop.isPending} aria-label={t(words(r).stop, named(r))} onClick={() => stop.mutate({ id: r.id })}>
                   {t("closed.stop")}
                 </Button>
               )}
-              <Button variant="outline" size="sm" aria-label={t("closed.deleteNamed", { person: personOf(r) })} onClick={() => setDeleting(r)}>
+              <Button variant="outline" size="sm" aria-label={t(words(r).del, named(r))} onClick={() => setDeleting(r)}>
                 {t("closed.delete")}
               </Button>
             </li>
@@ -67,8 +77,8 @@ export function ClosedWorkflows() {
       )}
       {deleting && (
         <DeleteClosed
-          title={t("closed.deleteTitle", { person: personOf(deleting) })}
-          text={t("closed.deleteText", { person: personOf(deleting) })}
+          title={t(words(deleting).title, named(deleting))}
+          text={t("closed.deleteText", named(deleting))}
           cancel={t("closed.cancel")}
           confirm={t("closed.delete")}
           remove={remove}

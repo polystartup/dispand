@@ -2,7 +2,7 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
-import { AddStepMenu } from "./AddStepMenu.tsx";
+import { AddStepMenu, ReadOnlyCanvas } from "./AddStepMenu.tsx";
 
 afterEach(cleanup);
 
@@ -45,4 +45,13 @@ test("the list offers every step type, Wait included, in loops too", async () =>
   render(<AddStepMenu label="Add a step" onPick={vi.fn()} inLoop />);
   await user.click(screen.getByRole("button", { name: "Add a step" }));
   expect((await screen.findAllByRole("menuitem")).map((item) => item.textContent?.trim())).toEqual(["Agent", "Data", "Condition", "Wait"]);
+});
+
+test("on a canvas only to read there is no +", () => {
+  render(
+    <ReadOnlyCanvas.Provider value>
+      <AddStepMenu label="Add a step" onPick={vi.fn()} />
+    </ReadOnlyCanvas.Provider>,
+  );
+  expect(screen.queryByRole("button", { name: "Add a step" })).toBeNull();
 });

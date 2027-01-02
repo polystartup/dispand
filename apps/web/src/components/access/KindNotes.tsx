@@ -23,7 +23,7 @@ export const extraOf: ExtraOf = (item) =>
 /** What a workflow's change means: who lists, runs and changes it, and its runs; those it already started stay readable. */
 function WorkflowLine({ access }: { access: Access }) {
   const { t } = useTranslation("workflows");
-  return <p>{t(access === "private" ? "access.narrow" : "access.open")}</p>;
+  return <p>{t(ownersAlone({ access }) ? "access.narrow" : byList({ access }) ? "access.custom" : "access.open")}</p>;
 }
 
 /** What opening a private agent does: what the workspace will see, and, once checked, its memory, to clear first. */

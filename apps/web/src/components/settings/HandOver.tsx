@@ -28,6 +28,7 @@ type Kind =
   | "privatePages"
   | "listAgents"
   | "listTriggers"
+  | "listWorkflows"
   | "listPages"
   | "runners"
   | "harnesses";
@@ -96,6 +97,7 @@ function kindsOf(o: Owned) {
   const lists: [Kind, number][] = [
     ["listAgents", o.agents.custom],
     ["listTriggers", o.triggers.custom],
+    ["listWorkflows", o.workflows.custom],
     ["listPages", o.pages.custom],
   ];
   return { shown, privates, lists };
@@ -299,7 +301,7 @@ export function HandOver({
 /** What a removal left with the person, by reason (`leftOf` on the server). */
 export type Left = {
   private: { agents: number; triggers: number; workflows: number; pages: number };
-  custom: { agents: number; triggers: number; pages: number };
+  custom: { agents: number; triggers: number; pages: number; workflows: number };
   restricted: { agents: number; triggers: number; workflows: number; schedules: number; pages: number };
 };
 
@@ -319,6 +321,7 @@ export function useLeftSaid() {
     const listed = counts([
       ["listAgents", c.agents],
       ["listTriggers", c.triggers],
+      ["listWorkflows", c.workflows],
       ["listPages", c.pages],
     ]);
     const held = counts([

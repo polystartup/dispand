@@ -724,6 +724,21 @@ test("someone who owns only workflows is asked about them: handed over, or the p
   expect(dialog.textContent).toContain("1 private workflow is deleted.");
 });
 
+test("a workflow on a list is counted with the other items on a list, and comes to the remover with its list", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, member]);
+  workspace.ownedBy.mockResolvedValue({ ...samOwns(true), workflows: { workspace: 0, private: 0, custom: 1 } });
+  fake.auth.me.mockResolvedValue({ ownerId: "owner" });
+  open();
+  await user.click(await screen.findByRole("button", { name: "Remove access for Sam" }));
+  const dialog = screen.getByRole("dialog", { name: "Remove Sam’s workspace access?" });
+  expect(await within(dialog).findByText("What Sam owns here")).toBeTruthy();
+  expect(dialog.textContent).toContain("1 workflow on a list");
+  await user.click(within(dialog).getByRole("radio", { name: /Delete the private items/ }));
+  expect(dialog.textContent).toContain("1 workflow on a list comes to you with its list.");
+});
+
 test("items on a list are counted apart: deleting the private items gives them to the remover with their lists; without Oversee they stay open to them", async () => {
   const user = userEvent.setup();
   workspace.managed.mockResolvedValue([managedScope]);

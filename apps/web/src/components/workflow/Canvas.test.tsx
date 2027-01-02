@@ -29,6 +29,7 @@ vi.mock("@xyflow/react", async (actual) => ({
   },
 }));
 const { Canvas } = await import("./Canvas.tsx");
+const { ReadOnlyCanvas } = await import("./AddStepMenu.tsx");
 
 let reduce = false;
 let coarse = false;
@@ -220,4 +221,13 @@ test("a wait for a time shows no Else, unless a saved link still leaves from it"
   expect((flow.nodes.find((n) => n.id === "n_wait") as unknown as { data: { leftover: boolean } }).data.leftover).toBe(true);
   // Its link takes no step either, and can still be removed.
   expect((flow.edges.find((e) => e.id.includes("n_late")) as unknown as { data: { leftover: boolean } }).data.leftover).toBe(true);
+});
+
+test("a canvas only to read links nothing and removes nothing: a click on a step still opens it", () => {
+  render(<ReadOnlyCanvas.Provider value>{canvas(one)}</ReadOnlyCanvas.Provider>);
+  // React Flow then calls neither `onConnect` nor `onEdgesDelete`.
+  const given = flow as Flow & { nodesConnectable?: boolean; deleteKeyCode?: null };
+  expect([given.nodesConnectable, given.deleteKeyCode]).toEqual([false, null]);
+  act(() => flow.onNodeClick({}, { id: "n_a" }));
+  expect(onSelect).toHaveBeenCalledWith("n_a");
 });

@@ -128,3 +128,14 @@ test("a Workspace workflow using its owner's private agent is refused as it is c
     ),
   );
 });
+
+test("Custom, once its kind offers it: its owner and its list open it, each at their level, and only they read its runs from then on", async () => {
+  const calls = fakeApi(state({ settings: ["private", "workspace", "custom"] }));
+  const user = show(calls);
+  const dialog = await choose(user, /^Custom/);
+  expect(
+    await within(dialog).findByText(
+      "Its owner and the people and teams on its list will open it, each at their level, and only they read the runs it starts from then on. Runs it already started stay readable by everyone who could read them, without its name for those who can’t open it.",
+    ),
+  ).toBeTruthy();
+});

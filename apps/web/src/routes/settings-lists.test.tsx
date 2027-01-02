@@ -202,3 +202,10 @@ test("the Harnesses list tells each one's access, a paused one, and who added on
   }
   workspace.role = "owner";
 });
+
+test("the Workflows list marks a Custom workflow as such", async () => {
+  const row = { version: 1, updatedAt: new Date("2026-12-01T10:00:00Z") };
+  fake.workflows.list.mockResolvedValue([{ ...row, id: "wf_3", name: "Payroll", access: "custom" }]);
+  show(Workflows, "en");
+  expect(within((await screen.findByText("Payroll")).closest("a")!).getByText("Custom")).toBeTruthy();
+});
