@@ -13,12 +13,12 @@ import { imageUpdate, moveCommand, pairCommand, runnerImage } from "./image.ts";
 import { approvePairing, findPairing, refusePairing, revokeRunner } from "./pairing.ts";
 import { unheldAgents } from "./serves.ts";
 import { accessible } from "../access/check.ts";
-import { hasRole } from "../workspace/authorize.ts";
+import { canRead, hasRole } from "../workspace/authorize.ts";
 import { moveProcedures } from "./move.ts";
 import { runnersSeen } from "./seen.ts";
 import { subscriptionProcedures } from "./subscriptions.ts";
 import { message } from "../messages/index.ts";
-import { recordAuditAfter } from "../audit/record.ts";
+import { calledBy, recordAudit, recordAuditAfter } from "../audit/record.ts";
 import { changeRunnerPlanLimit, RunnerPlanLimitInput } from "../spending/procedures.ts";
 import { refuseHeld } from "../workspace/gate.ts";
 
@@ -97,6 +97,8 @@ export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: 
       planCaps: runnersTable.planCaps,
       disk: runnersTable.disk,
       drain: runnersTable.drain,
+      // A Private one whose owner is Read-only now: kept, serving nothing until the role comes back (`runners/serves.ts`).
+      paused: sql<boolean>`(${runnersTable.access} = 'private' and not ${hasRole(context.db, runnersTable.ownerId, context.access.workspaceId)})`,
     })
     .from(runnersTable)
     .where(and(eq(runnersTable.workspaceId, context.access.workspaceId), isNull(runnersTable.revokedAt), seen))
@@ -145,12 +147,12 @@ const list = memberProcedure.handler(async ({ context }) => {
   const oversees = !context.job && (await holds(context, "oversee"));
   const rows = await workspaceRunners(context, await runnersSeen(context));
   const ownerIds = oversees ? [...new Set(rows.flatMap(({ runner: r }) => (r.ownerId ? [r.ownerId] : [])))] : [];
-  // Only while they may still open the workspace, as `agents.closed` names an owner.
+  // Only while they may still open the workspace, Read-only too: whose paused runner it is.
   const named = ownerIds.length
     ? await context.db
         .select({ id: user.id, name: user.name })
         .from(user)
-        .where(and(inArray(user.id, ownerIds), hasRole(context.db, user.id, context.access.workspaceId)))
+        .where(and(inArray(user.id, ownerIds), canRead(context.db, user.id, context.access.workspaceId)))
     : [];
   const names = new Map(named.map((u) => [u.id, u.name]));
   return rows.map(({ runner: { ownerId, ...runner } }) => {
@@ -198,19 +200,27 @@ const update = memberProcedure
   .input(z.object({ runnerId: z.string(), name: Name }))
   .handler(async ({ input, context }) => {
     await requireRunner(context, input.runnerId);
-    const [row] = await context.db
-      .update(runnersTable)
-      .set({ name: input.name })
-      .where(and(eq(runnersTable.id, input.runnerId), await changeable(context)))
-      .returning({ id: runnersTable.id });
-    if (!row) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
+    await context.db.transaction(async (tx) => {
+      const where = and(eq(runnersTable.id, input.runnerId), await changeable({ ...context, db: tx }));
+      const [before] = await tx.select({ name: runnersTable.name }).from(runnersTable).where(where).for("update");
+      const [row] = await tx.update(runnersTable).set({ name: input.name }).where(where).returning({ id: runnersTable.id });
+      if (!before || !row) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
+      if (before.name === input.name) return;
+      // Its id alone, never its name: a name can say whose machine it is.
+      await recordAudit(tx, {
+        ...calledBy(context),
+        action: "workspace.runnerRenamed",
+        resource: { type: "workspace", id: context.access.workspaceId },
+        details: { runnerId: row.id },
+      });
+    });
   });
 
 const revoke = memberProcedure
   .use(notJob)
   .input(z.object({ runnerId: z.string() }))
   .handler(async ({ input, context }) => {
-    // One the caller may change (a Job's, only for who manages runners); `revokeRunner` reads the person's right again as it writes.
+    // One the caller may change, never a Job; `revokeRunner` reads the person's right again as it writes.
     await requireRunner(context, input.runnerId);
     if (!(await revokeRunner(context.db, context.actorId, input.runnerId, context.access))) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
     context.hub.disconnect(input.runnerId);

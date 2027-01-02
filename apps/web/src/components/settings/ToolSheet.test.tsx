@@ -653,6 +653,7 @@ test("a shared account's sheet says who may use it; one of private accounts, eac
     version: "v1",
     name: "Mail",
     owner: { userId: "u_ana", name: "Ana" },
+    ownerHidden: false,
     access: "workspace",
     settings: ["workspace"],
     gives: "view",

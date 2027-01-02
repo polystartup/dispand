@@ -301,7 +301,7 @@ function RoleForm({
             {self ? t("people.lowerOwnConfirm", { role: t(`people.role.${picked ?? person.role}`) }) : t("people.readOnlyConfirm", { name: person.name })}
           </DialogTitle>
           <DialogDescription>{self ? t("people.lowerOwnReadOnlyEffect") : t("people.readOnlyEffect")}</DialogDescription>
-          <HandOver state={ask} {...handOver} />
+          <HandOver state={ask} {...handOver} readOnly />
           <div className="flex flex-wrap justify-end gap-2">
             <DialogClose asChild>
               <Button variant="outline">{self ? t("people.keepOwnRole") : t("people.keepRole", { role: t(`people.role.${person.role}`) })}</Button>

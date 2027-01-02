@@ -318,3 +318,15 @@ test("rows about another person's Private runner or harness stay with them and w
     (await listAudit(context.db, viewer, context.workspaceId, {})).rows.filter((r) => r.resourceId === "harness_gone").length;
   expect(await gone("sam")).toBe(0);
 });
+
+test("a Private runner's rename names its owner to them and who oversees alone, even once it is shared", async () => {
+  const context = await ownerContext();
+  const pat = await personContext(context, "pat", "member");
+  await personContext(context, "sam", "member");
+  const { runnerId } = await runnerWithClis(context);
+  await context.db.update(runners).set({ access: "private", ownerId: "pat" }).where(eq(runners.id, runnerId));
+  await call(router.runners.update, { runnerId, name: "Pat's box" }, { context: pat });
+  await context.db.update(runners).set({ access: "workspace" }).where(eq(runners.id, runnerId));
+  const renamed = async (viewer: string) => (await listAudit(context.db, viewer, context.workspaceId, { action: "workspace.runnerRenamed" })).rows.length;
+  expect([await renamed("sam"), await renamed("pat"), await renamed(context.ownerId)]).toEqual([0, 1, 1]);
+});

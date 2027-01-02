@@ -17,6 +17,9 @@ import { Route as Skills } from "./_app.settings.skills.tsx";
 vi.mock("../lib/api.ts", async () => (await import("../test/fake-api.ts")).apiModule());
 const { fake } = await import("../test/fake-api.ts");
 
+/** A runner of the member's own, Private: one they may rename. */
+const ownRunner = (given: Parameters<typeof runnerRow>[0] = {}) => ({ ...runnerRow(given), access: "private" as const, mine: true });
+
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
@@ -87,7 +90,7 @@ test.each([
   ["/settings/harnesses?harness=h2&w=ws_b", "Processing harness"],
   ["/settings/harnesses/runners?runner=r2&w=ws_b", "Processing runner"],
 ])("a link to %s opens the matching editor and preserves the workspace when closed", async (url, name) => {
-  fake.runners.list.mockResolvedValue([runnerRow(), runnerRow({ id: "r2", name: "Processing runner" })]);
+  fake.runners.list.mockResolvedValue([ownRunner(), ownRunner({ id: "r2", name: "Processing runner" })]);
   fake.runners.work.mockResolvedValue({ work: [], otherWork: false, tools: [] });
   fake.runners.subscriptions.mockResolvedValue([]);
   fake.harnesses.list.mockResolvedValue([cloudHarness(), cloudHarness({ id: "h2", name: "Processing harness" })]);
@@ -105,7 +108,7 @@ test.each([
 });
 
 test("a missing runner link leaves the list available without opening the enrollment form", async () => {
-  fake.runners.list.mockResolvedValue([runnerRow()]);
+  fake.runners.list.mockResolvedValue([ownRunner()]);
   fake.runners.subscriptions.mockResolvedValue([]);
   await open("/settings/harnesses/runners?runner=gone");
   expect(await screen.findByRole("button", { name: /Workstation/ })).toBeTruthy();
@@ -113,8 +116,8 @@ test("a missing runner link leaves the list available without opening the enroll
 });
 
 test("a late runner match leaves a manually opened draft intact", async () => {
-  const box = runnerRow();
-  fake.runners.list.mockResolvedValueOnce([box]).mockResolvedValue([box, runnerRow({ id: "late", name: "Indexed later" })]);
+  const box = ownRunner();
+  fake.runners.list.mockResolvedValueOnce([box]).mockResolvedValue([box, ownRunner({ id: "late", name: "Indexed later" })]);
   fake.runners.work.mockResolvedValue({ work: [], otherWork: false, tools: [] });
   fake.runners.subscriptions.mockResolvedValue([]);
   await open("/settings/harnesses/runners?runner=late");
@@ -131,7 +134,7 @@ test("a late runner match leaves a manually opened draft intact", async () => {
 });
 
 test.each(["another runner", "another page"])("finishing a runner save leaves %s open", async (destination) => {
-  fake.runners.list.mockResolvedValue([runnerRow(), runnerRow({ id: "r2", name: "Second" })]);
+  fake.runners.list.mockResolvedValue([ownRunner(), ownRunner({ id: "r2", name: "Second" })]);
   fake.runners.work.mockResolvedValue({ work: [], otherWork: false, tools: [] });
   fake.runners.subscriptions.mockResolvedValue([]);
   fake.plugins.list.mockResolvedValue([]);
@@ -199,7 +202,7 @@ test("a memory link is replaced on dismissal and a new memory draft never change
 
 test("the runners list warns of a runner's disk almost full, and its sheet has its disk", async () => {
   const disk = { freeBytes: 1.8e9, totalBytes: 40e9, runsBytes: 3.1e9, keepRunsDays: 90, reportedAt: new Date().toISOString() };
-  fake.runners.list.mockResolvedValue([runnerRow(), { ...runnerRow({ id: "r2", name: "Full box" }), disk }]);
+  fake.runners.list.mockResolvedValue([ownRunner(), { ...ownRunner({ id: "r2", name: "Full box" }), disk }]);
   fake.runners.work.mockResolvedValue({ work: [], otherWork: false, tools: [] });
   fake.runners.subscriptions.mockResolvedValue([]);
   await open("/settings/harnesses/runners");

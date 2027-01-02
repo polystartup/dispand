@@ -196,6 +196,7 @@
       "created": "Workspace created",
       "renamed": "Workspace renamed",
       "runnerRegistered": "Runner registered",
+      "runnerRenamed": "Runner renamed",
       "runnerWaitStopped": "Stopped waiting for a stopping runner",
       "runnerRevoked": "Runner revoked",
       "runnerAccessChanged": "Runner access changed",

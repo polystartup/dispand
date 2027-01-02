@@ -196,7 +196,7 @@ function openWorkflows(reader: TriggerReader, workspaceId: string): SQL {
  * No row about a runner or harness the reader doesn't see (`runnersSeen`, the harnesses' `seen`): another person's Private one. Nor
  * about a deleted one, unless its deletion says it was the workspace's, or theirs (`details.userId`): one deleted before deletions
  * said so stays hidden. Nor who registered one (its registration's actor, and its access change's, which only they make while it is
- * Private), but to them: as its dialog names them (`access.get`).
+ * Private, and its rename's, which a Private one's owner makes), but to them: as its dialog names them (`access.get`).
  * Who oversees reads them all.
  */
 function openHeld(reader: TriggerReader, workspaceId: string): SQL {
@@ -212,7 +212,7 @@ function openHeld(reader: TriggerReader, workspaceId: string): SQL {
       and exists (select 1 from ${audit} ${its} where ${its.workspaceId} = ${audit.workspaceId} and ${its.action} = 'harness.deleted'
         and ${its.resourceId} = ${id} and (${its.details}->>'access' = 'workspace' or ${owned}))))`;
   return and(
-    sql`((${audit.action} not in ('workspace.runnerRegistered', 'harness.created', 'workspace.runnerAccessChanged')
+    sql`((${audit.action} not in ('workspace.runnerRegistered', 'harness.created', 'workspace.runnerAccessChanged', 'workspace.runnerRenamed')
       and (${audit.action} <> 'harness.updated' or ${audit.details}->>'access' is null)) or ${theirs})`,
     each([sql`${audit.details}->>'runnerId'`], runnerOpen),
     each([sql`case when ${audit.resourceType} = 'harness' then ${audit.resourceId} end`, sql`${audit.details}->>'harnessId'`], harnessOpen),

@@ -18,6 +18,8 @@ export type AccessState = {
   name: string;
   /** Null once its owner has left the workspace. */
   owner: { userId: string; name: string } | null;
+  /** Whether an owner is there but not shown to the caller: who registered a runner or harness (`HELD`). */
+  ownerHidden?: boolean;
   access: Access;
   /** The settings a save of this item may take now; only these are offered. */
   settings: Access[];

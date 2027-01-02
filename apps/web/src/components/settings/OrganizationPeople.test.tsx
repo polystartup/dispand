@@ -224,6 +224,8 @@ test("the counts not read, the removal still goes, asking nothing of what they o
   const dialog = screen.getByRole("dialog", { name: "Remove Pat from the organization?" });
   expect(await within(dialog).findByRole("alert")).toBeTruthy();
   expect(dialog.textContent).toContain("Couldn’t load what Pat owns.");
+  // Their Private runners and harnesses end with the removal, counted or not.
+  expect(dialog.textContent).toContain("their Private runners and harnesses end for good");
   await user.click(within(dialog).getByRole("button", { name: "Remove from organization" }));
   expect(fake.organization.removeMember.mock.calls[0]![0]).toEqual({ userId: "pat" });
 });

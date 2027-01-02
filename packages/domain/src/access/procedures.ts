@@ -348,15 +348,23 @@ const get = memberProcedure
     // What serves work stays its registrant's: named while they may open the workspace, never someone in their place.
     const found = HELD[item.kind] ? await registrant(db, workspaceId, row.ownerId) : await ownerNow(db, workspaceId, row.ownerId);
     // Who added what serves work is shown to them, and to who oversees the workspace, alone.
-    const owner = !HELD[item.kind] || found?.userId === context.actorId || (await allowed(context, "oversee")) ? found : null;
+    const sees = !HELD[item.kind] || found?.userId === context.actorId || (await allowed(context, "oversee"));
+    const owner = sees ? found : null;
+    const permission = HELD[item.kind];
+    const all = (await ownersAlone(db, item, context.actorId)) ? [] : await settingsOf(db, workspaceId, item);
+    // Without the kind's permission, only Private is theirs to give (`mayGive`): offered while it is still the workspace's.
+    const shares = !permission || (await managesOrMember(db, context.actorId, context.access, permission));
+    const settings = shares ? all : row.access === "private" ? [] : all.filter((s) => s === "private" || s === row.access);
     const [workspace] = await db.select({ name: workspaces.name }).from(workspaces).where(eq(workspaces.id, workspaceId));
     return {
       version: versionFor(item.kind, row, grants),
       name: row.name,
       owner: owner ? { userId: owner.userId, name: owner.name } : null,
+      // Kept from the caller, whatever became of them: the dialog then says nothing of an owner.
+      ownerHidden: !sees,
       access: row.access,
       gives: KINDS[item.kind].gives,
-      settings: (await ownersAlone(db, item, context.actorId)) ? [] : [...(await settingsOf(db, workspaceId, item))],
+      settings: [...settings],
       grants,
       manage: await mayChangeAccess(context, db, item),
       you: context.actorId,

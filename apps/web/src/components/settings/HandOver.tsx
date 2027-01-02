@@ -1,5 +1,6 @@
 import { useQuery, type UseQueryOptions } from "@tanstack/react-query";
 import { useState } from "react";
+import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { orpc, type api } from "../../lib/api.ts";
@@ -15,7 +16,18 @@ export type Owned = Awaited<ReturnType<typeof api.workspace.ownedBy>> & { worksp
 export type Items = { to: string } | { deletePrivate: true };
 type Choice = { kind: "to"; to: string } | { kind: "delete" };
 export type Candidate = { userId: string; name: string; email: string };
-type Kind = "agents" | "triggers" | "workflows" | "schedules" | "pages" | "privateAgents" | "privateTriggers" | "privateWorkflows" | "privatePages";
+type Kind =
+  | "agents"
+  | "triggers"
+  | "workflows"
+  | "schedules"
+  | "pages"
+  | "privateAgents"
+  | "privateTriggers"
+  | "privateWorkflows"
+  | "privatePages"
+  | "runners"
+  | "harnesses";
 
 const sum = (n: { workspace: number; private: number }, all: boolean) => n.workspace + (all ? n.private : 0);
 
@@ -80,6 +92,52 @@ function kindsOf(o: Owned) {
   return { shown, privates };
 }
 
+/** The counts not read yet: loading, or failed with a retry. */
+function Pending({ owned, name, readOnly }: { owned: ReturnType<typeof useHandOver>["owned"]; name: string; readOnly?: boolean }) {
+  const { t } = useTranslation("settings");
+  if (owned.isError)
+    return (
+      <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl bg-soft px-4 py-3 text-sm">
+        <span className="flex-1">{t(readOnly ? "handOver.loadFailed" : "handOver.loadFailedRemoved", { name })}</span>
+        <Button size="sm" variant="outline" onClick={() => void owned.refetch()}>
+          {t("handOver.retry")}
+        </Button>
+      </div>
+    );
+  return (
+    <p role="status" className="mt-4 text-sm text-muted">
+      {t("handOver.loading", { name })}
+    </p>
+  );
+}
+
+/**
+ * Their Private runners and keys, in words: never handed over, as they serve their owner's own work alone; deleted with a removal
+ * (`endPrivateServing`), kept and paused when made Read-only. `say`: the sentence, given their total and their list.
+ */
+function heldNote(o: Owned, say: (count: number, items: string) => string, counts: ReturnType<typeof useCounts>) {
+  const count = o.runners + o.harnesses;
+  return (
+    count > 0 && {
+      key: "held",
+      text: say(
+        count,
+        counts([
+          ["runners", o.runners],
+          ["harnesses", o.harnesses],
+        ]),
+      ),
+    }
+  );
+}
+
+/** How a removed person's Private runners and harnesses end: the runners unpaired, the keys deleted, either or both. */
+export function heldEnds(o: Pick<Owned, "runners" | "harnesses">, t: TFunction<"settings">) {
+  const runners = o.runners > 0 ? t("handOver.unpaired", { count: o.runners }) : "";
+  const keys = o.harnesses > 0 ? t(runners ? "handOver.keysAlso" : "handOver.keys", { count: o.harnesses }) : "";
+  return runners && keys ? t("handOver.both", { runners, keys }) : runners || keys;
+}
+
 /** The question, under a removal's effect line. Nothing when the person owns nothing. */
 export function HandOver({
   state,
@@ -87,6 +145,7 @@ export function HandOver({
   candidates,
   youId,
   organization,
+  readOnly,
 }: {
   state: ReturnType<typeof useHandOver>;
   name: string;
@@ -95,25 +154,13 @@ export function HandOver({
   youId?: string;
   /** A removal from the organization: the counts say how many workspaces. */
   organization?: boolean;
+  /** Made Read-only, not removed: their Private runners and keys are kept, serving nothing until the role comes back. */
+  readOnly?: boolean;
 }) {
   const { t } = useTranslation("settings");
   const counts = useCounts();
   const { owned, data, choice, setChoice, deletes } = state;
-  if (owned.isError)
-    return (
-      <div role="alert" className="mt-4 flex flex-wrap items-center gap-3 rounded-2xl bg-soft px-4 py-3 text-sm">
-        <span className="flex-1">{t("handOver.loadFailed", { name })}</span>
-        <Button size="sm" variant="outline" onClick={() => void owned.refetch()}>
-          {t("handOver.retry")}
-        </Button>
-      </div>
-    );
-  if (!data)
-    return (
-      <p role="status" className="mt-4 text-sm text-muted">
-        {t("handOver.loading", { name })}
-      </p>
-    );
+  if (!data) return <Pending owned={owned} name={name} readOnly={readOnly} />;
   const [o, all] = [data, data.oversees];
   const { shown, privates } = kindsOf(o);
   const hasPrivate = privates.some(([, n]) => n > 0);
@@ -129,6 +176,11 @@ export function HandOver({
     !all && o.pages.private > 0 && { key: "leftPages", text: t("handOver.privateLeftPages", { name, items: counts(privates.slice(3)) }) },
     handed && waiting > 0 && { key: "waiting", text: t(choice.kind === "delete" ? "handOver.waitingYou" : "handOver.waiting", { name, count: waiting }) },
     o.conversations > 0 && { key: "conversations", text: t("handOver.conversations", { name, count: o.conversations }) },
+    heldNote(
+      o,
+      (count, items) => (readOnly ? t("handOver.heldPaused", { name, count, items }) : t("handOver.heldDeleted", { name, count, items, how: heldEnds(o, t) })),
+      counts,
+    ),
   ].filter((n): n is { key: string; text: string } => Boolean(n));
   if (!handed && !notes.length) return null;
   const ordered = candidates().sort((a, b) => Number(b.userId === youId) - Number(a.userId === youId));

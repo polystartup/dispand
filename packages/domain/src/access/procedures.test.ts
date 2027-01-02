@@ -292,7 +292,8 @@ test("access › a runner or a harness: its owner shares it with the workspace o
     const save = (context: typeof s.pat, access: "private" | "workspace", takeOver = false) =>
       checked(context, { ...item, access, grants: [] }).then((change) => call(router.access.set, { ...change, takeOver }, { context }));
     // Private: its owner alone, who reads their own name; whoever oversees sees none of it here.
-    expect(await get(s.pat)).toMatchObject({ access: "private", owner: { userId: "pat" }, settings: ["private", "workspace"], manage: true });
+    // Without the permission, nothing else is theirs to give: no choice offered.
+    expect(await get(s.pat)).toMatchObject({ access: "private", owner: { userId: "pat" }, ownerHidden: false, settings: [], manage: true });
     await expect(get(s.sam)).rejects.toMatchObject(missing);
     await expect(get(s.owner)).rejects.toMatchObject(missing);
     // Shared with the workspace only by who holds the permission: a member's own stays theirs.
@@ -301,7 +302,9 @@ test("access › a runner or a harness: its owner shares it with the workspace o
     const table = item.kind === "runner" ? runners : harnesses;
     await db.update(table).set({ access: "workspace" }).where(eq(table.id, item.id));
     // Open to the workspace: members read it, never who added it; whoever oversees reads their name.
-    expect(await get(s.sam)).toMatchObject({ access: "workspace", owner: null });
+    expect(await get(s.sam)).toMatchObject({ access: "workspace", owner: null, ownerHidden: true });
+    // Its owner may still take it back to Private.
+    expect(await get(s.pat)).toMatchObject({ settings: ["private", "workspace"] });
     expect(await get(s.owner)).toMatchObject({ owner: { userId: "pat", name: "pat" } });
     // Its holder stays its owner: never taken over, even by its owner's own save.
     await expect(save(s.pat, "private", true)).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "access.fixed" } });

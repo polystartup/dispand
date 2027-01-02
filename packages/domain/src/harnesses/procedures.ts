@@ -10,7 +10,7 @@ import { defaultModel, listModels, ModelListError } from "../cloud/models.ts";
 import { newId } from "../ids.ts";
 import { allowed, holds, jobPermitted, memberProcedure, notJob } from "../rpc/context.ts";
 import { accessible } from "../access/check.ts";
-import { hasRole } from "../workspace/authorize.ts";
+import { canRead, hasRole } from "../workspace/authorize.ts";
 import type { SecretBox } from "../secrets.ts";
 import { StorableText } from "../workflows/model.ts";
 import { apiKeyAad, loadCloudHarness } from "./cloud.ts";
@@ -41,14 +41,18 @@ const Fields = z.union([ClaudeFields, CodexFields, CloudFields]);
 
 type Row = typeof harnessesTable.$inferSelect;
 
+/** A Private harness whose owner no longer works in the workspace (Read-only, or gone): kept, serving nothing. */
+const pausedSql = (db: Db | Tx, workspaceId: string) =>
+  sql<boolean>`(${harnessesTable.access} = 'private' and not ${hasRole(db, harnessesTable.ownerId, workspaceId)})`;
+
 /**
  * A harness as the caller reads it. Who added it is never shown to the rest: its owner reads it as theirs (`mine`), and who
  * oversees the workspace reads anyone else's name (`owner`), as for any item (`Seer`).
  */
-function toHarness(row: Row & { ownerName?: string | null }, seer: Seer) {
+function toHarness(row: Row & { ownerName?: string | null; paused?: boolean }, seer: Seer) {
   const { id, name, model, access } = row;
   const mine = !seer.job && row.ownerId === seer.actorId;
-  const view = { id, access, mine, ...(row.ownerName && !mine && seer.oversees ? { owner: { name: row.ownerName } } : {}), name };
+  const view = { id, access, mine, paused: !!row.paused, ...(row.ownerName && !mine && seer.oversees ? { owner: { name: row.ownerName } } : {}), name };
   // Its owner and who oversees read its `ownerId`; nobody else learns who added it.
   const shown = mine || seer.oversees ? { ...view, ownerId: row.ownerId } : view;
   if (row.type === "cloud") {
@@ -189,9 +193,9 @@ async function seen(context: Context & { job?: { runId: string } | undefined; ap
   return { seer, where: oversees ? undefined : accessible("harness", callerOf(context), "view") };
 }
 
-/** Its owner's name, while they may still open the workspace. */
+/** Its owner's name, while they may still open the workspace, Read-only too: whose paused harness it is. */
 const ownerName = (db: Db | Tx, workspaceId: string) =>
-  sql<string | null>`(select ${user.name} from ${user} where ${user.id} = ${harnessesTable.ownerId} and ${hasRole(db, user.id, workspaceId)})`;
+  sql<string | null>`(select ${user.name} from ${user} where ${user.id} = ${harnessesTable.ownerId} and ${canRead(db, user.id, workspaceId)})`;
 
 async function find(db: Db | Tx, workspaceId: string, id: string, lock = false, where?: SQL) {
   const query = db
@@ -324,7 +328,7 @@ const update = memberProcedure
         .update(harnessesTable)
         .set({ ...values, ...(readdressed ? { addressChangedAt: new Date() } : {}) })
         .where(eq(harnessesTable.id, id))
-        .returning();
+        .returning({ ...getTableColumns(harnessesTable), paused: pausedSql(tx, context.access.workspaceId) });
       if (readdressed) await tx.delete(modelPrices).where(eq(modelPrices.harnessId, id));
       // An agent's whole conversations go to its model: who pointed it elsewhere, or moved it to another runner, is recorded.
       await recordAudit(tx, {
@@ -361,7 +365,12 @@ const remove = memberProcedure
 async function seenRows(context: Parameters<typeof seen>[0], id?: string) {
   const { seer, where } = await seen(context);
   const rows = await context.db
-    .select({ ...getTableColumns(harnessesTable), ownerName: ownerName(context.db, context.access.workspaceId) })
+    .select({
+      ...getTableColumns(harnessesTable),
+      ownerName: ownerName(context.db, context.access.workspaceId),
+      // A Private one whose owner is Read-only now: kept, serving nothing until the role comes back (`runners/serves.ts`).
+      paused: pausedSql(context.db, context.access.workspaceId),
+    })
     .from(harnessesTable)
     .where(and(eq(harnessesTable.workspaceId, context.access.workspaceId), id === undefined ? undefined : eq(harnessesTable.id, id), where))
     .orderBy(asc(harnessesTable.createdAt), asc(harnessesTable.id));

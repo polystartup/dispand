@@ -234,7 +234,7 @@
       "noButton": "Linode has no link that creates a Linode with user data, so there is no deploy button."
     },
     "pair": "2. Pair it",
-    "pairText": "Once the machine is up, run this on it. It shows a link to approve the runner here, as a manager of this workspace.",
+    "pairText": "Once the machine is up, run this on it. It shows a link to approve the runner here.",
     "pairCommand": "Pair command",
     "modelKeyText": "Then give it the provider key its workers use (anthropic or openai; it asks for the key), and restart it:",
     "modelKey": "Model key command",
@@ -264,7 +264,8 @@
     "keep": "Keep it",
     "save": "Save",
     "cancel": "Cancel",
-    "deleteButton": "Delete"
+    "deleteButton": "Delete",
+    "registeredBy": "Registered by {{name}}"
   },
   "checkpoint": {
     "title": "Checkpoint",
@@ -409,7 +410,6 @@
   "pairing": {
     "title": "Approve a runner",
     "subtitle": "A machine asks to join {{workspace}} as a runner.",
-    "managersOnly": "Only a manager of {{workspace}} can approve a runner.",
     "code": "Code",
     "codeHint": "Enter the code the machine shows.",
     "continue": "Continue",
@@ -424,7 +424,8 @@
     "trust": "The name and system are what the machine says about itself. The address is the one Dispand saw.",
     "enroll": "Use my subscription on this runner",
     "enrollDetail": "Your own Codex or Claude subscription runs your own work on this runner. After you sign in on the machine, it enrolls with no code to type.",
-    "onlyYours": "Approve only a machine you set up. Once approved, it runs this workspace's Jobs and chats that pick it.",
+    "onlyYours": "Approve only a machine you set up. Once approved, it can run your work.",
+    "onlyYoursShared": "Approve only a machine you set up. Once approved, it can run this workspace’s work.",
     "approve": "Approve",
     "refuse": "Refuse",
     "approveFailed": "Could not approve the runner. Try again.",
@@ -433,6 +434,27 @@
     "connecting": "Approved. Confirm the pairing on the machine: the runner connects once it is saved…",
     "discarded": "The machine didn’t save this pairing, so the runner was not added. Run the pair command again to pair it.",
     "online": "{{name}} is online.",
-    "open": "Open the runner"
+    "open": "Open the runner",
+    "readOnly": "A Read-only person can't add a runner to {{workspace}}."
+  },
+  "heldAccess": {
+    "question": "Who it serves",
+    "private": "Only my own work",
+    "workspace": "Everyone in {{workspace}}",
+    "badgePrivate": "Private",
+    "badgeWorkspace": "Workspace",
+    "paused": "Paused",
+    "pausedDetail": "Its owner is Read-only: it serves nothing until they work in this workspace again.",
+    "holds": "Whoever holds a runner’s machine can read everything that runs on it. A Private runner serves only its owner’s own work: their chats and the Jobs of their private triggers.",
+    "runner": {
+      "privateDetail": "Runs only your own work: your chats and the Jobs of your private triggers.",
+      "workspaceDetail": "Runs the work of anyone in the workspace whose agent picks it.",
+      "privateOnly": "It will be Private: it runs only your own work. To share a runner with the workspace, you need the “Manage runners” permission."
+    },
+    "harness": {
+      "privateDetail": "Pays only for your own work: your chats and the Jobs of your private triggers.",
+      "workspaceDetail": "Pays for the work of anyone in the workspace whose agent picks it.",
+      "privateOnly": "It will be Private: it serves only your own work. To share a harness with the workspace, you need the “Manage harnesses and model keys” permission."
+    }
   }
 }

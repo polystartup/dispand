@@ -5,13 +5,19 @@ sidebar:
   order: 15
 ---
 
-Open the account menu, then **Harnesses**, then the **Runners** tab, and choose a runner. The sheet titled **Edit runner** holds everything below. Every member can open it and see the runner's CLIs and disk. Renaming, refreshing, updating, moving and deleting are for managers and the organization owner.
+Open the account menu, then **Harnesses**, then the **Runners** tab, and choose a runner. The sheet titled **Edit runner** holds everything below. Every member can open a runner they see and its CLIs and disk. Renaming and deleting a Workspace runner, and moving any runner, are for people with **Manage runners**; you rename and delete your own Private runner yourself.
 
-The runners list shows each runner's name with its status (**Online**, **Offline** or **Needs an update**), the CLIs it reports, `Disk almost full: <size> free` when less than 10 % of its disk is free, **Subscription enrolled** when someone's subscription is enrolled on it, **Sign-in needed** when an enrolled subscription needs a fresh sign-in, and **Update available** or **Updating…** for a bare install that can update from Dispand.
+The runners list shows each runner's name with **Private** or **Workspace**, **Paused** for a Private runner whose owner is Read-only, `Registered by <name>` to managers and the organization owner, its status (**Online**, **Offline** or **Needs an update**), the CLIs it reports, `Disk almost full: <size> free` when less than 10 % of its disk is free, **Subscription enrolled** when someone's subscription is enrolled on it, **Sign-in needed** when an enrolled subscription needs a fresh sign-in, and **Update available** or **Updating…** for a bare install that can update from Dispand.
+
+## Who it serves
+
+The sheet's access line says whether the runner is Private or Workspace. Choose **Change** to open its **Who has access** dialog and switch it: making it Workspace takes **Manage runners**. The sheet also says `Whoever holds this machine can read everything that runs on it.` See [Private and Workspace runners](index.md#private-and-workspace-runners).
+
+A paused runner says `Its owner is Read-only: it serves nothing until they work in this workspace again.`
 
 ## Rename a runner
 
-Change **Runner name** (up to 100 characters) and choose **Save**. **Cancel** closes the sheet. Renaming does not affect pairing.
+Change **Runner name** (up to 100 characters) and choose **Save**. **Cancel** closes the sheet. Renaming does not affect pairing. The [Audit](../workspace/audit.md) records `Runner renamed`, with the runner but not its names.
 
 ## Refresh CLIs
 

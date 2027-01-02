@@ -234,7 +234,7 @@
       "noButton": "Linode n’a pas de lien qui crée un Linode avec un user data : pas de bouton de déploiement."
     },
     "pair": "2. L’appairer",
-    "pairText": "Une fois la machine démarrée, lancez ceci dessus. La commande affiche un lien pour approuver le runner ici, en tant que gestionnaire de cet espace de travail.",
+    "pairText": "Une fois la machine démarrée, lancez ceci dessus. La commande affiche un lien pour approuver le runner ici.",
     "pairCommand": "Commande d’appairage",
     "modelKeyText": "Puis donnez-lui la clé du fournisseur qu’utilisent ses workers (anthropic ou openai ; la commande demande la clé), et redémarrez-le :",
     "modelKey": "Commande de la clé de modèle",
@@ -264,7 +264,8 @@
     "keep": "Le garder",
     "save": "Enregistrer",
     "cancel": "Annuler",
-    "deleteButton": "Supprimer"
+    "deleteButton": "Supprimer",
+    "registeredBy": "Enregistré par {{name}}"
   },
   "checkpoint": {
     "title": "Point de contrôle",
@@ -409,7 +410,6 @@
   "pairing": {
     "title": "Approuver un runner",
     "subtitle": "Une machine demande à rejoindre {{workspace}} comme runner.",
-    "managersOnly": "Seul un gestionnaire de {{workspace}} peut approuver un runner.",
     "code": "Code",
     "codeHint": "Saisissez le code affiché par la machine.",
     "continue": "Continuer",
@@ -424,7 +424,8 @@
     "trust": "Le nom et le système sont ce que la machine dit d’elle-même. L’adresse est celle que Dispand a vue.",
     "enroll": "Utiliser mon abonnement sur ce runner",
     "enrollDetail": "Votre propre abonnement Codex ou Claude exécute votre propre travail sur ce runner. Après votre connexion sur la machine, il s’inscrit sans code à saisir.",
-    "onlyYours": "N’approuvez qu’une machine que vous avez installée. Une fois approuvée, elle exécute les Jobs et les chats de cet espace de travail qui la choisissent.",
+    "onlyYours": "N’approuvez qu’une machine que vous avez installée. Une fois approuvée, elle peut exécuter votre travail.",
+    "onlyYoursShared": "N’approuvez qu’une machine que vous avez installée. Une fois approuvée, elle peut exécuter le travail de cet espace de travail.",
     "approve": "Approuver",
     "refuse": "Refuser",
     "approveFailed": "Impossible d’approuver le runner. Réessayez.",
@@ -433,6 +434,27 @@
     "connecting": "Approuvé. Confirmez l’appairage sur la machine : le runner se connecte une fois qu’il est enregistré…",
     "discarded": "La machine n’a pas enregistré cet appairage, le runner n’a donc pas été ajouté. Relancez la commande d’appairage pour l’appairer.",
     "online": "{{name}} est en ligne.",
-    "open": "Ouvrir le runner"
+    "open": "Ouvrir le runner",
+    "readOnly": "Une personne en lecture seule ne peut pas ajouter de runner à {{workspace}}."
+  },
+  "heldAccess": {
+    "question": "Pour qui il travaille",
+    "private": "Mon propre travail seulement",
+    "workspace": "Tout le monde dans {{workspace}}",
+    "badgePrivate": "Privé",
+    "badgeWorkspace": "Espace de travail",
+    "paused": "En pause",
+    "pausedDetail": "Son propriétaire est en lecture seule : Dispand ne lui confie aucun travail tant qu’il ne travaille pas à nouveau dans cet espace.",
+    "holds": "Qui détient la machine d’un runner peut lire tout ce qui s’y exécute. Un runner privé ne sert que le propre travail de son propriétaire : ses conversations et les Jobs de ses déclencheurs privés.",
+    "runner": {
+      "privateDetail": "N’exécute que votre propre travail : vos conversations et les Jobs de vos déclencheurs privés.",
+      "workspaceDetail": "Exécute le travail de toute personne de l’espace dont l’agent le choisit.",
+      "privateOnly": "Il sera privé : il n’exécute que votre propre travail. Pour partager un runner avec l’espace de travail, il vous faut la permission « Gérer les runners »."
+    },
+    "harness": {
+      "privateDetail": "Ne paie que votre propre travail : vos conversations et les Jobs de vos déclencheurs privés.",
+      "workspaceDetail": "Paie le travail de toute personne de l’espace dont l’agent le choisit.",
+      "privateOnly": "Il sera privé : il ne sert que votre propre travail. Pour partager un harnais avec l’espace de travail, il vous faut la permission « Gérer les harnais et clés de modèle »."
+    }
   }
 }

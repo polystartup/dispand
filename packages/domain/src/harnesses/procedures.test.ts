@@ -25,6 +25,7 @@ test("harness create, get, list, update, delete", async () => {
     ownerId: context.ownerId,
     access: "workspace",
     mine: true,
+    paused: false,
     type: "cli",
     runnerId,
     ...fields,
@@ -174,6 +175,7 @@ test("no procedure returns the key", async () => {
     ownerId: context.ownerId,
     access: "workspace",
     mine: true,
+    paused: false,
     name: "Claude API",
     type: "cloud",
     kind: "anthropic",
@@ -383,6 +385,7 @@ test("a CLI row stored without a type reads back as a CLI harness", async () => 
     ownerId: context.ownerId,
     access: "workspace",
     mine: true,
+    paused: false,
     name: "Old",
     type: "cli",
     runnerId,
@@ -633,4 +636,16 @@ test("a manager made a member while saving widens nothing: the address is read a
   await expect(
     call(router.harnesses.create, { ...cloud, access: "private", baseUrl: "https://models.example.com/v1" }, { context: mia }),
   ).rejects.toMatchObject({ code: "FORBIDDEN", data: { key: "harness.cloud.addressManagers" } });
+});
+
+test("a Private harness whose owner is made Read-only reads as paused, in the list and in an edit's answer", async () => {
+  const { context } = await setup();
+  const pat = await personContext(context, "pat", "member");
+  const key = await call(router.harnesses.create, { ...cloud, access: "private" }, { context: pat });
+  await context.db
+    .update(workspaceMembers)
+    .set({ role: "reader" })
+    .where(and(eq(workspaceMembers.workspaceId, context.workspaceId), eq(workspaceMembers.userId, "pat")));
+  expect(await call(router.harnesses.list, undefined, { context })).toMatchObject([{ id: key.id, paused: true }]);
+  expect(await call(router.harnesses.update, { ...cloud, id: key.id, name: "Renamed" }, { context })).toMatchObject({ paused: true });
 });

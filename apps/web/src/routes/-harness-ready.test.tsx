@@ -30,6 +30,7 @@ async function created(modelKeys: ("anthropic" | "openai")[]) {
     id: "harness_new",
     access: "workspace",
     mine: true,
+    paused: false,
     type: "cli",
     name: "Claude",
     kind: "claude-code",

@@ -43,8 +43,11 @@ export function RoutePending() {
   );
 }
 
-/** What a Read-only person opens: Data, a table, Pages, a page, Your profile and Connected apps, for their access tokens. */
-export const readerMay = (pathname: string) => /^\/(settings\/(data|pages|connected-apps)|p|profile)(\/|$)/.test(pathname);
+/**
+ * What a Read-only person opens: Data, a table, Pages, a page, Your profile and Connected apps, for their access tokens, and
+ * the pairing page, which tells them why they can't pair a runner.
+ */
+export const readerMay = (pathname: string) => /^\/(settings\/(data|pages|connected-apps)|p|profile|pair)(\/|$)/.test(pathname);
 
 /** A link to anything a Read-only person can't open: no crash, and the way back to where they can read. */
 export function ReaderCantOpen() {

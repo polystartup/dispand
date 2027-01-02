@@ -31,7 +31,8 @@
     "custom": "You choose who can view it, edit it and manage its access.",
     "privateNoOwner": "Nobody: it has no owner. People who oversee the workspace see that it exists and its cost, and may delete it, but not its name or what’s in it.",
     "privateSkill": "Only you. People who oversee the workspace see that it exists and its owner, and may delete it, but not its name or what’s in it.",
-    "privateNoOwnerSkill": "Nobody: it has no owner. People who oversee the workspace see that it exists, and may delete it, but not its name or what’s in it."
+    "privateNoOwnerSkill": "Nobody: it has no owner. People who oversee the workspace see that it exists, and may delete it, but not its name or what’s in it.",
+    "privateHeld": "Only your own work. People who oversee the workspace see it, and that you added it."
   },
   "level": {
     "view": "Can view",

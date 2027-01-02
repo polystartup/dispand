@@ -409,6 +409,12 @@ test("an item whose owner left says it has no owner, and someone who manages it 
   expect(await screen.findByText("Month-end report will be yours.")).toBeTruthy();
 });
 
+test("an owner kept from the reader, as who registered a runner, is never read as no owner", async () => {
+  open(fakeApi({ ...base, owner: null, ownerHidden: true, you: "ben" }));
+  expect(await screen.findByText("Page")).toBeTruthy();
+  expect(screen.queryByText(/No owner/)).toBeNull();
+});
+
 test("an item the reader can't open, or that is gone, says so with nothing to try again", async () => {
   const api = fakeApi();
   api.get.mockRejectedValue(Object.assign(new Error("not found"), { code: "NOT_FOUND" }));

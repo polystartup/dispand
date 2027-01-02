@@ -5,7 +5,7 @@ sidebar:
   order: 2
 ---
 
-Adding a runner has two parts: you set up a machine, then you pair it with your workspace. Only managers and the organization owner can add runners.
+Adding a runner has two parts: you set up a machine, then you pair it with your workspace. Anyone who works in the workspace can add a Private runner, which runs only their own work. Only people with **Manage runners** can add one for the whole workspace. See [Private and Workspace runners](index.md#private-and-workspace-runners).
 
 ## Before you start
 
@@ -19,7 +19,7 @@ On a Mac, [Add a runner on a Mac](add-a-runner-on-a-mac.md) makes the machine an
 2. Under **1. Set up a machine**, pick where the runner goes. The page shows the exact commands, values and links for that target, with the commit of your Dispand filled in. Copy them from the app: they are pinned to your Dispand's own version.
 3. Set the machine up with that target's steps. The targets are listed below.
 4. Under **2. Pair it**, copy the **Pair command** and run it on the machine. It shows a link and a short code.
-5. Open the link in your browser, signed in to Dispand as a manager of the workspace the runner joins. Check that the page shows the same code and this machine, name the runner (up to 100 characters, for example the machine's host name) and approve it. The code expires after 10 minutes. The machine then shows who approved it and for which workspace, and asks `Save this pairing? [y/N]`: answer `y` there. The sheet shows **Waiting for a new runner to come online…**. When the runner connects, the sheet closes. If you started from a harness form, you are back on that form with the new runner selected.
+5. Open the link in your browser, signed in to Dispand in the workspace the runner joins. Check that the page shows the same code and this machine, and name the runner (up to 100 characters, for example the machine's host name). Under **Who it serves**, choose **Only my own work** for a Private runner or **Everyone in** and the workspace's name for a Workspace one; without **Manage runners**, the page says `It will be Private: it runs only your own work.` and offers no choice. Then approve it. Only people with **Manage runners** can **Refuse** a request. A Read-only person sees `A Read-only person can't add a runner to <workspace>.` The code expires after 10 minutes. The machine then shows who approved it and for which workspace, and asks `Save this pairing? [y/N]`: answer `y` there. The sheet shows **Waiting for a new runner to come online…**. When the runner connects, the sheet closes. If you started from a harness form, you are back on that form with the new runner selected.
 6. Run the **Model key command** on the machine. It asks for the provider key, then restarts the runner:
 
    ```sh
