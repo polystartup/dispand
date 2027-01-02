@@ -137,7 +137,8 @@ jobs:
           DISPAND_TART_IMAGE: ${{ steps.tart.outputs.image }}
       # Only while this commit is still main's head: an older run finishing last (or re-run) can't move `next` back.
       - run: |
-          [ "$(git ls-remote origin refs/heads/main | cut -f1)" = "$GITHUB_SHA" ] || { echo "main moved on: its newer push publishes"; exit 0; }
+          head=$(git ls-remote origin refs/heads/main | cut -f1)
+          [ "$head" = "$GITHUB_SHA" ] || { echo "main moved on to $head: its newer push publishes"; exit 0; }
           npm version --no-git-tag-version "$VERSION"
           npm publish --provenance --access public --tag next
         working-directory: apps/cli
