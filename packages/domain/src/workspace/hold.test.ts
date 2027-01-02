@@ -498,7 +498,7 @@ test("one held workspace never fails the others' batch: the sweeps and the purge
       await sweepAudit(db, now);
       await sweepContent(db, now);
       await sweepAttachments(db, a.files, now);
-      await purgeArchivedPeople({ db }, now);
+      await purgeArchivedPeople({ db, engine: a.engine }, now);
     });
   const id = a.workspaceId;
   await setHeld(a, true);

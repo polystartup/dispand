@@ -1190,27 +1190,49 @@ export class Engine {
       ).catch((err: unknown) => logError("engine.endLeft failed", err, { ref: id }));
   }
 
+  /**
+   * Ends in `tx`, before a person is deleted (`workspace/purge.ts`), what they leave: deleting a person ends their conversations, and their
+   * open Approvals with them, shared ones too, so nothing is left to be asked of anyone else once they are erased. The checkpoints first,
+   * as a root is locked before any run. What it returns goes once `tx` commits (`settled`).
+   */
+  async endPerson(tx: Tx, userId: string): Promise<Out[]> {
+    const out: Out[] = [];
+    const paused = await tx
+      .select({ id: roots.id })
+      .from(roots)
+      .where(and(eq(roots.ownerId, userId), leftRoot(tx)));
+    for (const { id } of paused) out.push({ type: "end", steps: await this.checkpoints.withdraw(tx, id, out) });
+    const conversations = await tx
+      .select({ id: runs.id })
+      .from(runs)
+      .where(and(eq(runs.ownerId, userId), eq(runs.conversationId, runs.id)));
+    for (const { id } of conversations) out.push({ type: "end", steps: await this.endConversationIn(tx, id, out) });
+    return out;
+  }
+
   private endConversation(id: string): Promise<void> {
-    return this.stopAll(async (tx, out) => {
-      // First: a consult opens under its asker's lock, so nothing joins the conversation from here on.
-      await lockRun(tx, id);
-      // Read under that lock: its person may be back. Once they are gone, all its runs, those over too (none once another pass ended them).
-      const all = (
-        await tx
-          .select({ id: runs.id })
-          .from(runs)
-          .where(and(eq(runs.conversationId, id), leftConversation(tx)))
-      ).map((r) => r.id);
-      if (!all.length) return [];
-      const going = await lockRuns(tx, all);
-      spanEvent("engine.conversation.left", { "dispand.run.id": id, "dispand.jobs.count": going.length });
-      const ended: StepRow[] = [];
-      // An asker before whom it consulted, as they were locked, or the consult would read as answered. Then those over: a branch of one may still be at work.
-      for (const runId of new Set([...going, ...all])) ended.push(...(await this.stopIn(tx, runId, out, "stopped-left")));
-      // What waits in a run that was over.
-      await this.consults.expire(tx, inArray(questions.runId, all), out, "stopped-left");
-      return ended;
-    });
+    return this.stopAll((tx, out) => this.endConversationIn(tx, id, out));
+  }
+
+  private async endConversationIn(tx: Tx, id: string, out: Out[]): Promise<StepRow[]> {
+    // First: a consult opens under its asker's lock, so nothing joins the conversation from here on.
+    await lockRun(tx, id);
+    // Read under that lock: its person may be back. Once they are gone, all its runs, those over too (none once another pass ended them).
+    const all = (
+      await tx
+        .select({ id: runs.id })
+        .from(runs)
+        .where(and(eq(runs.conversationId, id), leftConversation(tx)))
+    ).map((r) => r.id);
+    if (!all.length) return [];
+    const going = await lockRuns(tx, all);
+    spanEvent("engine.conversation.left", { "dispand.run.id": id, "dispand.jobs.count": going.length });
+    const ended: StepRow[] = [];
+    // An asker before whom it consulted, as they were locked, or the consult would read as answered. Then those over: a branch of one may still be at work.
+    for (const runId of new Set([...going, ...all])) ended.push(...(await this.stopIn(tx, runId, out, "stopped-left")));
+    // What waits in a run that was over.
+    await this.consults.expire(tx, inArray(questions.runId, all), out, "stopped-left");
+    return ended;
   }
 
   /** Runs the stop `work` makes in its transaction, then ends the sessions of the steps it returns. */

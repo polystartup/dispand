@@ -30,6 +30,7 @@ import { STOPPED } from "./errors.ts";
 import { newRoot, pause, ROOT_STOPPED } from "./roots.ts";
 import { Scheduler } from "./scheduler.ts";
 import { FakeAdapter } from "./test-support.ts";
+import { purgeArchivedPeople } from "../workspace/purge.ts";
 
 // What someone who may no longer open the workspace leaves there: their conversations end, and nothing waits for them.
 
@@ -317,43 +318,57 @@ async function pausedChat(jobs: "with a Job left" | "with none") {
   return { ...s, runId, rootId, job, approvalId };
 }
 
-test("a checkpoint whose Approval was erased with its person is asked of whoever the Job's questions go to now, once", async () => {
-  const s = await pausedChat("with a Job left");
-  await s.db.delete(user).where(eq(user.id, s.bo.ownerId));
-  expect(await s.run(s.runId)).toBeUndefined();
-  expect(await s.pendingOf(s.rootId)).toEqual([]);
-  const replica = new Engine(s.db, new FakeAdapter());
-  onTestFinished(() => replica.stop());
-  const seen: string[] = [];
-  const unsubscribe = s.engine.events.subscribe(s.job!, (e) => void (e.type === "question" && seen.push(e.question.id)));
-  onTestFinished(unsubscribe);
-  await Promise.all([s.scheduler.tick(), replica.askCheckpointsAgain()]);
-  await s.scheduler.tick();
-  const again = await s.pendingOf(s.rootId);
-  expect(again).toMatchObject([{ runId: s.job, addresseeId: s.context.ownerId, kind: "approval", answerBy: null }]);
-  // It reached its checkpoint once.
-  expect(await s.db.select().from(audit).where(eq(audit.action, "checkpoint.reached"))).toHaveLength(1);
-  // The owner's yes lets the root go on.
-  await s.engine.answer(again[0]!.id, { kind: "permission", decision: "allow" }, { type: "user", userId: s.context.ownerId });
-  expect(await s.db.select({ state: roots.state }).from(roots).where(eq(roots.id, s.rootId))).toEqual([{ state: "going" }]);
-  await s.scheduler.tick();
-  expect(await s.pendingOf(s.rootId)).toEqual([]);
-});
+test.each(["with a Job left", "with none"] as const)(
+  "deleting a person ends their conversations, and their open Approvals with them: a checkpoint whose conversation is already erased, %s, ends, and nobody is asked",
+  async (jobs) => {
+    const s = await pausedChat(jobs);
+    await s.db.delete(user).where(eq(user.id, s.bo.ownerId));
+    expect(await s.run(s.runId)).toBeUndefined();
+    const replica = new Engine(s.db, new FakeAdapter());
+    onTestFinished(() => replica.stop());
+    await Promise.all([s.scheduler.tick(), replica.askCheckpointsAgain(), s.engine.askCheckpointsAgain()]);
+    await s.scheduler.tick();
+    expect(await s.pendingOf(s.rootId)).toEqual([]);
+    expect(await s.db.select({ state: roots.state }).from(roots).where(eq(roots.id, s.rootId))).toEqual([{ state: "stopped" }]);
+    if (s.job) expect(await s.run(s.job)).toMatchObject({ status: "failed" });
+    const [held] = await s.db.select().from(events).where(eq(events.id, "evt_held"));
+    expect(held!.processedAt).not.toBeNull();
+    expect(await s.db.select({ status: eventFires.status, message: eventFires.message }).from(eventFires)).toEqual([
+      { status: "stopped", message: ROOT_STOPPED },
+    ]);
+    const ended = await s.db.select().from(audit).where(eq(audit.action, "checkpoint.answered"));
+    expect(ended).toMatchObject([{ actor: { type: "scheduler" }, resourceId: s.rootId, details: { decision: "withdrawn", jobs: s.job ? 1 : 0 } }]);
+  },
+);
 
-test("a checkpoint with no Job left ends: what it held is closed, and nobody is asked", async () => {
-  const s = await pausedChat("with none");
-  await s.db.delete(user).where(eq(user.id, s.bo.ownerId));
-  await Promise.all([s.engine.askCheckpointsAgain(), s.engine.askCheckpointsAgain()]);
-  expect(await s.db.select({ state: roots.state }).from(roots).where(eq(roots.id, s.rootId))).toEqual([{ state: "stopped" }]);
-  expect(await s.pendingOf(s.rootId)).toEqual([]);
-  const [held] = await s.db.select().from(events).where(eq(events.id, "evt_held"));
-  expect(held!.processedAt).not.toBeNull();
-  expect(await s.db.select({ status: eventFires.status, message: eventFires.message }).from(eventFires)).toEqual([
-    { status: "stopped", message: ROOT_STOPPED },
-  ]);
-  const ended = await s.db.select().from(audit).where(eq(audit.action, "checkpoint.answered"));
-  expect(ended).toMatchObject([{ actor: { type: "scheduler" }, resourceId: s.rootId, jobId: null, details: { decision: "no-jobs", jobs: 0 } }]);
-});
+test.each([
+  ["private", null],
+  ["open to the workspace", new Date()],
+] as const)(
+  "deleting a person ends their conversations, and their open Approvals with them: %s, before it is erased, nobody else is asked and no yes resumes its Job",
+  async (_, sharedAt) => {
+    const s = await pausedChat("with a Job left");
+    await s.db.update(runs).set({ sharedAt }).where(eq(runs.id, s.runId));
+    // Past the organization's retention, and no longer in it, as the purge takes them; no pass ended anything yet.
+    await s.db
+      .update(user)
+      .set({ archivedAt: new Date(Date.now() - 100 * 24 * 3600_000), archivedBy: s.organizationId })
+      .where(eq(user.id, s.bo.ownerId));
+    await s.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, s.bo.ownerId));
+    await s.db.delete(organizationMembers).where(eq(organizationMembers.userId, s.bo.ownerId));
+    expect(await purgeArchivedPeople(s, new Date())).toEqual({ purged: 1 });
+    expect(await s.db.select({ state: roots.state }).from(roots).where(eq(roots.id, s.rootId))).toEqual([{ state: "stopped" }]);
+    expect(await s.run(s.job!)).toMatchObject({ status: "failed" });
+    if (sharedAt) expect(await s.run(s.runId)).toMatchObject({ status: "failed" });
+    else expect(await s.run(s.runId)).toBeUndefined();
+    const ended = await s.db.select().from(audit).where(eq(audit.action, "checkpoint.answered"));
+    // The Job it held, and the conversation's own run, still going.
+    expect(ended).toMatchObject([{ resourceId: s.rootId, details: { decision: "withdrawn", jobs: 2 } }]);
+    await s.engine.askCheckpointsAgain();
+    await s.scheduler.tick();
+    expect(await s.pendingOf(s.rootId)).toEqual([]);
+  },
+);
 
 test.each([
   ["archived", (s) => s.archive()],

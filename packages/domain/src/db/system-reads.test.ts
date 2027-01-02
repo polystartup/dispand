@@ -357,7 +357,7 @@ async function systemStatements() {
     ["Engine.redrain", () => engine.redrain()],
     ["Engine.recover", () => engine.recover()],
     ["syncPlatformSkills", () => syncPlatformSkills(recorder.db)],
-    ["purgeArchivedPeople", () => purgeArchivedPeople({ db: recorder.db }, NOW)],
+    ["purgeArchivedPeople", () => purgeArchivedPeople({ db: recorder.db, engine }, NOW)],
     ["openUpgradeNotices", () => openUpgradeNotices(recorder.db, NOW)],
   ];
   const statements: { phase: string; scope: unknown; sql: string; params: unknown[] }[] = [];

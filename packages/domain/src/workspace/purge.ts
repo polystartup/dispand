@@ -1,5 +1,6 @@
 import { and, eq, isNotNull, notExists, sql } from "drizzle-orm";
 import type { Db } from "../db/client.ts";
+import type { Engine } from "../engine/engine.ts";
 import { organizationMembers, organizations, user } from "../db/schema.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
 import { errorCode, errorKind, logError } from "../log.ts";
@@ -19,12 +20,13 @@ export const DEFAULT_PERSON_RETENTION_DAYS = 90;
 /**
  * Permanently deletes the people archived longer than their archiving organization's retention
  * (`organizations.person_retention_days`, read now). Deleting a person deletes their identity,
- * memberships, push devices, pages and private conversations (`dispand_person_deleted()`);
+ * memberships, push devices, pages and private conversations (`dispand_person_deleted()`), once their conversations
+ * ended, and their open Approvals with them (`Engine.endPerson`), in the same transaction;
  * everything else they made stays with no author. Each deletion is recorded in the archiving
  * organization's workspaces. Runs once a night, for every organization, one the install refuses
  * (`Tenancy.refusal`) included: retention isn't work done for the organization.
  */
-export async function purgeArchivedPeople(dbs: { db: Db }, now: Date): Promise<{ purged: number }> {
+export async function purgeArchivedPeople(dbs: { db: Db; engine: Engine }, now: Date): Promise<{ purged: number }> {
   return inSpan(traces, "people.purge", {}, errorKind, async (span) => {
     const days = sql`coalesce(${organizations.personRetentionDays}, ${DEFAULT_PERSON_RETENTION_DAYS})`;
     const pastRetention = and(isNotNull(user.archivedAt), sql`${user.archivedAt} < ${now.toISOString()}::timestamptz - make_interval(days => ${days})`);
@@ -43,10 +45,13 @@ export async function purgeArchivedPeople(dbs: { db: Db }, now: Date): Promise<{
           dbs.db.transaction(async (tx) => {
             // The workspaces it records them in first, in the order every transaction takes several.
             if (person.organizationId) await shareHoldsOf(tx, person.organizationId);
-            return tx.execute(sql`select dispand_purge_person(${person.id}, ${currentTraceId() ?? null}) as purged`);
+            // Deleting a person ends their conversations, and their open Approvals with them: before anything is erased.
+            const out = await dbs.engine.endPerson(tx, person.id);
+            return { out, purged: await tx.execute(sql`select dispand_purge_person(${person.id}, ${currentTraceId() ?? null}) as purged`) };
           }),
         );
-        if ((result as { rows: { purged: boolean }[] }).rows[0]?.purged) purged++;
+        dbs.engine.settled(result.out);
+        if ((result.purged as { rows: { purged: boolean }[] }).rows[0]?.purged) purged++;
       } catch (err) {
         // Deleting the person rewrites the rows they own, after their own: a tick's claim holding some
         // of them while it writes rows they own deadlocks with it. Or some of them are a held workspace's.

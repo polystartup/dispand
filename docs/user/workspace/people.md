@@ -191,7 +191,7 @@ If the person belongs to another organization too, Dispand refuses with "This pe
 
 Until the date shown under **Deleted people** ("Deleted for good on ..."), choose **Restore**. A restored person is a member of the organization again with no workspace role: give them one in **Organization members**.
 
-After the date, a nightly purge removes the account, memberships, notification devices, the person's Private pages and their unshared conversations. Whatever they made in shared places stays without an author, and Audit shows "A former member". Nothing brings them back.
+After the date, a nightly purge removes the account, memberships, notification devices, the person's Private pages and their unshared conversations. Deleting a person ends their conversations, and their open Approvals with them: nobody else is asked them, and what they held stops. Whatever they made in shared places stays without an author, and Audit shows "A former member". Nothing brings them back.
 
 ## Teams and permissions
 
