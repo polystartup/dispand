@@ -2,7 +2,7 @@ import { ID as MAX_ID } from "@dispand/runner-protocol";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { everyone, restricted } from "../access/kinds.ts";
-import { agents, pages, runLimits, runs, skillPackages, tools, triggers } from "../db/schema.ts";
+import { agents, pages, runLimits, runs, skillPackages, tools, triggers, workflows } from "../db/schema.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { privacyOf, readableIds, writePrivacyOf } from "../workspace/access.ts";
 import { AGENTS, MEMORY, recordingReads } from "../workspace/private-reads.ts";
@@ -172,7 +172,7 @@ const LIMITED =
 /**
  * The restricted items the run used and still holds (`run_limits`), its own and those of its conversation's first run
  * (`runs.conversation_id`), as `limitsOpen` reads them: those not open to everyone now, and those since deleted, which
- * leave the run to its own person. A kind the shared check doesn't cover yet holds nothing.
+ * leave the run to its own person.
  */
 async function heldLimits(db: Db, runId: string): Promise<{ itemType: string; itemId: string }[]> {
   // A trigger holds with its agent too, as `limitsOpen` reads it: one open to everyone on a restricted agent holds that agent.
@@ -190,6 +190,7 @@ async function heldLimits(db: Db, runId: string): Promise<{ itemType: string; it
     .leftJoin(pages, and(eq(runLimits.itemType, "page"), eq(pages.id, runLimits.itemId)))
     .leftJoin(tools, and(eq(runLimits.itemType, "account"), eq(tools.id, runLimits.itemId)))
     .leftJoin(skillPackages, and(eq(runLimits.itemType, "skill"), eq(skillPackages.id, runLimits.itemId)))
+    .leftJoin(workflows, and(eq(runLimits.itemType, "workflow"), eq(workflows.id, runLimits.itemId)))
     .where(
       and(
         or(eq(runLimits.runId, runId), sql`${runLimits.runId} = (select ${runs.conversationId} from ${runs} where ${runs.id} = ${runId})`),
@@ -199,6 +200,7 @@ async function heldLimits(db: Db, runId: string): Promise<{ itemType: string; it
           and(eq(runLimits.itemType, "page"), or(isNull(pages.id), restricted("page"))),
           and(eq(runLimits.itemType, "account"), or(isNull(tools.id), restricted("account"))),
           and(eq(runLimits.itemType, "skill"), or(isNull(skillPackages.id), restricted("skill"))),
+          and(eq(runLimits.itemType, "workflow"), or(isNull(workflows.id), restricted("workflow"))),
         ),
       ),
     );
