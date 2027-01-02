@@ -15,6 +15,7 @@ import { localTimezone } from "../../lib/timezone.ts";
 import { ReleaseTrigger } from "./ReleaseTrigger.tsx";
 import { DeleteTrigger } from "./DeleteTrigger.tsx";
 import { TriggerSheet } from "./TriggerSheet.tsx";
+import { DecidedBy, DecidesFor } from "./Deciders.tsx";
 import { useStored } from "@/lib/message";
 import { SpendAmount } from "../spending/ThisMonth.tsx";
 import { useCan } from "../../lib/can.ts";
@@ -147,8 +148,10 @@ export function TriggerList({ agentId }: { agentId: string }) {
               {start.error.message}
             </p>
           )}
+          <DecidedBy triggers={triggers.data} />
         </>
       )}
+      <DecidesFor agentId={agentId} />
       <div ref={below} tabIndex={-1} className="outline-none">
         {shut.length > 0 && <ClosedTriggers agentId={agentId} rows={shut} month={month.data} onDeleted={() => below.current?.focus()} />}
       </div>

@@ -155,7 +155,7 @@ An item asked in a chat shows both in the chat and in the Inbox. Answering in on
 
 **Passed or taken over**, an item from outside a chat waits for someone else. The person it waits on can pass it to a colleague, and a manager can take over one that has waited 24 hours for the same person. The new person must be a member or a manager who can open the run, and must hold every permission the item needs when it needs some. They answer it, and the person before them no longer can, though any manager can still resolve a plugin update from the plugin's page. A Question gives them a fresh 72 hours. **Remember this decision** isn't offered on such an item. What a chat, a private agent's or a private trigger's Job asks, an item about someone's own private account, a checkpoint, a spending item, an item of an action that runs on a personal subscription and a proposal to move a schedule onto its owner's own subscription can't be passed or taken over.
 
-Consults between agents never reach a person's Inbox.
+Consults between agents never reach a person's Inbox. A Question about a Job out of tries may say "*name* is looking at this. You can still decide.": an agent its trigger names may send it back first ([Done when](../automate/triggers.md)); it reaches your notifications only once the agent leaves it to you or doesn't decide within 60 minutes.
 
 ## Pass an item to a colleague
 
