@@ -226,18 +226,23 @@ const Woken = z.object({ runId: z.string().max(100).optional() });
 /** Who a new harness serves: its owner's own work alone, or the workspace's (`mayAdd`). */
 const Shared = z.object({ access: z.enum(HARNESS_ACCESS).default("workspace") });
 
+/** What a harness's deletion row keeps of who saw it: its access, and a Private one's owner (never a Workspace one's registrant). */
+const deletedAs = ({ access, ownerId }: { access: "private" | "workspace"; ownerId: string | null }) =>
+  access === "private" && ownerId ? { access, userId: ownerId } : { access };
+
 /** Records that a harness was made or removed, in the change's transaction: who, which harness, its name and kind, never its address or key. */
 const recordHarnessLife = (
   tx: Tx,
   context: Parameters<typeof calledBy>[0],
   action: "harness.created" | "harness.deleted",
-  harness: Pick<typeof harnessesTable.$inferSelect, "id" | "name" | "kind">,
+  harness: Pick<typeof harnessesTable.$inferSelect, "id" | "name" | "kind" | "access" | "ownerId">,
 ) =>
   recordAudit(tx, {
     ...calledBy(context),
     action,
     resource: { type: "harness", id: harness.id },
-    details: { harnessName: harness.name, harnessKind: harness.kind },
+    // A deletion says its access, and a Private one's owner: its rows stay with who saw it (`openHeld`).
+    details: { harnessName: harness.name, harnessKind: harness.kind, ...(action === "harness.deleted" ? deletedAs(harness) : {}) },
   });
 
 const create = memberProcedure

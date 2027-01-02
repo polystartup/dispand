@@ -206,7 +206,10 @@ test("a page's Audit is read by a member who holds Read the Audit, and not by on
     ((await call(router.pages.use, { id, version: 1, call: "audit_list", input: {} }, { context })) as { rows: { resourceId: string | null }[] }).rows.map(
       (r) => r.resourceId,
     );
+  const orders = await call(router.tables.create, { name: "Orders" }, { context: s.owner });
+  for (const managersOnly of [true, false]) await call(router.tables.setManagersOnly, { id: orders.id, managersOnly }, { context: s.owner });
   expect(await ids(s.mia)).toContain(salaries.id);
   expect(await ids(s.pat)).not.toContain(salaries.id);
-  expect((await ids(s.pat)).length).toBeGreaterThan(0);
+  // An open table's rows are theirs to read (who registered a runner or harness stays with who oversees).
+  expect(await ids(s.pat)).toContain(orders.id);
 });

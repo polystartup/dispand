@@ -458,7 +458,7 @@ test("a removed person's Private runners are unpaired and their Private harnesse
   expect(rows).toEqual(
     expect.arrayContaining([
       { action: "workspace.runnerRevoked", details: { runnerId } },
-      { action: "harness.deleted", details: { harnessName: "harness_unused", harnessKind: "anthropic" } },
+      { action: "harness.deleted", details: { harnessName: "harness_unused", harnessKind: "anthropic", access: "private", userId: "pat" } },
       { action: "harness.updated", details: { harnessKind: "anthropic", apiKey: "changed" } },
     ]),
   );

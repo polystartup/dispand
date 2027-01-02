@@ -100,7 +100,7 @@ test("a harness made, given another limit or removed leaves a row in the change'
   expect(await rows(context, "harness.created", "harness.updated", "harness.deleted")).toEqual([
     ["harness.created", "harness", harness.id, context.ownerId, { harnessName: "Claude", harnessKind: "claude-code" }],
     ["harness.updated", "harness", harness.id, context.ownerId, { harnessKind: "claude-code", maxWorking: 2 }],
-    ["harness.deleted", "harness", harness.id, context.ownerId, { harnessName: "Claude", harnessKind: "claude-code" }],
+    ["harness.deleted", "harness", harness.id, context.ownerId, { harnessName: "Claude", harnessKind: "claude-code", access: "workspace" }],
   ]);
 });
 

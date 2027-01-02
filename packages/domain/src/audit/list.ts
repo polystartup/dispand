@@ -5,7 +5,7 @@ import { accessible } from "../access/check.ts";
 import { limitAccount } from "../access/limit-writes.ts";
 import { limitsOpen } from "../access/limits.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, audit, pages, runs, skillPackages, tools, triggers, user, workflows } from "../db/schema.ts";
+import { agents, audit, harnesses, pages, runners, runs, skillPackages, tools, triggers, user, workflows } from "../db/schema.ts";
 import { opensWorkflow } from "../workflows/names.ts";
 import { openAccount } from "../tools/access.ts";
 import { orKept } from "../jobs/agent-name.ts";
@@ -13,6 +13,7 @@ import { idInScope } from "../data/table-access.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
 import { openAgent, openTrigger, PRIVATE_AGENT, PRIVATE_NAME, type TriggerReader } from "../triggers/access.ts";
+import { can } from "../workspace/permissions.ts";
 import { ACCOUNT_ACTIONS, AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from "./model.ts";
 
 /** Rows per page of `listAudit`, newest first. */
@@ -191,6 +192,33 @@ function openWorkflows(reader: TriggerReader, workspaceId: string): SQL {
   return sql`(coalesce(case when ${audit.resourceType} = 'workflow' then ${audit.resourceId} end not in ${closed}, true) or ${theirs})`;
 }
 
+/**
+ * No row about a runner or harness the reader doesn't see (`runnersSeen`, the harnesses' `seen`): another person's Private one. Nor
+ * about a deleted one, unless its deletion says it was the workspace's, or theirs (`details.userId`): one deleted before deletions
+ * said so stays hidden. Nor who registered one (its registration's actor, and its access change's, which only they make while it is
+ * Private), but to them: as its dialog names them (`access.get`).
+ * Who oversees reads them all.
+ */
+function openHeld(reader: TriggerReader, workspaceId: string): SQL {
+  const its = alias(audit, "its_held_deletion");
+  const theirs = reader.job
+    ? sql`false`
+    : sql`${audit.ownerId} is not distinct from ${reader.ownerId} or ${audit.actor}->>'userId' is not distinct from ${reader.ownerId}`;
+  const seenRunners = sql`(select ${runners.id} from ${runners} where ${runners.workspaceId} = ${workspaceId} and (${accessible("runner", reader, "view")}))`;
+  const seenHarnesses = sql`(select ${harnesses.id} from ${harnesses} where ${harnesses.workspaceId} = ${workspaceId} and (${accessible("harness", reader, "view")}))`;
+  const runnerOpen = (id: SQL) => sql`(${id} in ${seenRunners} or not exists (select 1 from ${runners} where ${runners.id} = ${id}))`;
+  const owned = reader.job ? sql`false` : sql`${its.details}->>'userId' = ${reader.ownerId}`;
+  const harnessOpen = (id: SQL) => sql`(${id} in ${seenHarnesses} or (not exists (select 1 from ${harnesses} where ${harnesses.id} = ${id})
+      and exists (select 1 from ${audit} ${its} where ${its.workspaceId} = ${audit.workspaceId} and ${its.action} = 'harness.deleted'
+        and ${its.resourceId} = ${id} and (${its.details}->>'access' = 'workspace' or ${owned}))))`;
+  return and(
+    sql`((${audit.action} not in ('workspace.runnerRegistered', 'harness.created', 'workspace.runnerAccessChanged')
+      and (${audit.action} <> 'harness.updated' or ${audit.details}->>'access' is null)) or ${theirs})`,
+    each([sql`${audit.details}->>'runnerId'`], runnerOpen),
+    each([sql`case when ${audit.resourceType} = 'harness' then ${audit.resourceId} end`, sql`${audit.details}->>'harnessId'`], harnessOpen),
+  )!;
+}
+
 /** What a row shows, to someone who can't open it, where a restricted item a run used would be named. */
 export const RESTRICTED_ITEM = "A restricted item";
 
@@ -257,7 +285,7 @@ function decode(cursor: string): z.infer<typeof Cursor> {
   }
 }
 
-type Reader = { db: Db; ownerId: string; job: RunReader["job"]; noAccounts?: true };
+type Reader = { db: Db; ownerId: string; job: RunReader["job"]; noAccounts?: true; oversees?: boolean };
 
 /** A scheduled workflow's hold or release (`triggers/access-wait.ts`) names it: read only by who may open it, as its item is its person's alone. */
 const openWorkflowHolds = (reader: Reader, workspaceId: string): SQL =>
@@ -276,6 +304,7 @@ function matching(reader: Reader, workspaceId: string, filter: AuditFilter, tabl
     openAgents(reader, workspaceId),
     openPages(reader, workspaceId),
     openWorkflowHolds(reader, workspaceId),
+    reader.oversees ? undefined : openHeld(reader, workspaceId),
     reader.job ? readableRows(readableRun(reader)!) : undefined,
     openWorkflows(reader, workspaceId),
     reader.job || reader.noAccounts ? notInArray(audit.action, [...ACCOUNT_ACTIONS]) : undefined,
@@ -326,7 +355,7 @@ export const firstPage = (reader: Reader, workspaceId: string, tables?: TableSco
  * matched. The rows `listAudit` gives them, without the details.
  */
 export async function downloadAudit(db: Db, viewerId: string, workspaceId: string, filter: AuditFilter, tables?: TableScope) {
-  const reader = { db, ownerId: viewerId, job: undefined };
+  const reader = { db, ownerId: viewerId, job: undefined, oversees: await can(db, workspaceId, viewerId, "oversee") };
   const where = matching(reader, workspaceId, filter, tables);
   const rows = await newest(reader, db, workspaceId, where, AUDIT_DOWNLOAD + 1);
   return {
@@ -365,7 +394,8 @@ export async function listAudit(
   tables?: TableScope,
 ): Promise<{ rows: AuditRow[]; next: string | null }> {
   const { id: viewerId, job, noAccounts } = typeof viewer === "string" ? { id: viewer, job: undefined, noAccounts: undefined } : viewer;
-  const reader = { db: db as Db, ownerId: viewerId, job, ...(noAccounts ? { noAccounts } : {}) };
+  const oversees = !job && (await can(db, workspaceId, viewerId, "oversee"));
+  const reader = { db: db as Db, ownerId: viewerId, job, oversees, ...(noAccounts ? { noAccounts } : {}) };
   const where = matching(reader, workspaceId, filter, tables);
   if (cursor) {
     const after = decode(cursor);

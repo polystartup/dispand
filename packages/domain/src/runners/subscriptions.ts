@@ -113,7 +113,7 @@ export async function endPrivateServing(
       actor,
       action: "harness.deleted",
       resource: { type: "harness", id: h.id },
-      details: { harnessName: h.name, harnessKind: h.kind },
+      details: { harnessName: h.name, harnessKind: h.kind, access: "private", userId },
     });
   for (const h of erased)
     await recordAudit(tx, {
