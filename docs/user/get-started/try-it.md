@@ -15,6 +15,10 @@ Node.js first, and says how to update it when it is older.
 npx dispand try
 ```
 
+To try what's coming, `npx dispand@next try` runs the newest code on `main` instead of the last
+release: unreleased, so it may break. `@next` works the same with the other commands, such as
+`npx dispand@next runner`.
+
 ## What you get
 
 The demo is a made-up coffee roaster, Ember & Oak Coffee Roasters, with its **Wholesale** workspace:

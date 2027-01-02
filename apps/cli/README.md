@@ -9,6 +9,9 @@ any, it stops with exit code 1. It needs Node.js 26 or later: an older Node.js i
 to update, before anything else loads. Colour shows only on a terminal, without `NO_COLOR`.
 `plugin check` changes nothing and `plugin new` only makes a folder, so they need Node.js only and list nothing first.
 
+`npx dispand@next <command>` runs the build of the newest commit on `main` instead of the last release: unreleased code,
+to try what's coming. Its version reads `<next patch>-next.<commit time>.g<commit>`.
+
 ```sh
 npx dispand try
 ```
