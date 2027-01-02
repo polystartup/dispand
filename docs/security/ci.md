@@ -13,7 +13,9 @@
   whose trusted publisher accepts only `release-please.yml` in the `release` environment.
 - **Only jobs in the `release` environment publish to npm, and release tags never move.** The jobs that publish (the
   app image, the runner images, the npm installer, the release's VM images) run in the `release` environment, which
-  only `main` deploys to; npm's trusted publisher names `release-please.yml` and that environment. A tag ruleset with
+  only `main` deploys to; npm's trusted publisher names `release-please.yml` and that environment. Its `npm-next` job publishes
+  each push to `main` that makes no release under the `next` tag only, never `latest`, with the runner VM image `latest` points to
+  then (the release's installer takes its own run's attested image). A tag ruleset with
   no bypass keeps any `v*` tag from being moved or deleted.
 - **Mergify Test Engine only lists unstable tests.** Retries and quarantine are off. Every step of
   the upload may fail without failing the run, and no required check waits for it. It receives test
