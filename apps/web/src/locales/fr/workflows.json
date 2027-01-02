@@ -9,7 +9,8 @@
     "emptyTitle": "Aucun workflow pour l’instant",
     "emptyText": "Un workflow part d’un bouton ou d’un chat, puis passe les résultats à des étapes d’agents.",
     "version": "Version {{version}} · {{when}}",
-    "private": "Privé"
+    "private": "Privé",
+    "custom": "Personnalisé"
   },
   "editor": {
     "failed": "Impossible de charger le workflow.",
@@ -269,17 +270,23 @@
   },
   "access": {
     "open": "Tout l’espace de travail pourra le lister, le lancer et le modifier, et lira les exécutions qu’il lance, mais pas une conversation que quelqu’un démarre à partir de lui.",
-    "narrow": "Seul son propriétaire pourra le lister, l’ouvrir, le lancer et le modifier, et lira les exécutions qu’il lance à partir de là. Les exécutions déjà lancées restent lisibles par ceux qui pouvaient les lire, sans son nom pour ceux qui ne peuvent pas l’ouvrir."
+    "narrow": "Seul son propriétaire pourra le lister, l’ouvrir, le lancer et le modifier, et lira les exécutions qu’il lance à partir de là. Les exécutions déjà lancées restent lisibles par ceux qui pouvaient les lire, sans son nom pour ceux qui ne peuvent pas l’ouvrir.",
+    "custom": "Son propriétaire, et les personnes et équipes de sa liste, l’ouvriront, chacun à son niveau, et eux seuls liront les exécutions qu’il lance ensuite. Celles qu’il a déjà lancées restent lisibles par tous ceux qui pouvaient les lire, sans son nom pour ceux qui ne peuvent pas l’ouvrir."
   },
   "closed": {
     "someone": "quelqu’un",
     "row": "Workflow privé, de {{person}}",
+    "rowRestricted": "Workflow restreint, de {{person}}",
+    "made": "Créé le {{date}}",
     "running": "Une exécution est en cours",
     "stop": "Arrêter ses exécutions",
     "stopNamed": "Arrêter les exécutions du workflow privé de {{person}}",
+    "stopNamedRestricted": "Arrêter les exécutions du workflow restreint de {{person}}",
     "delete": "Supprimer",
     "deleteNamed": "Supprimer le workflow privé de {{person}}",
+    "deleteNamedRestricted": "Supprimer le workflow restreint de {{person}}",
     "deleteTitle": "Supprimer le workflow privé de {{person}} ?",
+    "deleteTitleRestricted": "Supprimer le workflow restreint de {{person}} ?",
     "deleteText": "Il est supprimé avec sa planification et ses boutons sur les pages, pour {{person}} aussi. Les exécutions qu’il a lancées restent lisibles par ceux qui pouvaient les lire. Cette action est définitive.",
     "cancel": "Annuler"
   }

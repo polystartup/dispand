@@ -92,7 +92,7 @@ import { openAgent, openTrigger, triggerReader } from "../triggers/access.ts";
 import { accessible } from "../access/check.ts";
 import { workflowNameFor } from "./names.ts";
 import { hasLevel, itemRow } from "../access/items.ts";
-import { restricted } from "../access/kinds.ts";
+import { byListAt, restricted } from "../access/kinds.ts";
 import { checkWaiting, stopWaiting, waitsFor } from "../imports/held.ts";
 import { ownershipAfter, ownershipChanges, type OwnershipAsk, personOfCall } from "../runners/grants.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
@@ -543,12 +543,26 @@ const closedWorkflows = permittedTo("oversee")
     const { db, access } = context;
     const going = sql<boolean>`exists (select 1 from ${runsTable} where ${runsTable.workflowId} = ${workflowsTable.id} and ${runsTable.status} in ('running', 'waiting'))`;
     const rows = await db
-      .select({ id: workflowsTable.id, ownerId: workflowsTable.ownerId, running: going, name: user.name, createdAt: workflowsTable.createdAt })
+      .select({
+        id: workflowsTable.id,
+        ownerId: workflowsTable.ownerId,
+        running: going,
+        name: user.name,
+        createdAt: workflowsTable.createdAt,
+        listed: byListAt(workflowsTable.access),
+      })
       .from(workflowsTable)
       .leftJoin(user, and(eq(user.id, workflowsTable.ownerId), hasRole(db, user.id, access.workspaceId)))
       .where(and(eq(workflowsTable.workspaceId, access.workspaceId), isNull(workflowsTable.archivedAt), closedTo(context)))
       .orderBy(asc(workflowsTable.createdAt), asc(workflowsTable.id));
-    return rows.map(({ id, name, running, createdAt }) => ({ id, owner: name === null ? null : { name }, createdAt, running }));
+    // `restricted`: a Custom one, which its list keeps from them, told apart from a Private one.
+    return rows.map(({ id, name, running, createdAt, listed }) => ({
+      id,
+      owner: name === null ? null : { name },
+      createdAt,
+      running,
+      ...(listed ? { restricted: true as const } : {}),
+    }));
   });
 
 /** Stops every run going of a workflow listed by `closedWorkflows`, for who oversees private items: then they may delete it. */

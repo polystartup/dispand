@@ -9,7 +9,8 @@
     "emptyTitle": "No workflow yet",
     "emptyText": "A workflow starts from a button or a chat, then hands the results to agent steps.",
     "version": "Version {{version}} · {{when}}",
-    "private": "Private"
+    "private": "Private",
+    "custom": "Custom"
   },
   "editor": {
     "failed": "Could not load the workflow.",
@@ -269,17 +270,23 @@
   },
   "access": {
     "open": "Everyone in the workspace will list, run and change it, and read the runs it starts, but not a conversation someone starts from it.",
-    "narrow": "Only its owner will list, open, run and change it, and read the runs it starts from then on. Runs it already started stay readable by everyone who could read them, without its name for those who can’t open it."
+    "narrow": "Only its owner will list, open, run and change it, and read the runs it starts from then on. Runs it already started stay readable by everyone who could read them, without its name for those who can’t open it.",
+    "custom": "Its owner and the people and teams on its list will open it, each at their level, and only they read the runs it starts from then on. Runs it already started stay readable by everyone who could read them, without its name for those who can’t open it."
   },
   "closed": {
     "someone": "someone",
     "row": "Private workflow, {{person}}'s",
+    "rowRestricted": "Restricted workflow, {{person}}'s",
+    "made": "Made {{date}}",
     "running": "A run is going",
     "stop": "Stop its runs",
     "stopNamed": "Stop the runs of {{person}}'s private workflow",
+    "stopNamedRestricted": "Stop the runs of {{person}}'s restricted workflow",
     "delete": "Delete",
     "deleteNamed": "Delete {{person}}'s private workflow",
+    "deleteNamedRestricted": "Delete {{person}}'s restricted workflow",
     "deleteTitle": "Delete {{person}}'s private workflow?",
+    "deleteTitleRestricted": "Delete {{person}}'s restricted workflow?",
     "deleteText": "It is deleted with its schedule and its buttons on pages, for {{person}} too. Runs it started stay readable by who could read them. This can't be undone.",
     "cancel": "Cancel"
   }
