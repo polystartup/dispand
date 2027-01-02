@@ -33,13 +33,14 @@ const project = async (dir: string, pnpm: string) => {
   await writeFile(join(dir, "index.ts"), "export const answer: number = 42;\n");
 };
 
-/** npx of a small tool, pnpm's version, its install and a type check, then what git sees: each step's mark, or where it failed. */
+/** npx of a small tool, pnpm's version, its install, a type check and `pnpm dlx`, then what git sees: each step's mark, or where it failed. */
 const SCRIPT = `set -e
 mount | grep ' /tmp ' | grep -q noexec && echo mark:tmp-noexec
 npx -y cowsay@1.6.0 moo | grep -q moo && echo mark:npx
 echo "mark:pnpm-$(pnpm -v)"
 pnpm install --reporter=silent && echo mark:install
 pnpm exec tsc -p . && echo mark:typecheck
+pnpm dlx cowsay@1.6.0 moo | grep -q moo && echo mark:dlx
 git init -q .
 if git status --porcelain --untracked-files=all | grep -q dispand/cache; then echo cache-shown; else echo mark:cache-ignored; fi
 `;
@@ -79,6 +80,7 @@ describe.skipIf(!RUNTIME)(`a session's package managers on ${RUNTIME}`, () => {
     expect(out, out).toContain("mark:pnpm-9.15.9");
     expect(out, out).toContain("mark:install");
     expect(out, out).toContain("mark:typecheck");
+    expect(out, out).toContain("mark:dlx");
     expect(out, out).toContain("mark:cache-ignored");
     expect(code, out).toBe(0);
   }, 600_000);
@@ -116,6 +118,7 @@ describe.skipIf(!RUNTIME)(`a session's package managers on ${RUNTIME}`, () => {
     expect(out, out).toContain("mark:npx");
     expect(out, out).toContain("mark:pnpm-10.34.11");
     expect(out, out).toContain("mark:typecheck");
+    expect(out, out).toContain("mark:dlx");
     expect(code, out).toBe(0);
   }, 600_000);
 });

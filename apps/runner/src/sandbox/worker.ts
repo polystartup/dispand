@@ -772,9 +772,12 @@ export function workerEnv(env: NodeJS.ProcessEnv, inherited: NodeJS.ProcessEnv =
   return out;
 }
 
-/** `/tmp` is noexec: what npx and Corepack download and run goes to the run folder's cache instead, with no prompt first. */
+/**
+ * `/tmp` is noexec: what npx, Corepack and `pnpm dlx` download and run goes to the run folder's cache instead, with no prompt
+ * first. pnpm reads its cache folder from XDG_CACHE_HOME in every version (pnpm 11 stopped reading `npm_config_*`).
+ */
 const cacheEnv = (cache: string | undefined) =>
-  cache ? { npm_config_cache: `${cache}/npm`, COREPACK_HOME: `${cache}/corepack`, COREPACK_ENABLE_DOWNLOAD_PROMPT: "0" } : {};
+  cache ? { npm_config_cache: `${cache}/npm`, COREPACK_HOME: `${cache}/corepack`, XDG_CACHE_HOME: cache, COREPACK_ENABLE_DOWNLOAD_PROMPT: "0" } : {};
 
 /**
  * Every proxy variable `docker run` would otherwise fill from the Docker client's own configuration, set empty: a worker's
