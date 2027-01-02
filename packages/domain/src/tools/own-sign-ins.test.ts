@@ -422,7 +422,7 @@ test("a person's failed sign-in says why to them on the tool's page, until they 
   expect(await get(pat, id)).toMatchObject({ mine: { status: "connected", error: null } });
 });
 
-test("only a tool that signs in with OAuth takes private accounts: refused as it is made", async () => {
+test("only a tool that signs in with OAuth, or a mailbox, takes private accounts: refused as it is made", async () => {
   const { owner } = await people();
   const refused = { code: "BAD_REQUEST", data: { key: "tools.notOauth" } };
   const http = { name: "Open", url: "https://open.example.com/mcp", transport: "streamable-http" as const };
@@ -437,7 +437,8 @@ test("only a tool that signs in with OAuth takes private accounts: refused as it
   await expect(call(router.tools.add, { ...http, signInMode: "private" } as typeof http, { context })).rejects.toMatchObject(unknown);
   const gmail = { catalogId: "gmail" };
   await expect(call(router.tools.addFromCatalog, { ...gmail, signInMode: "private" } as typeof gmail, { context })).rejects.toMatchObject(unknown);
-  for (const catalogId of ["github", "imap", "fetch"])
+  // A mailbox signs each person in with their own password (`own-mailbox.test.ts`).
+  for (const catalogId of ["github", "fetch"])
     await expect(call(router.tools.installFromCatalog, { catalogId, settings: {}, signInMode: "private" }, { context })).rejects.toMatchObject(refused);
   expect(await owner.db.select().from(tools)).toEqual([]);
 

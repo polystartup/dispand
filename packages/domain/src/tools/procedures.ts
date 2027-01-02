@@ -18,7 +18,9 @@ import {
   toolSignInAgents,
   toolSignIns,
   triggers,
+  workspaceMembers,
 } from "../db/schema.ts";
+import { roleIn } from "../workspace/authorize.ts";
 import type { AuditDetails } from "../audit/model.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { recordSignedIn } from "../audit/tool-call.ts";
@@ -56,7 +58,7 @@ async function refuseEdit(context: Pick<InitialContext, "job" | "approvedBy"> & 
 import { readableRun, runNotFound, stillReadable } from "../workspace/access.ts";
 import { can } from "../workspace/permissions.ts";
 import { CATALOG, catalogEntry, declaredActions, defaultDisabled, fillHeaders, MissingSetting, runnerSnippet, searchCatalog } from "./catalog.ts";
-import { IMAP_ENTRY, mailTool } from "./mail/address.ts";
+import { IMAP_ENTRY, MAIL_SCHEME, mailTool } from "./mail/address.ts";
 import { AUTHS, ToolError, TRANSPORTS } from "./mcp.ts";
 import {
   emptyState,
@@ -70,6 +72,7 @@ import {
   openState,
   ownKey,
   personStore,
+  replaceOwn,
   sameTarget,
   sealOwn,
   sealState,
@@ -110,6 +113,9 @@ import {
   refreshAny,
   signInBy,
   recordToolLife,
+  openMailbox,
+  sealMailbox,
+  type Mailbox,
   requireRunnerTool,
   authOf,
   NO_OAUTH,
@@ -119,6 +125,7 @@ import {
   retarget,
   splitSecretUrl,
   urlAad,
+  listedAt,
   Reviewed,
   reviewToken,
   unchangedSince,
@@ -135,6 +142,8 @@ function openedUrl(row: Row, secrets: SecretBox): string | null {
 
 /** Whose account a new tool signs in with, for good, shared unless said: private ones only for one that signs in with OAuth. */
 const signInMode = z.enum(SIGN_IN_MODES).optional();
+/** What a catalog entry's settings form sends (`entryTarget`). */
+const Settings = z.record(z.string().max(64), HeaderValue).refine((s) => Object.keys(s).length <= MAX_HEADERS, "tools.settingsMax" satisfies MessageKey);
 
 const RunnerTool = z.object({
   kind: z.literal("runner"),
@@ -268,7 +277,7 @@ const installFromCatalog = permittedTo("tools")
     z.object({
       catalogId: z.string().max(64),
       name: Name.optional(),
-      settings: z.record(z.string().max(64), HeaderValue).refine((s) => Object.keys(s).length <= MAX_HEADERS, "tools.settingsMax" satisfies MessageKey),
+      settings: Settings,
       signInMode,
     }),
   )
@@ -276,13 +285,35 @@ const installFromCatalog = permittedTo("tools")
     const entry = CATALOG.find((e) => e.id === input.catalogId);
     if (!entry) throw new ORPCError("NOT_FOUND", message("tools.notInCatalog"));
     // Before a mailbox signs in, below.
-    if (input.signInMode === "private" && (entry.kind === "runner" || !entry.oauth)) bad("tools.notOauth");
+    // A mailbox's sign-in is each person's own too: their address and app password (`saveOwnMailbox`).
+    if (input.signInMode === "private" && (entry.kind === "runner" || (!entry.oauth && entry.id !== IMAP_ENTRY))) bad("tools.notOauth");
     if (entry.kind === "runner") return { runnerSnippet: runnerSnippet(entry) };
     // An OAuth entry is connected afterwards, on the tool's page, with the owner's own client.
     if (entry.oauth) return { tool: await createTool(context, { ...fromEntry(entry, input.name), oauth: true, signInMode: input.signInMode }) };
     const { url, headers, name } = entryTarget(entry, input.settings);
     // A mailbox signs in before it is added: a refused password or server is said on the form, and nothing is left half made.
-    if (entry.id === IMAP_ENTRY) await context.tools.listActions({ url, transport: entry.transport, headers, catalogId: entry.id }).catch(refused);
+    const asked = new Date();
+    const listed =
+      entry.id === IMAP_ENTRY ? await context.tools.listActions({ url, transport: entry.transport, headers, catalogId: entry.id }).catch(refused) : [];
+    // The workspace's one tool of private mailboxes, holding no mailbox: the installer's own is theirs, as each member's will be.
+    if (input.signInMode === "private") {
+      const row = await context.db.transaction(async (tx) => {
+        // Who may add it, read again now that the mailbox answered.
+        if (!(await can(tx, context.access.workspaceId, context.actorId, "tools"))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+        const taken = await tx.select({ name: toolsTable.name }).from(toolsTable).where(eq(toolsTable.workspaceId, context.access.workspaceId));
+        const named = input.name ?? freeName(new Set(taken.map((t) => t.name.toLowerCase())), entry.name, "private");
+        // What the mailbox just listed, stored as any listing is (`listedAt`): when, and what the install left out, such as sending.
+        const made = await insertTool(tx, context.secrets, context.actorId, context.access.workspaceId, {
+          ...fromEntry(entry, named),
+          signInMode: "private",
+          listed: listedAt(asked, listed, entry.id),
+        });
+        await recordToolLife(tx, context, "tool.created", made);
+        await saveOwnMailbox(tx, context, made, { url, headers });
+        return made;
+      });
+      return { tool: await view(context, row) };
+    }
     const tool = await createTool(context, { ...fromEntry(entry, input.name ?? name), url, headers });
     return { tool };
   });
@@ -331,7 +362,7 @@ const fillSettings = memberProcedure
   .input(
     z.object({
       id: z.string(),
-      settings: z.record(z.string().max(64), HeaderValue).refine((s) => Object.keys(s).length <= MAX_HEADERS, "tools.settingsMax" satisfies MessageKey),
+      settings: Settings,
       /** The caller's conversation whose setup card saves them: its agent carries on once the step is done. */
       runId: z.string().max(100).optional(),
       /** The tool's `reviewed` as the page opened on it: refused when its address or sign-in changed since. */
@@ -509,7 +540,10 @@ const update = memberProcedure
         // transport, the tool starts without them, and only those given with the change are kept.
         const elsewhere = originOf(url) !== originOf(current.url!) || transport !== current.transport;
         const oauth = (input.auth ?? current.auth) === "oauth";
-        if (!oauth && current.signInMode === "private") bad("tools.privateOauth");
+        // A tool of private mailboxes keeps its scheme alone, no header and no OAuth: only its name changes.
+        const mailboxTool = current.catalogId === IMAP_ENTRY && current.signInMode === "private" && current.url === MAIL_SCHEME;
+        const mailboxes = mailboxTool && !oauth && kept && transport === current.transport && !Object.keys(input.headers ?? {}).length;
+        if (mailboxTool ? !mailboxes : !oauth && current.signInMode === "private") bad("tools.privateOauth");
         // An OAuth tool sends no header (they would reach its authorization server too); "none" drops them.
         const headersSealed = elsewhere || oauth || input.auth === "none" ? {} : { ...current.headersSealed };
         for (const [name, value] of Object.entries(normalize(input.headers ?? {}))) {
@@ -900,6 +934,74 @@ async function disconnectShared(tx: Tx, context: Pick<InitialContext, "secrets" 
   return ended!;
 }
 
+/** A tool of private mailboxes (`sealMailbox`): its catalog entry. */
+function ownMailboxes(row: Row): HttpEntry {
+  const entry = catalogEntry(row.catalogId);
+  if (row.signInMode !== "private" || row.auth === "oauth" || entry?.id !== IMAP_ENTRY || entry.kind !== "http") bad("tools.noSettings");
+  return entry;
+}
+
+/**
+ * Saves the caller's own mailbox on `row`, a tool of private mailboxes `tx` holds, in place of the one they had: the same address, server and
+ * user is the same sign-in, and keeps what they allowed on it; anything else is another account, as an OAuth one made to another account
+ * (`replaceOwn`). Says whether one was replaced.
+ */
+async function saveOwnMailbox(tx: Tx, context: Parameters<typeof calledBy>[0] & Pick<InitialContext, "secrets">, row: Row, mailbox: Mailbox) {
+  const userId = context.actorId;
+  // Still in the workspace, held until this commits: a removal waits for it, then ends what it saved; one that went first leaves nothing to save.
+  const [member] = await tx
+    .select({ role: workspaceMembers.role })
+    .from(workspaceMembers)
+    .where(and(eq(workspaceMembers.workspaceId, row.workspaceId), eq(workspaceMembers.userId, userId)))
+    .for("share");
+  // The organization's owner is one whatever their row says, Read-only included (`roleOf`).
+  if ((!member || member.role === "reader") && (await roleIn(tx, row.workspaceId, userId)) !== "owner")
+    throw new ORPCError("NOT_FOUND", message("tools.notFound"));
+  const own = and(eq(toolSignIns.toolId, row.id), eq(toolSignIns.userId, userId));
+  await tx
+    .insert(toolSignIns)
+    .values({ id: newId("signin"), workspaceId: row.workspaceId, toolId: row.id, userId, oauthStatus: "authorize" })
+    .onConflictDoNothing({ target: [toolSignIns.toolId, toolSignIns.userId] });
+  const [mine] = await tx.select().from(toolSignIns).where(own).for("update");
+  const before = mine!.settingsSealed ? openMailbox(context.secrets, row.id, userId, mine!.settingsSealed) : undefined;
+  const same =
+    mine!.oauthStatus !== "authorize" &&
+    before?.url === mailbox.url &&
+    (["address", "user"] as const).every((key) => before.headers[key] === mailbox.headers[key]);
+  const id = same ? mine!.id : await replaceOwn(tx, mine!);
+  await tx
+    .update(toolSignIns)
+    .set({
+      settingsSealed: sealMailbox(context.secrets, row.id, userId, mailbox),
+      oauthStatus: "connected",
+      updatedAt: new Date(),
+      ...(same ? {} : { createdAt: new Date() }),
+    })
+    .where(eq(toolSignIns.id, id));
+  await recordSignedIn(tx, calledBy(context), row.id, { userId });
+  return mine!.oauthStatus !== "authorize" && !same;
+}
+
+/**
+ * Connects the caller's own mailbox on a tool of private mailboxes a manager added (`id`), or another in place of theirs: any member's. It signs
+ * in before it is saved: a refused password or server is said on the form, and nothing is kept.
+ */
+const connectMailbox = memberProcedure.input(z.object({ id: z.string(), settings: Settings })).handler(async ({ input, context }) => {
+  const entry = ownMailboxes(await find(context.db, context.access.workspaceId, input.id, false, seen(context, context.db)));
+  const { url, headers } = entryTarget(entry, input.settings);
+  // Read now, not as the request was admitted: this connection is the first one made with it.
+  const publicOnly = !(await can(context.db, context.access.workspaceId, context.actorId, "tools"));
+  await context.tools.listActions({ url, transport: entry.transport, headers, catalogId: entry.id, ...(publicOnly ? { publicOnly } : {}) }).catch(refused);
+  const { row, replaced } = await context.db.transaction(async (tx) => {
+    const row = await find(tx, context.access.workspaceId, input.id, true, seen(context, tx));
+    ownMailboxes(row);
+    return { row, replaced: await saveOwnMailbox(tx, context, row, { url, headers }) };
+  });
+  // What their chats run unasked was allowed on the one replaced: they ask again (`renewChats`), as after an OAuth account's.
+  if (replaced) await renewChats(context.db, { toolId: row.id, userId: context.actorId });
+  return view(context, row);
+});
+
 /**
  * Ends the account the caller connected: their private one, a flow not finished included, or a shared tool's, if they connected
  * or shared it. Never anyone else's: a manager removes the tool. The tool stays, on its agents too, with its client.
@@ -1071,6 +1173,8 @@ const shareMine = memberProcedure.input(z.object({ id: z.string(), name: Name })
 async function shareSignIn(tx: Tx, context: Pick<InitialContext, "secrets" | "job"> & Admitted, { id, name }: { id: string; name: string }): Promise<Row> {
   const from = await find(tx, context.access.workspaceId, id, true, seen(context, tx));
   if (from.signInMode !== "private") bad("tools.notPrivate");
+  // A mailbox is shared by adding it as one: its password is the person's own.
+  requireOauth(from);
   const [mine] = await endOwn(tx, and(eq(toolSignIns.toolId, from.id), eq(toolSignIns.userId, context.actorId)));
   if (mine?.oauthStatus === "reauthorize") bad("tools.fail.reauthorize");
   if (mine?.oauthStatus !== "connected") bad("tools.fail.notConnected", { name: from.name });
@@ -1344,6 +1448,7 @@ export const tools = {
   refresh,
   authorize,
   connect,
+  connectMailbox,
   disconnectMine,
   allowedAgents,
   removeAllowedAgent,

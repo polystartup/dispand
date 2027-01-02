@@ -190,6 +190,7 @@
     },
     "fail": {
       "ownAddress": "{{host}} est l’une des adresses propres de Dispand.",
+      "mailPrivateNetwork": "Ce serveur de messagerie est sur un réseau privé. Demandez à une personne qui peut configurer les outils de le connecter.",
       "timeout": "{{host}} n’a pas répondu à temps.",
       "callTimeout": "{{host}} n’a pas répondu à temps : l’action a peut-être abouti. Vérifiez avant de réessayer.",
       "refusedHeaders": "{{host}} a refusé la requête ({{status}}) : vérifiez les en-têtes, ou choisissez la connexion OAuth.",

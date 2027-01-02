@@ -645,6 +645,7 @@ const WRITERS: Record<string, string[] | string> = {
   "retention/runs.ts | removeRunContent | update proposals": "Empties the items' content.",
   "retention/runs.ts | removeRunContent | update questions": "Empties what a question offered to remember: it names no agent and no account any more.",
   "secrets-reseal.ts | WORKSPACE_COLUMNS[4].rewrite | update toolSignIns": TOKENS,
+  "secrets-reseal.ts | WORKSPACE_COLUMNS[5].rewrite | update toolSignIns": "A person's own mailbox, sealed again under the id it has: it allows nothing.",
   "skills/procedures.ts | create | setRequiredTools()": "A skill just made, which no agent has yet.",
   "skills/procedures.ts | setRequiredTools | insert skillPackageTools": GIVEN,
   "skills/procedures.ts | update | setRequiredTools()": `A tool for every agent with the skill, someone's private one included, and no account: "${EDITED}".`,
@@ -666,6 +667,10 @@ const WRITERS: Record<string, string[] | string> = {
     "The callback: under the same id for the same account alone, else another; the first there keeps its own, which no page showed before it was connected.",
   "tools/oauth.ts | takeFlow | update toolSignIns": TOKENS,
   "tools/procedures.ts | ownSignIn | insert toolSignIns": BEGUN,
+  // A person's own mailbox, saved only once its server took the sign-in (`own-mailbox.test.ts`).
+  "tools/procedures.ts | saveOwnMailbox | insert toolSignIns": BEGUN,
+  "tools/procedures.ts | saveOwnMailbox | update toolSignIns":
+    "The same mailbox again, under the same id with what its person allowed; another goes through `renamed` first, which takes another id.",
   "tools/procedures.ts | startSignIn | ownSignIn()": BEGUN,
   "tools/procedures.ts | removeAllowedAgent | insert toolSignInAgents": ENDED,
   "tools/procedures.ts | removeAllowedAgent | update toolSignInAgents": ENDED,

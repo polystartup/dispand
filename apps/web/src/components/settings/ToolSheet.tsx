@@ -14,6 +14,7 @@ import { refusal } from "../../lib/refusal.ts";
 import { FormField } from "./parts.tsx";
 import { PollableActions } from "./PollableActions.tsx";
 import { CatalogSettings } from "./CatalogSettings.tsx";
+import { OwnMailbox } from "./MailConnect.tsx";
 import { ToolSignIn } from "./ToolSignIn.tsx";
 import { Accounts, ConnectDialog, neverConnected, RefreshDialog, type TypedClient } from "./OwnAccount.tsx";
 import { Overridden } from "./Overridden.tsx";
@@ -155,6 +156,10 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
       onError: (e) => setError(errorMessage(e, t("sheet.actionFailed"))),
     }),
   );
+  const settingsSaved = (saved: Tool) => {
+    setCurrent(saved);
+    onSaved(saved);
+  };
   const busy = actionEnabled.isPending || create.isPending || update.isPending || del.isPending || refresh.isPending || authorize.isPending;
 
   // Saved headers are for the server they were entered for: another origin or transport starts without them.
@@ -381,15 +386,13 @@ export function ToolSheet({ tool, onClose, onSaved }: Props) {
             />
           )}
 
-          {current?.catalogId && current.auth !== "oauth" && !unsavedTarget && (
-            <CatalogSettings
-              tool={current}
-              onSaved={(saved) => {
-                setCurrent(saved);
-                onSaved(saved);
-              }}
-            />
-          )}
+          {current?.catalogId &&
+            current.auth !== "oauth" &&
+            (current.signInMode === "private" ? (
+              <OwnMailbox tool={current} onSaved={settingsSaved} />
+            ) : (
+              !unsavedTarget && <CatalogSettings tool={current} onSaved={settingsSaved} />
+            ))}
 
           {current && (
             <ToolActions

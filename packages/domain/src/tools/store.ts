@@ -1,5 +1,5 @@
 import { ORPCError } from "@orpc/server";
-import { IMAP_ENTRY, parseMailUrl } from "./mail/address.ts";
+import { IMAP_ENTRY, MAIL_SCHEME, parseMailUrl } from "./mail/address.ts";
 import { openAccount } from "./access.ts";
 import type { Caller } from "../access/check.ts";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
@@ -32,7 +32,7 @@ import { workspacePeopleRows } from "../workspace/people.ts";
 import { catalogEntry, oauthStatusOf, type ProvidesClient, signInOf } from "./catalog.ts";
 import { signInAsked, ToolError, type ToolAction, type ToolAuth, type ToolConnector, type ToolTarget, type ToolTransport } from "./mcp.ts";
 import { type OAuthStore, ReauthorizeError, secureAddress } from "./oauth-provider.ts";
-import { endSignIns, NO_GRANT, oauthStore, openState, personStore, signInMark, UNOPENED } from "./oauth-store.ts";
+import { endSignIns, NO_GRANT, oauthStore, openState, ownKey, personStore, signInMark, UNOPENED } from "./oauth-store.ts";
 import type { Admitted, InitialContext } from "../rpc/context.ts";
 import type { NoSignIn, SignIn } from "./sign-in-for.ts";
 import { uniqueConstraint } from "../db/unique.ts";
@@ -48,6 +48,14 @@ export type Row = typeof toolsTable.$inferSelect;
 export const headerAad = (toolId: string, name: string, url: string) => secretAad("tools", toolId, `header:${name}`, originOf(url));
 /** Where a tool's secret URL is sealed. */
 export const urlAad = (toolId: string) => secretAad("tools", toolId, "url");
+/** Where a person's own mailbox on a tool is sealed (`tool_sign_ins.settings_sealed`), from its key (`ownKey`): it opens from no one else's row. */
+export const mailboxAad = (key: string) => secretAad("tool_sign_ins", key, "settings");
+/** A person's own mailbox on a tool of private mailboxes: its address, and the headers it signs in with. */
+export type Mailbox = { url: string; headers: Record<string, string> };
+export const sealMailbox = (secrets: SecretBox, toolId: string, userId: string, mailbox: Mailbox) =>
+  secrets.seal(JSON.stringify(mailbox), mailboxAad(ownKey(toolId, userId)));
+export const openMailbox = (secrets: SecretBox, toolId: string, userId: string, sealed: string) =>
+  JSON.parse(secrets.open(sealed, mailboxAad(ownKey(toolId, userId)))) as Mailbox;
 
 export const MAX_HEADERS = 20;
 
@@ -236,6 +244,8 @@ async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<str
       status: toolSignIns.oauthStatus,
       // The caller's alone is opened, below.
       sealed: toolSignIns.oauthSealed,
+      // A mailbox's, never opened here.
+      mailbox: sql<boolean>`${toolSignIns.settingsSealed} is not null`,
     })
     .from(toolSignIns)
     .where(and(inArray(toolSignIns.toolId, ids), manages ? undefined : eq(toolSignIns.userId, actorId)));
@@ -252,7 +262,10 @@ async function ownViews(db: Db, caller: OwnReader, rows: Row[]): Promise<Map<str
       return [
         id,
         {
-          mine: mine?.sealed ? { ...(job ? {} : { id: mine.id }), status: mine.status, ...ownState(caller, id, mine.sealed) } : null,
+          mine:
+            mine?.sealed || mine?.mailbox
+              ? { ...(job ? {} : { id: mine.id }), status: mine.status, ...(mine.sealed ? ownState(caller, id, mine.sealed) : { error: null }) }
+              : null,
           ...(manages ? { people } : {}),
         },
       ];
@@ -441,7 +454,26 @@ export function toolTarget(row: Row, secrets: SecretBox): ToolTarget {
  * or a person's own, which the connector's provider reads and refreshes. A tool not connected fails here, before any request,
  * so a sign-in that stopped working is never tried again until its owner re-authorizes it.
  */
-export function connectionTarget(db: Db, secrets: SecretBox, { tool: row, mine }: Pick<SignIn, "tool" | "mine">): ToolTarget {
+export async function connectionTarget(db: Db, secrets: SecretBox, { tool: row, mine }: Pick<SignIn, "tool" | "mine">): Promise<ToolTarget> {
+  // A person's own mailbox: its address and sign-in are theirs, the tool holds neither. It reaches the private network only
+  // while they may set up tools, read at each connection: connecting a mailbox never chooses more than adding a tool does.
+  if (mine?.settingsSealed) {
+    // Read again as it connects: one disconnected or replaced since it was chosen is never used.
+    const [now] = await db
+      .select({ settingsSealed: toolSignIns.settingsSealed, oauthStatus: toolSignIns.oauthStatus })
+      .from(toolSignIns)
+      .where(eq(toolSignIns.id, mine.id));
+    if (now?.oauthStatus !== "connected" || now.settingsSealed !== mine.settingsSealed) throw new ToolError("tools.fail.notConnected", { name: row.name });
+    const own = openMailbox(secrets, row.id, mine.userId, mine.settingsSealed);
+    const publicOnly = !(await can(db, row.workspaceId, mine.userId, "tools"));
+    return {
+      url: own.url,
+      transport: row.transport!,
+      headers: own.headers,
+      ...(row.catalogId ? { catalogId: row.catalogId } : {}),
+      ...(publicOnly ? { publicOnly } : {}),
+    };
+  }
   const target = toolTarget(row, secrets);
   if (mine) return { ...target, oauth: personStore(db, secrets, row, mine) };
   // A catalog tool added before its key: never called without it (some servers answer keyless).
@@ -550,7 +582,7 @@ async function storeListing(db: Db, row: Row, asked: Date, values: Partial<Row>,
 }
 
 /** What a listing asked at `asked` stores. */
-const listedAt = (asked: Date, listed: ToolAction[], catalogId: string | null): Partial<Row> => ({
+export const listedAt = (asked: Date, listed: ToolAction[], catalogId: string | null): Partial<Row> => ({
   // What Dispand serves on it (`git/actions.ts`) stays listed whatever its server lists.
   actions: withServed(
     catalogId,
@@ -569,7 +601,7 @@ export async function refreshActions(db: Db, secrets: SecretBox, connector: Tool
   const asked = new Date();
   let values: Partial<Row>;
   try {
-    values = listedAt(asked, await connector.listActions(connectionTarget(db, secrets, { tool: row, mine: null })), row.catalogId);
+    values = listedAt(asked, await connector.listActions(await connectionTarget(db, secrets, { tool: row, mine: null })), row.catalogId);
   } catch (error) {
     if (!(error instanceof ToolError)) logError("tools.refresh failed", error, { ref: row.id });
     values = { actionsError: error instanceof ToolError ? error.stored : stored("tools.fail.listFailed") };
@@ -595,7 +627,7 @@ export async function refreshOwn(
   let values: Partial<Row>;
   try {
     mine = await connectedBy(db, row, userId);
-    const target = connectionTarget(db, secrets, { tool: row, mine });
+    const target = await connectionTarget(db, secrets, { tool: row, mine });
     own = target.oauth;
     values = listedAt(asked, await tools.listActions(target), row.catalogId);
   } catch (error) {
@@ -604,7 +636,18 @@ export async function refreshOwn(
     await own?.change((state) => void (state.failed = why.stored));
     throw why;
   }
-  const works = (tx: Tx) => personStore(tx, secrets, row, mine).change((state) => void delete state.failed);
+  // A mailbox keeps no failure; it works while its sign-in is still the one read.
+  const works = async (tx: Tx) =>
+    mine.settingsSealed
+      ? (
+          await tx
+            .select({ id: toolSignIns.id })
+            .from(toolSignIns)
+            .where(and(eq(toolSignIns.id, mine.id), eq(toolSignIns.oauthStatus, "connected")))
+        ).length > 0
+      : personStore(tx, secrets, row, mine).change((state) => {
+          delete state.failed;
+        });
   const now = await storeListing(db, row, asked, values, async (_, tx) => (await works(tx)) && store && can(tx, row.workspaceId, userId, "tools"));
   return { row: now, stored: now.refreshedAt?.getTime() === asked.getTime() };
 }
@@ -701,6 +744,8 @@ export type ToolFields = {
   disabled?: string[];
   /** The actions it starts with (a catalog entry's), until its first listing. */
   actions?: ToolAction[];
+  /** What a listing made before it was added stored (`listedAt`): its actions, what it left out, and when. */
+  listed?: ReturnType<typeof listedAt>;
   /** The URL to call when it holds secrets (named in `secrets`); `url` is then its template, shown in its place. */
   secretUrl?: { url: string; secrets: string[] };
   plugin?: { id: string; component: string };
@@ -729,12 +774,14 @@ export async function insertTool(db: Db | Tx, secrets: SecretBox, ownerId: strin
   // Every path in (form, catalog, plugin) is held to the form's rules.
   if (!Name.safeParse(input.name).success) bad("tools.name");
   // An IMAP mailbox's reserved address, exactly as it is built, only for its catalog entry.
-  const mailbox = input.catalogId === IMAP_ENTRY && !input.secretUrl && parseMailUrl(input.url) !== null;
+  // A tool of private mailboxes has only the scheme: each person's own address is on their sign-in (`sealMailbox`).
+  const ownMailboxes = input.catalogId === IMAP_ENTRY && input.signInMode === "private" && input.url === MAIL_SCHEME && !input.secretUrl;
+  const mailbox = input.catalogId === IMAP_ENTRY && !input.secretUrl && (parseMailUrl(input.url) !== null || ownMailboxes);
   if ((!mailbox && !Url.safeParse(input.secretUrl?.url ?? input.url).success) || input.url.length > 2000) bad("tools.notUrl");
   if (!Headers.safeParse(input.headers).success) bad("tools.headersInvalid");
   const headers = normalize(input.headers);
   for (const [name, value] of Object.entries(headers)) if (!value) bad("tools.headerNoValue", { header: name });
-  if (input.signInMode === "private" && !input.oauth) bad("tools.notOauth");
+  if (input.signInMode === "private" && !input.oauth && !(ownMailboxes && Object.keys(headers).length === 0)) bad("tools.notOauth");
   if (input.oauth && (Object.keys(headers).length > 0 || input.secretUrl)) bad("tools.oauthNoHeaders");
   checkTarget(input.secretUrl?.url ?? input.url, Object.keys(headers).length > 0 || input.secretUrl !== undefined || input.oauth === true);
   const id = newId("tool");
@@ -761,6 +808,7 @@ export async function insertTool(db: Db | Tx, secrets: SecretBox, ownerId: strin
       pluginId: input.plugin?.id ?? null,
       pluginComponent: input.plugin?.component ?? null,
       upstream: input.plugin ? { name: input.name, url: input.url, transport: input.transport } : null,
+      ...input.listed,
     })
     .returning()
     .catch((e: unknown) => nameTaken(e, input.name));

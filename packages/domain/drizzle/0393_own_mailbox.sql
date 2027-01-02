@@ -1,0 +1,1 @@
+ALTER TABLE "tool_sign_ins" ADD COLUMN "settings_sealed" text;

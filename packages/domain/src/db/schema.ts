@@ -3415,6 +3415,9 @@ export const toolSignIns = pgTable(
     oauthStateHash: text("oauth_state_hash"),
     // Which grant at its provider the tokens are (`tools/grants.ts`): a keyed digest, never the account; `none` without tokens; null not read yet.
     oauthGrant: text("oauth_grant").default("none"),
+    // A mailbox's own address, user and password, for a tool that signs in with them (`tools/mailbox.ts`), sealed for this person
+    // (`mailboxAad`). Null for an OAuth sign-in, and once ended.
+    settingsSealed: text("settings_sealed"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

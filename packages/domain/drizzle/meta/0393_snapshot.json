@@ -1,6 +1,6 @@
 {
-  "id": "e21dd665-a0e8-4fe6-8106-f3783dbb0adc",
-  "prevId": "822b1b40-5d10-4f24-bf0b-29c2ef617d8f",
+  "id": "871a1fcb-6fea-4caf-b3ee-806a2d5f6970",
+  "prevId": "2a2b8b16-06db-4048-9108-3387fe7ac871",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1123,6 +1123,13 @@
         },
         "push_default_branch": {
           "name": "push_default_branch",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "keeps_own_settings": {
+          "name": "keeps_own_settings",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -10941,6 +10948,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "steered_by_consult": {
+          "name": "steered_by_consult",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "managers_only": {
           "name": "managers_only",
           "type": "boolean",
@@ -15057,6 +15071,12 @@
           "primaryKey": false,
           "notNull": false,
           "default": "'none'"
+        },
+        "settings_sealed": {
+          "name": "settings_sealed",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",

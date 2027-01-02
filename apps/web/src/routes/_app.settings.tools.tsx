@@ -35,7 +35,10 @@ function Tools() {
   // The workspace's one private tool of a server holds each person's own account, which shows in the page of the server's shared tool, as
   // "Your account". It is listed to who manages it, and to everyone while the server has no shared tool to open.
   const all = tools.data ?? [];
-  const listed = all.filter((tool) => tool.signInMode !== "private" || manages || !all.some((t) => t.signInMode === "shared" && sameServer(tool, t)));
+  // A tool of private mailboxes is reached from its own page alone: a shared mailbox's holds no one's own.
+  const listed = all.filter(
+    (tool) => tool.signInMode !== "private" || tool.auth !== "oauth" || manages || !all.some((t) => t.signInMode === "shared" && sameServer(tool, t)),
+  );
   const { tool: back } = Route.useSearch();
   const navigate = Route.useNavigate();
   useEffect(() => {

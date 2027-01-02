@@ -258,7 +258,13 @@
   stands for the workspace, and so do the setup card and `setup_readiness` of a shared conversation, but for its person. A conversation shared while a call is under way gets neither the result nor the server's words. What the conversation already held is
   shared with it, as anything it says. Someone archived, removed from the workspace or out of the organization has none from the next call on.
 
-  The sealed sign-in opens only for its tool and person: both are in what it is sealed with. An approval, and an answer remembered for a run, hold only
+  The sealed sign-in opens only for its tool and person: both are in what it is sealed with. A mailbox connected by IMAP may be a private account too:
+  the workspace's tool of private mailboxes holds no address and no password, and each person's own address, user and app password are sealed for
+  them on their sign-in (`settings_sealed`, `sealMailbox` in `tools/store.ts`), opened only for a call with their sign-in (`connectionTarget`), checked by
+  signing in before it is saved, and emptied as the sign-in ends (`endOwn`). Its server is the one the person entered, under the same rules as a
+  shared mailbox's (`tools/mail/address.ts`), but that while the person may not set up tools, read at each connection and as it is saved,
+  every address of its servers is also checked against every range but the public internet (`publicOnly` in `tools/mail/net.ts`, with the runner's list `PUBLIC_ONLY`): connecting a mailbox never
+  reaches further than adding a tool does. It can't be shared as an account: its password is its person's (`tools/own-mailbox.test.ts`). An approval, and an answer remembered for a run, hold only
   for the sign-in they were given with, and only its person may approve a call with it. "Always" isn't offered, as it would be the agent's for everyone.
 - **An agent asks a person once before it uses their private account, and each action's Ask or Run applies on top.** The first call asks in their own
   conversation, whatever the agent's settings or remembered answers say. The answer is kept per sign-in and agent (`tool_sign_in_agents`), until the

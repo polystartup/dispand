@@ -166,6 +166,31 @@ test("a catalog tool added without its key asks for its entry's settings, and sa
   expect(await screen.findByText(/Connected\. Enter new settings/)).toBeTruthy();
 });
 
+test("a tool of private mailboxes: a member connects their own, signed in by its server first, then may disconnect it", async () => {
+  const APP_CODE = "pat-app-pass"; // invented
+  workspace.role = "member";
+  const mailbox = { ...tool, name: "Mail (IMAP)", url: "mail+imap:", auth: "none", oauthStatus: null, signInMode: "private", catalogId: "imap", mine: null };
+  const connected = { ...mailbox, mine: { id: "signin_1", status: "connected", error: null } } as unknown as NonNullable<Tool>;
+  fake.tools.connectMailbox.mockResolvedValue(connected);
+  fake.tools.disconnectMine.mockResolvedValue(mailbox as unknown as NonNullable<Tool>);
+  const saved = vi.fn();
+  sheet(mailbox as unknown as NonNullable<Tool>, saved);
+  expect(screen.getByText("Not connected")).toBeTruthy();
+  // Their own: no question whose it is.
+  expect(screen.queryByRole("radio", { name: /Shared with the workspace/ })).toBeNull();
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Email address"), "pat@gmx.net");
+  await user.type(screen.getByLabelText("App password"), APP_CODE);
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect(fake.tools.connectMailbox.mock.calls[0]![0]).toEqual({ id: "tool_mail", settings: { address: "pat@gmx.net", password: APP_CODE } });
+  expect(saved).toHaveBeenCalledWith(connected);
+  expect(await screen.findByText("Connected")).toBeTruthy();
+  expect(screen.queryByLabelText("App password")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Disconnect my account" }));
+  expect(fake.tools.disconnectMine.mock.calls[0]![0]).toEqual({ id: "tool_mail" });
+  expect(await screen.findByText("Not connected")).toBeTruthy();
+});
+
 test("workspace action controls save immediately without discarding unsaved tool fields", async () => {
   const shown = { ...tool, actions: [{ name: "send", description: "Send mail", inputSchema: {} }], disabled: [] };
   fake.tools.setActionEnabled.mockResolvedValue({ ...shown, disabled: ["send"] });

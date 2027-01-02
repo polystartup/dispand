@@ -35,7 +35,7 @@ async function withImap<T>(
   const stop = () => client?.close();
   signal.addEventListener("abort", stop, { once: true });
   try {
-    const ip = await checkedAddress(server.host, options);
+    const ip = await checkedAddress(server.host, options, target.publicOnly);
     if (signal.aborted) throw new ToolError("tools.fail.timeout", { host: server.host });
     client = new ImapFlow({
       host: ip,

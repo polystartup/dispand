@@ -12,7 +12,7 @@ import { subscriptionKeysAad, vapidAad } from "./push/keys.ts";
 import { SecretError, type SecretBox } from "./secrets.ts";
 import { emitLog, inSpan, meter, tracer } from "./telemetry/index.ts";
 import { oauthAad, ownAad } from "./tools/oauth-store.ts";
-import { headerAad, urlAad } from "./tools/store.ts";
+import { headerAad, mailboxAad, urlAad } from "./tools/store.ts";
 import { signingSecretAad } from "./triggers/signatures.ts";
 
 const traces = tracer("secrets");
@@ -103,6 +103,20 @@ const WORKSPACE_COLUMNS: Column[] = [
         .update(toolSignIns)
         .set({ oauthSealed: to })
         .where(and(eq(toolSignIns.id, id), eq(toolSignIns.oauthSealed, from)))
+        .returning({ id: toolSignIns.id }),
+  },
+  {
+    kind: "tool.own_mailbox",
+    table: toolSignIns,
+    id: toolSignIns.id,
+    sealed: toolSignIns.settingsSealed,
+    key: sql`${toolSignIns.toolId} || ':' || ${toolSignIns.userId}`,
+    aad: mailboxAad,
+    rewrite: (db, id, from, to) =>
+      db
+        .update(toolSignIns)
+        .set({ settingsSealed: to })
+        .where(and(eq(toolSignIns.id, id), eq(toolSignIns.settingsSealed, from)))
         .returning({ id: toolSignIns.id }),
   },
   {

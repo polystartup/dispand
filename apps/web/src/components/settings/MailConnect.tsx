@@ -1,17 +1,22 @@
 import { knownServers, mailTool } from "@dispand/domain/tools/mail/address";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowLeft, AtSign, ChevronRight, Mail } from "lucide-react";
-import { useState } from "react";
+import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SaveButton } from "@/components/ui/save";
 import type { api } from "../../lib/api.ts";
 import { orpc } from "../../lib/api.ts";
+import { AgentsAllowed } from "./OwnAccount.tsx";
 import { FormField } from "./parts.tsx";
-import { errorMessage, type Tool } from "./ToolSheet.tsx";
+import { refusal } from "../../lib/refusal.ts";
+import type { Tool } from "./ToolSheet.tsx";
 
 type Entry = Awaited<ReturnType<typeof api.tools.catalog>>[number];
+
+/** Why a tools procedure refused, when it says; else `fallback` (as the tool page's, which imports this file). */
+const errorMessage = (e: unknown, fallback: string) => refusal(e, fallback, ["BAD_REQUEST", "CONFLICT", "FORBIDDEN"]);
 
 /** The catalog entries the mail chooser opens: Google's, Microsoft's once it ships, and any other provider by IMAP. */
 export const MAIL_ENTRIES = ["gmail", "microsoft-mail", "imap"];
@@ -55,6 +60,39 @@ export function MailChooser({ entries, onPick, onOther }: { entries: Entry[]; on
 
 const DEFAULT_PORTS = { imapPort: "993", smtpPort: "587" };
 
+const ACCOUNTS = ["private", "shared"] as const;
+type Account = (typeof ACCOUNTS)[number];
+
+/** "Private or shared?", as an OAuth tool's Connect asks it: a new mailbox tool of each person's own, or one shared. */
+function AccountChoice({ account, onChange }: Readonly<{ account: Account; onChange: (account: Account) => void }>) {
+  const { t } = useTranslation("tools");
+  const id = useId();
+  return (
+    <fieldset className="space-y-1">
+      <legend className="mb-1.5 text-[14px] font-medium">{t("own.connectDialog.question")}</legend>
+      {ACCOUNTS.map((key) => (
+        <label key={key} className="flex min-h-11 items-start gap-3 py-1.5 text-[14px]">
+          <input
+            type="radio"
+            name={`${id}-account`}
+            value={key}
+            checked={account === key}
+            onChange={() => onChange(key)}
+            aria-describedby={`${id}-${key}`}
+            className="mt-1 size-4 shrink-0 accent-[var(--color-accent)]"
+          />
+          <span>
+            {t(`own.connectDialog.${key}`)}
+            <span id={`${id}-${key}`} className="block text-[12px] text-faint">
+              {t(`own.connectDialog.${key}Text`)}
+            </span>
+          </span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
 /** Any other provider: an address and an app password; the servers Dispand knows, or the ones entered. */
 type ServerField = "imapHost" | "smtpHost" | "imapPort" | "smtpPort" | "user";
 const SERVER_ROWS = [
@@ -76,18 +114,28 @@ const domainOf = (address: string) =>
     .trim()
     .toLowerCase();
 
+/**
+ * An address and an app password: a new mailbox tool, private (each person's own mailbox, theirs first) or shared, or with `toolId`, the
+ * person's own mailbox on the workspace's tool of private mailboxes.
+ */
 export function ImapForm({
   microsoft,
+  toolId,
   onPick,
   onBack,
   onInstalled,
-}: {
+}: Readonly<{
   microsoft?: Entry;
-  onPick: (entry: Entry) => void;
-  onBack: () => void;
+  toolId?: string;
+  onPick?: (entry: Entry) => void;
+  onBack?: () => void;
   onInstalled: (tool: Tool) => void;
-}) {
+}>) {
   const { t } = useTranslation("tools");
+  // Its fields' ids: the setup card and the bar's panel may show two at once.
+  const id = useId();
+  const [account, setAccount] = useState<Account>("private");
+  const connectOwn = useMutation(orpc.tools.connectMailbox.mutationOptions());
   const [address, setAddress] = useState("");
   const [password, setPassword] = useState("");
   const [manual, setManual] = useState(false);
@@ -121,7 +169,8 @@ export function ImapForm({
     setError(null);
     const settings = { address, password, ...(showServers ? { ...servers, user: servers.user || address } : {}) };
     try {
-      const result = await install.mutateAsync({ catalogId: "imap", settings });
+      if (toolId) return onInstalled(await connectOwn.mutateAsync({ id: toolId, settings }));
+      const result = await install.mutateAsync({ catalogId: "imap", settings, signInMode: account });
       if ("tool" in result) onInstalled(result.tool);
     } catch (e) {
       setError(errorMessage(e, t("catalog.installFailed")));
@@ -129,9 +178,9 @@ export function ImapForm({
   }
 
   const server = (key: ServerField) => (
-    <FormField key={key} label={t(SERVER_LABELS[key])} htmlFor={`mail-${key}`}>
+    <FormField key={key} label={t(SERVER_LABELS[key])} htmlFor={`${id}-${key}`}>
       <Input
-        id={`mail-${key}`}
+        id={`${id}-${key}`}
         value={servers[key]}
         onChange={(e) => setServers((s) => ({ ...s, [key]: e.target.value }))}
         autoComplete="off"
@@ -152,16 +201,26 @@ export function ImapForm({
         void submit();
       }}
     >
-      <Button type="button" variant="ghost" size="sm" onClick={onBack}>
-        <ArrowLeft /> {t("mail.back")}
-      </Button>
-      <FormField label={t("mail.address")} htmlFor="mail-address">
-        <Input id="mail-address" type="email" autoComplete="email" value={address} onChange={(e) => changeAddress(e.target.value)} maxLength={320} required />
+      {onBack && (
+        <Button type="button" variant="ghost" size="sm" onClick={onBack}>
+          <ArrowLeft /> {t("mail.back")}
+        </Button>
+      )}
+      <FormField label={t("mail.address")} htmlFor={`${id}-address`}>
+        <Input
+          id={`${id}-address`}
+          type="email"
+          autoComplete="email"
+          value={address}
+          onChange={(e) => changeAddress(e.target.value)}
+          maxLength={320}
+          required
+        />
       </FormField>
       {outlook ? (
         <div className="space-y-3 rounded-xl bg-stripe px-4 py-3 text-[14px]">
-          <p>{microsoft ? t("mail.outlook") : t("mail.outlookRunner")}</p>
-          {microsoft && (
+          <p>{microsoft && onPick ? t("mail.outlook") : t("mail.outlookRunner")}</p>
+          {microsoft && onPick && (
             <Button type="button" onClick={() => onPick(microsoft)}>
               {t("mail.useMicrosoft")}
             </Button>
@@ -169,9 +228,9 @@ export function ImapForm({
         </div>
       ) : (
         <>
-          <FormField label={t("mail.password")} htmlFor="mail-password">
+          <FormField label={t("mail.password")} htmlFor={`${id}-password`}>
             <Input
-              id="mail-password"
+              id={`${id}-password`}
               type="password"
               autoComplete="off"
               value={password}
@@ -200,14 +259,63 @@ export function ImapForm({
               <p className="text-[13px] text-muted">{t("mail.ports")}</p>
             </fieldset>
           )}
+          {!toolId && <AccountChoice account={account} onChange={setAccount} />}
           {error && (
             <p role="alert" className="text-[13px] text-danger">
               {error}
             </p>
           )}
-          <SaveButton pending={install.isPending}>{t("mail.connect")}</SaveButton>
+          <SaveButton pending={install.isPending || connectOwn.isPending}>{t("mail.connect")}</SaveButton>
         </>
       )}
     </form>
+  );
+}
+
+/**
+ * The person's own mailbox on the workspace's tool of private mailboxes: whether it is connected, and the form that connects it, or another in
+ * its place. Nobody else's is shown, nor theirs to anyone.
+ */
+export function OwnMailbox({ tool, onSaved }: Readonly<{ tool: Tool; onSaved: (tool: Tool) => void }>) {
+  const { t } = useTranslation("tools");
+  const id = useId();
+  const connected = tool.mine?.status === "connected";
+  const [changing, setChanging] = useState(false);
+  const disconnect = useMutation(orpc.tools.disconnectMine.mutationOptions({ onSuccess: onSaved }));
+  return (
+    <section aria-labelledby={`${id}-title`} className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id={`${id}-title`} className="text-[15px] font-medium">
+          {t("own.title")} <span className="text-[13px] font-normal text-muted">{t(`own.status.${connected ? "connected" : "none"}`)}</span>
+        </h2>
+        {connected && (
+          <span className="flex flex-wrap gap-2">
+            {!changing && (
+              <Button type="button" variant="outline" size="sm" onClick={() => setChanging(true)}>
+                {t("mail.otherTitle")}
+              </Button>
+            )}
+            <Button type="button" variant="outline" size="sm" disabled={disconnect.isPending} onClick={() => disconnect.mutate({ id: tool.id })}>
+              {t("own.disconnect")}
+            </Button>
+          </span>
+        )}
+      </div>
+      {disconnect.isError && (
+        <p role="alert" className="text-[13px] text-danger">
+          {errorMessage(disconnect.error, t("own.disconnectFailed"))}
+        </p>
+      )}
+      {connected && <AgentsAllowed row={tool} />}
+      {(!connected || changing) && (
+        <ImapForm
+          toolId={tool.id}
+          onInstalled={(saved) => {
+            setChanging(false);
+            onSaved(saved);
+          }}
+        />
+      )}
+    </section>
   );
 }

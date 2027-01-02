@@ -49,7 +49,7 @@ export async function sendSmtp(
   signal: AbortSignal,
   built: Built,
 ): Promise<string[]> {
-  const ip = await checkedAddress(server.host, options);
+  const ip = await checkedAddress(server.host, options, target.publicOnly);
   // A lookup that outlived the call's deadline sends nothing.
   if (signal.aborted) throw new ToolError("tools.fail.timeout", { host: server.host });
   // The install's own way there, if it has one: a byte stream to the checked IP, over which TLS runs as on a direct connection.

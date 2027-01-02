@@ -70,6 +70,8 @@ export type ToolTarget = {
   oauthRequest?: OAuthRequest;
   /** The catalog entry it was added from: with its address, whether its sign-in is offered the install's provided client (`providedClass`). */
   catalogId?: string | null;
+  /** A member's own mailbox, while they may not set up tools: its servers must be at public addresses (`tools/mail/net.ts`). */
+  publicOnly?: boolean;
 };
 
 /**

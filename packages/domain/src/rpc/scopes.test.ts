@@ -453,6 +453,8 @@ test("every use of a reader variant and every direct read of workspace_members i
     "tokens/procedures.ts#create workspaceMembers",
     // Not a read: a ClickUp tool's name in the catalog.
     "tools/catalog.ts#CATALOG[14].actions[21] workspace_members",
+    // Only locks the person's row as they save their own mailbox: who may was decided before, a member at least, never a reader.
+    "tools/procedures.ts#saveOwnMailbox workspaceMembers",
     // A reader's row is left out.
     "tools/store.ts#ownViews workspacePeopleRows",
     "workspace/access.ts#accessibleWorkspaces workspaceMembers",

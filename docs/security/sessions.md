@@ -81,7 +81,7 @@
   processes), and a **public-internet-only route**: on top of the
   list above, the proxy refuses every private and special-purpose range (RFC 1918, shared,
   benchmarking, documentation, multicast, reserved; IPv6 outside global unicast, NAT64, 6to4 and
-  Teredo, AS112; `PUBLIC_ONLY` in `egress.ts`), on every address the name resolves to, and connects to the
+  Teredo, AS112; `PUBLIC_ONLY` in `runner-protocol/src/public-only.ts`), on every address the name resolves to, and connects to the
   address it checked; it tunnels to port 443 only, so plain http and other services have no route.
   A refused address fails in the tool as a bare network error, so `mcp-proxy` adds to each of its failed
   results what this route refuses (`PUBLIC_ONLY_NOTE`), for the agent to tell the person why.

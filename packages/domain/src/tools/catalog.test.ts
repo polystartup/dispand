@@ -9,6 +9,7 @@ import { router } from "../rpc/router.ts";
 import { runnerWithClis, ownerContext } from "../runners/test-support.ts";
 import { CATALOG, CATALOG_GROUPS, catalogEntry, defaultDisabled, defaultUnasked, OPEN_LISTING, searchCatalog, SIGNED_IN_LISTING } from "./catalog.ts";
 import type { ToolConnector, ToolTarget } from "./mcp.ts";
+import { IMAP_ENTRY } from "./mail/address.ts";
 import { PRIVATE_BY_DEFAULT, SHARED_BY_DEFAULT } from "./private-by-default.ts";
 import { toolTarget } from "./store.ts";
 
@@ -278,11 +279,11 @@ test("catalog › each mail and file entry starts on Private or is named as star
   expect(sorted.filter((id) => !placed.has(id))).toEqual([]);
   expect([...placed].filter((id) => !catalogEntry(id))).toEqual([]);
   expect(PRIVATE_BY_DEFAULT.filter((id) => id in SHARED_BY_DEFAULT)).toEqual([]);
-  // Private takes a sign-in of one's own: OAuth on a server reached over HTTP (`tools.notOauth`).
+  // Private takes a sign-in of one's own: OAuth on a server reached over HTTP (`tools.notOauth`), or a mailbox by IMAP (`tools/own-mailbox.test.ts`).
   expect(
     PRIVATE_BY_DEFAULT.filter((id) => {
       const e = catalogEntry(id)!;
-      return e.kind !== "http" || !e.oauth;
+      return e.kind !== "http" || (!e.oauth && id !== IMAP_ENTRY);
     }),
   ).toEqual([]);
 });

@@ -123,7 +123,8 @@ tries for them: as read-only access at the gate for members and managers, as not
   Approval, and a member may set an agent's action to run unasked. A member also turns a tool's
   actions on or off for the whole workspace, chooses what polls may read, and, on a tool a manager added,
   connects an account with the client it already has: a shared one, which serves everyone in the workspace, or a private one, their own alone.
-  They sign in again only to a shared account they connected;
+  They sign in again only to a shared account they connected. Their own mailbox on a tool of private mailboxes has the servers they enter:
+  unless they may set up tools, checked at each connection, those must be at public addresses, never on the install's private network;
 - a shared agent that a person already allowed on their private account: a colleague can edit it so that it acts
   differently in that person's own chats and their triggers' Jobs (changed instructions, a new consult, a rewritten skill or harness). The person sees what it
   does in their own chat, and each action's Ask or Run still applies. We accept this: a private agent narrows it to
@@ -172,7 +173,8 @@ all of its members. [workspaces.md](workspaces.md), [agents.md](agents.md),
   server lists models and calls them there: a deployment that hosts people it doesn't trust with
   that blocks those addresses at its egress;
 - a mailbox connected by IMAP: its servers are the ones entered, so on a self-hosted install it reaches
-  IMAP and SMTP ports on the server's network (but not Dispand's own addresses). Out of scope as for a
+  IMAP and SMTP ports on the server's network (but not Dispand's own addresses), and so does their own mailbox
+  while they may set up tools. Out of scope as for a
   harness's base URL: a deployment that hosts people it doesn't trust with that blocks them at its egress;
 - tools: their address, transport, headers and an OAuth tool's entered client; runners: registering one, whose machine then receives
   the sessions of the agents set on it; plugins, marketplaces and native plugin grants, which bring

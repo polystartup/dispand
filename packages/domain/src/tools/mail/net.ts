@@ -1,5 +1,6 @@
 import { lookup as dnsLookup } from "node:dns/promises";
-import { type BlockList, isIP, type Socket } from "node:net";
+import { BlockList, isIP, type Socket } from "node:net";
+import { PUBLIC_ONLY, refused } from "@dispand/runner-protocol/public-only";
 import { ToolError } from "../errors.ts";
 
 /** One connection per call, closed after it, within this deadline. */
@@ -24,15 +25,20 @@ export type MailServerOptions = {
   openSmtp?: (to: { host: string; ip: string; port: number }, signal: AbortSignal) => Promise<Socket>;
 };
 
+/** Every range but the public internet (`PUBLIC_ONLY`, as a runner's public-only route): reached only by a mailbox someone who may set up tools chose. */
+const NOT_PUBLIC = new BlockList();
+for (const [net, prefix] of PUBLIC_ONLY) NOT_PUBLIC.addSubnet(net, prefix, isIP(net) === 6 ? "ipv6" : "ipv4");
+
 const systemLookup = async (host: string) => (await dnsLookup(host, { all: true })).map((a) => a.address);
 const blockedIp = (blocked: BlockList, ip: string) => blocked.check(ip, isIP(ip) === 6 ? "ipv6" : "ipv4");
 
 /**
  * The host's address to connect to: resolved once, every address it has checked against `blocked`
  * (a name that also resolves to one of Dispand's own addresses is refused whole), and the socket
- * then connects to the checked IP, so a second answer can't send it elsewhere.
+ * then connects to the checked IP, so a second answer can't send it elsewhere. `publicOnly` (`ToolTarget.publicOnly`) refuses every
+ * range but the public internet too.
  */
-export async function checkedAddress(host: string, options: Pick<MailServerOptions, "blocked" | "lookup">): Promise<string> {
+export async function checkedAddress(host: string, options: Pick<MailServerOptions, "blocked" | "lookup">, publicOnly = false): Promise<string> {
   let addresses: string[];
   try {
     addresses = await (options.lookup ?? systemLookup)(host);
@@ -41,6 +47,7 @@ export async function checkedAddress(host: string, options: Pick<MailServerOptio
   }
   if (addresses.length === 0) throw new ToolError("tools.fail.unreachable", { host });
   if (addresses.some((ip) => blockedIp(options.blocked, ip))) throw new ToolError("tools.fail.ownAddress", { host });
+  if (publicOnly && addresses.some((ip) => refused(NOT_PUBLIC, ip))) throw new ToolError("tools.fail.mailPrivateNetwork");
   return addresses[0]!;
 }
 
