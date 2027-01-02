@@ -63,9 +63,9 @@ export class Checkpoints {
   }
 
   /**
-   * Each paused root with no Approval pending (its person's conversation was erased, and the Approval
-   * with it) is asked about again, of whoever its questions go to now, on its latest Job; with no Job
-   * left, it ends as a decline ends it: what it held would wait for good. Called by the scheduler.
+   * Each paused root with no Approval pending (the run it was asked on is gone, and the Approval with it) is
+   * asked about again, of whoever its questions go to now, on its latest Job; with no Job left, it ends as a
+   * decline ends it: what it held would wait for good. One of an erased conversation ends with it (`leftRoot`). Called by the scheduler.
    */
   async askAgain(): Promise<void> {
     const unasked = await this.db.select({ id: roots.id }).from(roots).where(unaskedRoot(this.db));

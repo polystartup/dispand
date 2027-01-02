@@ -264,19 +264,47 @@ export const leftConversation = (db: Db | Tx) =>
       ),
   );
 /**
- * A root paused at a checkpoint, set off in a conversation whose person may no longer open its workspace: a conversation ends when
- * its person leaves, and its open Approvals with it (`Engine.endLeft`). Nobody else is asked about it.
+ * A root paused at a checkpoint, set off in a conversation whose person may no longer open its workspace, or in one erased with its
+ * person: a conversation ends when its person leaves, and its open Approvals with it (`Engine.endLeft`); deleting a person ends their
+ * conversations, and their open Approvals with them. Nobody else is asked about it.
  */
 export const leftRoot = (db: Db | Tx) =>
   and(
     eq(roots.state, "paused"),
-    exists(
-      db
-        .select({ id: runs.id })
-        .from(runs)
-        .where(and(eq(runs.id, roots.runId), leftConversation(db))),
+    or(
+      exists(
+        db
+          .select({ id: runs.id })
+          .from(runs)
+          .where(and(eq(runs.id, roots.runId), leftConversation(db))),
+      ),
+      erasedChat(db),
     ),
   );
+/** A chat's root whose conversation is gone: only deleting its person erases one while it is paused (`retention/records.ts` keeps it). */
+const erasedChat = (db: Db | Tx) =>
+  and(notHeld(roots.workspaceId), eq(roots.kind, "chat"), notExists(db.select({ id: runs.id }).from(runs).where(eq(runs.id, roots.runId))));
+/**
+ * Whether a person has nothing of a conversation left open, no run of one going and no checkpoint it set off paused: deleting a person
+ * ends their conversations, and their open Approvals with them, before anything is erased (`workspace/purge.ts`).
+ */
+export const endedAll = (db: Db | Tx, personId: SQLWrapper) => {
+  const conversation = alias(runs, "conversation");
+  const theirs = eq(conversation.ownerId, personId);
+  const inTheirs = () => db.select({ id: runs.id }).from(runs).innerJoin(conversation, eq(conversation.id, runs.conversationId));
+  // What `Engine.endLeft` ends: a run going, a step at work, a question waiting.
+  return and(
+    notExists(inTheirs().where(and(activeRun, theirs))),
+    notExists(inTheirs().innerJoin(stepRuns, eq(stepRuns.runId, runs.id)).where(and(activeStep, theirs))),
+    notExists(inTheirs().innerJoin(questions, eq(questions.runId, runs.id)).where(and(asksInRun, theirs))),
+    notExists(
+      db
+        .select({ id: roots.id })
+        .from(roots)
+        .where(and(eq(roots.ownerId, personId), leftRoot(db))),
+    ),
+  );
+};
 /**
  * A run of a Private workflow whose person may no longer open its workspace (`Engine.endLeft`): it stops, as their conversations do. A
  * Workspace one's runs are the workspace's and go on.
@@ -296,11 +324,12 @@ export const leftPrivateRun = (db: Db | Tx) =>
 export const activeStep = inArray(stepRuns.status, ACTIVE_STEP);
 /** What still waits for an answer in a run, whether it goes on or not; a checkpoint's Approval is its root's. */
 export const asksInRun = and(eq(questions.status, "pending"), isNull(questions.rootId));
-/** A root paused with no Approval pending (`Checkpoints.askAgain`): its Approval went with the conversation it was asked in. */
+/** A root paused with no Approval pending (`Checkpoints.askAgain`), but one of an erased conversation, which ends with it (`leftRoot`). */
 export const unaskedRoot = (db: Db | Tx) =>
   and(
     notHeld(roots.workspaceId),
     eq(roots.state, "paused"),
+    not(erasedChat(db)!),
     notExists(
       db
         .select({ id: questions.id })
