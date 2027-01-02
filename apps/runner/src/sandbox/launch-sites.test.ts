@@ -257,9 +257,23 @@ const SITES: Site[] = [
   {
     file: "src/main.ts",
     in: "signIn",
-    code: 'const code = await new Promise<number>((done) => spawn(cli, argv, { env, stdio: "inherit" }).once("exit", (c) => done(c ?? 1)).once("error", () => done(1)));',
+    code: 'const code = await new Promise<number>((done) => spawn(cli, ["login", ...flags], { env, stdio: "inherit" }).once("exit", (c) => done(c ?? 1)).once("error", () => done(1)));',
     where: "supervisor",
-    why: "`dispand-runner sign-in`: the CLI's own login into the supervisor's store, typed on the machine",
+    why: "`dispand-runner sign-in codex`: Codex's own login into the supervisor's store, typed on the machine",
+  },
+  {
+    file: "src/main.ts",
+    in: "claudeToken",
+    code: 'shown = await new Promise((done) => spawn(cli, ["setup-token"], { env, stdio: "inherit" }).once("exit", (code) => done({ code: code ?? 1 })).once("error", () => done({ code: 1 })));',
+    where: "supervisor",
+    why: "`dispand-runner sign-in claude-code` without util-linux `script`: Claude's own sign-in on the machine's terminal",
+  },
+  {
+    file: "src/sign-in.ts",
+    in: "onTerminal",
+    code: 'const child = spawn("script", ["-q", "-e", "-c", quoted, "/dev/null"], { env, stdio: ["inherit", "pipe", "inherit"] });',
+    where: "supervisor",
+    why: "`dispand-runner sign-in claude-code`: Claude's own sign-in (`claude setup-token`) on a pseudo-terminal, typed on the machine",
   },
   {
     file: "src/subscriptions/supervisor.ts",
