@@ -69,7 +69,16 @@ const LEFT_OUT: Partial<Record<keyof typeof schema, Record<string, string>>> = {
     ...{ webhookSecretHash: CALLER, webhookUrlAt: CALLER, webhookSignature: CALLER, webhookSigningSecretSealed: CALLER, webhookFiltered: CALLER },
     doneWhen: "a check the server runs on what a Job left once it ends, never told to the Job",
   },
-  skillPackages: { workspaceId: ROW, ownerId: ROW, name: NAME, pluginId: ROW, builtIn: ROW, createdAt: ROW, updatedAt: ROW },
+  skillPackages: {
+    workspaceId: ROW,
+    access: "who may open it, not what it tells the agent",
+    ownerId: ROW,
+    name: NAME,
+    pluginId: ROW,
+    builtIn: ROW,
+    createdAt: ROW,
+    updatedAt: ROW,
+  },
   plugins: {
     ...{
       workspaceId: ROW,

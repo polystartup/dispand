@@ -126,7 +126,9 @@ test("levels › Stem is the workspace's: a member opens the one there is and ch
   const { agentId, triggerId } = await stemOf(owner, harness.id);
   const pat = await personContext(owner, "pat", "member");
   expect(await call(router.agents.ensureAssistant, { harnessId: harness.id }, { context: pat })).toEqual({ agentId, triggerId });
-  const as = { id: agentId, harnessId: harness.id, systemPrompt: "Be brief." };
+  // Its skills stay as they are: changing them takes Change workspace settings.
+  const { skills } = await call(router.agents.get, { id: agentId }, { context: pat });
+  const as = { id: agentId, harnessId: harness.id, systemPrompt: "Be brief.", skillPackageIds: skills.map((s) => s.packageId) };
   await call(router.agents.update, { ...as, name: "Stem" }, { context: pat });
   await call(router.triggers.update, { id: triggerId, instructions: "Say hello." }, { context: pat });
   expect(await call(router.agents.get, { id: agentId }, { context: owner })).toMatchObject({ systemPrompt: "Be brief." });

@@ -49,7 +49,13 @@ export async function savedSkills(
   named: string[],
 ): Promise<string[]> {
   const added = [...new Set(named)].filter((id) => !had.includes(id));
-  if ((await closedSkills(tx, actorId, added)).length) throw new ORPCError("NOT_FOUND", message("agent.skillNotFound"));
+  const known = added.length
+    ? await tx
+        .select({ id: skillPackages.id })
+        .from(skillPackages)
+        .where(and(inArray(skillPackages.id, added), eq(skillPackages.workspaceId, workspaceId)))
+    : [];
+  if (known.length < added.length || (await closedSkills(tx, actorId, added)).length) throw new ORPCError("NOT_FOUND", message("agent.skillNotFound"));
   if (added.length) {
     // Stem is everyone's, whoever joins later: no skill only some may open goes on it, even while its owner is alone in the workspace.
     const [stem] = await tx

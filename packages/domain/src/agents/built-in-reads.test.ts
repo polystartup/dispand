@@ -22,7 +22,12 @@ const LISTED: [string, string, number, string][] = [
   ["apps/web/src/routes/_app.settings.agents.index.tsx", "Agents", 1, "shown: its row wears Stem's mark"],
   ["apps/web/src/routes/_app.settings.plugins.index.tsx", "Marketplaces", 2, "a marketplace's"],
   ["apps/web/src/routes/_app.settings.skills.tsx", "Skills", 2, "a skill's"],
-  ["packages/domain/src/access/procedures.ts", "settingsOf", 1, "Stem stays the workspace's: it is offered no Private"],
+  [
+    "packages/domain/src/access/procedures.ts",
+    "settingsOf",
+    3,
+    "Stem stays the workspace's: it is offered no Private, nor is a skill it carries, as it works for everyone; and a skill's own",
+  ],
   ["packages/domain/src/agents/access.ts", "mayBePrivate", 1, "Stem stays the workspace's: it is never made Private"],
   ["packages/domain/src/agents/builtin.ts", "assistantGuard", 2, "neither deleted nor renamed"],
   ["packages/domain/src/agents/builtin.ts", "findAssistant", 1, "the one `/assistant` opens"],
@@ -31,11 +36,12 @@ const LISTED: [string, string, number, string][] = [
   ["packages/domain/src/archive/checks.ts", "ONE.agents.builtIn", 1, "an archive holds one, as a workspace does"],
   ["packages/domain/src/archive/checks.ts", "ONE.skills.builtIn", 1, "a skill's"],
   ["packages/domain/src/archive/setup.ts", "filesAsMade", 1, "a skill's"],
+  ["packages/domain/src/archive/setup.ts", "workspaceIfShipped", 1, "a skill's"],
   [
     "packages/domain/src/agents/procedures.ts",
     "update",
-    2,
-    "it names no table only managers open: every member's agent, and every connected app's; and as the one `/assistant` opens for everyone, it goes only on a harness that serves everyone's work",
+    3,
+    "it names no table only managers open: every member's agent, and every connected app's; as the one `/assistant` opens for everyone, it goes only on a harness that serves everyone's work; and what it knows being everyone's, changing its skills takes Change workspace settings",
   ],
   ["packages/domain/src/assistant/skill.ts", "syncPlatformSkill", 1, "a skill's"],
   ["packages/domain/src/data/table-access.ts", "opened", 1, "nor opens one it named before"],
@@ -69,7 +75,9 @@ const LISTED: [string, string, number, string][] = [
   ["packages/domain/src/skills/procedures.ts", "pluginPackage", 1, "a skill's"],
   ["packages/domain/src/skills/procedures.ts", "refuseReadOnly", 1, "a skill's"],
   ["packages/domain/src/skills/procedures.ts", "views", 1, "a skill's"],
+  ["packages/domain/src/skills/access.ts", "savedSkills", 1, "it works for everyone: it carries no skill only some may open"],
   ["packages/domain/src/skills/proposed.ts", "ownSkill", 1, "a skill's"],
+  ["packages/domain/src/skills/stem.ts", "onStem", 1, "a skill it carries is everyone's: it stays Workspace, and changing it takes Change workspace settings"],
   ["packages/domain/src/tools/access.ts", "usableBy", 2, "uses an account open to everyone alone, until it acts with the rights of the person chatting"],
 ];
 /** Where a read stands beside the row's person and decides nothing by it: the table's definition, and the row as it is shown. */

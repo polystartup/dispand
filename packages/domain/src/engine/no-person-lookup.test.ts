@@ -154,6 +154,41 @@ const ALLOWED: [string, string, string, number, Kind][] = [
     1,
     "identity",
   ],
+  // A skill an agent writes after using a restricted item starts Private to the Job's person, who its Job acts as; a Job with no
+  // person writes none, and an agent's skill goes Private only if the agent is that person's alone.
+  [
+    "skills/proposed.ts",
+    "writeSkill",
+    "await tx.insert(skillPackages).values({ id: packageId, ownerId: job.ownerId || approved.by, workspaceId: job.workspaceId, name: given.name, description: given.description, access, });",
+    1,
+    "copy",
+  ],
+  ["skills/proposed.ts", "createProblem", "if (!job.ownerId) return NO_PERSON;", 1, "identity"],
+  [
+    "skills/proposed.ts",
+    "theirsAlone",
+    'const [agent] = await db .select({ id: agents.id }) .from(agents) .where(and(eq(agents.id, job.agentId), eq(agents.access, "private"), eq(agents.ownerId, job.ownerId)));',
+    1,
+    "identity",
+  ],
+  // Which skill a Job proposes to change: one its person may open, or change (`accessible`): the Job has their rights.
+  [
+    "skills/proposed.ts",
+    "ownSkill",
+    'const query = db .select() .from(skillPackages) .where(and(eq(skillPackages.workspaceId, job.workspaceId), eq(skillPackages.name, name), accessible("skill", { db, ownerId: job.ownerId }, level)));',
+    1,
+    "identity",
+  ],
+  // A skill invoked in a conversation: one the conversation's person may open, who the run acts as.
+  [
+    "assistant/invoke.ts",
+    "invokedAccess",
+    'const [open] = await tx .select({ id: skillPackages.id }) .from(skillPackages) .where(and(eq(skillPackages.id, packageId), accessible("skill", { db: tx, ownerId: run?.ownerId ?? "", job }, "view")));',
+    1,
+    "identity",
+  ],
+  // A Private workflow's run limits itself only by the restricted skills its person may open: who the run is for.
+  ["access/limit-writes.ts", "limitWorkflowRun", 'const theirs = accessible("skill", { db: tx, ownerId: run?.ownerId ?? "" }, "view");', 1, "identity"],
   // Which private triggers a Job reads: its person's, in their own conversation.
   [
     "triggers/access.ts",

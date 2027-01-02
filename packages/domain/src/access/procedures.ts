@@ -199,8 +199,8 @@ async function scheduleToOwner(tx: Tx, context: Context, workflowId: string): Pr
   await recordAudit(tx, { ...calledBy(context), action: "trigger.workflowSchedule", resource: { type: "workflow", id: workflowId }, details });
 }
 
-/** Whether the caller manages the item's access. */
-async function manages(context: Context, db: Db | Tx, item: Item): Promise<boolean> {
+/** Whether the caller may change the item's access. */
+async function mayChangeAccess(context: Context, db: Db | Tx, item: Item): Promise<boolean> {
   // A skill Stem carries is managed as Stem: by whoever may change the workspace's settings.
   if (item.kind === "skill" && (await onStem(db, item.id))) return holds({ ...context, db }, "settings");
   return hasLevel(callerOf(context, db), context.access.workspaceId, item, "manage");
@@ -256,7 +256,7 @@ const get = memberProcedure
       gives: KINDS[item.kind].gives,
       settings: (await ownersAlone(db, item, context.actorId)) ? [] : [...(await settingsOf(db, workspaceId, item))],
       grants,
-      manage: await manages(context, db, item),
+      manage: await mayChangeAccess(context, db, item),
       you: context.actorId,
       workspace: workspace?.name ?? "",
     };
@@ -394,7 +394,7 @@ async function checksOf(context: Context, tx: Tx, changes: ChangeInput[], takenO
     const { item, row } = await opened(context, tx, change);
     // Refused as `set` refuses it, before anything is written: only its manager tries a change, and only one `set` would take.
     await refuseSetting(tx, workspaceId, item, change.access);
-    if (!(await manages(context, tx, item))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
+    if (!(await mayChangeAccess(context, tx, item))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
     const taken = takenOver?.kind === change.kind && takenOver.id === change.id;
     // What uses it, with who each already misses: the change stops it only for people it newly misses.
     const missedBefore = new Map<Item, Set<string>>();
@@ -523,7 +523,7 @@ const set = memberProcedure
         for (const save of saves) {
           const { item } = await opened(context, tx, save);
           await refuseSetting(tx, workspaceId, item, save.access);
-          if (!(await manages(context, tx, item))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
+          if (!(await mayChangeAccess(context, tx, item))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
         }
         // Before any row lock, as every change of what an agent may consult takes it (`lockConsults`).
         if (saves.some((save) => save.kind === "agent")) await lockConsults(tx, workspaceId);
@@ -535,7 +535,7 @@ const set = memberProcedure
           const { item, row } = await opened(context, tx, save);
           // Locked, as it is now: a trigger made a conversation's meanwhile takes none.
           await refuseSetting(tx, workspaceId, item, save.access);
-          if (!(await manages(context, tx, item))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
+          if (!(await mayChangeAccess(context, tx, item))) throw new ORPCError("FORBIDDEN", message("access.notManager"));
           items.push({ item, before: await holders(tx, workspaceId, item, "view"), from: row.access, ownerId: row.ownerId });
         }
         // Checked again, locked, as the dialog checked it: anything it said that is otherwise now, and the save is `changed`.
