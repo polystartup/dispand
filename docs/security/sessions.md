@@ -31,7 +31,10 @@
   a previous run of its own left and waits until the runtime confirms each is gone. A worker
   gets none of the supervisor's environment: only variables the runner set for that launch. A
   session counts as ended once the runtime confirms its worker, and every process in it, is
-  gone.
+  gone. A session's run folder holds `.dispand/cache` (`CACHE_DIR`, `workdir.ts`), with a `.gitignore` of `*`: only that
+  session's workers, its CLI's and its command worker, are pointed at it (`npm_config_cache`, `COREPACK_HOME`,
+  `XDG_CACHE_HOME`), so npx, Corepack and `pnpm dlx` keep and run there what they download, never on the noexec `/tmp`;
+  no plugin, check or tool worker is. It goes with the run folder, as anything else a session wrote there.
 - **A worker's only route is its supervisor** (`apps/runner/src/sandbox/egress.ts`). Each worker
   is alone on an internal Docker network with no host address on it (`inhibit_ipv4`), a /29 of
   `198.19.0.0/17`, which the supervisor joins and listens on. Through it, a worker reaches the network only by `CONNECT`:
@@ -107,6 +110,8 @@
   nothing leaves (see services.md). A tool route with its own app
   (the browser) reaches only that app once narrowed. A runner without a sandbox answers `session.narrow` with an error
   and refuses a start that carries `narrowed`: no proxy stands between its CLI and the internet.
+  Corepack and Yarn go through the same proxy (`--use-env-proxy`, `YARN_HTTPS_PROXY`), so a narrowed session reaches
+  npm's registry for npx and pnpm, and never Yarn's own hosts (`repo.yarnpkg.com`, `registry.yarnpkg.com`).
   **Accepted:** whoever runs code inside the browser's worker (a hostile page with a Chromium exploit, the browser's own
   sandbox being off) can write any header, and so reach every port of that session's app while the session lasts: what
   that app serves (often the files of its run folder), and what it forwards to. They reach no other session, nothing of

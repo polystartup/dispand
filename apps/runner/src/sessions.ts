@@ -37,7 +37,7 @@ import type { HarnessSession } from "./outcome.ts";
 import { codexMcpServers, mcpConfigFor, redact, ToolRefused, withJobServer } from "./mcp.ts";
 import { fetchPlugin, type Launch, launchPluginServer } from "./plugin-servers.ts";
 import { fetchPackages, removeSkills, sessionPluginsDir, type SkillPackage, writeSkills } from "./skills.ts";
-import { resolveWorkdir } from "./workdir.ts";
+import { CACHE_DIR, resolveWorkdir } from "./workdir.ts";
 import { failure, StartAgain, Told } from "./failure.ts";
 import { fallbackPackages, nativeSkillAliases, resolveSkillAlias } from "./native-skills.ts";
 import type { NativePlugins } from "./plugins.ts";
@@ -1173,7 +1173,8 @@ export class Sessions {
             ...(relay ? { relay: relay.handle, commands: start.harness } : { meter: this.meter(start.sessionId, emit) }),
             // A Job's git, through the supervisor to its server's gateway with the Job's token (`git-route.ts`).
             ...(start.jobToken === undefined ? {} : { git: { server: this.config.server, token: () => start.jobToken } }),
-            narrowing,
+            // The run folder's cache, where npx and Corepack keep and run what they download.
+            ...{ narrowing, cache: join(cwd, CACHE_DIR) },
           })
         : undefined;
       if (relay) {

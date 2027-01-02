@@ -1442,7 +1442,7 @@ test("a Job's memory files are in its run folder before the CLI starts, written 
   // A session without a Job gets no folder.
   await sessions.handle({ type: "session.start", start: start("ses_3", "run_b") });
   await ended(events, "ses_3");
-  expect(readdirSync(join(base, "root", "runs", "run_b", ".dispand"))).toEqual(["plans"]);
+  expect(readdirSync(join(base, "root", "runs", "run_b", ".dispand"))).toEqual(["cache", "plans"]);
 });
 
 test("a start whose memory names a file a CLI loads as instructions doesn't start, and leaves no folder", async () => {

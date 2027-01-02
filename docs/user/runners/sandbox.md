@@ -34,9 +34,10 @@ Besides Claude Code and Codex, a worker holds:
   - `openpyxl` reads and writes Excel `.xlsx` files;
   - `python-docx` reads and writes Word `.docx` files;
 - `pdftotext` and `pdftoppm`, to pull the text out of a PDF or turn its pages into images;
-- `unzip` and `jq`.
+- `unzip` and `jq`;
+- Node with `npm` and `npx`, and `pnpm` and `yarn` through Corepack, which runs the version a project's `packageManager` field names.
 
-So an agent can read and write PDFs, spreadsheets and Word files in its run folder. Nothing else can be added: the image is read-only and the home is fresh at each launch. A package a session installs in its run folder with `npm` or `npx` lasts only for that conversation. LibreOffice and a browser are not included. A bare install uses the machine's own programs instead, and an agent on a model API has none of these.
+So an agent can read and write PDFs, spreadsheets and Word files in its run folder. Nothing else can be added: the image is read-only and the home is fresh at each launch. A package a session installs in its run folder with `npm` or `npx` lasts only for that conversation. What `npx`, Corepack and `pnpm dlx` download goes to the run folder's `.dispand/cache`, which git ignores, and is deleted with the run folder. Once a Job holds private code, `npx` and `pnpm` still work, but Yarn doesn't: Corepack downloads it from Yarn's own servers, which such a Job can't reach. LibreOffice and a browser are not included. A bare install uses the machine's own programs instead, and an agent on a model API has none of these.
 
 ### Network
 
