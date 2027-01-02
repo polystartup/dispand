@@ -649,12 +649,12 @@ test("a member sees the teams alone, and the page calls nothing only a manager m
 
 /** What Sam owns here, as the counts give it: `oversees`, whether the reader may touch the private ones. */
 const samOwns = (oversees: boolean, held = { runners: 0, harnesses: 0 }) => ({
-  agents: { workspace: 2, private: 1 },
-  triggers: { workspace: 3, private: 2 },
-  workflows: { workspace: 0, private: 0 },
+  agents: { workspace: 2, private: 1, custom: 0 },
+  triggers: { workspace: 3, private: 2, custom: 0 },
+  workflows: { workspace: 0, private: 0, custom: 0 },
   schedules: 1,
-  pages: { workspace: 0, private: 0 },
-  waiting: { workspace: 2, private: 1 },
+  pages: { workspace: 0, private: 0, custom: 0 },
+  waiting: { workspace: 2, private: 1, custom: 0 },
   conversations: 0,
   ...held,
   oversees,
@@ -668,7 +668,11 @@ test("someone without Oversee hands over what they may: the private items are to
   fake.auth.me.mockResolvedValue({ ownerId: "owner" });
   workspace.removePerson.mockResolvedValue({
     removed: true,
-    left: { private: { agents: 1, triggers: 2, pages: 0, workflows: 0 }, restricted: { agents: 0, triggers: 1, workflows: 0, schedules: 0, pages: 0 } },
+    left: {
+      private: { agents: 1, triggers: 2, pages: 0, workflows: 0 },
+      custom: { agents: 0, triggers: 0, pages: 0 },
+      restricted: { agents: 0, triggers: 1, workflows: 0, schedules: 0, pages: 0 },
+    },
   });
   open();
   await user.click(await screen.findByRole("button", { name: "Remove access for Sam" }));
@@ -704,11 +708,11 @@ test("someone who owns only workflows is asked about them: handed over, or the p
   workspace.people.mockResolvedValue([owner, member]);
   workspace.ownedBy.mockResolvedValue({
     ...samOwns(true),
-    agents: { workspace: 0, private: 0 },
-    triggers: { workspace: 0, private: 0 },
-    workflows: { workspace: 1, private: 1 },
+    agents: { workspace: 0, private: 0, custom: 0 },
+    triggers: { workspace: 0, private: 0, custom: 0 },
+    workflows: { workspace: 1, private: 1, custom: 0 },
     schedules: 0,
-    waiting: { workspace: 0, private: 0 },
+    waiting: { workspace: 0, private: 0, custom: 0 },
   });
   fake.auth.me.mockResolvedValue({ ownerId: "owner" });
   open();
@@ -718,6 +722,56 @@ test("someone who owns only workflows is asked about them: handed over, or the p
   expect(dialog.textContent).toContain("2 workflows.");
   await user.click(within(dialog).getByRole("radio", { name: /Delete the private items/ }));
   expect(dialog.textContent).toContain("1 private workflow is deleted.");
+});
+
+test("items on a list are counted apart: deleting the private items gives them to the remover with their lists; without Oversee they stay open to them", async () => {
+  const user = userEvent.setup();
+  workspace.managed.mockResolvedValue([managedScope]);
+  workspace.people.mockResolvedValue([owner, member]);
+  const lists = {
+    agents: { workspace: 2, private: 1, custom: 1 },
+    pages: { workspace: 0, private: 0, custom: 2 },
+    waiting: { workspace: 2, private: 1, custom: 1 },
+  };
+  workspace.ownedBy.mockResolvedValue({ ...samOwns(true), ...lists });
+  fake.auth.me.mockResolvedValue({ ownerId: "owner" });
+  open();
+  await user.click(await screen.findByRole("button", { name: "Remove access for Sam" }));
+  let dialog = screen.getByRole("dialog", { name: "Remove Sam’s workspace access?" });
+  expect(await within(dialog).findByText("What Sam owns here")).toBeTruthy();
+  expect(dialog.textContent).toContain(
+    "4 agents, 5 triggers, 1 schedule and 2 pages. Including 1 private agent, 2 private triggers, 1 agent on a list and 2 pages on a list.",
+  );
+  expect(dialog.textContent).toContain("Items on a list keep their list.");
+  await user.click(within(dialog).getByRole("radio", { name: /Delete the private items/ }));
+  // Only the Private ones are deleted; the Custom ones come with their lists, and the trigger among them that waits for an account waits for the remover's.
+  expect(dialog.textContent).toContain(
+    "1 private agent and 2 private triggers are deleted. You take the other items. This can’t be undone. 1 agent on a list and 2 pages on a list come to you with their lists.",
+  );
+  expect(dialog.textContent).toContain("3 triggers use Sam’s own accounts. They wait until you connect yours.");
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  cleanup();
+  workspace.ownedBy.mockResolvedValue({ ...samOwns(false), ...lists });
+  workspace.removePerson.mockResolvedValue({
+    removed: true,
+    left: {
+      private: { agents: 1, triggers: 2, pages: 0, workflows: 0 },
+      custom: { agents: 1, triggers: 0, pages: 2 },
+      restricted: { agents: 0, triggers: 0, workflows: 0, schedules: 0, pages: 0 },
+    },
+  });
+  open();
+  await user.click(await screen.findByRole("button", { name: "Remove access for Sam" }));
+  dialog = screen.getByRole("dialog", { name: "Remove Sam’s workspace access?" });
+  expect(
+    await within(dialog).findByText(
+      "Sam also owns 1 agent on a list and 2 pages on a list. They stay open to their lists, and the organization’s owner manages them",
+      { exact: false },
+    ),
+  ).toBeTruthy();
+  await user.selectOptions(within(dialog).getByRole("combobox", { name: "Hand them to" }), "owner");
+  await user.click(within(dialog).getByRole("button", { name: "Remove access" }));
+  expect(await screen.findByText(/1 agent on a list and 2 pages on a list stayed with Sam, open to their lists\./)).toBeTruthy();
 });
 
 test("removing themselves, a manager who oversees only hands over: deleting would give the rest to them; each person is told apart by their email", async () => {
@@ -750,7 +804,11 @@ test("made Read-only, what they own is asked about too: whoever oversees may del
   fake.auth.me.mockResolvedValue({ ownerId: "owner" });
   workspace.setRole.mockResolvedValue({
     changed: true,
-    left: { private: { agents: 0, triggers: 0, pages: 0, workflows: 0 }, restricted: { agents: 0, triggers: 0, workflows: 0, schedules: 0, pages: 0 } },
+    left: {
+      private: { agents: 0, triggers: 0, pages: 0, workflows: 0 },
+      custom: { agents: 0, triggers: 0, pages: 0 },
+      restricted: { agents: 0, triggers: 0, workflows: 0, schedules: 0, pages: 0 },
+    },
   });
   open();
   const { select, save } = await samsRole();

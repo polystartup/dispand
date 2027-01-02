@@ -25,11 +25,17 @@ async function setup() {
   ] as const)
     await personContext(owner, id, role);
   const { harnessId } = await harnessIn(db, workspaceId, owner.ownerId);
+  // Put back as the schema has it, whatever its values: read before it is lifted.
+  const { rows: check } = (await db.execute(
+    sql`select pg_get_constraintdef(oid) as def from pg_constraint where conname = 'agents_access_check'`,
+  )) as unknown as {
+    rows: { def: string }[];
+  };
   await db.execute(sql`alter table agents drop constraint if exists agents_access_check`);
   onTestFinished(async () => {
     await db.execute(sql`update agents set access = 'workspace' where access not in ('private', 'workspace')`);
     await db.execute(sql`alter table agents drop constraint if exists agents_access_check`);
-    await db.execute(sql`alter table agents add constraint agents_access_check check ("agents"."access" in ('private', 'workspace'))`);
+    await db.execute(sql.raw(`alter table agents add constraint agents_access_check ${check[0]!.def}`));
   });
   let n = 0;
   const agent = async (ownerId: string, access: string) => {
@@ -104,8 +110,8 @@ test("access check › a Custom agent gives its list's levels, by name, team or 
   ]);
   await s.grant(id, { teamId: "team_ops" }, "manage");
   expect(await s.levels(id, { ownerId: "gus" })).toEqual(ALL);
-  // A reader stops at View, whatever the list says.
-  expect(await s.levels(id, { ownerId: "rae" })).toEqual(["view"]);
+  // A reader gets nothing of a Custom agent, whatever the list says: they use no agent (`READ_ONLY_VIEWS`).
+  expect(await s.levels(id, { ownerId: "rae" })).toEqual([]);
   await s.grant(id, { everyone: true }, "view");
   expect(await s.levels(id, { ownerId: s.ownerId })).toEqual(["view"]);
   // Someone who can no longer open the workspace gets nothing from it.

@@ -2,11 +2,12 @@ import { call } from "@orpc/server";
 import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import { usedBy, usesOf } from "../access/missing.ts";
-import { audit, pageVersions, pages, runLimits, runners, triggers, user, widgets } from "../db/schema.ts";
+import { accessGrants, audit, pageVersions, pages, runLimits, runners, teams, triggers, user, widgets } from "../db/schema.ts";
 import { callPlatformTool, type JobIdentity } from "../platform/call.ts";
 import { router } from "../rpc/router.ts";
 import { checked } from "../access/test-support.ts";
 import { approveAs, asCli, ownerContext, personContext, runnerWithClis, stemOf } from "../runners/test-support.ts";
+import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 
 // Who may see and change a page is the shared check's (`access/check.ts`): a page an agent built is its Job's person's,
 // open to the workspace until they make it Private; a person's own page is Private until they open it to the workspace.
@@ -376,4 +377,37 @@ test("pages access › a reader views a widget page open to the workspace, and c
   expect(await s.listed(s.rae)).toEqual(["Desk"]);
   expect(await call(router.pages.get, { id }, { context: s.rae })).toMatchObject({ id, title: "Desk", edits: false, widgets: [] });
   await expect(call(router.pages.rename, { id, title: "Mine" }, { context: s.rae })).rejects.toMatchObject({ code: "FORBIDDEN" });
+});
+
+test("pages access › leaving a list that names a built-in team, the dialog counts who loses access and names nobody: a named person, it names", async () => {
+  const s = await setup();
+  await personContext(s.owner, "mia", "manager");
+  const { db, workspaceId } = s.owner;
+  await ensureBuiltinTeams(db, workspaceId);
+  const [managers] = await db
+    .select({ id: teams.id })
+    .from(teams)
+    .where(and(eq(teams.workspaceId, workspaceId), eq(teams.builtin, "managers")));
+  await db.insert(pages).values({ id: "page_plan", workspaceId, ownerId: s.owner.ownerId, title: "Plan", access: "custom" });
+  const preview = async (grants: { subject: { teamId: string } | { userId: string }; level: "view" }[]) => {
+    await db.delete(accessGrants).where(eq(accessGrants.itemId, "page_plan"));
+    const subject = (g: (typeof grants)[number]) => ("teamId" in g.subject ? { teamId: g.subject.teamId } : { userId: g.subject.userId });
+    await db
+      .insert(accessGrants)
+      .values(grants.map((g, i) => ({ id: `grant_${i}`, workspaceId, itemType: "page" as const, itemId: "page_plan", level: g.level, ...subject(g) })));
+    const { items } = await call(router.access.preview, { kind: "page", id: "page_plan", access: "private", grants: [] }, { context: s.owner });
+    return items[0]!.losing;
+  };
+  // Managers holds Mia and the organization's owner, who keeps it as the page's owner: one person loses it, unnamed.
+  expect(await preview([{ subject: { teamId: managers!.id }, level: "view" }])).toEqual({ names: [], others: 1 });
+  expect(await preview([{ subject: { userId: "sam" }, level: "view" }])).toEqual({ names: [expect.any(String)], others: 0 });
+  // Saving a list that names it is counted too: Mia and Sam lose access, the count alone.
+  await db.update(pages).set({ access: "workspace" }).where(eq(pages.id, "page_plan"));
+  await db.delete(accessGrants).where(eq(accessGrants.itemId, "page_plan"));
+  const { items } = await call(
+    router.access.preview,
+    { kind: "page", id: "page_plan", access: "custom", grants: [{ subject: { teamId: managers!.id }, level: "view" }] },
+    { context: s.owner },
+  );
+  expect(items[0]!.losing).toMatchObject({ names: [] });
 });

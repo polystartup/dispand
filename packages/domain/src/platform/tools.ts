@@ -1,4 +1,4 @@
-import { everyone } from "../access/kinds.ts";
+import { everyone, isRestricted, openToAll } from "../access/kinds.ts";
 import { isProcedure, ORPCError } from "@orpc/server";
 import { LEAVE_NOTE_DESCRIPTION, LeaveNoteInput, leaveNote, leaveNoteDetails } from "../notes/notes.ts";
 import { settleCall } from "../tools/effect-settling.ts";
@@ -403,8 +403,8 @@ async function copiedAgentNow(app: PlatformApp, job: JobIdentity, input: unknown
     : // By id: each reader of the card is told the names of those they may open, and how many others (`itemsView`).
       { tableIds: named.map((t) => t.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)) };
   const consults = {
-    consults: byName(consulted.filter((a) => a.access === "workspace").map((a) => a.name)),
-    privateConsults: consulted.filter((a) => a.access !== "workspace").length,
+    consults: byName(consulted.filter(openToAll).map((a) => a.name)),
+    privateConsults: consulted.filter(isRestricted).length,
   };
   const skillPackageIds = skills.map((s) => s.id).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const toolNames = byName([...new Set([...tools.toolIds, ...required])].map((toolId) => names.get(toolId) ?? toolId));

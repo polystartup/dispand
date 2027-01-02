@@ -28,7 +28,7 @@ import { canRead, hasRole } from "../workspace/authorize.ts";
 import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 import { privatePerson } from "../workspace/private-person.ts";
 import { accessible, type Caller } from "./check.ts";
-import { type CheckedKind, KINDS } from "./kinds.ts";
+import { type CheckedKind, KINDS, READ_ONLY_VIEWS } from "./kinds.ts";
 
 // The Custom branch of `accessible` reads the person's standing in the workspace once, so that the planner plans it once. It must answer
 // exactly as the rule read piece by piece (`ownsNow`, `canRead`, the list by name, team, built-in team and everyone), kept below as it was
@@ -48,7 +48,12 @@ function accessibleBefore(kind: CheckedKind, caller: Caller, level: AccessLevel)
     or(
       and(eq(table.access, "workspace"), above(level, gives) ? owns : undefined),
       and(eq(table.access, "private"), privateOwner(table.ownerId, caller)),
-      and(sql`${table.access} = 'custom'`, or(owns, granted(db, person, { kind, id: table.id, workspaceId }, level))),
+      and(
+        sql`${table.access} = 'custom'`,
+        // Read-only people get nothing of a Custom item of a kind they never use.
+        READ_ONLY_VIEWS.includes(kind) ? undefined : or(hasRole(db, person, workspaceId), not(canRead(db, person, workspaceId))),
+        or(owns, granted(db, person, { kind, id: table.id, workspaceId }, level)),
+      ),
     ),
   )!;
 }

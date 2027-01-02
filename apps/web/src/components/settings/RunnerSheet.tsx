@@ -1,3 +1,4 @@
+import { ownersAlone } from "@dispand/domain/access/settings";
 import { cliTooOld } from "@dispand/runner-protocol";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type { TFunction } from "i18next";
@@ -66,7 +67,7 @@ function EditRunner({ runner, onDone }: { runner: Runner; onDone: () => void }) 
   const busy = refresh.isPending || update.isPending || revoke.isPending || install.isPending;
   const manages = useCan("runners");
   // Who may rename or delete it: who manages runners, or its owner while it is Private (`runners.update`).
-  const changes = manages || (runner.mine && runner.access === "private");
+  const changes = manages || (runner.mine && ownersAlone(runner));
   // Revoking fails what still runs there: the confirmation says so, whoever's it is.
   const work = useQuery(orpc.runners.work.queryOptions({ input: { runnerId: runner.id } }));
   // Unknown (still loading, or failed) counts as remaining: deleting fails what runs there.

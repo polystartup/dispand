@@ -161,6 +161,7 @@ export const runRow = (given: Partial<Outputs["runs"]["list"][number]> = {}): Ou
 });
 
 export const triggerRow = (given: Partial<Outputs["triggers"]["list"][number]> = {}): Outputs["triggers"]["list"][number] => ({
+  edits: true,
   waitingForBudget: false,
   id: "trigger_1",
   agentId: "agent_1",
@@ -320,6 +321,7 @@ export const auditRow = (given: Partial<Outputs["audit"]["list"]["rows"][number]
 
 export const agentDetail = (given: Partial<Extract<Outputs["agents"]["get"], { consults: unknown }>> = {}): Outputs["agents"]["get"] => ({
   ...agentRow(),
+  edits: true,
   consults: [],
   escalations: [],
   skills: [],

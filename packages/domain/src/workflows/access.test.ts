@@ -1,5 +1,5 @@
 import { call } from "@orpc/server";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { expect, test } from "vitest";
 import {
   agents,
@@ -8,6 +8,7 @@ import {
   runLimits,
   runners,
   runs,
+  stepRuns,
   scheduleFires,
   schedules,
   tools,
@@ -17,13 +18,14 @@ import {
 } from "../db/schema.ts";
 import { toolHolder } from "../agents/usage.ts";
 import { triggerReader } from "../triggers/access.ts";
-import { setAccess } from "../access/test-support.ts";
+import { checked, setAccess } from "../access/test-support.ts";
 import { router } from "../rpc/router.ts";
 import { asCli, jobIdentity, ownerContext, personContext, runnerWithClis } from "../runners/test-support.ts";
 import { listAudit } from "../audit/list.ts";
 import { Scheduler } from "../engine/scheduler.ts";
+import { sessionHarness } from "../engine/session-harness.ts";
 import { stored } from "../messages/index.ts";
-import { addStep, type AgentStep, type WorkflowDef } from "./model.ts";
+import { addStep, type AgentStep, nodesOf, type WorkflowDef } from "./model.ts";
 
 // Who may see, run and change a workflow is the shared check's (`access/check.ts`): Workspace, as every workflow starts,
 // every member changes it; Private, its owner alone.
@@ -77,6 +79,48 @@ test("a Private workflow lists, opens, runs and changes for its owner alone, its
   expect(await owner.db.select({ itemType: runLimits.itemType }).from(runLimits).where(eq(runLimits.runId, own.runId))).toEqual([{ itemType: "workflow" }]);
   await expect(call(router.runs.get, { runId: own.runId }, { context: bo })).rejects.toMatchObject({ code: "NOT_FOUND" });
   expect(await call(router.runs.get, { runId: own.runId }, { context: owner })).toMatchObject({ run: { id: own.runId } });
+});
+
+test("a Workspace workflow's run keeps a Custom agent everyone may use as a limit: the list narrowed, the run closes to whom it leaves out", async () => {
+  const { owner, bo, agent } = await setup();
+  const created = await call(router.workflows.create, { name: "Ship" }, { context: owner });
+  await call(router.workflows.update, { id: created.id, name: "Ship", def: withStep(created.def, agent.id) }, { context: owner });
+  const listed = async (grants: { subject: { everyone: true }; level: "view" }[]) =>
+    call(router.access.set, await checked(owner, { kind: "agent", id: agent.id, access: "custom", grants }), { context: owner });
+  await listed([{ subject: { everyone: true }, level: "view" }]);
+  const run = await call(router.runs.start, { workflowId: created.id }, { context: bo });
+  const limits = await owner.db.select({ itemType: runLimits.itemType, itemId: runLimits.itemId }).from(runLimits).where(eq(runLimits.runId, run.runId));
+  expect(limits).toEqual([{ itemType: "agent", itemId: agent.id }]);
+  expect(await call(router.runs.get, { runId: run.runId }, { context: bo })).toMatchObject({ run: { id: run.runId } });
+  await listed([]);
+  await expect(call(router.runs.get, { runId: run.runId }, { context: bo })).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+test("a Workspace workflow's run keeps a Custom agent only to close the run to readers: made private since, its owner's step doesn't run it", async () => {
+  const { owner, agent } = await setup();
+  const created = await call(router.workflows.create, { name: "Ship" }, { context: owner });
+  await call(router.workflows.update, { id: created.id, name: "Ship", def: withStep(created.def, agent.id) }, { context: owner });
+  await call(
+    router.access.set,
+    await checked(owner, { kind: "agent", id: agent.id, access: "custom", grants: [{ subject: { everyone: true }, level: "view" }] }),
+    {
+      context: owner,
+    },
+  );
+  // Started while everyone may use the agent: its run keeps it as a limit. Made private before the step starts it.
+  const { runId } = await call(router.runs.start, { workflowId: created.id }, { context: owner });
+  expect(await owner.db.select({ itemType: runLimits.itemType }).from(runLimits).where(eq(runLimits.runId, runId))).toEqual([{ itemType: "agent" }]);
+  await owner.engine.idle();
+  await owner.db.update(agents).set({ access: "private" }).where(eq(agents.id, agent.id));
+  // The step's session, read again as a resume would: its agent closed, as a Workspace workflow's step finds one.
+  const [run] = await owner.db.select().from(runs).where(eq(runs.id, runId));
+  const [step] = await owner.db
+    .select()
+    .from(stepRuns)
+    .where(and(eq(stepRuns.runId, runId), eq(stepRuns.nodeId, "n_step")));
+  const def = (await call(router.workflows.get, { id: created.id }, { context: owner })).def;
+  const node = nodesOf(def).find((n) => n.id === step!.nodeId)!;
+  expect(await sessionHarness(owner.db, run!, node, step!)).toEqual({ problem: stored("agent.closed") });
 });
 
 test("another person's private agent named afresh is not there; one the saved steps named already is counted, never named", async () => {

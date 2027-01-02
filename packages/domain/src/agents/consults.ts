@@ -1,4 +1,4 @@
-import { everyone } from "../access/kinds.ts";
+import { everyone, isRestricted, ownersAlone } from "../access/kinds.ts";
 import { and, asc, eq, inArray, ne, type SQL, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agentConsults, agents, type RoutingMode } from "../db/schema.ts";
@@ -36,7 +36,7 @@ export async function pairProblem(db: Db | Tx, workspaceId: string, askerId: str
     .where(and(inArray(agents.id, [askerId, consultedId]), eq(agents.workspaceId, workspaceId)));
   const asker = rows.find((r) => r.id === askerId);
   const consulted = rows.find((r) => r.id === consultedId);
-  const hidden = listed && consulted?.access !== "workspace" && (asker?.access !== "private" || asker.ownerId !== consulted?.ownerId);
+  const hidden = listed && !!consulted && isRestricted(consulted) && !(asker && ownersAlone(asker) && asker.ownerId === consulted.ownerId);
   if (!asker || !consulted || hidden) return say("agent.notFound");
   const configures = (a: { bundles: string[] }) => a.bundles.includes("configure");
   return configures(consulted) && !configures(asker) ? say("agent.consult.sides", { changes: consulted.name, keeps: asker.name }) : null;

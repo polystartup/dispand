@@ -105,6 +105,8 @@ function shaped(given: Setup & History) {
   );
   // Bob's private agent, a private button on it and a private schedule on the workspace's, and a tool where each connects their own account.
   given.agents.push({ ...agent, id: "ag3", ownerId: "p2", access: "private", name: "Bob's notes", plugin: null, consults: [], escalations: [] });
+  // And one of his on a list that names nobody else: the loader's until he accepts, his alone then.
+  given.agents.push({ ...agent, id: "ag4", ownerId: "p2", access: "custom", name: "Bob's ledger", plugin: null, consults: [], escalations: [] });
   given.triggers.push(trigger("tr8", { ownerId: "p2", access: "private", agentId: "ag3", name: "Bob's button" }));
   given.triggers.push({ ...given.triggers.find((t) => t.id === "tr2")!, id: "tr9", ownerId: "p2", access: "private", name: "Bob's morning", plugin: null });
   given.workflows.push({ ...given.workflows.find((w) => w.id === "w1")!, id: "w9", ownerId: "p2", access: "private", name: "Bob's flow" });
@@ -214,7 +216,13 @@ test("who reads each kind only some may read is the same after an import as befo
     ["Bob's morning", "private", null, true],
   ]);
   await noOwnAccount(beside);
+  // Until its owner accepts the invitation, a Custom item belongs to the person who loaded the copy.
+  const ledger = () => beside.db.select({ ownerId: db.agents.ownerId }).from(db.agents).where(eq(db.agents.name, "Bob's ledger"));
+  expect(await ledger()).toEqual([{ ownerId: beside.ownerId }]);
+  expect(await agentsRead(beside)).toContain("Bob's ledger");
   await call(router.workspace.acceptInvitation, { token: linkOf(done, "bob@example.com") }, { context: bobBeside });
+  expect(await ledger()).toEqual([{ ownerId: "bob" }]);
+  expect(await agentsRead(beside)).not.toContain("Bob's ledger");
   expect(await readers({ owner: beside, bob: bobBeside })).toEqual(before);
   await noOwnAccount(beside);
 });

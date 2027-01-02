@@ -1,3 +1,4 @@
+import { ownersAloneAt } from "../access/kinds.ts";
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { isIPv4, isIPv6 } from "node:net";
 import { ORPCError } from "@orpc/server";
@@ -384,7 +385,7 @@ export async function findRunnerByToken(db: Db, token: string) {
 export async function managedRunners(db: Db | Tx, actorId: string, scope: RunnerScope): Promise<SQL> {
   const ofWorkspace = eq(runners.workspaceId, scope.workspaceId);
   if (await managesOrMember(db, actorId, scope, "runners")) return ofWorkspace;
-  return and(ofWorkspace, eq(runners.access, "private"), eq(runners.ownerId, actorId))!;
+  return and(ofWorkspace, ownersAloneAt(runners.access), eq(runners.ownerId, actorId))!;
 }
 
 /**

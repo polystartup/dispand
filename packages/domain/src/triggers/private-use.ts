@@ -1,9 +1,10 @@
+import { byList, ownersAlone } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { z } from "zod";
 import { skillsAndTools } from "../agents/skills-and-tools.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { type AccountShown, skillPackageTools, tools, toolSignIns, type TriggerAccess, triggers } from "../db/schema.ts";
+import { accessGrants, type AccountShown, skillPackageTools, tools, toolSignIns, type TriggerAccess, triggers } from "../db/schema.ts";
 import { lockTriggers } from "../engine/step-rows.ts";
 import { type Message, message, say } from "../messages/index.ts";
 import { covers } from "../runners/grants.ts";
@@ -122,11 +123,11 @@ export const openedNow = async (tx: Tx, agentId: string, config: TriggerConfig, 
 });
 
 /**
- * What a trigger's owner alone is told of one that uses their private account and is open to the workspace: that others may change
+ * What a trigger's owner alone is told of one that uses their private account and is open to others, Workspace or Custom: that others may change
  * what it reads there. Null for anyone else, a Job included, and for any other trigger.
  */
 export function sharedUse(reader: { ownerId: string; job?: unknown }, t: { access: TriggerAccess; ownerId: string | null }, uses: Uses): Message | null {
-  if (!uses.some || reader.job || t.access !== "workspace" || t.ownerId !== reader.ownerId) return null;
+  if (!uses.some || reader.job || ownersAlone(t) || t.ownerId !== reader.ownerId) return null;
   return say("triggers.sharedUse");
 }
 
@@ -177,9 +178,12 @@ export async function privateUseAfter(
   // A private agent's new triggers are private, and none is opened before it (`access.set` refuses that with its ways out); one
   // of the workspace's it had before it was made private stays as it is through an edit of anything else.
   const closed = await isPrivate(tx, agentId);
-  const opens = managed && asked === "workspace";
+  // Opened by who manages its access, to the workspace or a list (`access.set`, which refuses a list that can't open its agent).
+  const opens = managed && asked !== undefined && !ownersAlone({ access: asked });
   if (closed && asked === "workspace" && !managed) throw new ORPCError("BAD_REQUEST", message("triggers.agentPrivate"));
   const access = closed && !opens && (previous === null || asked !== undefined) ? "private" : (asked ?? (starts && owns ? "private" : now));
+  // A chat's trigger is never Custom: a button made one keeps its list only while it stays a button.
+  if (isChat(config) && byList({ access })) throw new ORPCError("BAD_REQUEST", message("triggers.chatCustom"));
   const opening = owns && (starts || asked !== undefined);
   if (opening && uses) return { access, ...(await openedNow(tx, agentId, config, person, shown ?? [])) };
   const ended = previous && (ownerId !== previous.ownerId || moved || opening);
@@ -195,5 +199,11 @@ export async function closeTheirs(tx: Tx, agentId: string, person: string) {
   const theirs = and(eq(triggers.agentId, agentId), eq(triggers.ownerId, person), sql`${triggers.config}->>'placement' is distinct from 'chat'`);
   // Several, so locked by id first (`lockTriggers`), after their agent, which the caller holds.
   const ids = (await lockTriggers(tx, theirs, "no key update")).map((t) => t.id);
+  await dropLists(tx, ids);
   return tx.update(triggers).set({ access: "private" }).where(inArray(triggers.id, ids)).returning();
+}
+
+/** Triggers that leave Custom keep no list: one left behind would still name its teams (`listsNaming`). */
+export async function dropLists(tx: Tx, ids: string[]) {
+  if (ids.length) await tx.delete(accessGrants).where(and(eq(accessGrants.itemType, "trigger"), inArray(accessGrants.itemId, ids)));
 }

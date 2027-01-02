@@ -175,7 +175,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "skills/proposed.ts",
     "theirsAlone",
-    'const [agent] = await db .select({ id: agents.id }) .from(agents) .where(and(eq(agents.id, job.agentId), eq(agents.access, "private"), eq(agents.ownerId, job.ownerId)));',
+    "const [agent] = await db .select({ id: agents.id }) .from(agents) .where(and(eq(agents.id, job.agentId), ownersAloneAt(agents.access), eq(agents.ownerId, job.ownerId)));",
     1,
     "identity",
   ],
@@ -210,7 +210,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "engine/session-harness.ts",
     "workflowAgent",
-    'const workflowAgent = (db: Db | Tx, run: Pick<RunRow, "id" | "workflowId" | "ownerId">) => run.workflowId && run.ownerId ? or( everyone("agent"), and( eq(agents.ownerId, run.ownerId), exists( db .select({ id: runLimits.runId }) .from(runLimits) .where(and(eq(runLimits.runId, run.id), eq(runLimits.itemType, "agent"), eq(runLimits.itemId, agents.id))), ), ), ) : everyone("agent");',
+    'const workflowAgent = (db: Db | Tx, run: Pick<RunRow, "id" | "workflowId" | "ownerId">) => run.workflowId && run.ownerId ? or( everyone("agent"), and( eq(agents.ownerId, run.ownerId), exists( db .select({ id: runLimits.runId }) .from(runLimits) .where(and(eq(runLimits.runId, run.id), eq(runLimits.itemType, "agent"), eq(runLimits.itemId, agents.id))), ), exists( db .select({ id: runLimits.runId }) .from(runLimits) .where(and(eq(runLimits.runId, run.id), eq(runLimits.itemType, "workflow"))), ), exists( db .select({ id: workflows.id }) .from(workflows) .where(and(eq(workflows.id, run.workflowId), ownersAloneAt(workflows.access))), ), ), ) : everyone("agent");',
     1,
     "identity",
   ],
@@ -772,7 +772,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "runners/serves.ts",
     "servedFor",
-    'return t?.access === "private" && t.ownerId === run.ownerId && !(await ofStem(db, t.agentId)) && (await works(db, run.ownerId, run.workspaceId)) ? run.ownerId : null;',
+    "return t && ownersAlone(t) && t.ownerId === run.ownerId && !(await ofStem(db, t.agentId)) && (await works(db, run.ownerId, run.workspaceId)) ? run.ownerId : null;",
     1,
     "identity",
   ],

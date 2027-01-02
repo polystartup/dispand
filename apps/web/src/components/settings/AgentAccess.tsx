@@ -1,3 +1,4 @@
+import { opensFrom, openToAll, ownersAlone } from "@dispand/domain/access/settings";
 import { Link } from "@tanstack/react-router";
 import { useId } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -44,7 +45,7 @@ export function AccessChoice({
             <span id={`${id}-${access}-word`}>{t(`access.${access}`)}</span>
             <span id={`${id}-${access}`} className="block text-[12px] text-faint">
               <span className="block">{t(`access.${access}Text`)}</span>
-              {access === "private" && follows && (
+              {ownersAlone({ access }) && follows && (
                 <span className="block">
                   <FollowsShared skills={follows} />
                 </span>
@@ -66,16 +67,16 @@ export function AgentAccess({ agent, onOpened }: { agent: { id: string; access: 
       extraOf={extraOf}
       extra={{
         notes: (access, state, notes, close) =>
-          state.access === "private" && access === "workspace" ? (
-            <Opening id={agent.id} told={notes?.opening} close={close} />
-          ) : state.access === "workspace" && access === "private" ? (
+          opensFrom(state.access, access) ? (
+            <Opening id={agent.id} to={access} told={notes?.opening} close={close} />
+          ) : openToAll(state) && !openToAll({ access }) ? (
             <p>{t("access.narrow")}</p>
-          ) : agent.plugin && !state.settings.includes("private") ? (
-            // Its ways out are on its page: Make a private copy, and the plugin's well with Unlink for a template's.
+          ) : agent.plugin && !state.settings.includes("custom") ? (
+            // Why it takes neither Private nor a list; its ways out are on its page: Make a private copy, and the plugin's well with Unlink for a template's.
             <p>{t(agent.template ? "access.plugin_unlink" : "access.plugin")}</p>
           ) : null,
         // Opened only: a private agent may consult private ones, and keeps them listed.
-        ...(agent.access === "private" ? { onSaved: onOpened } : {}),
+        ...(ownersAlone(agent) ? { onSaved: onOpened } : {}),
       }}
     />
   );

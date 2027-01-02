@@ -5,7 +5,7 @@ import { limitsOf } from "./limits.ts";
 import { periodOf } from "./periods.ts";
 import { add, agentBudgetRows, jobLimitRows, NONE, type Reader, type Spend, spendColumns, spendOf, total, triggerBudgetRows } from "./rows.ts";
 import { workspaceSpending } from "./settings.ts";
-import { PRIVATE_AGENT, PRIVATE_NAME, recordedAgentNameSql, recordedNameSql } from "../triggers/access.ts";
+import { closedAgentName, closedName, recordedAgentNameSql, recordedNameSql } from "../triggers/access.ts";
 
 // What the workspace spent this month, read from the ledger as it kept each call: by agent, trigger,
 // harness and model, never by person (`usage.ts` reads subscription use by person).
@@ -92,7 +92,7 @@ export async function monthReads(db: Db | Tx, workspaceId: string, { readable, h
         })
         .get(key)!;
     // As a deleted trigger below: one its calls recorded as private is private.
-    if (r.agentName === PRIVATE_AGENT && agent.deleted) agent.name = PRIVATE_AGENT;
+    if (closedAgentName(r.agentName) && agent.deleted) agent.name = r.agentName!;
     const spend = spendOf(r);
     agent.spend = add(agent.spend, spend);
     if (!r.triggerId) agent.other = add(agent.other, spend);
@@ -100,7 +100,7 @@ export async function monthReads(db: Db | Tx, workspaceId: string, { readable, h
       const trigger = agent.triggers.find((t) => t.triggerId === r.triggerId);
       // A deleted one that a Job recorded as private is private, whatever others were called before.
       if (trigger)
-        Object.assign(trigger, { spend: add(trigger.spend, spend), ...(r.triggerName === PRIVATE_NAME && trigger.deleted ? { name: PRIVATE_NAME } : {}) });
+        Object.assign(trigger, { spend: add(trigger.spend, spend), ...(closedName(r.triggerName) && trigger.deleted ? { name: r.triggerName! } : {}) });
       else
         agent.triggers.push({
           triggerId: r.triggerId,

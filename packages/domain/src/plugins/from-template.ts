@@ -1,4 +1,4 @@
-import { everyone } from "../access/kinds.ts";
+import { everyone, ownersAlone } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, count, eq, inArray, isNotNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -287,7 +287,7 @@ async function grantsOf(db: Db | Tx, found: Awaited<ReturnType<typeof templateOf
 export async function createFromTemplate(context: PluginContext, input: z.output<typeof FromTemplate>): Promise<{ id: string; waiting: Text[] }> {
   return inSpan(traces, "agent.createFromTemplate", { "dispand.plugin.id": input.pluginId }, errorKind, async () => {
     // An agent a Job makes is the workspace's: a private one is a person's own.
-    if (context.job && input.access === "private") throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
+    if (context.job && ownersAlone(input)) throw new ORPCError("FORBIDDEN", message("auth.personOnly"));
     const found = await templateOf(context, input.pluginId, input.template);
     const { plugin, definition } = found;
     // Approved at the plugin's version then: another version is another proposal (`templateNow`).

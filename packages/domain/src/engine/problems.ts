@@ -1,4 +1,4 @@
-import { everyone } from "../access/kinds.ts";
+import { everyone, ownersAlone } from "../access/kinds.ts";
 import { cliTooOld, SessionStart, TEXT } from "@dispand/runner-protocol";
 import { and, eq, inArray, or } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
@@ -80,8 +80,7 @@ export async function credentialProblem(
 }
 
 /** Whom a workflow is private to, whose own private agents its steps may run: its owner, while it is Private. */
-export const privateTo = (workflow: { access: WorkflowAccess; ownerId: string | null }): string | null =>
-  workflow.access === "private" ? workflow.ownerId : null;
+export const privateTo = (workflow: { access: WorkflowAccess; ownerId: string | null }): string | null => (ownersAlone(workflow) ? workflow.ownerId : null);
 
 /**
  * What keeps `def` from running: its own issues, its agents', data steps' and Tool steps' against the workspace's agents,

@@ -1,3 +1,4 @@
+import { openToAll, ownersAlone } from "@dispand/domain/access/settings";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -18,7 +19,7 @@ export function usePrivateTools(agentId: string, pollToolId?: string, chat = fal
   return {
     used: chat ? [] : own.filter((tool) => held.has(tool.id)),
     polled: (id: string | undefined) => own.find((tool) => tool.id === id)?.id ?? null,
-    opened: agent.data?.access === "workspace",
+    opened: !!agent.data && openToAll(agent.data),
   };
 }
 
@@ -31,7 +32,10 @@ export const ownerOf = (trigger: Trigger | undefined) => (trigger && "owner" in 
 
 /** Whether changing a trigger from `before` to `access` opens a private one to the workspace whose items and deliveries the Audit counted. */
 export const opensItems = (before: { access?: unknown; config?: unknown } | undefined, access: unknown) =>
-  before?.access === "private" && access === "workspace" && ["poll", "webhook"].includes(String((before.config as { kind?: unknown } | undefined)?.kind));
+  !!before &&
+  ownersAlone({ access: String(before.access) }) &&
+  !ownersAlone({ access: String(access) }) &&
+  ["poll", "webhook"].includes(String((before.config as { kind?: unknown } | undefined)?.kind));
 
 /** What a change drops of a trigger (`drops`), with the table changes that wait on it and start Jobs of the workspace, and, as it opens one (`opens`, `opensItems`), that all it collected goes, whatever the counts, and what the Audit keeps: said before it is saved or approved. */
 export function DropLines({ drops, opens }: { drops?: Trigger["drops"] | false; opens: boolean }) {
@@ -48,7 +52,7 @@ export function DropLines({ drops, opens }: { drops?: Trigger["drops"] | false; 
 }
 
 /** The private accounts a trigger's Jobs use, by their tools' names (none: its person has none connected), and who reads what these bring back: the opening is for these alone. */
-export function AccountsLine({ names, access }: { names: string[]; access: Access }) {
+export function AccountsLine({ names, access }: { names: string[]; access: Access | "custom" }) {
   const { t } = useTranslation("tools");
   const format = useFormat();
   return <>{names.length ? t(`own.access.${access}Text`, { tool: format.list(names) }) : t(`own.access.${access}None`)}</>;
@@ -57,7 +61,7 @@ export function AccountsLine({ names, access }: { names: string[]; access: Acces
 /** What saving the form drops of the trigger: once it opens a private one to the workspace, or makes it the saver's (as any save does once its owner left). */
 export function Drops({ trigger, opening, takeOver }: { trigger: Trigger | undefined; opening: boolean; takeOver: boolean }) {
   if (!trigger) return null;
-  const dropping = trigger.access === "private" ? opening : takeOver || !ownerOf(trigger);
+  const dropping = ownersAlone({ access: trigger.access ?? "" }) ? opening : takeOver || !ownerOf(trigger);
   return (
     <div role="status" className="text-[13px] text-muted empty:hidden">
       <DropLines drops={dropping && trigger.drops} opens={opening && opensItems(trigger, "workspace")} />
@@ -165,11 +169,11 @@ export function TriggerAccess({
             {!choose && (
               <p>
                 {/* As saved: allowing saves no setting the form holds. */}
-                <AccountsLine names={without.map((u) => u.serverName)} access={saved} />
+                <AccountsLine names={without.map((u) => u.serverName)} access={ownersAlone({ access: saved }) ? "private" : "workspace"} />
               </p>
             )}
             {/* Open to the workspace, that colleagues may change what it reads with the account, with the settings shown or not. */}
-            {saved === "workspace" && !now.information && <p>{t("own.access.workspaceChanges")}</p>}
+            {openToAll({ access: saved }) && !now.information && <p>{t("own.access.workspaceChanges")}</p>}
             <p>{t("own.access.without", { tool: named(without) })}</p>
             <Button
               type="button"

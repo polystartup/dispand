@@ -1,3 +1,4 @@
+import { openToAllAt } from "../access/kinds.ts";
 import type { PluginContext } from "./common.ts";
 import { ORPCError } from "@orpc/server";
 import { createHash } from "node:crypto";
@@ -84,7 +85,7 @@ export async function fieldNow(db: Db | Tx, c: Conflict): Promise<{ value: unkno
     .select()
     .from(table)
     // A trigger made private since is its owner's alone: nothing of it is told, nor decided for them.
-    .where(and(eq(table.id, c.elementId), eq(table.pluginId, c.pluginId), c.kind === "trigger" ? eq(triggersTable.access, "workspace") : undefined));
+    .where(and(eq(table.id, c.elementId), eq(table.pluginId, c.pluginId), c.kind === "trigger" ? openToAllAt(triggersTable.access) : undefined));
   if (!row?.upstream) return null;
   return { value: (row as Record<string, unknown>)[c.field], plugin: row.upstream[c.field] };
 }

@@ -29,6 +29,7 @@
     "workspace_read": "Tout le monde dans {{workspace}} peut le lire.",
     "workspace_page": "Tout le monde dans {{workspace}} peut la modifier. Les personnes en lecture seule peuvent seulement la voir.",
     "custom": "Vous choisissez qui peut le consulter, le modifier et gérer son accès.",
+    "custom_agent": "Vous choisissez qui peut l’utiliser, le modifier et gérer son accès.",
     "privateNoOwner": "Personne : il n’a pas de propriétaire. Les personnes qui supervisent l’espace voient qu’il existe et son coût, et peuvent le supprimer, mais pas son nom ni son contenu.",
     "privateSkill": "Seulement vous. Les personnes qui supervisent l’espace voient qu’elle existe et à qui elle est, et peuvent la supprimer, mais pas son nom ni son contenu.",
     "privateNoOwnerSkill": "Personne : elle n’a pas de propriétaire. Les personnes qui supervisent l’espace voient qu’elle existe, et peuvent la supprimer, mais pas son nom ni son contenu.",
@@ -111,6 +112,8 @@
     "titleRestricted": "Certaines personnes qui peuvent {{verb}} {{this}} ne peuvent pas ouvrir tout ce qui y est utilisé",
     "people_one": "{{names}}.",
     "people_other": "{{names}} et {{count}} autres.",
+    "counted_one": "Une personne par une équipe intégrée.",
+    "counted_other": "{{count}} personnes par une équipe intégrée.",
     "why": "Un élément ne fonctionne que pour les personnes qui peuvent ouvrir tout ce qu’il utilise.",
     "whyRestricted": "Elles ne peuvent pas ouvrir un élément à accès restreint qui y est utilisé. Seule une personne qui peut ouvrir cet élément peut leur en donner l’accès.",
     "titleNobody": "{{item}} est en accès privé : {{this}} ne démarrerait rien",
@@ -124,6 +127,8 @@
     "ask": "Demandez à {{name}} de leur donner accès à {{item}}."
   },
   "losingMore": "{{names}} et {{count}} autres perdront l’accès.",
+  "losingCount_one": "{{count}} personne perdra l’accès.",
+  "losingCount_other": "{{count}} personnes perdront l’accès.",
   "subtitle": "{{kind}} · Propriétaire : {{owner}}",
   "kind": {
     "agent": "Agent",

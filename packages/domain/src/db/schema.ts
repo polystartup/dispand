@@ -747,8 +747,8 @@ export const harnesses = pgTable(
   ],
 );
 
-/** Who an agent is open to (`openAgent`, `triggers/access.ts`): its owner alone, or everyone who may open its workspace. */
-export const AGENT_ACCESS = ["private", "workspace"] as const;
+/** Who an agent is open to (`openAgent`, `triggers/access.ts`): its owner alone, everyone who may open its workspace, or whom its list names (`access_grants`). */
+export const AGENT_ACCESS = ["private", "workspace", "custom"] as const;
 export type AgentAccess = (typeof AGENT_ACCESS)[number];
 
 /** Who an agent may ask: nobody, everyone the rules allow, or those picked. Reused for people (`agents/consults.ts`). */
@@ -1640,8 +1640,8 @@ export type WebhookSignature = (typeof WEBHOOK_SIGNATURES)[number];
 export type TriggerKind = (typeof TRIGGER_KINDS)[number];
 export const TRIGGER_CONCURRENCIES = ["parallel", "one-at-a-time"] as const;
 export type TriggerConcurrency = (typeof TRIGGER_CONCURRENCIES)[number];
-/** Who a trigger is open to (`openTrigger`, `triggers/access.ts`): its owner alone, or everyone who may open its workspace. */
-export const TRIGGER_ACCESS = ["private", "workspace"] as const;
+/** Who a trigger is open to (`openTrigger`, `triggers/access.ts`): its owner alone, everyone who may open its workspace, or whom its list names (`access_grants`). */
+export const TRIGGER_ACCESS = ["private", "workspace", "custom"] as const;
 export type TriggerAccess = (typeof TRIGGER_ACCESS)[number];
 
 /**

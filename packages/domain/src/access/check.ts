@@ -16,7 +16,7 @@ import {
 } from "../db/schema.ts";
 import { privatePerson } from "../workspace/private-person.ts";
 import { canRead, hasRole } from "../workspace/authorize.ts";
-import { type CheckedKind, KINDS } from "./kinds.ts";
+import { type CheckedKind, KINDS, READ_ONLY_VIEWS } from "./kinds.ts";
 
 // Who has access to an item: the one check that lists, counts, searches and every use of an item go through, for people
 // and their Jobs alike. An item is `workspace` (everyone who can open the workspace gets what that kind gives), `private`
@@ -30,7 +30,7 @@ const above = (level: AccessLevel, than: AccessLevel) => ACCESS_LEVELS.indexOf(l
 
 /**
  * Whether `caller` has `level` on an item of `kind`, as a condition on its row: the `WHERE` clause of every list, count and
- * search of the kind. Read-only people never get more than View. A Job reads its person's private items only as their
+ * search of the kind. Read-only people never get more than View, and nothing of a Custom agent or trigger (`READ_ONLY_VIEWS`). A Job reads its person's private items only as their
  * own conversation they haven't shared (`privatePerson`), and an item it applies there counts as whoever approved it.
  */
 export function accessible(kind: CheckedKind, caller: Caller, level: AccessLevel): SQL {
@@ -43,7 +43,12 @@ export function accessible(kind: CheckedKind, caller: Caller, level: AccessLevel
     or(
       and(eq(table.access, "workspace"), above(level, gives) ? owns : undefined),
       and(eq(table.access, "private"), privateOwner(table.ownerId, caller)),
-      and(sql`${table.access} = 'custom'`, or(eq(table.ownerId, person), custom(db, table.ownerId, person, { kind, id: table.id, workspaceId }, level))),
+      and(
+        sql`${table.access} = 'custom'`,
+        or(eq(table.ownerId, person), custom(db, table.ownerId, person, { kind, id: table.id, workspaceId }, level)),
+        // A Read-only person uses no agent or trigger: a team or everyone on its list never lets them in.
+        READ_ONLY_VIEWS.includes(kind) ? undefined : or(hasRole(db, person, workspaceId), not(canRead(db, person, workspaceId))),
+      ),
     ),
   )!;
 }

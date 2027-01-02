@@ -74,8 +74,11 @@ const skillAccess: Upgrade = (kind, record) => {
   return kind === "skills" ? { ...r, access: "workspace" } : record;
 };
 
+/** Format 9: an agent or a trigger may be open to its owner and a list (`custom`). One of format 8 never is: each reads as it was. */
+const customAgents: Upgrade = (kind, record) => (kind === "manifest" ? { ...(record as Record_), format: 9 } : record);
+
 /** The step at `n` reads format `n + 1` as format `n + 2`. */
-export const UPGRADES: Upgrade[] = [githubDefaults, nativeManifests, pageAccess, mergeAsks, customPages, workflowAccess, skillAccess];
+export const UPGRADES: Upgrade[] = [githubDefaults, nativeManifests, pageAccess, mergeAsks, customPages, workflowAccess, skillAccess, customAgents];
 
 /** A record of format `from` as the current format has it. */
 export const upgraded = (kind: Kind | "manifest", record: unknown, from: number, steps = UPGRADES): unknown =>

@@ -157,6 +157,19 @@ test("the field adds a person at Can view, and says when nobody matches", async 
   expect(onSaved).toHaveBeenCalledWith("Access to Month-end report saved.");
 });
 
+test("the field offers a read-only person for a page, which they may view, never for an agent, which they don't use", async () => {
+  for (const [item, offered] of [
+    [page, true],
+    [{ kind: "agent", id: "agent_1" }, false],
+  ] as const) {
+    open(fakeApi({ ...base, grants: [] }), item);
+    const field = await screen.findByRole("combobox", { name: "Add a person or a team" });
+    await userEvent.type(field, "mi");
+    expect(!!screen.queryByRole("option", { name: /Mia Chen/ }), item.kind).toBe(offered);
+    cleanup();
+  }
+});
+
 test("Custom with only the owner says so, and Remove takes a line off", async () => {
   open(fakeApi({ ...base, grants: [{ subject: { userId: "ben" }, level: "view" }] }));
   await userEvent.click(await screen.findByRole("button", { name: "Remove Ben Okafor" }));
@@ -178,6 +191,14 @@ test("narrowing says who loses access and what stops for them, naming only what 
   ).toBeTruthy();
   expect(screen.getByText("2 agents and workflows will stop changing Month-end report, for everyone.")).toBeTruthy();
   expect(screen.getByRole("button", { name: "Save access" })).toHaveProperty("disabled", false);
+});
+
+test("around a built-in team, who loses access is counted, never named", async () => {
+  const api = fakeApi();
+  api.preview.mockImplementation(answer({ losing: { names: [], others: 3 } }));
+  open(api);
+  await userEvent.click(await screen.findByRole("button", { name: "Remove Ben Okafor" }));
+  expect(await screen.findByText("3 people will lose access.")).toBeTruthy();
 });
 
 test("taking away one's own manage right is said before saving", async () => {

@@ -1,3 +1,4 @@
+import { openToAll, ownersAlone } from "@dispand/domain/access/settings";
 import { HIDDEN_TABLE } from "@dispand/domain/data/fields";
 import { tableIdsOf, validateDataSteps, type TableSchema } from "@dispand/domain/workflows/data-steps";
 import { deriveExpectedOutputs, validateAgents, validateWorkflow } from "@dispand/domain/workflows/derive";
@@ -109,10 +110,9 @@ const askOf = (pending: SaveInput | null): Ask => ({
  */
 function useRunnableAgents(id: string) {
   const access = useQuery({ queryKey: ["access", "workflow", id], queryFn: () => accessApi.get({ kind: "workflow", id }), retry: false });
-  const owner = access.data?.access === "private" ? (access.data.owner?.userId ?? null) : null;
+  const owner = access.data && ownersAlone(access.data) ? (access.data.owner?.userId ?? null) : null;
   const select = useCallback(
-    <A extends { access: string; ownerId: string | null }>(agents: A[]) =>
-      agents.filter((a) => a.access === "workspace" || (owner !== null && a.ownerId === owner)),
+    <A extends { access: string; ownerId: string | null }>(agents: A[]) => agents.filter((a) => openToAll(a) || (owner !== null && a.ownerId === owner)),
     [owner],
   );
   // Read once its owner is known, so a step on their private agent isn't told missing meanwhile.

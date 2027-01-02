@@ -1,4 +1,4 @@
-import { everyone } from "../access/kinds.ts";
+import { everyone, openToAll } from "../access/kinds.ts";
 import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import type { Db, Tx } from "../db/client.ts";
@@ -296,7 +296,7 @@ function templateGrants(
 
 /** Of a plugin's agents: the oldest the workspace shares of a template, as a setup resolves a consult, and the template each follows. */
 function followers(rows: { id: string; access: string; createdAt: Date; pluginComponent: string | null }[]) {
-  const oldestFirst = rows.filter((a) => a.access === "workspace").sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1));
+  const oldestFirst = rows.filter(openToAll).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : 1));
   return {
     agentNamed: (name: string) => oldestFirst.find((a) => a.pluginComponent !== null && lower(a.pluginComponent) === lower(name))?.id,
     templateOfAgent: (id: string) => rows.find((a) => a.id === id)?.pluginComponent?.toLowerCase(),

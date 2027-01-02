@@ -179,6 +179,24 @@ test("opening a private agent in its dialog says what the workspace will read, a
   expect(fake.agents.update).not.toHaveBeenCalled();
 });
 
+test("opening a private agent to a list says what the list will read, its memory too, before it goes", async () => {
+  fake.access.get.mockResolvedValue(state({ settings: ["private", "workspace", "custom"] }) as never);
+  checking({ notes: { opening: { memory: true, triggers: false } } });
+  const user = edit({ access: "private" });
+  const dialog = await change(user);
+  await user.click(within(dialog).getByRole("radio", { name: /^Custom/ }));
+  expect(await within(dialog).findByText(/^People you add see this agent's instructions, skills and tools\./)).toBeTruthy();
+  expect(await within(dialog).findByText(/The people on its list will also read what it has learned\./)).toBeTruthy();
+  expect(within(dialog).getByRole("link", { name: "Look through and clear it first" }).getAttribute("href")).toContain("?tab=memory");
+});
+
+test("at View alone, its settings are read, not changed, and it says whom to ask", async () => {
+  edit({ builtIn: undefined, access: "custom", edits: false });
+  expect(await screen.findByText("You can use this agent and read its settings. To change them, ask its owner for Can edit.")).toBeTruthy();
+  expect(screen.getByLabelText("Name").matches(":disabled")).toBe(true);
+  expect(screen.getByRole("button", { name: "Save" }).matches(":disabled")).toBe(true);
+});
+
 test("Save stays off until opening it is checked; unchecked, it says so with Try again", async () => {
   fake.access.get.mockResolvedValue(state() as never);
   fake.access.preview.mockRejectedValueOnce(new Error("down"));
@@ -260,7 +278,11 @@ test("a plugin's agent offers no Private, and says its ways out; the server's re
   const user = edit({ template: "clerk", plugin: { name: "Books" } });
   const dialog = await change(user);
   expect(within(dialog).queryByRole("radio", { name: /^Private/ })).toBeNull();
-  expect(within(dialog).getByText("An agent from a plugin stays the workspace's: make a private copy of it, or unlink it from its plugin first.")).toBeTruthy();
+  expect(
+    within(dialog).getByText(
+      "An agent from a plugin stays open to the workspace, never private or to a list: its plugin updates it for everyone. Make a private copy of it, or unlink it from its plugin first.",
+    ),
+  ).toBeTruthy();
   cleanup();
 
   fake.access.get.mockResolvedValue(state() as never);
@@ -274,10 +296,11 @@ test("a plugin's agent offers no Private, and says its ways out; the server's re
   expect((await within(opened).findByRole("alert")).textContent).toBe("A trigger of it waits on a private agent.");
 });
 
-test("Stem says nothing of access", async () => {
+test("Stem says why it is everyone's, with no dialog to change it", async () => {
   edit({ builtIn: "assistant" });
   await screen.findByLabelText("Name");
-  expect(screen.queryByText("Who has access")).toBeNull();
+  expect(screen.getByText("Everyone in the workspace. Stem works for everyone, so it is never private or open to a list.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Change" })).toBeNull();
   expect(fake.access.get).not.toHaveBeenCalled();
 });
 

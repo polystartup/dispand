@@ -1,3 +1,4 @@
+import { ownersAloneAt } from "../access/kinds.ts";
 import { PROTOCOL_VERSION, SANDBOX_IMAGE_PROTOCOL, servedProtocol } from "@dispand/runner-protocol";
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, isNull, type SQL, sql } from "drizzle-orm";
@@ -98,7 +99,7 @@ export async function workspaceRunners(context: { db: Db; hub: RunnerHub; auth: 
       disk: runnersTable.disk,
       drain: runnersTable.drain,
       // A Private one whose owner is Read-only now: kept, serving nothing until the role comes back (`runners/serves.ts`).
-      paused: sql<boolean>`(${runnersTable.access} = 'private' and not ${hasRole(context.db, runnersTable.ownerId, context.access.workspaceId)})`,
+      paused: sql<boolean>`(${ownersAloneAt(runnersTable.access)} and not ${hasRole(context.db, runnersTable.ownerId, context.access.workspaceId)})`,
     })
     .from(runnersTable)
     .where(and(eq(runnersTable.workspaceId, context.access.workspaceId), isNull(runnersTable.revokedAt), seen))
@@ -170,7 +171,7 @@ async function changeable(context: Caller & { access: { workspaceId: string }; j
   const live = and(eq(runnersTable.workspaceId, context.access.workspaceId), isNull(runnersTable.revokedAt))!;
   if (await holds(context, "runners")) return live;
   // A Job changes none of its person's own: their runner stays theirs to change.
-  return and(live, eq(runnersTable.access, "private"), eq(runnersTable.ownerId, context.actorId), context.job ? sql`false` : undefined)!;
+  return and(live, ownersAloneAt(runnersTable.access), eq(runnersTable.ownerId, context.actorId), context.job ? sql`false` : undefined)!;
 }
 
 /**

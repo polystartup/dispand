@@ -12,7 +12,7 @@ import { orKept } from "../jobs/agent-name.ts";
 import { idInScope } from "../data/table-access.ts";
 import type { TableScope } from "../platform/bundles.ts";
 import { readableIds, readableRun, type RunReader } from "../workspace/access.ts";
-import { openAgent, openTrigger, PRIVATE_AGENT, PRIVATE_NAME, type TriggerReader } from "../triggers/access.ts";
+import { closedAgentNameSql, openAgent, openTrigger, type TriggerReader } from "../triggers/access.ts";
 import { can } from "../workspace/permissions.ts";
 import { ACCOUNT_ACTIONS, AUDIT_ACTIONS, AUDIT_FAMILIES, AUDIT_RESOURCES, AUDIT_RESULTS } from "./model.ts";
 
@@ -140,7 +140,7 @@ function openTriggers(reader: TriggerReader, workspaceId: string): SQL {
     ? sql`false`
     : sql`${audit.ownerId} is not distinct from ${reader.ownerId} or ${audit.actor}->>'userId' is not distinct from ${reader.ownerId}`;
   const open = (id: SQL) => sql`(${id} in ${opens} or not exists (select 1 from ${triggers} where ${triggers.id} = ${id}))
-      and (exists (select 1 from ${triggers} where ${triggers.id} = ${id}) or ${audit.details}->>'triggerName' is distinct from ${PRIVATE_NAME}
+      and (exists (select 1 from ${triggers} where ${triggers.id} = ${id}) or coalesce(${audit.details}->>'triggerName', '') not in ('Private trigger', 'A restricted trigger')
         or ${theirs})`;
   return each([sql`case when ${audit.resourceType} = 'trigger' then ${audit.resourceId} end`, sql`${audit.details}->>'triggerId'`], open);
 }
@@ -157,7 +157,7 @@ function openAgents(reader: TriggerReader, workspaceId: string): SQL {
     : sql`${audit.ownerId} is not distinct from ${reader.ownerId} or ${audit.actor}->>'userId' is not distinct from ${reader.ownerId}`;
   const open = (id: SQL) => sql`(${id} in ${opens} or not exists (select 1 from ${agents} where ${agents.id} = ${id}))
       and (${theirs} or not exists (select 1 from ${audit} ${its} where ${its.workspaceId} = ${audit.workspaceId} and ${its.action} = 'agent.deleted'
-        and ${its.resourceId} = ${id} and ${its.details}->>'access' = 'private'))`;
+        and ${its.resourceId} = ${id} and ${its.details}->>'access' in ('private', 'custom')))`;
   return and(
     each(
       [
@@ -330,7 +330,7 @@ const newest = (reader: Reader, db: Db | Tx, workspaceId: string, where: (SQL | 
       at: sql<string>`to_char(${audit.at} at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
       // `jobAgentNameFor`, of the workspace's agent the row joins.
       agentName: orKept(
-        sql`case when ${agents.id} is not null and ${agents.id} not in ${openAgentIds(reader, workspaceId)} then ${PRIVATE_AGENT} else ${agents.name} end`,
+        sql`case when ${agents.id} is not null and ${agents.id} not in ${openAgentIds(reader, workspaceId)} then ${closedAgentNameSql} else ${agents.name} end`,
         // A Job actor's run: its agent's name once the agent was deleted. Read for the rows of the page alone: as a join, the
         // database could read every run of the workspace for one page.
         sql`(select ${runs.agentName} from ${runs} where ${runs.id} = ${audit.actor}->>'runId' and ${runs.workspaceId} = ${workspaceId})`,

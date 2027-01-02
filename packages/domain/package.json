@@ -41,7 +41,8 @@
     "./test-support": "./src/runners/test-support.ts",
     "./test-wait": "./src/runners/test-wait.ts",
     "./test-support-source": "./src/test-support-source.ts",
-    "./tools/mail/address": "./src/tools/mail/address.ts"
+    "./tools/mail/address": "./src/tools/mail/address.ts",
+    "./access/settings": "./src/access/settings.ts"
   },
   "scripts": {
     "typecheck": "tsc -p .",
@@ -142,7 +143,8 @@
       "./messages/en.json": "./dist/messages/en.json",
       "./messages/fr.json": "./dist/messages/fr.json",
       "./messages/index.ts": "./dist/messages/index.js",
-      "./messages/record-result.ts": "./dist/messages/record-result.js"
+      "./messages/record-result.ts": "./dist/messages/record-result.js",
+      "./access/settings": "./dist/access/settings.js"
     }
   },
   "files": [

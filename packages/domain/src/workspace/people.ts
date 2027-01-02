@@ -1,3 +1,4 @@
+import { ownersAlone } from "../access/settings.ts";
 import { ORPCError } from "@orpc/server";
 import { and, asc, eq, inArray, isNotNull, or, type SQL, type SQLWrapper } from "drizzle-orm";
 import { z } from "zod";
@@ -77,7 +78,7 @@ export async function managesOrMember(db: Db | Tx, actorId: string, scope: z.inf
 export async function requireAdder(tx: Tx, actorId: string, scope: z.infer<typeof Scope>, permission: Permission, access: "private" | "workspace") {
   await holdPeople(tx, [actorId], "share");
   const db = tx;
-  if (!(await managesOrMember(db, actorId, scope, permission)) && access !== "private") throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+  if (!(await managesOrMember(db, actorId, scope, permission)) && !ownersAlone({ access })) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
   return { id: scope.workspaceId };
 }
 
@@ -266,7 +267,8 @@ export const ownedByPerson = signedInProcedure
         const owned = await ownedBy(tx, { ...input, workspaceIds: [workspace.id], readerId: context.ownerId }, input.userId);
         const oversees = await can(tx, workspace.id, context.ownerId, "oversee");
         // Which private triggers need an account is a private item's setting: only whoever oversees them learns it.
-        return { ...owned, waiting: { workspace: owned.waiting.workspace, private: oversees ? owned.waiting.private : 0 }, oversees };
+        const hidden = oversees ? {} : { private: 0, custom: 0 };
+        return { ...owned, waiting: { ...owned.waiting, ...hidden }, oversees };
       }),
     ),
   );

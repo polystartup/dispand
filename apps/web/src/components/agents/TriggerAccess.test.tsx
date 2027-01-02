@@ -83,7 +83,7 @@ const state = (given: object = {}) => ({
   ...given,
 });
 /** Its line's Change, then the dialog it opens with `to` chosen. */
-const choose = async (user: ReturnType<typeof userEvent.setup>, to: "Private" | "Workspace") => {
+const choose = async (user: ReturnType<typeof userEvent.setup>, to: "Private" | "Workspace" | "Custom") => {
   await user.click(await screen.findByRole("button", { name: "Change" }));
   const dialog = await screen.findByRole("dialog", { name: "Who has access to Morning mail" });
   await user.click(within(dialog).getByRole("radio", { name: (name) => name.startsWith(to) }));
@@ -172,6 +172,18 @@ test("the owner of a private button opens it to the workspace in its dialog, for
   const sent = await saveIn(user, dialog);
   expect(sent).toEqual({ kind: "trigger", id: "trigger_1", access: "workspace", grants: [], takeOver: false, version: "trigger_1-checked" });
   expect(fake.triggers.update).not.toHaveBeenCalled();
+});
+
+test("the owner of a private button opening it to a list reads that whoever opens it and its agent reads what the account brings back", async () => {
+  fake.tools.list.mockResolvedValue([gmail("private")]);
+  fake.access.get.mockResolvedValue(state({ settings: ["private", "workspace", "custom"] }) as never);
+  checking((c) => triggerNotes(c.access, { accounts: [GMAIL_NOTE] }));
+  const user = mount(triggerRow({ access: "private", instructions: "Work.", owner: { name: "Ana", you: true } } as never));
+  const dialog = await choose(user, "Custom");
+  expect(
+    await within(dialog).findByText("Whoever can open this trigger and its agent will read what its Jobs bring back from your Gmail account."),
+  ).toBeTruthy();
+  expect(within(dialog).queryByText("Everyone in the workspace will read what its Jobs bring back from your Gmail account.")).toBeNull();
 });
 
 test("a private button that uses no private account, left so as its agent was opened, is opened in its dialog; a chat's stays in the form", async () => {

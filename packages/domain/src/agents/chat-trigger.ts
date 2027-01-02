@@ -1,4 +1,4 @@
-import { everyone } from "../access/kinds.ts";
+import { everyone, isRestricted, ownersAlone, ownersAloneAt } from "../access/kinds.ts";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, triggers } from "../db/schema.ts";
@@ -11,9 +11,9 @@ import { emitLog, inSpan, tracer } from "../telemetry/index.ts";
 const traces = tracer("agents");
 const isChat = sql`${triggers.config}->>'placement' = 'chat'`;
 
-/** The chat a person opens on an agent: its oldest chat trigger that is on and anyone's to open, or on a private agent, its owner's. It may have others. */
+/** The chat a person opens on an agent: its oldest chat trigger that is on and anyone's to open, or on a restricted agent, their own. It may have others. */
 export function firstChatTrigger(db: Db | Tx, agentId: string | typeof agents.id, privateTo?: string) {
-  const open = privateTo === undefined ? everyone("trigger") : and(eq(triggers.access, "private"), eq(triggers.ownerId, privateTo));
+  const open = privateTo === undefined ? everyone("trigger") : and(ownersAloneAt(triggers.access), eq(triggers.ownerId, privateTo));
   return db
     .select({ id: triggers.id })
     .from(triggers)
@@ -32,8 +32,9 @@ export function ensureChat(db: Db, agentId: string, ownerId: string): Promise<st
     db.transaction(async (tx) => {
       const [agent] = await tx.select({ workspaceId: agents.workspaceId, access: agents.access }).from(agents).where(eq(agents.id, agentId)).for("update");
       if (!agent) return null;
-      const { access } = agent;
-      const [found] = await firstChatTrigger(tx, agentId, access === "workspace" ? undefined : ownerId);
+      // On a Private or Custom agent, each person's chat is theirs alone: a conversation's trigger is never Custom.
+      const access = isRestricted(agent) ? "private" : "workspace";
+      const [found] = await firstChatTrigger(tx, agentId, ownersAlone({ access }) ? ownerId : undefined);
       span.setAttributes({ "dispand.result": found ? "existing" : "created" });
       if (found) return found.id;
       const id = newId("trigger");

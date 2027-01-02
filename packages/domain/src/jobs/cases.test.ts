@@ -1,7 +1,8 @@
 import { call } from "@orpc/server";
 import { eq, inArray } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { agents, audit, cases, fields, type RunTrigger, runs, stepRuns, user, workspaceMembers } from "../db/schema.ts";
+import { checked } from "../access/test-support.ts";
+import { agents, audit, cases, fields, runLimits, type RunTrigger, runs, stepRuns, user, workspaceMembers } from "../db/schema.ts";
 import { sweepAudit } from "../audit/sweep.ts";
 import { CliHarnessAdapter } from "../engine/cli-harness.ts";
 import { Engine } from "../engine/engine.ts";
@@ -150,6 +151,22 @@ test("a Job with no input of the three kinds is refused: a chat, a schedule, a b
   // The owner's own chat: readable to them.
   for (const [trigger, more] of others) await expect(s.keep(await s.job(trigger, more), s.owner), trigger.type).rejects.toMatchObject(refused("cases.kinds"));
   expect(await s.db.select().from(cases)).toEqual([]);
+});
+
+test("a Job held to an item not open to everyone who opens its agent is refused: the agent's cases are theirs to read", async () => {
+  const s = await setup();
+  const [clerk] = await s.db.select({ harnessId: agents.harnessId }).from(agents).where(eq(agents.id, s.clerk.id));
+  const desk = await call(router.agents.create, { name: "Desk", harnessId: clerk!.harnessId, systemPrompt: "" }, { context: s.owner });
+  const change = { kind: "agent" as const, id: desk.id, access: "custom" as const, grants: [{ subject: { userId: "ana" }, level: "view" as const }] };
+  await call(router.access.set, await checked(s.owner, change), { context: s.owner });
+  const held = await s.job(poll());
+  await s.db.insert(runLimits).values({ runId: held, itemType: "agent", itemId: desk.id });
+  await expect(s.keep(held)).rejects.toMatchObject(refused("cases.restricted"));
+  // Held to its own agent alone, it is kept: whoever reads the case opens that agent.
+  const own = await s.job(poll());
+  await s.db.insert(runLimits).values({ runId: own, itemType: "agent", itemId: s.clerk.id });
+  await expect(s.keep(own)).resolves.toMatchObject({ id: expect.any(String) });
+  expect(await s.db.select({ run: cases.sourceRunId }).from(cases)).toEqual([{ run: own }]);
 });
 
 test("a Job still going is refused, and one whose content retention removed or is about to", async () => {

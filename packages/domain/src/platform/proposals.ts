@@ -1,5 +1,5 @@
+import { everyone, openToAll } from "../access/kinds.ts";
 import { accessible } from "../access/check.ts";
-import { everyone } from "../access/kinds.ts";
 import { recordedWorkflowName, workflowNameFor } from "../workflows/names.ts";
 import { openAccount } from "../tools/access.ts";
 import { ORPCError } from "@orpc/server";
@@ -1646,7 +1646,7 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
   // A field agents may filter on: an agent can learn its value by trying values (`FilterFields`); one removed ends the waits on it.
   triggers_create: (input, { reachesPrivate }) => [
     ...(starts(input.config) && input.enabled === true ? (["running"] as const) : []),
-    ...((input.access === "workspace" && reachesPrivate === true) || changesFilters(input.config, undefined) ? (["information"] as const) : []),
+    ...((openToAll({ access: String(input.access) }) && reachesPrivate === true) || changesFilters(input.config, undefined) ? (["information"] as const) : []),
   ],
   // As it will be: its enabled state and config, where the item doesn't give them, as they are now.
   // Turned on with values the person can't read here (another member's trigger): it may start, so it says so.
@@ -1656,7 +1656,7 @@ export const CONSEQUENCES: Record<string, (input: Input, before: Input) => (Cons
       ? (["running"] as const)
       : []),
     // Opened to the workspace: everyone reads it and its Jobs from then on. A change of the fields agents may filter on, as above.
-    ...(input.access === "workspace" || changesFilters(input.config, before.config) ? (["information"] as const) : []),
+    ...(openToAll({ access: String(input.access) }) || changesFilters(input.config, before.config) ? (["information"] as const) : []),
   ],
   triggers_hold: () => [],
   // What waited starts.

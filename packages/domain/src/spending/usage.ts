@@ -1,3 +1,4 @@
+import { ownersAloneAt } from "../access/kinds.ts";
 import { ORPCError } from "@orpc/server";
 import { and, eq, gte, inArray, isNotNull, isNull, lt, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
@@ -278,7 +279,7 @@ export async function myUsage(db: Db | Tx, place: Place, userId: string, range: 
     .where(
       and(
         eq(harnesses.workspaceId, place.workspaceId),
-        eq(harnesses.access, "private"),
+        ownersAloneAt(harnesses.access),
         eq(harnesses.ownerId, userId),
         used.length ? or(eq(harnesses.type, "cloud"), inArray(harnesses.id, used)) : eq(harnesses.type, "cloud"),
       ),

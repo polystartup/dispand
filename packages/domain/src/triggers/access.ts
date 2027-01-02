@@ -1,6 +1,6 @@
 import { and, eq, exists, inArray, isNotNull, not, or, type SQL, sql } from "drizzle-orm";
 import { accessible, type Caller } from "../access/check.ts";
-import { everyone, restricted } from "../access/kinds.ts";
+import { everyone, openToAll, openToAllAt, ownersAlone, ownersAloneAt, restricted } from "../access/kinds.ts";
 import type { Db, Tx } from "../db/client.ts";
 import { agents, runs, tools, type TriggerAccess, triggers } from "../db/schema.ts";
 import { openAccount } from "../tools/access.ts";
@@ -62,15 +62,15 @@ const onAgent = (db: Db | Tx, condition: SQL | undefined) =>
   );
 
 /**
- * Whether a trigger stands, as a condition on its row, whoever asks: a private one, while its owner may open its workspace.
+ * Whether a trigger stands, as a condition on its row, whoever asks: a private or Custom one, while its owner may open its workspace.
  * Once they left, it fires nothing, and stays until they are back or it is deleted.
  */
 export const standing = (db: Db | Tx): SQL =>
-  or(everyone("trigger"), hasRole(db, triggers.ownerId, sql`(select ${agents.workspaceId} from ${agents} where ${agents.id} = ${triggers.agentId})`))!;
+  or(openToAllAt(triggers.access), hasRole(db, triggers.ownerId, sql`(select ${agents.workspaceId} from ${agents} where ${agents.id} = ${triggers.agentId})`))!;
 
 /** `standing`, of one trigger. */
 export async function stands(db: Db | Tx, trigger: { id: string; access: TriggerAccess }): Promise<boolean> {
-  if (trigger.access === "workspace") return true;
+  if (openToAll(trigger)) return true;
   const [row] = await db
     .select({ id: triggers.id })
     .from(triggers)
@@ -138,16 +138,24 @@ export const accessLost = (db: Db | Tx): SQL =>
 
 /** What a private trigger is called to everyone else, and in every record that outlives a reader's check: its name may say what it is about. */
 export const PRIVATE_NAME = "Private trigger";
+/** What a Custom one is called, the same way. */
+export const RESTRICTED_NAME = "A restricted trigger";
+/** The names records give a trigger others may not open: what reads of a deleted one go by. */
+export const CLOSED_NAMES = [PRIVATE_NAME, RESTRICTED_NAME];
+export const closedName = (name: string | null | undefined) => CLOSED_NAMES.includes(name ?? "");
+/** The name a closed trigger is given, in a query: by its setting. */
+const closedNameSql = sql<string>`case when ${ownersAloneAt(triggers.access)} then 'Private trigger' else 'A restricted trigger' end`;
 
 /** A trigger's name for a record others read (the Audit, its Jobs' spending, a plugin's removal). */
-export const recordedName = (trigger: { name: string; access: string }) => (trigger.access === "workspace" ? trigger.name : PRIVATE_NAME);
-/** What a record that names no trigger keeps of a private one, so that it stays its owner's if the trigger is deleted (`openTriggers`, `audit/list.ts`). */
-export const recordedPrivate = (trigger: { access: string }) => (trigger.access === "workspace" ? {} : { triggerName: PRIVATE_NAME });
+export const recordedName = (trigger: { name: string; access: string }) =>
+  openToAll(trigger) ? trigger.name : ownersAlone(trigger) ? PRIVATE_NAME : RESTRICTED_NAME;
+/** What a record that names no trigger keeps of a closed one, so that it stays its owner's if the trigger is deleted (`openTriggers`, `audit/list.ts`). */
+export const recordedPrivate = (trigger: { access: string }) => (openToAll(trigger) ? {} : { triggerName: recordedName({ name: "", ...trigger }) });
 /** `recordedName`, in a query. */
-export const recordedNameSql = sql<string>`case when ${everyone("trigger")} then ${triggers.name} else ${PRIVATE_NAME} end`;
+export const recordedNameSql = sql<string>`case when ${everyone("trigger")} then ${triggers.name} else ${closedNameSql} end`;
 
 /** A trigger's name as `reader` is told it. */
-export const nameFor = (reader: TriggerReader) => sql<string>`case when ${openTrigger(reader)} then ${triggers.name} else ${PRIVATE_NAME} end`;
+export const nameFor = (reader: TriggerReader) => sql<string>`case when ${openTrigger(reader)} then ${triggers.name} else ${closedNameSql} end`;
 
 /** The workspace's triggers `reader` may not open: any the check doesn't hold for, one whose owner is unknown included. */
 export async function closedTriggers(reader: TriggerReader, workspaceId: string): Promise<Set<string>> {
@@ -166,15 +174,23 @@ export async function closedTriggers(reader: TriggerReader, workspaceId: string)
 
 /** What a private agent is called to everyone else, and in every record that outlives a reader's check. */
 export const PRIVATE_AGENT = "Private agent";
+/** What a Custom one is called, the same way. */
+export const RESTRICTED_AGENT = "A restricted agent";
+/** The names records give an agent others may not open: what reads of a deleted one go by. */
+export const CLOSED_AGENT_NAMES = [PRIVATE_AGENT, RESTRICTED_AGENT];
+export const closedAgentName = (name: string | null | undefined) => CLOSED_AGENT_NAMES.includes(name ?? "");
+/** The name a closed agent is given, in a query, by its setting. In its text: as a parameter, a list couldn't be ordered by it. */
+export const closedAgentNameSql = sql<string>`case when ${ownersAloneAt(agents.access)} then 'Private agent' else 'A restricted agent' end`;
 
 /** An agent's name for a record others read (the Audit, what its calls cost, its deleted Jobs). */
-export const recordedAgentName = (agent: { name: string; access: string }) => (agent.access === "workspace" ? agent.name : PRIVATE_AGENT);
-/** `recordedAgentName`, in a query; null where there is no agent. `PRIVATE_AGENT` in its text: as a parameter, a list couldn't be ordered by it. */
-export const recordedAgentNameSql = sql<string>`case when ${restricted("agent")} then 'Private agent' else ${agents.name} end`;
+export const recordedAgentName = (agent: { name: string; access: string }) =>
+  openToAll(agent) ? agent.name : ownersAlone(agent) ? PRIVATE_AGENT : RESTRICTED_AGENT;
+/** `recordedAgentName`, in a query; null where there is no agent. */
+export const recordedAgentNameSql = sql<string>`case when ${restricted("agent")} then ${closedAgentNameSql} else ${agents.name} end`;
 
 /** An agent's name as `reader` is told it; null where there is no agent. */
 export const agentNameFor = (reader: TriggerReader) =>
-  sql<string>`case when ${agents.id} is not null and (${openAgent(reader)}) is not true then ${PRIVATE_AGENT} else ${agents.name} end`;
+  sql<string>`case when ${agents.id} is not null and (${openAgent(reader)}) is not true then ${closedAgentNameSql} else ${agents.name} end`;
 
 /** The workspace's agents that aren't open to everyone, each with its owner and whether `reader` may open it. */
 export const privateAgents = ({ db, ...reader }: TriggerReader, workspaceId: string) =>

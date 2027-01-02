@@ -16,7 +16,8 @@ import { personScope } from "../data/table-access.ts";
 import { can } from "../workspace/permissions.ts";
 import { add, NONE, type Spend, spendColumns, spendOf, total } from "../spending/rows.ts";
 import { workspaceSpending } from "../spending/settings.ts";
-import { PRIVATE_AGENT, triggerReader } from "../triggers/access.ts";
+import { isRestricted } from "../access/kinds.ts";
+import { closedAgentName, triggerReader } from "../triggers/access.ts";
 import { agentsOverview } from "./agent-acts.ts";
 import { budgetsOverview, pricesOverview } from "./budget-acts.ts";
 import { peopleList, teamsOverview } from "./people-acts.ts";
@@ -160,10 +161,10 @@ const spendingMonth: PageRead = {
           )
           .groupBy(spendingCalls.agentId, spendingCalls.agentName, agents.id, agents.name, agents.access, agents.ownerId);
         // A deleted agent is private if any of its calls recorded it so, whatever it was called before (`monthReads`).
-        const wasPrivate = new Set(rows.flatMap((r) => (!r.live && r.recorded === PRIVATE_AGENT ? [r.agentId ?? ""] : [])));
+        const wasPrivate = new Set(rows.flatMap((r) => (!r.live && closedAgentName(r.recorded) ? [r.agentId ?? ""] : [])));
         const lines = new Map<string, { agentId: string | null; name: string | null; private: boolean; spend: Spend }>();
         for (const row of rows) {
-          const isPrivate = row.live ? row.access !== "workspace" : wasPrivate.has(row.agentId ?? "");
+          const isPrivate = row.live ? isRestricted({ access: row.access ?? "" }) : wasPrivate.has(row.agentId ?? "");
           // Another person's, or one deleted while private: in the total alone.
           if (isPrivate && !(row.live && row.ownerId === actorId)) continue;
           const key = isPrivate ? "private" : (row.agentId ?? `name:${row.recorded ?? ""}`);

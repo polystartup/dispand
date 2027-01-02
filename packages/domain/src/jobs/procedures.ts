@@ -1,3 +1,4 @@
+import { isRestricted } from "../access/kinds.ts";
 import { ChatSelection } from "../harnesses/model.ts";
 import { refuseNaming, triggerTables } from "../data/managers-only.ts";
 import { tableCaller } from "../data/table-access.ts";
@@ -61,9 +62,8 @@ const start = memberProcedure
     if (trigger.config.kind !== "manual") throw new ORPCError("BAD_REQUEST", message("jobs.manualOnly"));
     if (!trigger.enabled) throw new ORPCError("BAD_REQUEST", message("jobs.disabled"));
     // Asked again here: the trigger may have changed since the page was approved.
-    // A private one starts from no page, its owner's press included: whoever wrote the page would choose when.
-    if (context.fromPage && (trigger.config.placement === "chat" || trigger.access !== "workspace"))
-      throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));
+    // A private or Custom one starts from no page, its owner's press included: whoever wrote the page would choose when.
+    if (context.fromPage && (trigger.config.placement === "chat" || isRestricted(trigger))) throw new ORPCError("FORBIDDEN", message("pages.notAllowed"));
     if (context.job && input.chatSelection) throw new ORPCError("FORBIDDEN", message("auth.ownerOnly"));
     if (context.job && input.skillId) throw new ORPCError("FORBIDDEN", message("workflows.ownerSkill"));
     const runId = await context.engine

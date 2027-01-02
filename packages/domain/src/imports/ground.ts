@@ -1,3 +1,4 @@
+import { ownersAlone } from "../access/kinds.ts";
 import type { Kind } from "../archive/format.ts";
 import type { WorkspaceModel } from "../archive/history.ts";
 import { Numbers, numberOf } from "../archive/numbers.ts";
@@ -121,7 +122,7 @@ export class Ground {
     },
     privateMemories: (m, at) => (this.#ofMemory[at] = numberOf(m.personId)),
     // A Workspace page is everyone's: only a Private one waits for its owner, with its widgets.
-    ownPages: (p, at) => (this.#ofPage[at] = p.ownerId === null || p.access !== "private" ? 0 : numberOf(p.ownerId)),
+    ownPages: (p, at) => (this.#ofPage[at] = p.ownerId === null || !ownersAlone(p) ? 0 : numberOf(p.ownerId)),
   };
 
   /** Every record once, in the order of `KINDS`. */
@@ -228,7 +229,7 @@ export class Ground {
       const person = at === undefined ? undefined : this.#person(this.#ofMemory[at]!);
       return person && { person };
     },
-    ownPages: (p) => (p.access === "private" ? this.#alone(p.ownerId) : undefined),
+    ownPages: (p) => (ownersAlone(p) ? this.#alone(p.ownerId) : undefined),
     widgets: (w) => this.#ofPageId(w.pageId),
     pins: (p) => this.#alone(p.personId) ?? this.#ofPageId(p.pageId),
     ...{ enrollments: (e) => this.#alone(e.personId), planCaps: (c) => this.#alone(c.personId), notificationSettings: (s) => this.#alone(s.personId) },

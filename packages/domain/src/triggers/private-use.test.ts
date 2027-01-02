@@ -166,7 +166,7 @@ test("the dialog offers who has access to a trigger that reads a private account
   const s = await privateMail();
   const { id } = await s.make(s.pat, s.CONFIGS.schedule);
   const settings = async (context: typeof s.pat) => (await call(router.access.get, { kind: "trigger", id }, { context })).settings;
-  expect(await settings(s.pat)).toEqual(["private", "workspace"]);
+  expect(await settings(s.pat)).toEqual(["private", "workspace", "custom"]);
   await s.update(s.pat, id, { access: "workspace" });
   expect(await settings(s.owner)).toEqual([]);
 });

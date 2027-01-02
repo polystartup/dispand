@@ -1,4 +1,4 @@
-import { everyone } from "../access/kinds.ts";
+import { everyone, restrictedAt } from "../access/kinds.ts";
 import { and, eq, exists, isNull, ne, notExists, or, type SQL } from "drizzle-orm";
 import { accessible } from "../access/check.ts";
 import type { Db, Tx } from "../db/client.ts";
@@ -116,7 +116,7 @@ export async function pollProblem(
         eq(tools.kind, "runner"),
         eq(tools.workspaceId, agent.workspaceId),
         placed,
-        or(ne(runners.access, "workspace"), notExists(mayOpen), mayOpenTrigger ? notExists(mayOpenTrigger) : undefined),
+        or(restrictedAt(runners.access), notExists(mayOpen), mayOpenTrigger ? notExists(mayOpenTrigger) : undefined),
       ),
     );
   if (unserved) return say("tools.poll.notServed");

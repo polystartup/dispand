@@ -424,6 +424,8 @@ test("every use of a reader variant and every direct read of workspace_members i
     "access/procedures.ts#checkSubjects canRead",
     "access/procedures.ts#directory canRead",
     "access/procedures.ts#directory workspacePeopleRows",
+    // A refusal: the role of each person it would let in, to count, never name, whom Managers or Members let in; returns no role.
+    "access/procedures.ts#listable workspaceMembers",
     // Who an agent may ask: a reader's row is left out.
     "agents/escalations.ts#memberOf workspaceMembers",
     // The managers a member is told to ask.

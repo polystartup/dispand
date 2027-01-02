@@ -1,7 +1,8 @@
 import { ORPCError } from "@orpc/server";
 import { retireAccessHeld } from "../spending/items.ts";
-import { and, count, desc, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNull, ne, or, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
+import { byListAt } from "../access/kinds.ts";
 import { beforeRemoval } from "../agents/audit.ts";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import { refuseChange, refuseWorkflow, triggerTables } from "../data/managers-only.ts";
@@ -39,7 +40,8 @@ import { holdPeople } from "./teams.ts";
 // deleted and the rest taken by whoever removes them. Each kind with an owner (`access/kinds.ts`: agents, triggers and workflows)
 // and the schedules they set (a Private workflow's goes with it), and pages; their conversations stay theirs. Other kinds join as
 // they get an owner who decides their access. An item not open to the workspace (Private, or Custom) is handed over only by someone
-// who oversees private items; only a Private one is deleted.
+// who oversees private items; only a Private one is deleted: deleting, a Custom one goes to the remover with its list, so none is left
+// with an owner who is gone.
 // Their Private runners and harnesses are never handed over: they serve their own work alone, and end with a removal
 // (`endPrivateServing`), counted here for its question; made Read-only, they keep them, serving nothing.
 // Their private items are touched only by someone who oversees private items, each deleted as its own delete is allowed; and an
@@ -68,11 +70,14 @@ export type HandedOver = {
   leftWorkflows: number;
   leftSchedules: number;
   leftPages: number;
-  /** Of those left, the private ones a remover without Oversee couldn't touch: the others name a table the remover may not open. */
+  /** Of those left, the private ones a remover without Oversee couldn't touch, and the Custom ones: the others name a table the remover may not open. */
   leftPrivateAgents: number;
   leftPrivateTriggers: number;
   leftPrivatePages: number;
   leftPrivateWorkflows: number;
+  leftCustomAgents: number;
+  leftCustomTriggers: number;
+  leftCustomPages: number;
 };
 
 /** Who removes the person: they take what isn't handed to someone else. */
@@ -115,7 +120,8 @@ export async function handOver(
           oversees && "deletePrivate" in choice
             ? await deletePrivate(tx, here, from, out)
             : { agents: 0, triggers: 0, pages: 0, workflows: 0, busyWorkflows: 0 };
-        const given = await giveAway(tx, here, { from, to, withPrivate: oversees && "to" in choice });
+        // Deleting the private ones, the remover takes the Custom ones too: their lists stay as they are.
+        const given = await giveAway(tx, here, { from, to, withPrivate: oversees && "to" in choice, withCustom: oversees });
         const left = await stillTheirs(tx, workspaceId, from);
         return {
           handOver: "to" in choice ? ("to" as const) : ("delete" as const),
@@ -136,6 +142,9 @@ export async function handOver(
           leftPrivatePages: oversees ? 0 : left.privatePages,
           // Private ones with a run going stay, closed as any left private item, never as naming a managers-only table.
           leftPrivateWorkflows: oversees ? deleted.busyWorkflows : left.privateWorkflows,
+          leftCustomAgents: oversees ? 0 : left.customAgents,
+          leftCustomTriggers: oversees ? 0 : left.customTriggers,
+          leftCustomPages: oversees ? 0 : left.customPages,
         };
       }),
     );
@@ -147,25 +156,28 @@ export async function handOver(
 const currentOf = and(eq(workflowVersions.workflowId, workflows.id), eq(workflowVersions.version, workflows.currentVersion));
 
 /**
- * Gives `to` what `from` owns in the workspace that the remover may change: its Workspace agents, triggers, workflows and schedules, and,
- * `withPrivate`, its private ones, each trigger as a take-over gives it (`handTrigger`). None that names a table the remover may not open
+ * Gives `to` what `from` owns in the workspace that the remover may change: its Workspace agents, triggers, workflows and schedules,
+ * `withCustom` its Custom ones, each with its list, and `withPrivate` all of them, each trigger as a take-over gives it (`handTrigger`). None that names a table the remover may not open
  * (`refuseChange`, `refuseWorkflow`): those stay, counted left. On the workspace's key: none spends its new owner's subscription until
  * they take it over (`ownershipAfter`). Their private use already ended with their access (`endPersonSignIns`).
  */
-async function giveAway(tx: Tx, here: Here, { from, to, withPrivate }: { from: string; to: string; withPrivate: boolean }) {
+async function giveAway(tx: Tx, here: Here, { from, to, withPrivate, withCustom }: { from: string; to: string; withPrivate: boolean; withCustom: boolean }) {
   const { workspaceId } = here.access;
+  // Which of theirs go: all, all but the Private ones, or the Workspace ones.
+  const which = (access: typeof agents.access | typeof triggers.access | typeof pages.access) =>
+    withPrivate ? undefined : withCustom ? ne(access, "private") : eq(access, "workspace");
   // Loaded when used: its module imports the removal paths that import this one.
   const { handTrigger } = await import("../triggers/procedures.ts");
   const ownAgents = await tx
     .select({ id: agents.id })
     .from(agents)
-    .where(and(eq(agents.workspaceId, workspaceId), eq(agents.ownerId, from), withPrivate ? undefined : eq(agents.access, "workspace")));
+    .where(and(eq(agents.workspaceId, workspaceId), eq(agents.ownerId, from), which(agents.access)));
   const agentIds: string[] = [];
   for (const { id } of ownAgents) if (await allows(refuseChange(tx, here, { agentIds: [id] }))) agentIds.push(id);
   if (agentIds.length) await tx.update(agents).set({ ownerId: to }).where(inArray(agents.id, agentIds));
   // Held as a take-over holds it: a webhook's delivery falls wholly before or after the change of owner.
   const there = tx.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId));
-  const reach = and(eq(triggers.ownerId, from), inArray(triggers.agentId, there), withPrivate ? undefined : eq(triggers.access, "workspace"));
+  const reach = and(eq(triggers.ownerId, from), inArray(triggers.agentId, there), which(triggers.access));
   await lockTriggers(tx, reach);
   const theirs = await tx
     .select({ id: triggers.id, agentId: triggers.agentId, config: triggers.config, doneWhen: triggers.doneWhen })
@@ -212,18 +224,18 @@ async function giveAway(tx: Tx, here: Here, { from, to, withPrivate }: { from: s
   for (const { id, def } of ownSchedules) if (await allows(refuseWorkflow(tx, here, def, null))) flowIds.push(id);
   if (flowIds.length) await tx.update(schedules).set({ ownerId: to, workspaceKey: true }).where(inArray(schedules.workflowId, flowIds));
   const pageIds: string[] = [];
-  for (const page of await pagesOf(tx, workspaceId, from, withPrivate ? undefined : "workspace"))
+  for (const page of await pagesOf(tx, workspaceId, from, which(pages.access)))
     if (await allows(refuseChange(tx, here, { agentIds: [], tableIds: page.tableIds }))) pageIds.push(page.id);
   if (pageIds.length) await tx.update(pages).set({ ownerId: to }).where(inArray(pages.id, pageIds));
   return { agents: agentIds.length, triggers: handed, workflows: workflowIds.length, schedules: flowIds.length, pages: pageIds.length };
 }
 
-/** `from`'s pages in the workspace, `access` alone if given, each with the tables its widgets show; locked, as a page's own change locks it. */
-async function pagesOf(tx: Tx, workspaceId: string, from: string, access?: "workspace" | "private") {
+/** `from`'s pages in the workspace, those `only` takes if given, each with the tables its widgets show; locked, as a page's own change locks it. */
+async function pagesOf(tx: Tx, workspaceId: string, from: string, only?: SQL) {
   const rows = await tx
     .select({ id: pages.id })
     .from(pages)
-    .where(and(eq(pages.workspaceId, workspaceId), eq(pages.ownerId, from), access ? eq(pages.access, access) : undefined))
+    .where(and(eq(pages.workspaceId, workspaceId), eq(pages.ownerId, from), only))
     .for("update");
   const ids = rows.map((r) => r.id);
   const shown = ids.length ? await tx.select({ pageId: widgets.pageId, tableId: widgets.tableId }).from(widgets).where(inArray(widgets.pageId, ids)) : [];
@@ -244,15 +256,23 @@ async function pagesOf(tx: Tx, workspaceId: string, from: string, access?: "work
   }));
 }
 
-/** How many agents, triggers, workflows, schedules and pages `from` still owns in the workspace: left as they were, the private ones closed and stopped. */
+/** How many agents, triggers, workflows, schedules and pages `from` still owns in the workspace: left as they were, the private ones closed and stopped, the Custom ones open to their lists. */
 async function stillTheirs(tx: Tx, workspaceId: string, from: string) {
   const there = tx.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId));
   const [a] = await tx
-    .select({ n: count(), closed: count(sql`case when ${agents.access} = 'private' then 1 end`) })
+    .select({
+      n: count(),
+      closed: count(sql`case when ${agents.access} = 'private' then 1 end`),
+      listed: count(sql`case when ${byListAt(agents.access)} then 1 end`),
+    })
     .from(agents)
     .where(and(eq(agents.workspaceId, workspaceId), eq(agents.ownerId, from)));
   const [t] = await tx
-    .select({ n: count(), closed: count(sql`case when ${triggers.access} = 'private' then 1 end`) })
+    .select({
+      n: count(),
+      closed: count(sql`case when ${triggers.access} = 'private' then 1 end`),
+      listed: count(sql`case when ${byListAt(triggers.access)} then 1 end`),
+    })
     .from(triggers)
     .where(and(inArray(triggers.agentId, there), eq(triggers.ownerId, from)));
   const [w] = await tx
@@ -265,12 +285,17 @@ async function stillTheirs(tx: Tx, workspaceId: string, from: string) {
     .innerJoin(workflows, eq(workflows.id, schedules.workflowId))
     .where(and(eq(schedules.ownerId, from), eq(workflows.workspaceId, workspaceId)));
   const [p] = await tx
-    .select({ n: count(), closed: count(sql`case when ${pages.access} <> 'workspace' then 1 end`) })
+    .select({
+      n: count(),
+      closed: count(sql`case when ${pages.access} = 'private' then 1 end`),
+      listed: count(sql`case when ${byListAt(pages.access)} then 1 end`),
+    })
     .from(pages)
     .where(and(eq(pages.workspaceId, workspaceId), eq(pages.ownerId, from)));
   return {
     ...{ agents: a!.n, triggers: t!.n, workflows: w!.n, schedules: s!.n, pages: p!.n },
     ...{ privateAgents: a!.closed, privateTriggers: t!.closed, privateWorkflows: w!.closed, privatePages: p!.closed },
+    ...{ customAgents: a!.listed, customTriggers: t!.listed, customPages: p!.listed },
   };
 }
 
@@ -346,7 +371,7 @@ async function deletePrivate(tx: Tx, here: Here, from: string, out: Out[]) {
   for (const t of gone) await recordTrigger(tx, here, "trigger.deleted", { ...going.find((g) => g.id === t.id)!, ...t });
   // Their private pages, each with its list, as its own delete takes it (`pages.delete`).
   const pageIds: string[] = [];
-  for (const page of await pagesOf(tx, workspaceId, from, "private"))
+  for (const page of await pagesOf(tx, workspaceId, from, eq(pages.access, "private")))
     if (await allows(refuseChange(tx, here, { agentIds: [], tableIds: page.tableIds }))) pageIds.push(page.id);
   const built = pageIds.length
     ? await tx
@@ -420,6 +445,8 @@ async function deletePrivateWorkflows(tx: Tx, here: Here, from: string): Promise
 export type Left = {
   /** Private ones, closed and stopped: only someone who oversees private items hands them over. */
   private: { agents: number; triggers: number; pages: number; workflows: number };
+  /** Custom ones, open to their lists still: only someone who oversees private items hands them over. */
+  custom: { agents: number; triggers: number; pages: number };
   /** Ones that name a table only managers open: a manager takes them over. */
   restricted: { agents: number; triggers: number; workflows: number; schedules: number; pages: number };
 };
@@ -435,30 +462,34 @@ export function leftOf(handed: Iterable<HandedOver | undefined>): { left: Left }
     pages: sum("leftPrivatePages"),
     workflows: sum("leftPrivateWorkflows"),
   };
+  const listed = { agents: sum("leftCustomAgents"), triggers: sum("leftCustomTriggers"), pages: sum("leftCustomPages") };
   return {
     left: {
       private: closed,
+      custom: listed,
       restricted: {
-        agents: sum("leftAgents") - closed.agents,
-        triggers: sum("leftTriggers") - closed.triggers,
+        agents: sum("leftAgents") - closed.agents - listed.agents,
+        triggers: sum("leftTriggers") - closed.triggers - listed.triggers,
         workflows: sum("leftWorkflows") - closed.workflows,
         schedules: sum("leftSchedules"),
-        pages: sum("leftPages") - closed.pages,
+        pages: sum("leftPages") - closed.pages - listed.pages,
       },
     },
   };
 }
 
-/** What a person owns in some workspaces, by kind, Workspace and private, for the removal's question: counts alone, never names. */
+/** By access: open to the workspace, Private, and open to a list (Custom, which a deletion of the private ones hands over). */
+type ByAccess = { workspace: number; private: number; custom: number };
+
+/** What a person owns in some workspaces, by kind and access, for the removal's question: counts alone, never names. */
 export type Owned = {
-  agents: { workspace: number; private: number };
-  triggers: { workspace: number; private: number };
-  workflows: { workspace: number; private: number };
+  agents: ByAccess;
+  triggers: ByAccess;
+  workflows: ByAccess;
   schedules: number;
-  /** Their pages: open to the workspace, and not (Private, or Custom). */
-  pages: { workspace: number; private: number };
-  /** Their triggers that use a tool of private accounts, Workspace and private: handed over, each waits until its new owner allows their own account. */
-  waiting: { workspace: number; private: number };
+  pages: ByAccess;
+  /** Their triggers that use a tool of private accounts: handed over, each waits until its new owner allows their own account. */
+  waiting: ByAccess;
   /** Their conversations nobody else reads: they stop and stay closed. */
   conversations: number;
   /** Their Private runners and harnesses, which serve their own work alone: unpaired and deleted with a removal (`endPrivateServing`); Read-only, kept and serving nothing (`servedFor`). */
@@ -466,13 +497,16 @@ export type Owned = {
   harnesses: number;
 };
 
+const ZERO: ByAccess = { workspace: 0, private: 0, custom: 0 };
+const plus = (a: ByAccess, b: ByAccess): ByAccess => ({ workspace: a.workspace + b.workspace, private: a.private + b.private, custom: a.custom + b.custom });
+
 const NONE: Owned = {
-  agents: { workspace: 0, private: 0 },
-  triggers: { workspace: 0, private: 0 },
-  workflows: { workspace: 0, private: 0 },
+  agents: ZERO,
+  triggers: ZERO,
+  workflows: ZERO,
   schedules: 0,
-  pages: { workspace: 0, private: 0 },
-  waiting: { workspace: 0, private: 0 },
+  pages: ZERO,
+  waiting: ZERO,
   conversations: 0,
   runners: 0,
   harnesses: 0,
@@ -488,12 +522,12 @@ export async function ownedBy(
   for (const workspaceId of workspaceIds) {
     const here = await inScope({ userId: readerId, organizationId, workspaceId }, () => ownedIn(db, workspaceId, userId));
     all = {
-      agents: { workspace: all.agents.workspace + here.agents.workspace, private: all.agents.private + here.agents.private },
-      triggers: { workspace: all.triggers.workspace + here.triggers.workspace, private: all.triggers.private + here.triggers.private },
-      workflows: { workspace: all.workflows.workspace + here.workflows.workspace, private: all.workflows.private + here.workflows.private },
+      agents: plus(all.agents, here.agents),
+      triggers: plus(all.triggers, here.triggers),
+      workflows: plus(all.workflows, here.workflows),
       schedules: all.schedules + here.schedules,
-      pages: { workspace: all.pages.workspace + here.pages.workspace, private: all.pages.private + here.pages.private },
-      waiting: { workspace: all.waiting.workspace + here.waiting.workspace, private: all.waiting.private + here.waiting.private },
+      pages: plus(all.pages, here.pages),
+      waiting: plus(all.waiting, here.waiting),
       conversations: all.conversations + here.conversations,
       runners: all.runners + here.runners,
       harnesses: all.harnesses + here.harnesses,
@@ -504,9 +538,10 @@ export async function ownedBy(
 
 async function ownedIn(db: Db | Tx, workspaceId: string, userId: string): Promise<Owned> {
   const there = db.select({ id: agents.id }).from(agents).where(eq(agents.workspaceId, workspaceId));
-  const byAccess = (rows: { access: string; n: number }[]) => ({
+  const byAccess = (rows: { access: string; n: number }[]): ByAccess => ({
     workspace: rows.find((r) => r.access === "workspace")?.n ?? 0,
     private: rows.find((r) => r.access === "private")?.n ?? 0,
+    custom: rows.find((r) => r.access === "custom")?.n ?? 0,
   });
   const ownAgents = await db
     .select({ access: agents.access, n: count() })
@@ -516,7 +551,7 @@ async function ownedIn(db: Db | Tx, workspaceId: string, userId: string): Promis
   const theirs = and(inArray(triggers.agentId, there), eq(triggers.ownerId, userId));
   const ownTriggers = await db.select({ access: triggers.access, n: count() }).from(triggers).where(theirs).groupBy(triggers.access);
   // Each that uses a tool of private accounts now: handed over, it waits until its new owner allows theirs.
-  const waiting = { workspace: 0, private: 0 };
+  const waiting = { ...ZERO };
   for (const t of await db.select().from(triggers).where(theirs)) if ((await privateUse(db, t)).any) waiting[t.access]++;
   const ownFlows = await db
     .select({ access: workflows.access, n: count() })
@@ -528,10 +563,11 @@ async function ownedIn(db: Db | Tx, workspaceId: string, userId: string): Promis
     .select({ n: count() })
     .from(schedules)
     .where(and(eq(schedules.ownerId, userId), inArray(schedules.workflowId, flows)));
-  const [ownPages] = await db
-    .select({ n: count(), closed: count(sql`case when ${pages.access} <> 'workspace' then 1 end`) })
+  const ownPages = await db
+    .select({ access: pages.access, n: count() })
     .from(pages)
-    .where(and(eq(pages.workspaceId, workspaceId), eq(pages.ownerId, userId)));
+    .where(and(eq(pages.workspaceId, workspaceId), eq(pages.ownerId, userId)))
+    .groupBy(pages.access);
   const [conversations] = await db
     .select({ n: count() })
     .from(runs)
@@ -549,7 +585,7 @@ async function ownedIn(db: Db | Tx, workspaceId: string, userId: string): Promis
     triggers: byAccess(ownTriggers),
     workflows: byAccess(ownFlows),
     schedules: scheduled?.n ?? 0,
-    pages: { workspace: ownPages!.n - ownPages!.closed, private: ownPages!.closed },
+    pages: byAccess(ownPages),
     waiting,
     conversations: conversations?.n ?? 0,
     runners: ownRunners?.n ?? 0,

@@ -1,3 +1,4 @@
+import { openToAll } from "@dispand/domain/access/settings";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import type { Filter } from "@dispand/domain/data/query";
@@ -258,7 +259,7 @@ function DeciderField({ agentId, value, onChange }: { agentId: string; value: st
   const own = useQuery(orpc.agents.get.queryOptions({ input: { id: agentId } }));
   const mayConsult = (id: string) =>
     own.data?.consultMode === "auto" || (own.data?.consultMode === "whitelist" && own.data.consults.some((c) => c.agentId === id && !c.inactive));
-  const offered = (agents.data ?? []).filter((a) => a.id !== agentId && a.access !== "private" && mayConsult(a.id));
+  const offered = (agents.data ?? []).filter((a) => a.id !== agentId && openToAll(a) && mayConsult(a.id));
   const picked = (agents.data ?? []).find((a) => a.id === value);
   const hint = value
     ? t("doneWhen.passes.deciderHint", { name: picked?.name ?? t("doneWhen.passes.deciderGone") })

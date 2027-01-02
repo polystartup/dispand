@@ -1,3 +1,4 @@
+import { byList, openToAll } from "@dispand/domain/access/settings";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { type ReactNode, useId, useState } from "react";
@@ -264,7 +265,7 @@ export function ExistingStart({ from }: { from?: string }) {
           <FormField label={t("fields.name")} htmlFor={ids.name}>
             <Input id={ids.name} value={shown} onChange={(e) => setName(e.target.value)} maxLength={MAX_NAME} required />
           </FormField>
-          {source.template && source.plugin && source.access === "workspace" && (
+          {source.template && source.plugin && openToAll(source) && (
             <p className="text-[14px]">{t("new.keepsFollowing", { template: `${visibleText(source.plugin.name)}/${visibleText(source.template)}` })}</p>
           )}
           <section aria-labelledby={`${ids.source}-left`} className="space-y-1 rounded-xl bg-stripe p-4 text-[14px]">
@@ -276,6 +277,7 @@ export function ExistingStart({ from }: { from?: string }) {
                 <li key={item}>{t(`new.left.${item}`)}</li>
               ))}
               {dropsNative && <li>{t("new.left.native")}</li>}
+              {byList(source) && <li>{t("new.left.list")}</li>}
             </ul>
           </section>
         </>

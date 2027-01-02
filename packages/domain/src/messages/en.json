@@ -642,6 +642,7 @@
     "kindFixed": "A trigger's kind can't change.",
     "ownOnly": "Only the person themselves can take this over or take it off the workspace's model key: an agent can propose it, for that person to approve.",
     "ownAccess": "Only the trigger's owner can change who sees it.",
+    "chatCustom": "A trigger open to a list can't become a chat: make it Private or Workspace first.",
     "ownAccount": "Only the trigger's owner can have it read their private account.",
     "sharedUse": "People in the workspace can change what it reads with your account.",
     "invalid": {
@@ -1042,6 +1043,7 @@
   "cases": {
     "notFound": "This case doesn't exist.",
     "kinds": "Only a Job started by a poll's item, a webhook's delivery or a change of a table can be kept as a case.",
+    "restricted": "This Job used something that not everyone who opens its agent can open, so it can't be kept as a case.",
     "running": "This Job is still going: keep it once it has ended.",
     "removed": "This Job's input is no longer kept.",
     "full": "An agent keeps at most {{max}} cases: delete one first.",
@@ -1502,6 +1504,8 @@
     "notFound": "This item doesn't exist.",
     "fixed": "Who has access to this item can't be changed here yet.",
     "pluginAgent": "An agent from a plugin stays the workspace's: make a private copy of it, or unlink it from its plugin first.",
+    "pluginTrigger": "A trigger from a plugin is open to the workspace or private, never to a list: the plugin updates it for the workspace. Unlink it from its plugin first.",
+    "readOnlyNone": "Read-only people can't be given an agent or a trigger: they don't use them.",
     "notManager": "Only someone who manages access to this item can change it.",
     "keyFirst": "Add its model key first: shared without one, it can't run.",
     "keyStays": "It holds the workspace's model key: someone who may manage harnesses and model keys makes it Private.",

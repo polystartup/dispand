@@ -1,3 +1,4 @@
+import { ownersAloneAt } from "../access/kinds.ts";
 import { createHash, randomBytes } from "node:crypto";
 import type { SubscriptionStatus } from "@dispand/runner-protocol";
 import { ORPCError } from "@orpc/server";
@@ -85,7 +86,7 @@ export async function endPrivateServing(
   const unpaired = await tx
     .update(runners)
     .set({ revokedAt: new Date(), tokenHash: null })
-    .where(and(inArray(runners.workspaceId, workspaceIds), eq(runners.ownerId, userId), eq(runners.access, "private"), isNull(runners.revokedAt)))
+    .where(and(inArray(runners.workspaceId, workspaceIds), eq(runners.ownerId, userId), ownersAloneAt(runners.access), isNull(runners.revokedAt)))
     .returning({ id: runners.id, workspaceId: runners.workspaceId });
   for (const { id, workspaceId } of unpaired) {
     // Of one of `workspaceIds`, as the update read it.
@@ -95,7 +96,7 @@ export async function endPrivateServing(
     await recordAudit(tx, { workspaceId: scope.workspaceId, ownerId: by, actor, action: "workspace.runnerRevoked", resource, details: { runnerId: id } });
     out.push({ type: "runnerRevoked", runnerId: id, scope });
   }
-  const theirs = and(inArray(harnesses.workspaceId, workspaceIds), eq(harnesses.ownerId, userId), eq(harnesses.access, "private"))!;
+  const theirs = and(inArray(harnesses.workspaceId, workspaceIds), eq(harnesses.ownerId, userId), ownersAloneAt(harnesses.access))!;
   const named = tx.select({ id: agents.harnessId }).from(agents);
   const gone = await tx
     .delete(harnesses)

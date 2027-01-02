@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { and, asc, eq, exists, isNotNull, sql } from "drizzle-orm";
+import { and, asc, eq, exists, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Db, Tx } from "../db/client.ts";
 import { accessGrants, type AccessLevel, organizationMembers, user, workspaceMembers, workspaces } from "../db/schema.ts";
 import { hasRole } from "../workspace/authorize.ts";
@@ -36,6 +36,17 @@ export async function hasLevel(caller: Caller, workspaceId: string, item: Item, 
     .from(table)
     .where(and(eq(table.id, item.id), sql`${of} = ${workspaceId}`, accessible(item.kind, caller, level)));
   return !!row;
+}
+
+/** Which of `ids` the caller has `level` on: `hasLevel` for many items of one kind, in one statement. */
+export async function withLevel(caller: Caller, workspaceId: string, kind: Item["kind"], ids: string[], level: AccessLevel): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const { table, workspaceId: of } = KINDS[kind];
+  const rows = await caller.db
+    .select({ id: table.id })
+    .from(table)
+    .where(and(inArray(table.id, ids), sql`${of} = ${workspaceId}`, accessible(kind, caller, level)));
+  return new Set(rows.map((r) => r.id));
 }
 
 /** Everyone of the workspace who has `level` on the item now, by id: each person through the one check, in one statement. */
@@ -102,9 +113,13 @@ export async function listsNaming(db: Db | Tx, workspaceId: string, teamId: stri
     const item = { kind: kind as CheckedKind, id };
     const row = await itemRow(db, workspaceId, item);
     if (!row) continue;
-    found.push(
-      (await hasLevel(reader, workspaceId, item, "view")) ? { name: row.name } : { owner: (await ownerNow(db, workspaceId, row.ownerId))?.name ?? null },
-    );
+    // Named only to who may open it: a trigger, with its agent (`opens`).
+    const { table } = KINDS[item.kind];
+    const [open] = await db
+      .select({ id: table.id })
+      .from(table)
+      .where(and(eq(table.id, id), opens(item.kind, reader)));
+    found.push(open ? { name: row.name } : { owner: (await ownerNow(db, workspaceId, row.ownerId))?.name ?? null });
   }
   return found;
 }

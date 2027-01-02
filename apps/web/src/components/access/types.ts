@@ -102,6 +102,8 @@ export type AccessPreview = Item & {
 export type AccessRefusal = {
   /** Who is short, by name, then how many more. */
   people: { names: string[]; others: number };
+  /** How many more Managers or Members let in, whose people the dialog never shows: counted, some of them perhaps named too. */
+  counted?: number;
   /** The lines to add, at Can view, to give them access to what they can't open. */
   missing: Subject[];
   /** What they can't open. `manage` says whether the caller may change its access, else `manager` is whom to ask. */

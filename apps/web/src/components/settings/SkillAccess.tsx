@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { openToAll, ownersAlone } from "@dispand/domain/access/settings";
 import { Link } from "@tanstack/react-router";
 import { Trans, useTranslation } from "react-i18next";
 import { orpc } from "../../lib/api.ts";
@@ -17,7 +18,7 @@ export function SkillAccess({ pkg }: { pkg: { packageId: string; builtIn: boolea
       extraOf={extraOf}
       extra={{
         notes: (access, state, _notes, close) =>
-          state.access === "workspace" && access === "private" ? (
+          openToAll(state) && ownersAlone({ access }) ? (
             <p>{t("access.narrow")}</p>
           ) : state.settings.includes("private") ? null : pkg.builtIn ? (
             <p>{t("access.builtIn")}</p>

@@ -29,6 +29,7 @@
     "workspace_read": "Everyone in {{workspace}} can read it.",
     "workspace_page": "Everyone in {{workspace}} can edit it. Read-only people can only view it.",
     "custom": "You choose who can view it, edit it and manage its access.",
+    "custom_agent": "You choose who can use it, edit it and manage its access.",
     "privateNoOwner": "Nobody: it has no owner. People who oversee the workspace see that it exists and its cost, and may delete it, but not its name or what’s in it.",
     "privateSkill": "Only you. People who oversee the workspace see that it exists and its owner, and may delete it, but not its name or what’s in it.",
     "privateNoOwnerSkill": "Nobody: it has no owner. People who oversee the workspace see that it exists, and may delete it, but not its name or what’s in it.",
@@ -111,6 +112,8 @@
     "titleRestricted": "Some people who can {{verb}} {{this}} can’t open everything it uses",
     "people_one": "{{names}}.",
     "people_other": "{{names}} and {{count}} others.",
+    "counted_one": "One person through a built-in team.",
+    "counted_other": "{{count}} people through a built-in team.",
     "why": "An item works only for people who can open everything it uses.",
     "whyRestricted": "They can’t open a restricted item it uses. Only someone who can open that item can give them access.",
     "titleNobody": "{{item}} is private, so {{this}} would start nothing",
@@ -124,6 +127,8 @@
     "ask": "Ask {{name}} to give them access to {{item}}."
   },
   "losingMore": "{{names}} and {{count}} others will lose access.",
+  "losingCount_one": "{{count}} person will lose access.",
+  "losingCount_other": "{{count}} people will lose access.",
   "subtitle": "{{kind}} · Owner: {{owner}}",
   "kind": {
     "agent": "Agent",

@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { ownersAlone } from "@dispand/domain/access/settings";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight, Plus } from "lucide-react";
 import { useState } from "react";
@@ -80,13 +81,7 @@ function Skills() {
                     <span className="min-w-0">
                       <span className="block truncate text-[15px] font-medium">{p.name}</span>
                       <span className="block truncate text-[13px] text-muted">
-                        {p.builtIn
-                          ? t("list.builtIn")
-                          : p.plugin
-                            ? t("list.pluginOwned", { plugin: p.plugin.name })
-                            : p.access === "private"
-                              ? t("list.private")
-                              : ""}
+                        {p.builtIn ? t("list.builtIn") : p.plugin ? t("list.pluginOwned", { plugin: p.plugin.name }) : ownersAlone(p) ? t("list.private") : ""}
                         {p.skills.length === 1 ? p.description : t("list.count", { count: p.skills.length })}
                       </span>
                     </span>

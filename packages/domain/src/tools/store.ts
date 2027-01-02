@@ -2,6 +2,7 @@ import { ORPCError } from "@orpc/server";
 import { IMAP_ENTRY, MAIL_SCHEME, parseMailUrl } from "./mail/address.ts";
 import { openAccount } from "./access.ts";
 import type { Caller } from "../access/check.ts";
+import { isRestricted } from "../access/settings.ts";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import { recordAgentUpdated } from "../agents/audit.ts";
@@ -859,7 +860,7 @@ export const recordToolLife = (
     action,
     resource: { type: "tool", id: tool.id },
     // A restricted one's deletion says so: its rows stay held back from who couldn't use it (`closedAccount`, `audit/list.ts`).
-    details: { toolName: tool.name, ...(tool.access && tool.access !== "workspace" ? { access: tool.access } : {}) },
+    details: { toolName: tool.name, ...(tool.access && isRestricted({ access: tool.access }) ? { access: tool.access } : {}) },
   });
 
 export async function createTool(context: Pick<InitialContext, "db" | "secrets" | "tools" | "job" | "pluginRecord"> & Admitted, input: ToolFields) {

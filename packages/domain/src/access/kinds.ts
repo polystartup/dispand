@@ -59,3 +59,12 @@ export function everyone(kind: CheckedKind): SQL {
 
 /** Restricted: not everyone may view it (`everyone`). */
 export const restricted = (kind: CheckedKind): SQL => not(everyone(kind));
+
+// The setting alone, with no list read, for rows already in hand (`settings.ts`, which the web app shares) and filters on one column.
+export { byList, isRestricted, openToAll, ownersAlone, READ_ONLY_VIEWS } from "./settings.ts";
+
+/** The same questions of an `access` column. Literals, as `everyone`: the same text twice in one statement is one expression. */
+export const openToAllAt = (access: Column): SQL => sql`(${access} = 'workspace')`;
+export const restrictedAt = (access: Column): SQL => sql`(${access} <> 'workspace')`;
+export const ownersAloneAt = (access: Column): SQL => sql`(${access} = 'private')`;
+export const byListAt = (access: Column): SQL => sql`(${access} = 'custom')`;

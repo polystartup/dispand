@@ -1,3 +1,4 @@
+import { byList, ownersAlone } from "@dispand/domain/access/settings";
 import type { WorkflowDef } from "@dispand/domain/workflows/model";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
@@ -109,8 +110,8 @@ export function StartButton({
   access,
 }: {
   label: string;
-  /** Who opens what the button starts: a Private one's runs are read by its owner alone. */
-  access?: "private" | "workspace";
+  /** Who opens what the button starts: a Private one's runs are read by its owner alone, a Custom trigger's by who opens it and its agent. */
+  access?: "private" | "workspace" | "custom";
   runId: string | null;
   start: () => Promise<{ runId: string }>;
   onRunStarted: (id: string) => void;
@@ -125,6 +126,7 @@ export function StartButton({
   });
   const status = run?.run.status;
   const hint = useId();
+  const setting = { access: access ?? "workspace" };
   return (
     <div className="flex flex-1 flex-col justify-center gap-3 px-5 pb-5">
       {disabled ? (
@@ -137,7 +139,7 @@ export function StartButton({
           </Button>
           {/* The page is its person's alone, the run isn't: a run a button starts is in no conversation, so whoever opens what it started reads it (`readableRun`). */}
           <p id={hint} className="text-[12px] text-faint">
-            {access === "private" ? t("widget.runReadersPrivate") : t("widget.runReaders")}
+            {t(ownersAlone(setting) ? "widget.runReadersPrivate" : byList(setting) ? "widget.runReadersCustom" : "widget.runReaders")}
           </p>
         </div>
       )}
