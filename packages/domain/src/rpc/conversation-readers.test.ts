@@ -30,6 +30,7 @@ type Context = Awaited<ReturnType<typeof ownerContext>>;
 const OTHERS: Record<string, string[]> = {
   "the Jobs in no conversation that their overseer can't open, by id, status and cost alone": ["runs.closed"],
   "other people's Private pages, by id, kind, owner and date alone, which no run writes into": ["pages.closed"],
+  "other people's Private skills, by id, owner and date alone, which no run writes into": ["skills.closed"],
   "other people's Private workflows, by id, owner and whether going, and stopping their runs, none of them a conversation": [
     "workflows.closed",
     "workflows.stopClosed",

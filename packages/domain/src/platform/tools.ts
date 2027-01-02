@@ -1764,10 +1764,11 @@ export const NOT_TOOLS: string[] = [
   // Putting a failed row back on a list, and the count a switch to Take next would list: a person's, in the trigger sheet.
   "triggers.takeAgain",
   "triggers.listCount",
-  // That other people have private triggers, agents and pages: whoever oversees them is to know, never a Job.
+  // That other people have private triggers, agents, pages and skills: whoever oversees them is to know, never a Job.
   "triggers.closed",
   "agents.closed",
   "pages.closed",
+  "skills.closed",
   // That accounts are there they can't use: who sets up tools knows it, never a Job.
   "tools.closed",
   // Whom to ask for an account an agent or a trigger can't use: shown to who manages it, on its page, never to a Job.
