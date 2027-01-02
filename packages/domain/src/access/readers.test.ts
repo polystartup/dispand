@@ -24,6 +24,7 @@ const EXCUSED: Record<string, string> = {
   "agents/access.ts": OWN,
   "agents/chat-trigger.ts": OWN,
   "agents/consults.ts": CARRIED,
+  "engine/check-decider.ts": "a decider is a workspace agent of a workspace trigger: a private one never decides, nor on a private trigger",
   "engine/discovery.ts": "a run of a Private workflow whose own person left, which stops as their conversations do",
   "engine/engine.ts": CARRIED,
   "engine/helpers.ts": CARRIED,
@@ -40,6 +41,7 @@ const EXCUSED: Record<string, string> = {
   "skills/proposed.ts": OWN,
   "spending/kept.ts": CARRIED,
   "spending/rows.ts": OWN,
+  "triggers/procedures.ts": "a trigger's decider, saved only as a workspace agent, never a private one",
   "triggers/access-wait.ts":
     "the trigger an access item is about, named only as `recordedName` reads its access; a Private workflow whose owner left, whose schedule waits for nobody",
   "workspace/hand-over.ts": "a removed person's own private ones, which their removal deletes when it is chosen",

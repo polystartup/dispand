@@ -16,7 +16,7 @@ import { SecretError } from "../secrets.ts";
 import { openState } from "../tools/oauth-store.ts";
 import { headerAad, originOf, splitSecretUrl, urlAad } from "../tools/store.ts";
 import { signingSecretAad } from "../triggers/signatures.ts";
-import { type DoneWhen, JOB, type TriggerConfig } from "../triggers/model.ts";
+import { type DoneWhen, JOB, type TriggerConfig, withoutDecider } from "../triggers/model.ts";
 import type { WorkflowDef } from "../workflows/model.ts";
 import { again, all, pagesOf, type Raw, recordsOf, rowsOf } from "./cursor.ts";
 import type { Names } from "./names.ts";
@@ -144,7 +144,7 @@ function groundOf(at: Source, rows: SetupRows, names: Names) {
   const checkOf = (check: DoneWhen | null): SetupRecord<"triggers">["doneWhen"] =>
     check && {
       ...{ wroteIn: check.wroteIn === undefined ? null : { tableId: its("tables", check.wroteIn) }, rowMeets: conditionsOf(check.rowMeets) },
-      passes: check.passes ?? null,
+      passes: check.passes ? withoutDecider(check.passes) : null,
     };
   /** What an element of a plugin keeps of it, its values as `read` gives them. */
   const kept = (

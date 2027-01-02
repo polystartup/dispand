@@ -1,5 +1,5 @@
 import { type Answer, storable, TEXT } from "@dispand/runner-protocol";
-import { and, asc, desc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, type SQL } from "drizzle-orm";
 import { mayNotChange, remember } from "../agents/remember.ts";
 import type { AuditActor } from "../audit/model.ts";
 import { recordAudit } from "../audit/record.ts";
@@ -53,6 +53,7 @@ type Host = {
   stopIn(tx: Tx, runId: string, out: Out[]): Promise<StepRow[]>;
   toolSettled(tx: Tx, stepId: string, state: Settled, byNobody: boolean, out: Out[]): Promise<boolean>;
   advance(runId: string): Promise<void>;
+  endDecisions(tx: Tx, where: SQL, how: "late" | "ended" | "passed", out: Out[]): Promise<void>;
 };
 
 /** What the engine shares with its questions: its database and its gate. */
@@ -140,6 +141,12 @@ export class QuestionFlow {
             .for("update");
           if (!row) return;
           const q = runBound(row);
+          // A decider's time is up: its Job stops, and the Question it looked at is its person's alone (`check-decider.ts`).
+          if (q.decides) {
+            await this.host.endDecisions(tx, eq(questions.id, q.id), "late", out);
+            moved++;
+            return;
+          }
           const lapsed = q.answerBy !== null && q.answerBy <= now;
           if (q.route && q.kind !== "approval")
             await this.moveOn(tx, { ...q, route: q.route }, { actor: { type: "scheduler" }, left: lapsed ? "timeout" : "notAllowed" }, out, now);
@@ -182,6 +189,8 @@ export class QuestionFlow {
     });
     counts.counter("dispand.questions.rerouted").add(1, { "dispand.question.reroute": "not_allowed" });
     out.push({ type: "question", question: questionView(runBound(moved!)) });
+    // Someone else's now: a decider looking for the Job's person stops (`check-decider.ts`), as on a pass.
+    if (decides) await this.host.endDecisions(tx, eq(questions.decides, q.id), "passed", out);
     return to;
   }
 
@@ -232,6 +241,8 @@ export class QuestionFlow {
       });
       counts.counter("dispand.questions.rerouted").add(1, { "dispand.question.reroute": reason });
       out.push({ type: "question", question: questionView(runBound(moved!)) });
+      // Its new addressee decides: an agent looking at it first stops (`check-decider.ts`).
+      await this.host.endDecisions(tx, eq(questions.decides, q.id), "passed", out);
       return undefined;
     });
     // A refused pass keeps what the check at use did, as a refused answer does.
@@ -386,6 +397,8 @@ export class QuestionFlow {
       // nothing to deliver; its run waits no more for it, and goes on with that check's decision.
       if (!q.stepRunId) {
         const tries = await settleTries(tx, q, answer, by);
+        // A person decided first: the agent looking at it stops (`check-decider.ts`).
+        if (tries) await this.host.endDecisions(tx, eq(questions.decides, q.id), "ended", out);
         out.push({ type: "question", question: questionView(q) });
         const [last] = await tx.select({ id: stepRuns.id }).from(stepRuns).where(eq(stepRuns.runId, q.runId)).orderBy(desc(stepRuns.startedAt)).limit(1);
         if (last) await this.host.syncWaiting(tx, last.id, q.runId, out);

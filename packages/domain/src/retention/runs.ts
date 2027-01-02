@@ -37,8 +37,8 @@ export const RUN_ROWS = [
     // `trigger` keeps its type, its ids and its trigger's check (`doneWhen`, a person's settings), and loses its outputs (the change, the item, the question);
     // `error` keeps only a stop's marker, a message key that says who needs to see to it (`jobs/failures.ts`);
     // `proof` keeps what the server checked (a table's id, passed or not, a row's version, a check's commit and exit code)
-    // and loses its agent's claims, the branches it published (names its agent chose), and its checks' output and, for a check of
-    // the branch its Job publishes (`expected`), that branch's name.
+    // and loses its agent's claims, the branches it published (names its agent chose), its checks' output, the guidance its decider
+    // sent back with (`sentBack`, who and when kept) and, for a check of the branch its Job publishes (`expected`), that branch's name.
     ["trigger", "error", "wouldHave", "proof"],
     [
       "id",
@@ -202,6 +202,7 @@ export const RUN_ROWS = [
       "apart",
       "rootId",
       "consultRunId",
+      "decides",
       "addresseeAgentId",
       "addresseeId",
       "route",
@@ -360,7 +361,7 @@ export async function removeRunContent(db: Db, runId: string, now: Date): Promis
         error: sql`case when ${inArray(runs.error, BY_HAND)} then ${runs.error} else null end`,
         trigger: sql`case when ${runs.trigger} -> 'outputs' is null then ${runs.trigger} else jsonb_set(${runs.trigger}, '{outputs}', '{}'::jsonb) end`,
         wouldHave: null,
-        proof: sql`(select jsonb_agg(case when p ->> 'kind' <> 'check' then p when p ? 'expected' then jsonb_set(p - 'output', '{branch}', '""') else p - 'output' end order by n) from jsonb_array_elements(${runs.proof}) with ordinality as e(p, n) where p ->> 'kind' not in ('claim', 'published'))`,
+        proof: sql`(select jsonb_agg(case when p ->> 'kind' <> 'check' then p when p ? 'expected' then jsonb_set(p - 'output', '{branch}', '""') - 'sentBack' || (case when p ? 'sentBack' then jsonb_build_object('sentBack', (select jsonb_agg(b || '{"guidance":""}' order by m) from jsonb_array_elements(p -> 'sentBack') with ordinality as g(b, m))) else '{}'::jsonb end) else p - 'output' - 'sentBack' || (case when p ? 'sentBack' then jsonb_build_object('sentBack', (select jsonb_agg(b || '{"guidance":""}' order by m) from jsonb_array_elements(p -> 'sentBack') with ordinality as g(b, m))) else '{}'::jsonb end) end order by n) from jsonb_array_elements(${runs.proof}) with ordinality as e(p, n) where p ->> 'kind' not in ('claim', 'published'))`,
         contentRemovedAt: now,
       })
       .where(eq(runs.id, runId));

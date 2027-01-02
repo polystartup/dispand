@@ -898,7 +898,12 @@ export type RunTrigger =
     /** A webhook trigger's delivery (`triggers/webhooks.ts`), with what the trigger node gives the Job: what was sent. */
     | ({ type: "webhook"; triggerId: string; itemId: string; outputs: Record<string, string> } & CaseMark & OthersRerun)
     /** Another Job's consult (`engine/consults.ts`): its question row, and what the trigger node gives the Job (the question, who asks). */
-    | { type: "consult"; questionId: string; outputs: Record<string, string> }
+    | {
+        type: "consult";
+        questionId: string;
+        outputs: Record<string, string>;
+        /** A decision's (`engine/check-decider.ts`): told to decide with `decide_check`. */ decides?: true;
+      }
     /** An update's conflicts the owner handed to Stem (`plugins/resolve.ts`), as the trigger node gives them to the Job. */
     | { type: "stem"; pluginId: string; outputs: Record<string, string> }
     /**
@@ -972,6 +977,12 @@ export type JobCheckProof = {
   retried?: true;
   /** Tries its person gave after it (Give it 2 more tries), each answer adding `MORE_TRIES`. */
   more?: number;
+  /**
+   * Each time the agent its trigger names sent it back at the end of its tries (`engine/check-decider.ts`), adding to `more` as a
+   * person's Give it more tries does: which agent and Job, when, the commit and exit code it decided on, and its guidance (content,
+   * which retention removes with the claims).
+   */
+  sentBack?: { agentId: string; runId: string; name: string; at: string; sha: string | null; exitCode?: number; guidance: string }[];
   /** What its person decided at the end of the tries: the Job succeeds, accepted without proof (never counted as proof), or fails. */
   decided?: { outcome: "accepted" | "failed"; by: string; at: string };
   /** Its agent's own check while it works (`check_now`): it only tells it, and its end goes by none (`jobs/check-proof.ts`). */
@@ -2578,7 +2589,8 @@ export const questions = pgTable(
     // person's answer goes only to that worker, while that grant still holds.
     grantId: text("grant_id"),
     // Another person's answer to a personal action, waiting for its subscriber, then their consent to continue.
-    consent: jsonb("consent").$type<Consent>(),
+    consent: jsonb("consent").$type<Consent>(), // A consult Dispand opened to the agent a trigger names to decide this end-of-tries Question first (`engine/check-decider.ts`).
+    decides: text("decides").references((): AnyPgColumn => questions.id, { onDelete: "cascade" }),
   },
   (t) => [
     // A run deleted past the Audit's period clears or cascades through this column (`retention/records.ts`): indexed, so it reads no whole table.
@@ -2602,6 +2614,9 @@ export const questions = pgTable(
       sql`(${t.runId} is not null or ${t.spendingId} is not null or ${t.pluginId} is not null or ${t.pageRequestId} is not null) and (${t.kind} <> 'notice' or ${t.runId} is null)`,
     ),
     index("questions_consult_run_idx").on(t.consultRunId),
+    index("questions_decides_idx")
+      .on(t.decides)
+      .where(sql`${t.decides} is not null`),
     index("questions_addressee_agent_idx").on(t.addresseeAgentId),
     index("questions_addressee_idx").on(t.addresseeId),
     index("questions_answer_by_idx")

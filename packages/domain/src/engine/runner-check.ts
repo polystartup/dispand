@@ -10,8 +10,9 @@ import { errorKind, logError } from "../log.ts";
 import { inSpan, meter, tracer } from "../telemetry/index.ts";
 import { inRunScope } from "../db/scope.ts";
 import { CLOUD_SOURCE, type HarnessAdapter } from "./harness.ts";
-import { type Out, questionView, runView } from "./views.ts";
+import { type Out, type QuestionRow, questionView, runView } from "./views.ts";
 import { askAtEnd, CHECK_NO_RUNNER, correctionText } from "./check-tries.ts";
+import { decisionOffer } from "./check-decider.ts";
 import { CHECK_CAPPED, checkRuns, endChecks, MAX_CHECK_RUNS, triesCount } from "../jobs/check-proof.ts";
 import { writeWaitOver } from "./waits.ts";
 import { isConversation } from "../platform/manager-items.ts";
@@ -114,6 +115,8 @@ type Host = {
   refused(tx: Db | Tx, runId: string): Promise<boolean>;
   /** The Job's last step goes on with a correction turn (`Engine.correct`); null when none can take one. */
   correct(tx: Tx, runId: string, text: string, out: Out[]): Promise<CorrectionTurn | null>;
+  /** Opens its trigger's decider's consult beside the person's end-of-tries Question `q` (`Consulting.openDecision`). */
+  openDecision(tx: Tx, q: QuestionRow, agentId: string, out: Out[]): Promise<void>;
   /** Once committed: its old session stopped, and its turn handed a place. */
   corrected(turn: CorrectionTurn): Promise<void>;
   /** The run's status as its pending Questions say (`Engine.syncWaiting`). */
@@ -594,9 +597,12 @@ export class RunnerChecks {
     out: Out[],
   ) {
     const { passes, check, ...rest } = at;
-    const q = await askAtEnd(tx, runId, passes, check, rest);
+    // Its trigger's decider first, when more tries could still be given: not past its limit per Job, its runs or its session.
+    const offer = check.passed === false && rest.more !== false && rest.limitMicros === null && !rest.capped ? await decisionOffer(tx, runId) : null;
+    const q = await askAtEnd(tx, runId, passes, check, { ...rest, ...(offer ? { line: offer.line } : {}) });
     await setCheck(tx, runId, check.requestId, { ...check, asking: q.id });
     out.push({ type: "question", question: questionView(q) });
+    if (offer?.open) await this.host.openDecision(tx, q, offer.open.agentId, out);
     await this.host.syncWaiting(tx, runId, out);
     return true;
   }

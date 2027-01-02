@@ -3,7 +3,7 @@ import { ORPCError } from "@orpc/server";
 import { and, eq, getTableColumns, sql } from "drizzle-orm";
 import { recordAgentUpdated } from "../agents/audit.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, agentTables, runs } from "../db/schema.ts";
+import { agents, agentTables, questions, runs } from "../db/schema.ts";
 import type { MemoryTarget } from "../memory/model.ts";
 import { message } from "../messages/index.ts";
 import { emitLog } from "../telemetry/index.ts";
@@ -56,7 +56,17 @@ export type JobIdentity = {
  * workspace's Stem, whose tools a connected AI app holds too. `host`: a connected AI app runs it (a connector conversation, or
  * the listing a connector shows), with no session of Dispand's. `noWait`: a manager turned its agent's "Can wait before going on" off.
  */
-export type Rights = { bundles: string[]; tables: TableScope; selfLearning: MemoryTarget[]; only?: string[]; stem?: true; host?: true; noWait?: true };
+export type Rights = {
+  bundles: string[];
+  tables: TableScope;
+  selfLearning: MemoryTarget[];
+  only?: string[];
+  stem?: true;
+  host?: true;
+  noWait?: true;
+  /** A Job Dispand opened for a trigger's decider to decide a failed check (`engine/check-decider.ts`): it gets `decide_check`. */
+  decides?: true;
+};
 
 /** Both lists narrowed to what is in each: "all" only when both are. `marked`: the tables only managers open, which no "all" holds. */
 export function narrow(a: TableScope, b: TableScope, marked: string[]): TableScope {
@@ -81,6 +91,7 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
       selfLearning: agents.selfLearning,
       builtIn: agents.builtIn,
       host: sql<boolean>`${runs.trigger}->>'type' = 'connector'`,
+      decides: sql<boolean>`exists (select 1 from ${questions} where ${questions.id} = ${runs.trigger}->>'questionId' and ${questions.decides} is not null and ${runs.trigger}->>'type' = 'consult')`,
       canWait: agents.canWait,
       marked: markedIn(runs.workspaceId),
     })
@@ -98,6 +109,7 @@ export async function rightsOf(db: Db | Tx, job: Pick<JobIdentity, "runId" | "wo
     ...(row.builtIn === "assistant" ? { stem: true as const } : {}),
     ...(row.host ? { host: true as const } : {}),
     ...(row.canWait ? {} : { noWait: true as const }),
+    ...(row.decides ? { decides: true as const } : {}),
   };
 }
 

@@ -78,6 +78,7 @@ const NO_RUN_CONTENT: Record<string, string[]> = {
     "settle_call",
     "report_proof",
     "check_now",
+    "decide_check",
     "rows_create",
     "rows_update",
     "rows_delete",

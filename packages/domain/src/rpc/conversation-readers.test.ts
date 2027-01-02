@@ -156,6 +156,7 @@ const TOOL_CHANGES = [
   "notes_leave",
   "report_proof",
   "check_now",
+  "decide_check",
   "notes_propose",
   "settle_call",
   "spending_set_plan_limit",

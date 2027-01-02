@@ -297,6 +297,8 @@ export type Out =
   | { type: "attention"; workspaceId: string; ownerId: string }
   /** A run ended: the open waits of other Jobs on it may be met (`Engine.settleLinked`). */
   | { type: "linked"; runId: string }
+  /** Consults of this run asked with its run locked (a decision's, `Consulting.openDecision`): opened once committed, root first. */
+  | { type: "consults"; runId: string }
   /** A check its Job's stop ended: its runner is told to remove it (`check.stop`). */
   | { type: "checkStop"; runnerId: string; requestId: string }
   /** A runner revoked in the transaction: its connection closes, and its open sessions fail (`Engine.runnerRevoked`). */

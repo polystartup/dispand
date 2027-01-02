@@ -60,7 +60,8 @@ const READS = [
  * (a claim on its own Job, shown as its words), nor `check_now` (its trigger's own check, as its end runs it, whose result steers the
  * Job as it arrives); `notes_propose` stores a draft.
  * `settle_call` says what came of the Job's own call whose answer was lost, in its own run's record: a call it lets out again still goes
- * through its normal path, so a steered Job still proposes it.
+ * through its normal path, so a steered Job still proposes it. * `decide_check` (a decider's Job, always steered by the check output it reads) gives only tries the check must still pass, and its
+ * guidance reaches only the Job it decides for, which that output steered already (`engine/check-decider.ts`).
  */
 const ASKING = [
   "propose",
@@ -76,6 +77,7 @@ const ASKING = [
   "check_now",
   "notes_propose",
   "settle_call",
+  "decide_check",
 ];
 
 /** The tools a steered Job calls freely. Not listed, so asking: `questions_answer` (its answer would reach another Job), `plugin_decide`. */

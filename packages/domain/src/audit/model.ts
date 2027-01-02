@@ -38,6 +38,9 @@ export const AUDIT_ACTIONS = [
   "job.acceptedWithoutProof",
   "job.checkMoreTries",
   "job.checkRunAgain",
+  // The agent a trigger names sent its Job back with guidance at the end of its tries, or left it to its person (`engine/check-decider.ts`).
+  "job.checkSentBack",
+  "job.decisionLeft",
   "job.checkNow",
   // Its person added context to a running Job (`Engine.addContext`): the message's id, never its words.
   "job.contextAdded",

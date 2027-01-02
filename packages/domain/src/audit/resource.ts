@@ -59,6 +59,8 @@ export const RESOURCE_OF: Record<string, AuditResource> = {
   report: "job",
   // `check_now`: an early check on the Job's own proof.
   check: "job",
+  // `decide_check`: the decider's Job, deciding the check of the Job it was opened for (`engine/check-decider.ts`).
+  decide: "job",
 };
 
 /** The key `RESOURCE_OF` holds for a tool. */

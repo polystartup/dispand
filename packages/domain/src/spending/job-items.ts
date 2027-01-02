@@ -13,7 +13,7 @@ import { heldBy } from "./holds.ts";
 import { filedUnder, type JobLimitPayload, type NoticeAnswer, openNotice } from "./items.ts";
 import { jobSpent } from "./reservations.ts";
 import { personPresent } from "./waits.ts";
-import { hasJobLimit, limitsFor, stepsWhere } from "./scopes.ts";
+import { hasJobLimit, limitsFor, payingJob, stepsWhere } from "./scopes.ts";
 
 // The limit-per-Job Approval: one Inbox item per source of Jobs held at their limit per Job (the
 // trigger the Jobs keep; for a workflow's agent step, its workflow run; else the Job), on that
@@ -56,7 +56,14 @@ export async function members(db: Db | Tx, workspaceId: string, now = new Date()
     db,
     and(
       eq(runs.workspaceId, workspaceId),
-      source && (source.kind === "trigger" ? eq(runs.jobTriggerId, source.triggerId) : and(eq(runs.id, source.runId), isNull(runs.jobTriggerId))),
+      source &&
+        (source.kind === "trigger"
+          ? // Its Jobs, and the decision Jobs they pay for (`payingJob`).
+            or(
+              eq(runs.jobTriggerId, source.triggerId),
+              sql`${runs.id} in (select q.consult_run_id from ${questions} q join ${runs} p on p.id = q.run_id where q.decides is not null and p.job_trigger_id = ${source.triggerId})`,
+            )
+          : and(eq(runs.id, source.runId), isNull(runs.jobTriggerId))),
       activeRun,
       inArray(stepRuns.status, OPEN_STEP),
       isNotNull(stepRuns.harnessId),
@@ -74,11 +81,13 @@ export async function members(db: Db | Tx, workspaceId: string, now = new Date()
     const spentMicros = await jobSpent(db, s, s.stepId);
     const holds = async () => s.pendingAction?.paused === "jobLimit" && (await heldBy(db, s.stepId, now))?.hold === "jobLimit";
     if (spentMicros < limitCents * MICROS_PER_CENT && !(await holds())) continue;
-    const its: Source = s.trigger
-      ? { kind: "trigger", triggerId: s.trigger.id, ...(s.trigger.name ? { name: s.trigger.name } : {}) }
-      : { kind: s.source === "workflow" ? "workflowRun" : "job", runId: s.runId };
-    const { stepId, runId, personId, conversationId, agentName } = s;
-    found.push({ stepId, runId, personId, conversationId, agentName, source: its, limitCents, spentMicros, paused: pausedFor(s) !== undefined });
+    // Listed, and raised (`letGoOn`), as the Job that pays for it; paused as its own step is.
+    const of = payingJob(s);
+    const its: Source = of.trigger
+      ? { kind: "trigger", triggerId: of.trigger.id, ...(of.trigger.name ? { name: of.trigger.name } : {}) }
+      : { kind: of.source === "workflow" ? "workflowRun" : "job", runId: of.runId };
+    const { runId, personId, conversationId, agentName } = of;
+    found.push({ stepId: s.stepId, runId, personId, conversationId, agentName, source: its, limitCents, spentMicros, paused: pausedFor(s) !== undefined });
   }
   return found;
 }
