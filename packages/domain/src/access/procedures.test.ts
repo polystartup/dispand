@@ -1,11 +1,24 @@
 import { call } from "@orpc/server";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { expect, onTestFinished, test } from "vitest";
-import { accessGrants, agentConsults, agents, teamMembers, teams, triggers, workspaceMembers } from "../db/schema.ts";
+import {
+  accessGrants,
+  agentConsults,
+  agents,
+  audit,
+  harnesses,
+  runners,
+  teamMembers,
+  teamPermissions,
+  teams,
+  triggers,
+  workspaceMembers,
+} from "../db/schema.ts";
 import { router } from "../rpc/router.ts";
 import { checked, previewOf } from "./test-support.ts";
-import { harnessIn, ownerContext, personContext } from "../runners/test-support.ts";
+import { harnessIn, ownerContext, personContext, stemOf } from "../runners/test-support.ts";
 import { ensureBuiltinTeams } from "../workspace/permissions.ts";
+import { versionOf } from "./items.ts";
 import { SETTINGS_OF } from "./procedures.ts";
 
 // "Who has access" on an item: read by whoever may open it, previewed without being kept, changed only by whoever manages
@@ -265,14 +278,107 @@ test("access › a trigger names its agent", async () => {
   expect(await call(router.access.get, { kind: "trigger", id: "trg_1" }, { context: s.sam })).toMatchObject({ name: "Start", access: "workspace" });
 });
 
-test("access › a runner's or a harness's dialog isn't served yet: it would name who registered it", async () => {
+test("access › a runner or a harness: its owner shares it with the workspace only with the permission, nobody takes it over, and members never see who added it", async () => {
   const s = await setup();
-  const { runnerId, harnessId } = await harnessIn(s.owner.db, s.owner.workspaceId, "pat", "harness_pat");
+  const { db, workspaceId } = s.owner;
+  const { runnerId, harnessId } = await harnessIn(db, workspaceId, "pat", "harness_pat");
+  await db.update(runners).set({ access: "private" }).where(eq(runners.id, runnerId));
+  await db.update(harnesses).set({ access: "private" }).where(eq(harnesses.id, harnessId));
   for (const item of [
     { kind: "runner", id: runnerId },
     { kind: "harness", id: harnessId },
-  ] as const)
-    await expect(call(router.access.get, item, { context: s.pat })).rejects.toMatchObject(missing);
+  ] as const) {
+    const get = (context: typeof s.pat) => call(router.access.get, item, { context });
+    const save = (context: typeof s.pat, access: "private" | "workspace", takeOver = false) =>
+      checked(context, { ...item, access, grants: [] }).then((change) => call(router.access.set, { ...change, takeOver }, { context }));
+    // Private: its owner alone, who reads their own name; whoever oversees sees none of it here.
+    expect(await get(s.pat)).toMatchObject({ access: "private", owner: { userId: "pat" }, settings: ["private", "workspace"], manage: true });
+    await expect(get(s.sam)).rejects.toMatchObject(missing);
+    await expect(get(s.owner)).rejects.toMatchObject(missing);
+    // Shared with the workspace only by who holds the permission: a member's own stays theirs.
+    await expect(save(s.pat, "workspace")).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await expect(call(router.access.preview, { ...item, access: "workspace", grants: [] }, { context: s.pat })).rejects.toMatchObject({ code: "FORBIDDEN" });
+    const table = item.kind === "runner" ? runners : harnesses;
+    await db.update(table).set({ access: "workspace" }).where(eq(table.id, item.id));
+    // Open to the workspace: members read it, never who added it; whoever oversees reads their name.
+    expect(await get(s.sam)).toMatchObject({ access: "workspace", owner: null });
+    expect(await get(s.owner)).toMatchObject({ owner: { userId: "pat", name: "pat" } });
+    // Its holder stays its owner: never taken over, even by its owner's own save.
+    await expect(save(s.pat, "private", true)).rejects.toMatchObject({ code: "BAD_REQUEST", data: { key: "access.fixed" } });
+    // Narrowed by its owner, without the permission, and in the Audit.
+    expect(await save(s.pat, "private")).toEqual({ version: expect.any(String) });
+    const [row] = await db.select({ access: table.access, ownerId: table.ownerId }).from(table).where(eq(table.id, item.id));
+    expect(row).toEqual({ access: "private", ownerId: "pat" });
+  }
+  const actions = await db
+    .select({ action: audit.action, details: audit.details })
+    .from(audit)
+    .where(inArray(audit.action, ["workspace.runnerAccessChanged", "harness.updated"]));
+  expect(actions).toEqual(
+    expect.arrayContaining([
+      { action: "workspace.runnerAccessChanged", details: { access: "private", runnerId } },
+      { action: "harness.updated", details: { access: "private" } },
+    ]),
+  );
+});
+
+test("access › a runner made Private takes its Workspace harnesses with it in the same save, and a version names nobody", async () => {
+  const s = await setup();
+  const { db, workspaceId } = s.owner;
+  const { runnerId, harnessId } = await harnessIn(db, workspaceId, "pat", "harness_pat");
+  const runner = { kind: "runner", id: runnerId } as const;
+  const harness = { kind: "harness", id: harnessId } as const;
+  const seen = await call(router.access.get, runner, { context: s.sam });
+  // The same version whoever registered it: never a fingerprint of an id from the directory.
+  expect(seen.version).toBe(versionOf("workspace", null, []));
+  const alone = { ...runner, access: "private" as const, grants: [], version: seen.version };
+  await expect(call(router.access.preview, { ...runner, access: "private", grants: [] }, { context: s.pat })).rejects.toMatchObject({
+    data: { key: "access.privateRunnerHarness" },
+  });
+  await expect(call(router.access.set, alone, { context: s.pat })).rejects.toMatchObject({ data: { key: "access.privateRunnerHarness" } });
+  expect(await db.select({ access: runners.access }).from(runners).where(eq(runners.id, runnerId))).toEqual([{ access: "workspace" }]);
+  const both = await checked(s.pat, { ...runner, access: "private", grants: [] }, { ...harness, access: "private", grants: [] });
+  expect(await call(router.access.set, both, { context: s.pat })).toEqual({ version: expect.any(String) });
+  expect(await db.select({ access: harnesses.access }).from(harnesses).where(eq(harnesses.id, harnessId))).toEqual([{ access: "private" }]);
+  // Another person's Private harness on it serves nobody there: it moves first.
+  await db.update(runners).set({ access: "workspace" }).where(eq(runners.id, runnerId));
+  await db.update(harnesses).set({ ownerId: "sam" }).where(eq(harnesses.id, harnessId));
+  const again = await call(router.access.get, runner, { context: s.pat });
+  await expect(call(router.access.set, { ...alone, version: again.version }, { context: s.pat })).rejects.toMatchObject({
+    data: { key: "access.privateRunnerHarness" },
+  });
+});
+
+test("access › Stem's harness stays open to the workspace, and a harness is made Workspace only on a Workspace runner", async () => {
+  const s = await setup();
+  const { db, workspaceId } = s.owner;
+  const { harnessId } = await harnessIn(db, workspaceId, s.owner.ownerId, "harness_stem");
+  await stemOf(s.owner, harnessId);
+  const harness = { kind: "harness", id: harnessId } as const;
+  const { version } = await call(router.access.get, harness, { context: s.owner });
+  await expect(call(router.access.set, { ...harness, access: "private", grants: [], version }, { context: s.owner })).rejects.toMatchObject({
+    data: { key: "access.stemHarness" },
+  });
+  // As one its rule names: any of them would leave it nothing to run on.
+  const named = await harnessIn(db, workspaceId, s.owner.ownerId, "harness_named");
+  await db
+    .update(agents)
+    .set({ modelRule: { v: 1, class: [], provider: [], billing: [], harness: [named.harnessId], effort: null } })
+    .where(eq(agents.builtIn, "assistant"));
+  const rule = { kind: "harness", id: named.harnessId } as const;
+  const ruled = await call(router.access.get, rule, { context: s.owner });
+  await expect(call(router.access.set, { ...rule, access: "private", grants: [], version: ruled.version }, { context: s.owner })).rejects.toMatchObject({
+    data: { key: "access.stemHarness" },
+  });
+  // Its runner Private, the harness made Workspace again is refused, whoever it would let in.
+  const mine = await harnessIn(db, workspaceId, s.owner.ownerId, "harness_mine");
+  await db.update(runners).set({ access: "private" }).where(eq(runners.id, mine.runnerId));
+  await db.update(harnesses).set({ access: "private" }).where(eq(harnesses.id, mine.harnessId));
+  const item = { kind: "harness", id: mine.harnessId } as const;
+  const got = await call(router.access.get, item, { context: s.owner });
+  await expect(call(router.access.set, { ...item, access: "workspace", grants: [], version: got.version }, { context: s.owner })).rejects.toMatchObject({
+    data: { key: "harness.privateRunner" },
+  });
 });
 
 /** The id of a built-in team of the workspace. */
@@ -369,4 +475,31 @@ test("access › someone who leaves the workspace is taken off every list, and a
   await db.insert(accessGrants).values({ id: "grant_page", workspaceId, itemType: "page", itemId: page.id, userId: s.owner.ownerId, level: "view" });
   await call(router.pages.delete, { id: page.id }, { context: s.sam });
   expect(await db.select().from(accessGrants).where(eq(accessGrants.itemId, page.id))).toEqual([]);
+});
+
+test("access › a runner made Workspace with a mode wider than Default on it takes Manage harnesses; its registrant, Read-only, is named to nobody", async () => {
+  const s = await setup();
+  const { db, workspaceId } = s.owner;
+  await s.owner.db.insert(teamPermissions).values({ teamId: await builtin(db, workspaceId, "members"), permission: "runners" });
+  const { runnerId, harnessId } = await harnessIn(db, workspaceId, "pat", "harness_pat");
+  await db.update(runners).set({ access: "private" }).where(eq(runners.id, runnerId));
+  await db.update(harnesses).set({ access: "private", permissionMode: "bypassPermissions" }).where(eq(harnesses.id, harnessId));
+  const runner = { kind: "runner", id: runnerId } as const;
+  const { version } = await call(router.access.get, runner, { context: s.pat });
+  await expect(call(router.access.preview, { ...runner, access: "workspace", grants: [] }, { context: s.pat })).rejects.toMatchObject({
+    data: { key: "harness.modeManagers" },
+  });
+  await expect(call(router.access.set, { ...runner, access: "workspace", grants: [], version }, { context: s.pat })).rejects.toMatchObject({
+    data: { key: "harness.modeManagers" },
+  });
+  await db.update(harnesses).set({ permissionMode: "default" }).where(eq(harnesses.id, harnessId));
+  const change = await checked(s.pat, { ...runner, access: "workspace", grants: [] });
+  expect(await call(router.access.set, change, { context: s.pat })).toEqual({ version: expect.any(String) });
+  expect(await call(router.access.get, runner, { context: s.owner })).toMatchObject({ owner: { userId: "pat" } });
+  // Never the organization's owner in their place.
+  await db
+    .update(workspaceMembers)
+    .set({ role: "reader" })
+    .where(and(eq(workspaceMembers.workspaceId, workspaceId), eq(workspaceMembers.userId, "pat")));
+  expect(await call(router.access.get, runner, { context: s.owner })).toMatchObject({ owner: null });
 });

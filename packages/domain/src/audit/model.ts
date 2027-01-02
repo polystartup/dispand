@@ -138,6 +138,7 @@ export const AUDIT_ACTIONS = [
   "workspace.renamed",
   "workspace.runnerRegistered",
   "workspace.runnerRevoked",
+  "workspace.runnerAccessChanged",
   "workspace.runnerPairingRefused",
   "workspace.runnerPairingDeclined",
   "workspace.runnerWaitStopped",
@@ -412,6 +413,8 @@ export const AuditDetails = z
     content: changed,
     /** Where a harness's model or a tool is. */
     address: changed,
+    /** A harness's saved key, erased as its owner lost access (`endPrivateServing`). */
+    apiKey: changed,
     /** A trigger's kind (`manual`, `schedule`, `primitive`, `poll`): never its config. */
     triggerKind: kind,
     /** A generated artifact's format (`html`, `svg`). */

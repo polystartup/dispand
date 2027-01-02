@@ -315,6 +315,10 @@ export class CliHarnessAdapter implements HarnessAdapter<CliHarness> {
     return this.hub.stopCheck(runnerId, requestId);
   }
 
+  disconnect(runnerId: string): void {
+    this.hub.disconnect(runnerId);
+  }
+
   /** Writes a numbered chat message or answer (in its session's turn, `Delivery.inTurn`): true once it is on the runner's connection. */
   private async numbered(sessionId: string, input: InputRow | undefined, frame: (n: number) => NumberedInput): Promise<boolean> {
     const runnerId = await this.runnerOf(sessionId);

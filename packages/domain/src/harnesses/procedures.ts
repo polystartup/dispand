@@ -1,14 +1,16 @@
 import { hasLevel } from "../access/items.ts";
 import { ORPCError } from "@orpc/server";
 import { ClaudePermissionMode, CodexPermissionMode } from "@dispand/runner-protocol";
-import { and, asc, count, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, count, eq, getTableColumns, inArray, isNull, type SQL, sql } from "drizzle-orm";
 import { z } from "zod";
 import { calledBy, recordAudit } from "../audit/record.ts";
 import type { Db, Tx } from "../db/client.ts";
-import { agents, harnesses as harnessesTable, modelPrices, runners, stepRuns } from "../db/schema.ts";
+import { agents, HARNESS_ACCESS, harnesses as harnessesTable, modelPrices, runners, stepRuns, user } from "../db/schema.ts";
 import { defaultModel, listModels, ModelListError } from "../cloud/models.ts";
 import { newId } from "../ids.ts";
-import { allowed, memberProcedure, permittedTo } from "../rpc/context.ts";
+import { allowed, holds, jobPermitted, memberProcedure, notJob } from "../rpc/context.ts";
+import { accessible } from "../access/check.ts";
+import { hasRole } from "../workspace/authorize.ts";
 import type { SecretBox } from "../secrets.ts";
 import { StorableText } from "../workflows/model.ts";
 import { apiKeyAad, loadCloudHarness } from "./cloud.ts";
@@ -16,6 +18,7 @@ import { CloudFields, cloudRefusal, EFFORTS, type CloudKind, isLoopback, Name, t
 import { message, type MessageKey, type MessageValues } from "../messages/index.ts";
 import { logError } from "../log.ts";
 import { ownRun } from "../tools/procedures.ts";
+import { requireAdder } from "../workspace/people.ts";
 
 /** A model the CLI is started with (`--model`): an alias like `opus` or a full model id. */
 export const ModelName = StorableText(100).trim().min(1);
@@ -38,14 +41,20 @@ const Fields = z.union([ClaudeFields, CodexFields, CloudFields]);
 
 type Row = typeof harnessesTable.$inferSelect;
 
-function toHarness(row: Row) {
-  const { id, ownerId, name, model } = row;
+/**
+ * A harness as the caller reads it. Who added it is never shown to the rest: its owner reads it as theirs (`mine`), and who
+ * oversees the workspace reads anyone else's name (`owner`), as for any item (`Seer`).
+ */
+function toHarness(row: Row & { ownerName?: string | null }, seer: Seer) {
+  const { id, name, model, access } = row;
+  const mine = !seer.job && row.ownerId === seer.actorId;
+  const view = { id, access, mine, ...(row.ownerName && !mine && seer.oversees ? { owner: { name: row.ownerName } } : {}), name };
+  // Its owner and who oversees read its `ownerId`; nobody else learns who added it.
+  const shown = mine || seer.oversees ? { ...view, ownerId: row.ownerId } : view;
   if (row.type === "cloud") {
     const { baseUrl, systemPrompt, maxTokens, effort, temperature } = row;
     return {
-      id,
-      ownerId,
-      name,
+      ...shown,
       type: "cloud" as const,
       kind: row.kind as CloudKind,
       // Never a user name or password an older save kept in it.
@@ -59,9 +68,7 @@ function toHarness(row: Row) {
     };
   }
   const cli = {
-    id,
-    ownerId,
-    name,
+    ...shown,
     type: "cli" as const,
     runnerId: row.runnerId!,
     ...(model === null ? {} : { model }),
@@ -97,27 +104,126 @@ function cloudValues(fields: CloudFields, id: string, secrets: SecretBox, keptSe
   };
 }
 
-async function requireRunner(db: Db | Tx, workspaceId: string, runnerId: string, kind?: "claude-code" | "codex") {
+/**
+ * The live runner a harness is put on, or NOT_FOUND. `on`: who puts it there, who must be able to use the runner, and how
+ * widely the harness is shared: a Workspace harness can't be on a Private runner, which serves its owner's work alone.
+ */
+async function requireRunner(
+  db: Db | Tx,
+  workspaceId: string,
+  runnerId: string,
+  kind?: "claude-code" | "codex",
+  on?: { caller: Caller; access: Access; ownerId: string | null },
+) {
   const [row] = await db
-    .select({ clis: runners.clis })
+    .select({ clis: runners.clis, access: runners.access, ownerId: runners.ownerId })
     .from(runners)
-    .where(and(eq(runners.id, runnerId), eq(runners.workspaceId, workspaceId), isNull(runners.revokedAt)));
+    .where(
+      and(eq(runners.id, runnerId), eq(runners.workspaceId, workspaceId), isNull(runners.revokedAt), on ? accessible("runner", on.caller, "view") : undefined),
+    )
+    // Held while the harness is written: its access can't change under it (`access.set` locks it to change it).
+    .for("share");
   if (!row) throw new ORPCError("NOT_FOUND", message("tools.runnerNotFound"));
+  // A Private runner serves its owner alone: only their own Private harnesses go there, as `runners.move` holds.
+  if (on && row.access === "private" && (on.access === "workspace" || on.ownerId !== row.ownerId)) bad("harness.privateRunner");
   if (kind && !row.clis[kind === "claude-code" ? "claude" : "codex"]) bad("harness.cliNotReported", { cli: kind === "codex" ? "Codex" : "Claude Code" });
 }
 
-async function find(db: Db | Tx, workspaceId: string, id: string, lock = false) {
+/** Modes that let a CLI run more without asking than its default. */
+export const WIDENING: readonly string[] = ["acceptEdits", "bypassPermissions"];
+
+/**
+ * Refused, for anyone without Manage harnesses, what reaches past their own: a model at an address they give (a base URL, or
+ * a compatible provider's), which the server would call, and a CLI mode wider than its default on a runner other than their own
+ * Private one, which runs on someone else's machine. Read in `db`, the write's transaction when there is one.
+ */
+async function refuseWider(
+  context: Context,
+  db: Db | Tx,
+  fields: { type?: "cli" | "cloud" | undefined; kind: string; baseUrl?: string | undefined; runnerId?: string; permissionMode?: string },
+) {
+  const cloud = fields.type === "cloud";
+  if (cloud ? !fields.baseUrl && fields.kind !== "openai-compatible" : !WIDENING.includes(fields.permissionMode ?? "default")) return;
+  if (await holds({ ...context, db }, "harnesses")) return;
+  if (cloud) throw new ORPCError("FORBIDDEN", message("harness.cloud.addressManagers"));
+  const [runner] = await db.select({ access: runners.access, ownerId: runners.ownerId }).from(runners).where(eq(runners.id, fields.runnerId!));
+  if (context.job || runner?.access !== "private" || runner.ownerId !== context.actorId) throw new ORPCError("FORBIDDEN", message("harness.modeManagers"));
+}
+
+type Access = (typeof HARNESS_ACCESS)[number];
+type Caller = Parameters<typeof accessible>[1];
+type Context = Parameters<typeof holds>[0] & { access: { workspaceId: string }; job?: unknown };
+type Seer = { actorId: string; job?: unknown; oversees: boolean };
+
+const callerOf = (context: Context & { job?: { runId: string } | undefined; approvedBy?: string | undefined }): Caller => ({
+  db: context.db,
+  ownerId: context.actorId,
+  job: context.job,
+  approvedBy: context.approvedBy,
+});
+
+/**
+ * The harnesses the caller may change: all of the workspace's for who manages harnesses, else their own Private ones, a
+ * person's and never a Job's.
+ */
+async function changeable(context: Context): Promise<SQL> {
+  const ofWorkspace = eq(harnessesTable.workspaceId, context.access.workspaceId);
+  if (await holds(context, "harnesses")) return ofWorkspace;
+  // A Job changes none of its person's own: their harness stays theirs to change.
+  return and(ofWorkspace, eq(harnessesTable.access, "private"), eq(harnessesTable.ownerId, context.actorId), context.job ? sql`false` : undefined)!;
+}
+
+/** Who adds a harness: anyone who works in the workspace for their own Private one, Manage harnesses for a Workspace one (a Job only so). */
+async function mayAdd(context: Context, access: Access) {
+  // A Private one is a person's own, never a Job's, whatever its person may do.
+  if (access === "private" && context.job) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+  if (await holds(context, "harnesses")) return;
+  if (access !== "private" || context.job) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+}
+
+/** The harnesses the caller sees: those they may use, and for who oversees the workspace, everyone's, with its owner's name where shown. */
+async function seen(context: Context & { job?: { runId: string } | undefined; approvedBy?: string | undefined }) {
+  const oversees = !context.job && (await holds(context, "oversee"));
+  const seer: Seer = { actorId: context.actorId, job: context.job, oversees };
+  return { seer, where: oversees ? undefined : accessible("harness", callerOf(context), "view") };
+}
+
+/** Its owner's name, while they may still open the workspace. */
+const ownerName = (db: Db | Tx, workspaceId: string) =>
+  sql<string | null>`(select ${user.name} from ${user} where ${user.id} = ${harnessesTable.ownerId} and ${hasRole(db, user.id, workspaceId)})`;
+
+async function find(db: Db | Tx, workspaceId: string, id: string, lock = false, where?: SQL) {
   const query = db
     .select()
     .from(harnessesTable)
-    .where(and(eq(harnessesTable.id, id), eq(harnessesTable.workspaceId, workspaceId)));
+    .where(and(eq(harnessesTable.id, id), eq(harnessesTable.workspaceId, workspaceId), where));
   const [row] = await (lock ? query.for("update") : query);
   if (!row) throw new ORPCError("NOT_FOUND", message("agent.harnessNotFound"));
   return row;
 }
 
+/**
+ * A harness the caller may change (`changeable`), read in `db`. One they may only see is FORBIDDEN, as the permission it
+ * takes says; any other, NOT_FOUND, never telling another person's Private one is there.
+ */
+async function findChangeable(context: Parameters<typeof seen>[0], db: Db | Tx, id: string, lock = false) {
+  const { workspaceId } = context.access;
+  try {
+    // Read in `db`, the caller's transaction when there is one.
+    return await find(db, workspaceId, id, lock, await changeable({ ...context, db }));
+  } catch (error) {
+    const [shown] = await db
+      .select({ id: harnessesTable.id })
+      .from(harnessesTable)
+      .where(and(eq(harnessesTable.id, id), eq(harnessesTable.workspaceId, workspaceId), accessible("harness", { ...callerOf(context), db }, "view")));
+    throw shown ? new ORPCError("FORBIDDEN", message("workspace.managerOnly")) : error;
+  }
+}
+
 /** The caller's conversation whose setup card adds the harness (`runId`): it wakes once the harness can run. */
 const Woken = z.object({ runId: z.string().max(100).optional() });
+/** Who a new harness serves: its owner's own work alone, or the workspace's (`mayAdd`). */
+const Shared = z.object({ access: z.enum(HARNESS_ACCESS).default("workspace") });
 
 /** Records that a harness was made or removed, in the change's transaction: who, which harness, its name and kind, never its address or key. */
 const recordHarnessLife = (
@@ -133,17 +239,29 @@ const recordHarnessLife = (
     details: { harnessName: harness.name, harnessKind: harness.kind },
   });
 
-const create = permittedTo("harnesses")
-  .input(z.intersection(Fields, Woken))
-  .handler(async ({ input: { runId, ...input }, context }) => {
+const create = memberProcedure
+  .use(notJob)
+  .input(z.intersection(Fields, Woken.extend(Shared.shape)))
+  .handler(async ({ input: { runId, access, ...input }, context }) => {
+    await mayAdd(context, access);
     if (runId !== undefined) await ownRun(context, runId);
     const id = newId("harness");
-    if (input.type !== "cloud") await requireRunner(context.db, context.access.workspaceId, input.runnerId, input.kind);
     const row = await context.db.transaction(async (tx) => {
+      // Checked again where it writes: a right just taken away, or a runner just made Private, refuses it.
+      if (!context.job) await requireAdder(tx, context.actorId, context.access, "harnesses", access);
+      if (input.type !== "cloud")
+        await requireRunner(tx, context.access.workspaceId, input.runnerId, input.kind, {
+          caller: { ...callerOf(context), db: tx },
+          access,
+          ownerId: context.actorId,
+        });
+      // After its runner is held: one made Workspace meanwhile is read as it is now.
+      await refuseWider(context, tx, input);
+      const mine = { id, ownerId: context.actorId, workspaceId: context.access.workspaceId, access };
       const values =
         input.type === "cloud"
-          ? { ...cloudValues(input, id, context.secrets, null), id, ownerId: context.actorId, workspaceId: context.access.workspaceId }
-          : { ...input, type: "cli" as const, model: input.model ?? null, id, ownerId: context.actorId, workspaceId: context.access.workspaceId };
+          ? { ...cloudValues(input, id, context.secrets, null), ...mine }
+          : { ...input, type: "cli" as const, model: input.model ?? null, ...mine };
       const [made] = (await tx.insert(harnessesTable).values(values).returning()) as [typeof harnessesTable.$inferSelect];
       await recordHarnessLife(tx, context, "harness.created", made);
       return made;
@@ -157,10 +275,11 @@ const create = permittedTo("harnesses")
           context.actorId,
         )
         .catch((error: unknown) => logError("setup wake failed", error, { ref: runId }));
-    return toHarness(row);
+    return toHarness(row, { actorId: context.actorId, job: context.job, oversees: false });
   });
 
-const update = permittedTo("harnesses")
+const update = memberProcedure
+  .use(notJob)
   .input(z.union([ClaudeFields.extend({ id: z.string() }), CodexFields.extend({ id: z.string() }), CloudFields.extend({ id: z.string() })]))
   .handler(async ({ input, context }) => {
     const { id, ...fields } = input;
@@ -168,7 +287,7 @@ const update = permittedTo("harnesses")
       // Locked: the key this keeps is the one stored now, never one another save just replaced. And its prices go
       // when this save changes its provider or address as it is now: a price a proposal applies locks it before
       // writing (`platform/spending-proposals.ts`), so one never outlives the address it was approved for.
-      const current = await find(tx, context.access.workspaceId, id, true);
+      const current = await findChangeable(context, tx, id, true);
       if ((fields.type ?? "cli") !== current.type) bad("harness.kindFixed");
       let values;
       if (fields.type === "cloud") {
@@ -180,10 +299,16 @@ const update = permittedTo("harnesses")
       } else {
         // Keep existing harnesses editable when the runner or its CLI is gone.
         if (fields.runnerId !== current.runnerId || fields.kind !== current.kind) {
-          await requireRunner(tx, context.access.workspaceId, fields.runnerId, fields.kind);
+          await requireRunner(tx, context.access.workspaceId, fields.runnerId, fields.kind, {
+            caller: { ...callerOf(context), db: tx },
+            access: current.access,
+            ownerId: current.ownerId,
+          });
         }
         values = { ...fields, type: "cli" as const, model: fields.model ?? null };
       }
+      // After its new runner is held, as `create` reads it; its runner's own access change waits on this row (`access.set`).
+      await refuseWider(context, tx, fields);
       const readdressed = values.kind !== current.kind || ("baseUrl" in values ? values.baseUrl : null) !== current.baseUrl;
       const [updated] = await tx
         .update(harnessesTable)
@@ -206,14 +331,15 @@ const update = permittedTo("harnesses")
       });
       return updated!;
     });
-    return toHarness(row);
+    return toHarness(row, { actorId: context.actorId, job: context.job, oversees: false });
   });
 
-const remove = permittedTo("harnesses")
+const remove = memberProcedure
+  .use(notJob)
   .input(z.object({ id: z.string() }))
   .handler(async ({ input, context }) => {
     await context.db.transaction(async (tx) => {
-      const row = await find(tx, context.access.workspaceId, input.id, true);
+      const row = await findChangeable(context, tx, input.id, true);
       const [used] = await tx.select({ n: count() }).from(agents).where(eq(agents.harnessId, input.id));
       if (used && used.n > 0) throw new ORPCError("CONFLICT", message("harness.usedByAgent"));
       await tx.delete(harnessesTable).where(eq(harnessesTable.id, input.id));
@@ -221,17 +347,23 @@ const remove = permittedTo("harnesses")
     });
   });
 
-const list = memberProcedure.handler(async ({ context }) => {
+/** The harnesses the caller sees (`seen`), with `id` one of them alone. */
+async function seenRows(context: Parameters<typeof seen>[0], id?: string) {
+  const { seer, where } = await seen(context);
   const rows = await context.db
-    .select()
+    .select({ ...getTableColumns(harnessesTable), ownerName: ownerName(context.db, context.access.workspaceId) })
     .from(harnessesTable)
-    .where(eq(harnessesTable.workspaceId, context.access.workspaceId))
+    .where(and(eq(harnessesTable.workspaceId, context.access.workspaceId), id === undefined ? undefined : eq(harnessesTable.id, id), where))
     .orderBy(asc(harnessesTable.createdAt), asc(harnessesTable.id));
-  return rows.map(toHarness);
-});
+  return rows.map((row) => toHarness(row, seer));
+}
+
+const list = memberProcedure.handler(({ context }) => seenRows(context));
 
 const get = memberProcedure.input(z.object({ id: z.string() })).handler(async ({ input, context }) => {
-  return toHarness(await find(context.db, context.access.workspaceId, input.id));
+  const [found] = await seenRows(context, input.id);
+  if (!found) throw new ORPCError("NOT_FOUND", message("agent.harnessNotFound"));
+  return found;
 });
 
 /**
@@ -257,7 +389,9 @@ const models = memberProcedure
         throw new ORPCError("BAD_REQUEST", message("harness.modelsUnavailable"));
       }
     };
-    if (!("harnessId" in input) && !(await allowed(context, "harnesses"))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+    // What the form holds, for anyone who may add a harness: a person, or a Job for who manages harnesses (`mayAdd`).
+    if (!("harnessId" in input) && context.job && !(await allowed(context, "harnesses"))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+    if (!("harnessId" in input) && !("runnerId" in input)) await refuseWider(context, context.db, { type: "cloud", ...input });
     // Only on a harness and a runner the caller may have work run on: a Private one asks its owner's key or machine.
     const mayUse = async (kind: "harness" | "runner", id: string) => {
       if (!(await hasLevel({ db: context.db, ownerId: context.actorId }, context.access.workspaceId, { kind, id }, "view")))
@@ -295,13 +429,16 @@ async function cloudModels(target: { kind: CloudKind; baseUrl?: string | undefin
 }
 
 /**
- * What the new cloud harness form presets from a key not saved yet, for a manager: the provider's
- * models and the one to start from (null when the list doesn't tell). The key goes only to the
- * provider, as `models` sends it.
+ * What the new cloud harness form presets from a key not saved yet, for whoever may add one (`mayAdd`, Private at least):
+ * the provider's models and the one to start from (null when the list doesn't tell). The key goes only to the provider,
+ * as `models` sends it.
  */
-const detect = permittedTo("harnesses")
+const detect = memberProcedure
+  .use(notJob)
   .input(CloudFields.pick({ kind: true, baseUrl: true, apiKey: true }))
-  .handler(async ({ input }) => {
+  .handler(async ({ input, context }) => {
+    await mayAdd(context, "private");
+    await refuseWider(context, context.db, { type: "cloud", ...input });
     const models = await cloudModels(input);
     return { models, model: defaultModel(input.kind, models) };
   });
@@ -316,6 +453,7 @@ export const MaxWorking = z.number().int().min(1).max(100);
  * harness.
  */
 const limits = memberProcedure.handler(async ({ context }) => {
+  const { where } = await seen(context);
   const rows = await context.db
     .select({
       id: harnessesTable.id,
@@ -330,7 +468,7 @@ const limits = memberProcedure.handler(async ({ context }) => {
     })
     .from(harnessesTable)
     .leftJoin(runners, eq(runners.id, harnessesTable.runnerId))
-    .where(eq(harnessesTable.workspaceId, context.access.workspaceId))
+    .where(and(eq(harnessesTable.workspaceId, context.access.workspaceId), where))
     .orderBy(asc(harnessesTable.createdAt), asc(harnessesTable.id));
   const ids = rows.map((r) => r.id);
   const now = ids.length
@@ -357,10 +495,11 @@ const limits = memberProcedure.handler(async ({ context }) => {
  * Sets a harness's limit. Raising it starts queued steps at once; lowering it stops nothing: new
  * turns wait until the sessions working are fewer than the limit.
  */
-const setLimit = permittedTo("harnesses")
+const setLimit = memberProcedure
+  .use(jobPermitted.harnesses)
   .input(z.object({ id: z.string(), maxWorking: MaxWorking }))
   .handler(async ({ input, context }) => {
-    await find(context.db, context.access.workspaceId, input.id);
+    await findChangeable(context, context.db, input.id);
     // Which harness took more or fewer sessions working at once: the count, written only when it changed.
     await context.engine.setLimit(input.id, input.maxWorking, async (tx, was) => {
       if (was.maxWorking === input.maxWorking) return;

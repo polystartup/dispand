@@ -5,8 +5,9 @@
   secret of 32 random bytes it never shows; the server keeps the secret's SHA-256 and the address it saw
   (`X-Real-IP`), and answers a short code (8 characters, SHA-256 at rest) and the link `/pair?code=…`.
   The code is not a secret: it is printed, put in a link and shown in the browser, and it only finds the
-  request. A manager of the workspace opens the link, sees the machine and approves it into that
-  workspace (`runners.approvePairing`, their role read in the transaction that writes), or refuses it.
+  request. Someone who works in the workspace opens the link, sees the machine and approves it into that
+  workspace as their own Private runner, or as a Workspace one with Manage runners (`runners.approvePairing`, their
+  role read in the transaction that writes), or refuses it.
   A runner shows who approved it and for which workspace before it saves the pairing: only `POST
   /runner/pair-collect` with the secret then gets the approval, the approver's name and email, the
   workspace's name and whether the approver may manage the workspace's runners now. The runner prints
@@ -27,7 +28,7 @@
   someone who gets a manager to approve their code has a runner in that workspace, which then runs the
   Jobs and chats that pick it. The approval page shows what the machine says about itself (name, OS,
   version), which an attacker chooses, beside the address Dispand saw, which they don't, and says so;
-  only a manager approves, never a member or a Job, and a runner approved by mistake is revoked like any
+  only a person approves, never a Job, a Workspace runner only with Manage runners, and a runner approved by mistake is revoked like any
   other. The runner keeps the image tag only when it names `ghcr.io/polystartup/dispand-runner`, and
   runs nothing from it: it only says when its own container runs another image.
 - **`npx dispand runner` runs the setup script it was released with, and the key never goes through
@@ -141,25 +142,40 @@
   Workspace button, or Stem's, which works for everyone. A Take next list's next Job is read as it will be once made.
   A session refused for it fails and is told to end, a turn under way included. Stem and a rule saved for it name no
   Private one, and an agent is saved only on a harness and runner its saver may use. The table test of
-  `runners/serves.test.ts` lists each case; no Private runner or key can be made yet.
+  `runners/serves.test.ts` lists each case.
+
+- **Who adds one.** Anyone who works in the workspace (never a Read-only person, nor a Job) may pair a Private runner
+  or save a Private harness or model key; a Workspace one, or making one's own Private one Workspace, takes Manage
+  runners or Manage harnesses and model keys, read again in the transaction that writes (`requireAdder`,
+  `workspace/people.ts`; the access dialog's `mayGive`). A CLI harness is never wider than its runner, and its runner is
+  one its saver may use; no save, move or access change leaves a Workspace harness on a Private runner, nor Stem on a
+  Private one. A base URL, a compatible provider, and a CLI mode wider than Default
+  on a runner other than one's own Private one take Manage harnesses (`refuseWider`). Its owner may rename, refresh, update, stop and revoke their Private runner, and change or
+  delete their Private harness; the rest takes the permission. Nobody takes over a runner or harness, and its owner
+  never changes: whoever holds the machine or the key stays whoever registered it. Members never see who registered
+  one; its owner sees their own name, and whoever oversees the workspace sees it as for any item. When someone is
+  removed from a workspace, their Private runners there are unpaired and their Private harnesses deleted, or, one an
+  agent still names, its key erased (`endPrivateServing`, `runners/subscriptions.ts`), each in the Audit. Made
+  Read-only, they keep them, and they serve none of their work until the role comes back, read at each use (`servedFor`).
 
 - **A runner is given a run only if whoever registered it may open each restricted item the run uses**, a Workspace
   runner too, read at each use (`holdsRun`, `runners/serves.ts`): its agent, its trigger (a chat's own included) and the
   limits of the run and its conversation (`limitsOpen`), and once the run read a table only managers open, that they
   manage the workspace now. Every way a run's content leaves for a runner asks it of the runner it may reach: a request
   with the runner's own token (a session's file, a chat's file), of that runner; a request with the Job's token (a
-  platform or installed tool's answer, a file handed to a plugin tool), of every runner its steps were on as the token was checked
-  (`jobOfToken`) and are on now (`heldWhereItRuns`). A tool call refused so still stands in the Audit.
+  platform or installed tool's answer, a file handed to a plugin tool, a Git fetch through the gateway), of every runner its
+  steps were on as the token was checked (`jobOfToken`) and are on now (`heldWhereItRuns`); a Git fetch with a check's
+  token, of the check's runner too (`answerHeld`). A tool call refused so still stands in the Audit.
   Decided: whose conversation the run is in is not asked. The conversation is the work itself, not an item it uses, and
   a Workspace runner is there to serve everyone's own chats. Whoever holds the machine can read everything that runs on
   it, private conversations included; pairing or widening a Workspace runner takes Manage runners, and whoever wants a
-  machine nobody else holds uses a model key (no Private runner can be paired yet). Later reviews: a registrant reading another
+  machine nobody else holds pairs a Private runner or uses a model key. Later reviews: a registrant reading another
   person's unshared chat on such a runner is this decision, not a finding.
 
 ## Runner updates
 
 Installer-managed runners poll the authenticated `/runner/update` control channel independently
-of the session protocol. Only a manager of the runner's workspace can request its update.
+of the session protocol. Only someone with Manage runners, or the owner of a Private runner, can request its update, never a Job.
 An update executes the existing installer from the runner's locally configured server (no
 redirects), in a transient systemd user unit so it survives restarting the runner. The server
 cannot supply a command, URL or local configuration through the update request. As with the

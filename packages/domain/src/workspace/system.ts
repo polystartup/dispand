@@ -3,7 +3,7 @@ import { and, desc, eq, ne, sql } from "drizzle-orm";
 import { agents, polls, triggers } from "../db/schema.ts";
 import { STALE_TICK_MS } from "../engine/scheduler.ts";
 import { permittedTo } from "../rpc/context.ts";
-import { workspaceRunners } from "../runners/procedures.ts";
+import { runnersSeen, workspaceRunners } from "../runners/procedures.ts";
 import { openTrigger, triggerReader } from "../triggers/access.ts";
 
 /**
@@ -56,7 +56,7 @@ const status = permittedTo("settings").handler(async ({ context }) => {
     protocolVersion: PROTOCOL_VERSION,
     // Null: this process runs no scheduler (another may).
     scheduler: since === undefined ? null : { sinceTickMs: since, stale: since > STALE_TICK_MS },
-    runners: (await workspaceRunners(context)).map(({ runner: { id, name, status, lastSeenAt }, protocolVersion }) => ({
+    runners: (await workspaceRunners(context, await runnersSeen(context))).map(({ runner: { id, name, status, lastSeenAt }, protocolVersion }) => ({
       id,
       name,
       status,

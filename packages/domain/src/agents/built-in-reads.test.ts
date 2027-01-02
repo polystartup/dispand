@@ -73,6 +73,7 @@ const LISTED: [string, string, number, string][] = [
   ["packages/domain/src/plugins/setup-export.ts", "readSetup", 1, "a skill's"],
   ["packages/domain/src/plugins/setup-export.ts", "staying", 1, "listed as staying behind: each workspace has its own Stem"],
   ["packages/domain/src/runners/serves.ts", "ofStem", 2, "it works for everyone: on no harness that serves one person's work alone"],
+  ["packages/domain/src/access/procedures.ts", "refuseMismatch", 1, "it works for everyone: its harness and runner are never made Private under it"],
   ["packages/domain/src/skills/procedures.ts", "pluginPackage", 1, "a skill's"],
   ["packages/domain/src/skills/procedures.ts", "refuseReadOnly", 1, "a skill's"],
   ["packages/domain/src/skills/procedures.ts", "views", 1, "a skill's"],

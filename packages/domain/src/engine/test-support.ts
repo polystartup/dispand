@@ -30,6 +30,7 @@ type Written = {
   runnerDraining: (runnerId: string) => Promise<boolean>;
   runCheck: (runnerId: string, msg: CheckRunMessage) => Promise<CheckRanMessage>;
   stopCheck: (runnerId: string, requestId: string) => Promise<boolean>;
+  disconnect: (runnerId: string) => void;
   interrupt: (sessionId: string, turnId: string) => Promise<InterruptOutcome>;
   stop: (sessionId: string, source: string) => Promise<boolean>;
   holdSession: (sessionId: string, source: string, reason: HoldReason) => Promise<boolean>;
@@ -58,6 +59,7 @@ export const writtenFor: { [K in keyof Members | keyof Written]: K extends keyof
   runnerDraining: true,
   runCheck: true,
   stopCheck: true,
+  disconnect: true,
 };
 
 /**
@@ -141,6 +143,8 @@ export class FakeAdapter implements HarnessAdapter {
   checkStops: [string, string][] = [];
   /** Whether sending a check's stop throws, as a lost connection does. */
   checkStopFails = false;
+  /** Each runner whose connection was closed (`disconnect`). */
+  disconnected: string[] = [];
   /** Each check asked for, with its runner. */
   checks: [string, CheckRunMessage][] = [];
   /** What a check answers (`runCheck`): passed on a fixed commit unless a test says; thrown while offline. */
@@ -191,6 +195,9 @@ export class FakeAdapter implements HarnessAdapter {
         this.checkStops.push([runnerId, requestId]);
         if (this.checkStopFails) throw new Error("the runner's connection is gone");
         return this.online;
+      },
+      disconnect: (runnerId) => {
+        this.disconnected.push(runnerId);
       },
     };
     for (const member of has) Object.assign(this, { [member]: optional[member] });

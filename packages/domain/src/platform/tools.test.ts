@@ -8,7 +8,7 @@ import { AuditListInput } from "../audit/list.ts";
 import { ALL_TOOLS } from "./call.ts";
 import { proposable } from "./proposals.ts";
 import { type Permission, PERMISSIONS } from "../db/schema.ts";
-import { manager, permitted } from "../rpc/context.ts";
+import { jobPermitted, manager, permitted } from "../rpc/context.ts";
 import { englishSetup, englishStored, NOT_TOOLS, PLATFORM_TOOLS, procedureOf, procedurePaths } from "./tools.ts";
 
 const toolPaths = PLATFORM_TOOLS.map((t) => t.path);
@@ -381,7 +381,8 @@ test("every item tool names the permission its procedure takes, as the procedure
   expect(items.filter((tool) => tool.run).map((tool) => tool.name)).toEqual(Object.keys(RUN_HERE));
   // No item's procedure is on the manager gate: each takes a permission, or none.
   expect(items.filter((tool) => !tool.run && middlewares(tool.path).includes(manager)).map((tool) => tool.name)).toEqual([]);
-  const gate = (path: string) => PERMISSIONS.find((p) => middlewares(path).includes(permitted[p]));
+  // A Job's gate alone counts too: its procedure lets a person change their own items, never a Job past the permission.
+  const gate = (path: string) => PERMISSIONS.find((p) => middlewares(path).includes(permitted[p]) || middlewares(path).includes(jobPermitted[p]));
   const needs = (tool: (typeof items)[number]) => (tool.run ? RUN_HERE[tool.name] : gate(tool.path));
   expect(items.filter((tool) => tool.permission !== needs(tool)).map((tool) => tool.name)).toEqual([]);
 });

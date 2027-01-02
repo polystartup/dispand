@@ -232,6 +232,9 @@ test("approval needs a manager of the workspace, checked again as it writes", as
   await expect(approvePairing(context.db, "other", { code, name: "Other", enroll: false }, scope)).rejects.toMatchObject({ code: "NOT_FOUND" });
   const pat = await personContext(context, "pat", "member");
   await expect(call(router.runners.approvePairing, { code, name: "Mine" }, { context: pat })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  // A Read-only person pairs none, not even their own.
+  const rita = await personContext(context, "rita", "reader");
+  await expect(call(router.runners.approvePairing, { code, name: "Mine", access: "private" }, { context: rita })).rejects.toMatchObject({ code: "FORBIDDEN" });
   expect(await collectPairing(context.db, secretOf(1))).toEqual({ status: "pending" });
 });
 
@@ -305,6 +308,8 @@ test("list shows the workspace's runners only, and revoke hides them", async () 
     {
       id: runnerId,
       name: "Workstation",
+      access: "workspace",
+      mine: true,
       status: "offline",
       kind: "unknown",
       sandboxImages: false,
@@ -383,4 +388,37 @@ test("a runner and its harness stay when the manager who registered them is dele
   await owner.db.delete(harnesses).where(eq(harnesses.id, harness.id));
   await call(router.runners.revoke, { runnerId }, { context: owner });
   expect(await findRunnerByToken(owner.db, token)).toBeNull();
+});
+
+test("a member pairs their own Private runner: theirs to rename and revoke, seen by nobody else but whoever oversees, with their name", async () => {
+  const context = await ownerContext();
+  const pat = await personContext(context, "pat", "member");
+  const sam = await personContext(context, "sam", "member");
+  const shared = await addRunner(context, "Shared");
+  const { code } = await requestPairing(context.db, secretOf(7), MACHINE, null);
+  const { runnerId } = await call(router.runners.approvePairing, { code, name: "Pat's box", access: "private" }, { context: pat });
+  expect(await context.db.select({ access: runners.access, ownerId: runners.ownerId }).from(runners).where(eq(runners.id, runnerId))).toEqual([
+    { access: "private", ownerId: "pat" },
+  ]);
+  const registered = await context.db.select({ details: audit.details }).from(audit).where(eq(audit.action, "workspace.runnerRegistered"));
+  expect(registered).toContainEqual({ details: { runnerId, access: "private" } });
+  const listed = async (who: typeof pat) => (await call(router.runners.list, undefined, { context: who })).map(({ id, mine, owner }) => ({ id, mine, owner }));
+  // Its owner sees it as theirs; another member never sees it, nor who registered the Workspace one.
+  expect(await listed(pat)).toEqual([
+    { id: shared.runnerId, mine: false, owner: undefined },
+    { id: runnerId, mine: true, owner: undefined },
+  ]);
+  expect(await listed(sam)).toEqual([{ id: shared.runnerId, mine: false, owner: undefined }]);
+  // Whoever oversees sees everyone's, with who registered one not theirs.
+  expect(await listed(context)).toEqual([
+    { id: shared.runnerId, mine: true, owner: undefined },
+    { id: runnerId, mine: false, owner: { name: "pat" } },
+  ]);
+  // Its owner changes their own; nobody else without the permission, and another's Private one isn't there for them.
+  await call(router.runners.update, { runnerId, name: "Renamed" }, { context: pat });
+  await expect(call(router.runners.update, { runnerId: shared.runnerId, name: "Mine" }, { context: pat })).rejects.toMatchObject({ code: "FORBIDDEN" });
+  await expect(call(router.runners.update, { runnerId, name: "Sam's" }, { context: sam })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await expect(call(router.runners.revoke, { runnerId }, { context: sam })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  await call(router.runners.revoke, { runnerId }, { context: pat });
+  expect(await listed(pat)).toEqual([{ id: shared.runnerId, mine: false, owner: undefined }]);
 });

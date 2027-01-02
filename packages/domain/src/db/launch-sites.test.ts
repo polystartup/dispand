@@ -52,6 +52,7 @@ const PUBLISH_BRANCHES =
   'this.keep(told.catch((err: unknown) => logError("budget.reached failed", err, { ref: runId }))); } ' +
   'else if (e.type === "attention") this.attentionChanged(e.workspaceId, e.ownerId); ' +
   'else if (e.type === "checkStop") this.stopCheck(e.runnerId, e.requestId); ' +
+  'else if (e.type === "runnerRevoked") this.revokedRunner(e.runnerId, e.scope); ' +
   "else this.events.publish(runOf(e), e);";
 
 type Kind = "inherits" | "re-scoped" | "detached" | "no database work";
@@ -116,6 +117,14 @@ const ALLOWED: [string, string, string, number, Kind, string?][] = [
     'this.keep(this.adapter.holdSession(sessionId, runnerId, reason).then(() => undefined).catch((err: unknown) => logError("session hold failed", err, { ref: sessionId })));',
     1,
     "inherits",
+  ],
+  // A runner a removal unpaired, once committed: its sessions failed in its workspace's scope, named by the event.
+  [
+    "engine/engine.ts",
+    "Engine.revokedRunner",
+    'this.keep(inScope(scope, () => this.runnerRevoked(runnerId)).catch((err: unknown) => logError("revoked runner\'s sessions failed", err, { ref: runnerId })));',
+    1,
+    "re-scoped",
   ],
   [
     "engine/engine.ts",

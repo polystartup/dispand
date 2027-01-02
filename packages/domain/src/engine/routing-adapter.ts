@@ -38,6 +38,10 @@ export class RoutingAdapter implements HarnessAdapter {
     return this.cli.stopCheck ? this.cli.stopCheck(runnerId, requestId) : Promise.resolve(false);
   }
 
+  disconnect(runnerId: string): void {
+    this.cli.disconnect?.(runnerId);
+  }
+
   runnerOnline(runnerId: string): boolean {
     return this.cli.runnerOnline?.(runnerId) ?? true;
   }

@@ -10,6 +10,7 @@ import { organizationRefusal } from "../workspace/gate.ts";
 import type { Db } from "../db/client.ts";
 import { credentialOf } from "./credential.ts";
 import { githubRepository, jobOfCheckToken } from "./check-token.ts";
+import { answerHeld } from "../runners/serves.ts";
 import { isPublicRepository } from "./host.ts";
 import { repositoryKey } from "./open.ts";
 import type { StagedPush } from "./staged-serve.ts";
@@ -66,6 +67,9 @@ export function refuse(endpoint: Endpoint | null, status: number, text: string, 
   });
 }
 
+/** Why a fetch is refused to a runner that can't hold the run. */
+const NOT_HELD = "This runner can't be sent this repository: its owner can't open everything this Job uses. Run the agent on another runner.";
+
 /** Answers one request to the gateway. `gitHosts` and `gitApi`: tests only, a local host and API in place of GitHub's; the app never sets them. */
 export async function handleGitGateway(request: Request, app: PlatformApp & { gitHosts?: Record<string, string>; gitApi?: string }): Promise<Response> {
   const url = new URL(request.url);
@@ -101,6 +105,12 @@ export async function handleGitGateway(request: Request, app: PlatformApp & { gi
   return inScope(job.scope, () =>
     inJobTrace(job, () =>
       inSpan(traces, push ? "git.push" : "git.fetch", { "dispand.job.id": job.runId, "dispand.git.endpoint": endpoint }, errorKind, async (span) => {
+        // What a fetch sends goes to the runner that asks, a Job's or its check's: only one whose owner holds the run (`answerHeld`).
+        if (!push && !(await answerHeld(app.db, job))) {
+          span.setAttribute("dispand.result", "refused");
+          count("refused");
+          return refuse(endpoint, 403, NOT_HELD, service);
+        }
         const place = { host: m[1]!, repo, remote: `${app.gitHosts?.[m[1]!] ?? HOSTS[m[1]!]}/${repo.owner}/${repo.name}.git` };
         // A check's branch its Job pushed is read from the push Dispand keeps (`staged-serve.ts`), not from the host.
         const staged = checkBranch ? await import("./staged-serve.ts") : undefined;

@@ -1,23 +1,25 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
 import { isIPv4, isIPv6 } from "node:net";
 import { ORPCError } from "@orpc/server";
-import { and, count, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
-import type { Db } from "../db/client.ts";
+import { and, count, eq, gt, isNull, lt, or, type SQL, sql } from "drizzle-orm";
+import type { Db, Tx } from "../db/client.ts";
 import { recordAudit } from "../audit/record.ts";
 import { message } from "../messages/index.ts";
 import { inScope, SYSTEM } from "../db/scope.ts";
-import { harnesses, runnerPairRequests, runners, subscriptionChallenges, user, workspaces } from "../db/schema.ts";
+import { harnesses, RUNNER_ACCESS, runnerPairRequests, runners, subscriptionChallenges, user, workspaces } from "../db/schema.ts";
 import { can } from "../workspace/permissions.ts";
-import { requireManager } from "../workspace/people.ts";
+import { managesOrMember, requireAdder, requireManager } from "../workspace/people.ts";
 import { newId } from "../ids.ts";
 import { emitLog, meter } from "../telemetry/index.ts";
 import { endRunnerSubscriptions } from "./subscriptions.ts";
 
 // Pairing, approved in the browser: the machine asks with its own secret and gets a short code; a
 // manager who finds the request by that code approves it into their workspace; the machine then
-// collects its token with the secret alone. The code is not a secret: it only finds the request.
+// collects its token with the secret alone. The code is not a secret: it only finds the request. Anyone who works in the
+// workspace may pair a Private runner, which serves only their own work; a Workspace one takes Manage runners.
 
 type RunnerScope = { organizationId: string; workspaceId: string };
+export type RunnerAccess = (typeof RUNNER_ACCESS)[number];
 export type Machine = { name: string; os: string; arch: string; version: string };
 
 /** A request lives 10 minutes; an approval gives the machine 10 more to collect. */
@@ -131,16 +133,23 @@ export async function findPairing(db: Db, code: string, scope: RunnerScope) {
 }
 
 /**
- * A manager approves the pending request `code` finds: a runner named `name` joins their workspace
- * (their role checked again in the transaction that writes), and the machine has 10 minutes to
- * collect it. `enroll`: the collect also hands the machine an enrollment challenge of the approver's.
+ * Someone approves the pending request `code` finds: a runner named `name` joins their workspace, Private to them or
+ * shared with the workspace (`access`, Workspace when not given), as `requireAdder` lets them (checked again in the
+ * transaction that writes), and the machine has 10 minutes to collect it. `enroll`: the collect also hands the machine
+ * an enrollment challenge of the approver's.
  */
-export async function approvePairing(db: Db, actorId: string, input: { code: string; name: string; enroll: boolean }, scope: RunnerScope) {
+export async function approvePairing(
+  db: Db,
+  actorId: string,
+  input: { code: string; name: string; enroll: boolean; access?: RunnerAccess | undefined },
+  scope: RunnerScope,
+) {
   const runnerId = newId("runner");
   const now = new Date();
+  const access = input.access ?? "workspace";
   await db.transaction(async (tx) => {
-    const workspaceId = (await requireManager(tx, actorId, scope, "runners")).id;
-    await tx.insert(runners).values({ id: runnerId, ownerId: actorId, workspaceId, name: input.name });
+    const workspaceId = (await requireAdder(tx, actorId, scope, "runners", access)).id;
+    await tx.insert(runners).values({ id: runnerId, ownerId: actorId, workspaceId, name: input.name, access });
     // Approved in the statement that checks it is pending: two approvals at once, one wins.
     const [approved] = await tx
       .update(runnerPairRequests)
@@ -161,14 +170,14 @@ export async function approvePairing(db: Db, actorId: string, input: { code: str
       actor: { type: "user", userId: actorId },
       action: "workspace.runnerRegistered",
       resource: { type: "workspace", id: workspaceId },
-      details: { runnerId },
+      details: { runnerId, access },
     });
   });
   outcome("approved");
   return { runnerId };
 }
 
-/** A manager refuses the pending request `code` finds: the machine's collect then says so. */
+/** Anyone who could approve it refuses the pending request `code` finds: the machine's collect then says so. */
 export async function refusePairing(db: Db, actorId: string, code: string, scope: RunnerScope) {
   await db.transaction(async (tx) => {
     const workspaceId = (await requireManager(tx, actorId, scope, "runners")).id;
@@ -368,14 +377,24 @@ export async function findRunnerByToken(db: Db, token: string) {
 }
 
 /**
- * Revokes a runner of the workspace, whoever registered it, for its manager (re-checked here): its
+ * The runners of the workspace `actorId` may change, read now: all of them for who manages runners, else their own Private
+ * ones. Throws for anyone who can't work in the workspace.
+ */
+export async function managedRunners(db: Db | Tx, actorId: string, scope: RunnerScope): Promise<SQL> {
+  const ofWorkspace = eq(runners.workspaceId, scope.workspaceId);
+  if (await managesOrMember(db, actorId, scope, "runners")) return ofWorkspace;
+  return and(ofWorkspace, eq(runners.access, "private"), eq(runners.ownerId, actorId))!;
+}
+
+/**
+ * Revokes a runner of the workspace, whoever registered it, for its manager, or its owner when it is Private (re-checked here): its
  * token stops working, and an approval not yet collected can't be. Returns false if not found. One a harness uses is refused,
  * but when it is `gone`: its harnesses stay on it, to move to another runner (`runners.move`).
  */
 export async function revokeRunner(db: Db, ownerId: string, runnerId: string, scope: RunnerScope, gone = false): Promise<boolean> {
   const now = new Date();
   return db.transaction(async (tx) => {
-    const target = eq(runners.workspaceId, (await requireManager(tx, ownerId, scope, "runners")).id);
+    const target = await managedRunners(tx, ownerId, scope);
     // Lock order, shared with `collectPairing`: the runner row first (this update).
     const [runner] = await tx
       .update(runners)

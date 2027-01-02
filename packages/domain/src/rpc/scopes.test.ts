@@ -177,7 +177,7 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     .filter((p) => p.middlewares.includes(notJob))
     .map((p) => p.path)
     .sort();
-  // A person's own acts: which private agents, triggers and skills other people have, who may open an agent of theirs, a webhook URL they are shown once and its signature check, dropping what waits on a trigger on hold, their workspaces, invitations, profile and what they hear about, the notes Jobs left them, subscriptions with their use, connected apps and access tokens, what they send a chat, who reads it, the artifacts they let run, the chat they open on an agent, what a model rule matches for them, the inputs they keep as cases and run again, whether it was changed since they wrote to it, a conversation's setup card, their setups in their Inbox, whom they pass an item of it to or take one over from, the pages they take no requests from, a download of the Audit, the owner's say over plugins and native CLI rules, whether an agent may push to a default branch, and who has access to an item.
+  // A person's own acts: which private agents, triggers and skills other people have, who may open an agent of theirs, a webhook URL they are shown once and its signature check, dropping what waits on a trigger on hold, their workspaces, invitations, profile and what they hear about, the notes Jobs left them, subscriptions with their use, connected apps and access tokens, what they send a chat, who reads it, the artifacts they let run, the chat they open on an agent, what a model rule matches for them, the inputs they keep as cases and run again, whether it was changed since they wrote to it, a conversation's setup card, their setups in their Inbox, whom they pass an item of it to or take one over from, the pages they take no requests from, a download of the Audit, pairing, renaming, updating or unpairing a runner and adding, changing, testing or removing a harness or model key, the owner's say over plugins and native CLI rules, whether an agent may push to a default branch, and who has access to an item.
   expect(refusing).toEqual([
     "access.directory",
     "access.get",
@@ -211,6 +211,10 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "connectedApps.disconnect",
     "connectedApps.list",
     "files.hold",
+    "harnesses.create",
+    "harnesses.delete",
+    "harnesses.detect",
+    "harnesses.update",
     "help.page",
     "help.pages",
     "jobs.continueOnSubscription",
@@ -253,9 +257,16 @@ test("a procedure refuses a Job only through notJob, and these are the procedure
     "rows.importNew",
     "runners.approvePairing",
     "runners.endSubscription",
+    "runners.installUpdate",
+    "runners.pairing",
+    "runners.refreshClis",
     "runners.refusePairing",
+    "runners.revoke",
     "runners.setPlanLimit",
+    "runners.setup",
     "runners.startEnrollment",
+    "runners.stopWaiting",
+    "runners.update",
     "runs.acknowledge",
     "runs.addContext",
     "runs.browser",

@@ -26,7 +26,7 @@ import { can, isAdmin } from "./permissions.ts";
 import { refuseOrganization } from "./gate.ts";
 import { permissionsOf } from "./permissions.ts";
 import { holdPeople, leaveTeams, teamPeople } from "./teams.ts";
-import { endPersonSubscriptions } from "../runners/subscriptions.ts";
+import { endPersonSubscriptions, endPrivateServing } from "../runners/subscriptions.ts";
 import { endPersonTokens } from "../tokens/tokens.ts";
 import { endedSignIns, type EndedSignIn, revokeEnded } from "../tools/grants.ts";
 import type { Out } from "../engine/views.ts";
@@ -56,6 +56,28 @@ export function managedWorkspaces(db: Db | Tx, userId: string, scope?: z.infer<t
 export async function requireManager(db: Db | Tx, actorId: string, scope: z.infer<typeof Scope>, permission: Permission) {
   const role = await authorize(db, actorId, scope.organizationId, scope.workspaceId);
   if (!(await can(db, scope.workspaceId, actorId, permission, role))) throw missing();
+  return { id: scope.workspaceId };
+}
+
+/**
+ * Whether the person, who must be able to work in the workspace (never read-only), holds `permission` there now: who may
+ * change what anyone added there, where its owner may change their own Private one too. Throws for anyone else.
+ */
+export async function managesOrMember(db: Db | Tx, actorId: string, scope: z.infer<typeof Scope>, permission: Permission): Promise<boolean> {
+  const role = await authorize(db, actorId, scope.organizationId, scope.workspaceId);
+  if (!role) throw missing();
+  return can(db, scope.workspaceId, actorId, permission, role);
+}
+
+/**
+ * Who may add an item that serves work: anyone who works in the workspace for their own Private one, `permission` for one the
+ * workspace shares. Holds the person first, as their removal does (`removeAssignments`): one added while it runs waits, and is
+ * refused or ended with the rest (`endPrivateServing`).
+ */
+export async function requireAdder(tx: Tx, actorId: string, scope: z.infer<typeof Scope>, permission: Permission, access: "private" | "workspace") {
+  await holdPeople(tx, [actorId], "share");
+  const db = tx;
+  if (!(await managesOrMember(db, actorId, scope, permission)) && access !== "private") throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
   return { id: scope.workspaceId };
 }
 
@@ -179,14 +201,14 @@ export async function endPersonSignIns(tx: Tx, workspaceIds: string[], userId: s
  * assignment is gone, the person's address may no longer be readable in the workspace. The
  * organization's owner keeps theirs. Returns the workspaces whose assignment went; the caller
  * throws when that leaves it nothing to do, so the deleted invitations come back. `ended` gets the sign-ins it ended, for the caller
- * to revoke once committed (`revokeEnded`).
+ * to revoke once committed (`revokeEnded`); `out`, the runners it unpaired (`endPrivateServing`), for the engine once committed.
  */
 export async function removeAssignments(
   tx: Tx,
   organizationId: string,
   workspaceIds: SQLWrapper | string[],
   userId: string,
-  { by, ended = [] }: { by: string; ended?: EndedSignIn[] },
+  { by, ended = [], out }: { by: string; ended?: EndedSignIn[]; out: Out[] },
 ): Promise<string[]> {
   const address = tx.select({ email: user.email }).from(user).where(eq(user.id, userId));
   await tx
@@ -214,6 +236,8 @@ export async function removeAssignments(
   ended.push(...(await endPersonSignIns(tx, left, userId)));
   await endPersonSubscriptions(tx, left, userId, by);
   await endPersonTokens(tx, left, userId, by);
+  // What served their own work there: their Private runners and harnesses.
+  await endPrivateServing(tx, { organizationId, workspaceIds: left }, userId, by, out);
   return left;
 }
 
@@ -268,7 +292,7 @@ export const removePerson = signedInProcedure
               )
             ).get(workspace.id)
           : undefined;
-        if (!(await removeAssignments(tx, input.organizationId, [workspace.id], input.userId, { by: context.ownerId, ended })).length) throw missing();
+        if (!(await removeAssignments(tx, input.organizationId, [workspace.id], input.userId, { by: context.ownerId, ended, out })).length) throw missing();
         await recordAudit(tx, {
           workspaceId: workspace.id,
           ownerId: context.ownerId,

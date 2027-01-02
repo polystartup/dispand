@@ -756,7 +756,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "runners/serves.ts",
     "servedFor",
-    'return t?.access === "private" && t.ownerId === run.ownerId && !(await ofStem(db, t.agentId)) ? run.ownerId : null;',
+    'return t?.access === "private" && t.ownerId === run.ownerId && !(await ofStem(db, t.agentId)) && (await works(db, run.ownerId, run.workspaceId)) ? run.ownerId : null;',
     1,
     "identity",
   ],
@@ -831,7 +831,7 @@ const ALLOWED: [string, string, string, number, Kind][] = [
   [
     "git/check-token.ts",
     "jobOfCheckToken",
-    "const job = { runId, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId, scope, traceId: run.traceId, spanId: run.spanId };",
+    "const job = { runId, ownerId: run.ownerId, workspaceId: run.workspaceId, agentId: run.agentId, scope, traceId: run.traceId, spanId: run.spanId, runners: [runner.id], };",
     1,
     "identity",
   ],

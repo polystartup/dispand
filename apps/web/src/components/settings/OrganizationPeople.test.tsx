@@ -165,6 +165,8 @@ const owned: Outputs["organization"]["ownedBy"] = {
   pages: { workspace: 0, private: 0 },
   waiting: { workspace: 1, private: 1 },
   conversations: 4,
+  runners: 0,
+  harnesses: 0,
   workspaces: 2,
   oversees: true,
 };

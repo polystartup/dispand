@@ -554,6 +554,19 @@ const permit = (permission: Permission) =>
     return next();
   });
 export const permitted = Object.fromEntries(PERMISSIONS.map((permission) => [permission, permit(permission)])) as Record<Permission, ReturnType<typeof permit>>;
+/**
+ * `permitted` for a Job alone: a person changes their own items as the procedure checks, a Job (its tool) only while its
+ * person or approver holds `permission`, as before anyone could add their own (`harnesses.setLimit`).
+ */
+const permitJob = (permission: Permission) =>
+  os.$context<InitialContext & Admitted>().middleware(async ({ context, next }) => {
+    if (context.jobPlace && !(await holds(context, permission))) throw new ORPCError("FORBIDDEN", message("workspace.managerOnly"));
+    return next();
+  });
+export const jobPermitted = Object.fromEntries(PERMISSIONS.map((permission) => [permission, permitJob(permission)])) as Record<
+  Permission,
+  ReturnType<typeof permitJob>
+>;
 
 /** Whether the caller holds `permission` as the request admitted them, a Job as the member it is, a Read-only person holding nothing: `can` with the role already read. */
 export const allowed = (

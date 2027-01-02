@@ -23,6 +23,8 @@ import { Engine } from "../engine/engine.ts";
 import type { CliHarness } from "../engine/harness.ts";
 import { FakeAdapter, agentStep } from "../engine/test-support.ts";
 import { router } from "../rpc/router.ts";
+import { PERMISSIONS, teamPermissions, teams } from "../db/schema.ts";
+import { ensureBuiltinTeams } from "../workspace/permissions.ts";
 import { discoverUnlisted } from "../tools/store.ts";
 import { harnessIn, jobStepOf, ownerContext, personContext, refusing, runnerWithClis, secondWorkspace, stemOf } from "./test-support.ts";
 
@@ -545,4 +547,39 @@ test("runners.move › abandoning a walk doesn't move a tool something else stil
   await s.context.db.update(agents).set({ harnessId: other.id }).where(eq(agents.id, agent.id));
   const moved = await call(router.runners.move, { runnerId: s.source, targetId: s.target, abandon: ["tool_mail"] }, { context: s.context });
   expect(moved.tools.left).toEqual([{ id: "tool_mail", name: "Local mail", reasons: ["harnessElsewhere", "poll"] }]);
+});
+
+test("runners.move › a Private target takes only its owner's own Private harnesses: a Workspace one there would serve its owner alone", async () => {
+  const s = await setup();
+  await s.context.db.update(runners).set({ access: "private", lastSeenAt: new Date() }).where(eq(runners.id, s.target));
+  await expect(call(router.runners.move, { runnerId: s.source, targetId: s.target }, { context: s.context })).rejects.toMatchObject({
+    data: { key: "harness.privateRunner" },
+  });
+  await s.context.db.update(harnesses).set({ access: "private" }).where(eq(harnesses.id, s.harness.id));
+  await call(router.runners.move, { runnerId: s.source, targetId: s.target }, { context: s.context });
+  expect(await s.context.db.select({ runnerId: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, s.harness.id))).toEqual([{ runnerId: s.target }]);
+});
+
+/** Gives the workspace's built-in Members team `permissions`. */
+async function membersMay(context: Awaited<ReturnType<typeof ownerContext>>, permissions: (typeof PERMISSIONS)[number][]) {
+  await ensureBuiltinTeams(context.db, context.workspaceId);
+  const [members] = await context.db
+    .select({ id: teams.id })
+    .from(teams)
+    .where(and(eq(teams.workspaceId, context.workspaceId), eq(teams.builtin, "members")));
+  await context.db.insert(teamPermissions).values(permissions.map((permission) => ({ teamId: members!.id, permission })));
+}
+
+test("runners.move › a Private harness in a mode wider than Default goes to a Workspace runner only with Manage harnesses", async () => {
+  const s = await setup();
+  const pat = await personContext(s.context, "pat", "member");
+  await membersMay(s.context, ["runners"]);
+  await s.context.db.update(runners).set({ access: "private", ownerId: "pat" }).where(eq(runners.id, s.source));
+  await s.context.db.update(harnesses).set({ access: "private", ownerId: "pat", permissionMode: "bypassPermissions" }).where(eq(harnesses.id, s.harness.id));
+  await expect(call(router.runners.move, { runnerId: s.source, targetId: s.target }, { context: pat })).rejects.toMatchObject({
+    code: "FORBIDDEN",
+    data: { key: "harness.modeManagers" },
+  });
+  await call(router.runners.move, { runnerId: s.source, targetId: s.target }, { context: s.context });
+  expect(await s.context.db.select({ runnerId: harnesses.runnerId }).from(harnesses).where(eq(harnesses.id, s.harness.id))).toEqual([{ runnerId: s.target }]);
 });

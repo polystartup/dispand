@@ -165,7 +165,7 @@ export async function requestAndCollect(o: {
   // The code and link only find the request: showing them gives nobody the runner's token. The link is
   // built from the address the operator gave, never taken from the server's answer.
   o.log(
-    `To pair this runner, open ${new URL(`/pair?code=${code}`, o.server).href}\nand approve it as a manager of the workspace. Check that it shows ${code}. The code expires in 10 minutes.\nWaiting for approval…`,
+    `To pair this runner, open ${new URL(`/pair?code=${code}`, o.server).href}\nand approve it, signed in to the workspace it joins. Check that it shows ${code}. The code expires in 10 minutes.\nWaiting for approval…`,
   );
   for (;;) {
     await new Promise((r) => setTimeout(r, o.every ?? 2000));
