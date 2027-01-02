@@ -345,7 +345,7 @@ test.each([
   ["private", null],
   ["open to the workspace", new Date()],
 ] as const)(
-  "deleting a person ends their conversations, and their open Approvals with them: %s, before it is erased, nobody else is asked and no yes resumes its Job",
+  "deleting a person ends their conversations, and their open Approvals with them: %s, before anything is erased, nobody else is asked and no yes resumes its Job",
   async (_, sharedAt) => {
     const s = await pausedChat("with a Job left");
     await s.db.update(runs).set({ sharedAt }).where(eq(runs.id, s.runId));
@@ -356,14 +356,18 @@ test.each([
       .where(eq(user.id, s.bo.ownerId));
     await s.db.delete(workspaceMembers).where(eq(workspaceMembers.userId, s.bo.ownerId));
     await s.db.delete(organizationMembers).where(eq(organizationMembers.userId, s.bo.ownerId));
+    // Until their conversations ended, and their open Approvals with them, nothing of theirs is erased.
+    const ending = vi.spyOn(s.engine, "endLeft").mockResolvedValueOnce();
+    expect(await purgeArchivedPeople(s, new Date())).toEqual({ purged: 0 });
+    expect(await s.run(s.runId)).toMatchObject({ status: "running" });
+    ending.mockRestore();
     expect(await purgeArchivedPeople(s, new Date())).toEqual({ purged: 1 });
     expect(await s.db.select({ state: roots.state }).from(roots).where(eq(roots.id, s.rootId))).toEqual([{ state: "stopped" }]);
     expect(await s.run(s.job!)).toMatchObject({ status: "failed" });
     if (sharedAt) expect(await s.run(s.runId)).toMatchObject({ status: "failed" });
     else expect(await s.run(s.runId)).toBeUndefined();
     const ended = await s.db.select().from(audit).where(eq(audit.action, "checkpoint.answered"));
-    // The Job it held, and the conversation's own run, still going.
-    expect(ended).toMatchObject([{ resourceId: s.rootId, details: { decision: "withdrawn", jobs: 2 } }]);
+    expect(ended).toMatchObject([{ resourceId: s.rootId, details: { decision: "withdrawn", jobs: 1 } }]);
     await s.engine.askCheckpointsAgain();
     await s.scheduler.tick();
     expect(await s.pendingOf(s.rootId)).toEqual([]);

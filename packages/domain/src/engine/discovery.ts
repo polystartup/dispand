@@ -282,7 +282,30 @@ export const leftRoot = (db: Db | Tx) =>
     ),
   );
 /** A chat's root whose conversation is gone: only deleting its person erases one while it is paused (`retention/records.ts` keeps it). */
-const erasedChat = (db: Db | Tx) => and(eq(roots.kind, "chat"), notExists(db.select({ id: runs.id }).from(runs).where(eq(runs.id, roots.runId))));
+const erasedChat = (db: Db | Tx) =>
+  and(notHeld(roots.workspaceId), eq(roots.kind, "chat"), notExists(db.select({ id: runs.id }).from(runs).where(eq(runs.id, roots.runId))));
+/**
+ * Whether a person has nothing of a conversation left open, no run of one going and no checkpoint it set off paused: deleting a person
+ * ends their conversations, and their open Approvals with them, before anything is erased (`workspace/purge.ts`).
+ */
+export const endedAll = (db: Db | Tx, personId: SQLWrapper) => {
+  const conversation = alias(runs, "conversation");
+  return and(
+    notExists(
+      db
+        .select({ id: runs.id })
+        .from(runs)
+        .innerJoin(conversation, eq(conversation.id, runs.conversationId))
+        .where(and(activeRun, eq(conversation.ownerId, personId))),
+    ),
+    notExists(
+      db
+        .select({ id: roots.id })
+        .from(roots)
+        .where(and(eq(roots.ownerId, personId), leftRoot(db))),
+    ),
+  );
+};
 /**
  * A run of a Private workflow whose person may no longer open its workspace (`Engine.endLeft`): it stops, as their conversations do. A
  * Workspace one's runs are the workspace's and go on.
