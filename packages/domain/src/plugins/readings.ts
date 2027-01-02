@@ -11,6 +11,7 @@ import {
   plugins,
   proposals,
   questions,
+  skillPackages,
   triggers,
   user,
   workflows,
@@ -205,7 +206,7 @@ async function privateNow(db: Db, readings: (typeof pluginReadings.$inferSelect)
   const used = readings.flatMap((r) => r.facts.uses.map((u) => u.use.id));
   if (!used.length) return new Set();
   const rows = await Promise.all(
-    [agents, triggers].map((t) =>
+    [agents, triggers, skillPackages].map((t) =>
       db
         .select({ id: t.id })
         .from(t)

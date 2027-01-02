@@ -165,6 +165,9 @@ test("a changed trigger or table on a page, a skill package requiring a plugin t
     use("trigger:tr_plugin", "page", "pg", "powers"),
     use("trigger:tr_plugin", "page", "pg", "widget"),
   ]);
+  // A Private skill is named to nobody but its owner: no update's notes name it.
+  await db.update(schema.skillPackages).set({ access: "private" }).where(eq(schema.skillPackages.id, "sp_mine"));
+  expect((await uses({ changes: [{ kind: "trigger", id: "tr_plugin" }], ...tableChanged })).map((u) => u.use.id)).not.toContain("sp_mine");
 });
 
 test("a plugin tool used by an agent counts though the plan doesn't change it", async () => {
